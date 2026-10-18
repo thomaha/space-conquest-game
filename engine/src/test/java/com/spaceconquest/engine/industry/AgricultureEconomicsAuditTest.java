@@ -53,8 +53,7 @@ class AgricultureEconomicsAuditTest {
     private Measurement run(Scenario scenario, boolean priced) throws Exception {
         var row = new Measurement(scenario); var state = world(scenario); var races = DataModelLoader.loadRaces();
         for (var f : state.industrialFacilities()) if (!f.id().equals("generator"))
-            row.construction += ConstructionMaterialCatalog.facility(f.applicationId(), 1).entrySet().stream()
-                    .mapToDouble(e -> e.getValue() * MarketProcessor.basePricePerKg(e.getKey())).sum();
+            row.construction += FacilitySupplyPricing.capital(state, null, f);
         for (int day = 0; day < DAYS; day++) {
             state = state.withTurn(day);
             state = state.withCommercialHubs(new MarketDemandProcessor().refresh(state, races));
@@ -122,7 +121,8 @@ class AgricultureEconomicsAuditTest {
         var facilities = List.of(new IndustrialFacility("farm", "site", scenario.application(), "owner", "PUBLIC_STATE", 1,
                         recipe.work().equipment().referenceOperators(), "farmer", false, 0),
                 new IndustrialFacility("factory", "site", "food_processing", "owner", "PUBLIC_STATE", 1, 10, "industrial_worker", false, 0),
-                new IndustrialFacility("generator", "site", "nuclear_power_app", "owner", "PUBLIC_STATE", 1, 100, "technician", false, 0));
+                new IndustrialFacility("generator", "site", "nuclear_power_app", "owner", "PUBLIC_STATE", 1, 100, "technician", false, 0))
+                .stream().map(com.spaceconquest.engine.scenario.ScenarioFactoryAssets::commission).toList();
         var orders = new HashMap<String, MarketOrder>();
         var inputs = new HashMap<>(recipe.inputsKg()); inputs.put("refined_uranium", 1.0);
         inputs.forEach((id, kg) -> orders.put(id, new MarketOrder(id,

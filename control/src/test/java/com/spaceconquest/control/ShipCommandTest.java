@@ -88,7 +88,8 @@ public class ShipCommandTest {
                                 ShipyardWorkCapacity.SURFACE_SHIPYARD_APPLICATION_ID, "emp_terran",
                                 IndustrialFacility.PUBLIC_STATE, 1, 100, "industrial_worker",
                                 false, 0.0)))
-                .industryAccounts(List.of(IndustryAccount.empty("earth_shipyard")
+                .industryAccounts(List.of(IndustryAccount.empty("earth_launch").withPaidWorkers(100),
+                        IndustryAccount.empty("earth_shipyard")
                         .withPaidWorkers(100)))
                 .householdAccounts(List.of(workforce("industrial_worker", 100),
                         workforce("engineer", 10)))
@@ -144,6 +145,11 @@ public class ShipCommandTest {
         String fleetId = stateWithShip.fleets().getFirst().id();
 
         MoveFleetCommand moveCmd = new MoveFleetCommand(fleetId, "alpha_centauri", 50.0, 50.0);
+        GameState unpaidLaunch = stateWithShip.toBuilder().industryAccounts(
+                stateWithShip.industryAccounts().stream()
+                        .filter(account -> !"earth_launch".equals(account.facilityId())).toList()).build();
+        assertFalse(moveCmd.validate(unpaidLaunch));
+        assertSame(unpaidLaunch, moveCmd.apply(unpaidLaunch));
         assertTrue(moveCmd.validate(stateWithShip));
         var preview = moveCmd.preview(stateWithShip);
         assertNotNull(preview);
@@ -175,7 +181,7 @@ public class ShipCommandTest {
     }
 
     @Test
-    public void corporateBlueprintCannotBeBuiltByEmpireOrFreeCorporateQueue() {
+    public void corporateBlueprintUsesPaidPublicYardAndRetainsOwnership() {
         Corporation corp = new Corporation("corp_atlas", "Atlas Logistics", "emp_terran", "earth",
                 "TRANSPORT", 50_000.0, List.of(), List.of(), List.of());
         ShipDesign proprietary = new ShipDesign("corp_design", "Atlas hauler", corp.id(),
@@ -184,7 +190,25 @@ public class ShipCommandTest {
         GameState state = initialState.toBuilder().corporations(List.of(corp))
                 .shipDesigns(List.of(cargoDesign, proprietary)).build();
         assertFalse(new QueueShipBuildCommand("emp_terran", proprietary.id(), "sol").validate(state));
-        assertFalse(new QueueShipBuildCommand(corp.id(), proprietary.id(), "sol").validate(state));
+        var corporateBuild = new QueueShipBuildCommand(corp.id(), proprietary.id(), "sol");
+        assertTrue(corporateBuild.validate(state));
+        var queued = corporateBuild.apply(state);
+        var contract = queued.shipConstructionOrders().getFirst().yardContract();
+        assertEquals("emp_terran", contract.providerOwnerId());
+        assertTrue(contract.feeCreditsPerWorkUnit() > 0);
+        var completed = queued;
+        for (int day = 0; day < 20 && completed.fleets().isEmpty(); day++)
+            completed = new ShipConstructionProcessor().process(completed);
+        assertTrue(completed.shipConstructionOrders().isEmpty());
+        assertEquals(corp.id(), completed.fleets().getFirst().ownerEntityId());
+        assertEquals(corp.id(), completed.fleets().getFirst().ships().getFirst().ownerEntityId());
+        assertEquals(state.shipDesigns(), completed.shipDesigns());
+        double fee = ShipConstructionRequirements.estimate(proprietary).workUnits()
+                * contract.feeCreditsPerWorkUnit();
+        assertEquals(fee, completed.empires().getFirst().treasuryCredits()
+                - state.empires().getFirst().treasuryCredits(), 0.001);
+        assertTrue(completed.corporations().getFirst().liquidCapitalReserves()
+                < corp.liquidCapitalReserves() - fee, "The customer also buys construction materials");
         assertFalse(new QueueShipBuildCommand(corp.id(), cargoDesign.id(), "sol").validate(state));
         assertFalse(new DesignShipCommand(proprietary).validate(state));
         assertFalse(new DesignShipCommand(cargoDesign).validate(state));
@@ -341,6 +365,7 @@ public class ShipCommandTest {
                 FleetLocation.at(FleetLocation.Site.orbit("earth")));
         HouseholdAccount workers = workforce(stationId, "industrial_worker", 200);
         GameState supplied = researched.toBuilder().orbitalStations(List.of(station))
+                .industrialFacilities(List.of()).industryAccounts(List.of())
                 .commercialHubs(List.of(orbitalHub)).shipDesigns(List.of(cargoDesign, hull))
                 .fleets(List.of(supplyFleet)).householdAccounts(List.of(workers)).build();
 
@@ -421,7 +446,7 @@ public class ShipCommandTest {
 
         ShipyardWorkCapacity.Profile capacity = ShipyardWorkCapacity.forYard(orbitalState,
                 "emp_terran", "sol", stationId);
-        assertEquals("Capital slipway", capacity.yardType());
+        assertEquals("Orbital shipyard", capacity.yardType());
         assertEquals(450.0, capacity.baseWorkPerDay(), 0.001);
         assertEquals(450.0, capacity.workPerDay(), 0.001);
         assertTrue(capacity.isFullyStaffed());

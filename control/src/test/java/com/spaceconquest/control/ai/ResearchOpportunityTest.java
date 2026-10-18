@@ -13,7 +13,8 @@ class ResearchOpportunityTest {
                 new Technology("root", "Root", "", 1, List.of(), List.of(), 100.0),
                 new Technology("power", "Power", "", 1, List.of("root"), List.of(wind), 200.0));
         for (var known : List.of(List.<String>of(), List.of("root"), List.of("root", "power"))) {
-            var empire = new Empire("owner", "Owner", "human", "Individualist", 1000, 0, List.of(), List.of(), Map.of(), known, List.of());
+            var supporting = new ArrayList<>(known); supporting.addAll(List.of("industrial_production", "electricity"));
+            var empire = new Empire("owner", "Owner", "human", "Individualist", 1000, 0, List.of(), List.of(), Map.of(), supporting, List.of());
             var state = GameState.builder().empires(List.of(empire)).build();
             var choice = ResearchOpportunities.choose(state, empire, catalog, Set.of(), new EmpireResearchNeeds(state, empire)).orElseThrow();
             assertEquals(known.isEmpty() ? "root" : known.size() == 1 ? "power" : "wind_power", choice.target());

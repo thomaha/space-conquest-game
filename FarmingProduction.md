@@ -1,5 +1,7 @@
 # Farming and food processing
 
+The four cultivation applications and the food and biomass processors now use generation 1 installed machinery and shared sizes 1 to 10. Shared geometric size replaces their earlier tier-based capacity scaling. Biological cycles remain unchanged. See [Food and cultivation development](FoodFactoryDevelopment.md).
+
 Farming is biological production on renewable land. It can supply edible food and industrial raw materials directly to the marketplace. Food processing is a factory activity that purchases harvested crops and converts them into food and useful byproducts. The engine distinguishes these activities through application data rather than named farm branches.
 
 ## Application definitions

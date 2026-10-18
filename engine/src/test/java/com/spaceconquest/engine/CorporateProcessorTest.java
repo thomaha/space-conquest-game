@@ -65,8 +65,8 @@ public class CorporateProcessorTest {
         var spare = state.toBuilder().powerGrids(List.of(new com.spaceconquest.engine.industry.PowerGridState("earth", 100, 0, 100, 0, 0, false))).build();
         assertTrue(investmentProcessor.canInvest(spare, "corp_test", "earth", "INFRASTRUCTURE", 8000));
         var idle = withApplicationResearch(spare, "biomass_processing").toBuilder()
-                .industrialFacilities(List.of(new com.spaceconquest.engine.industry.IndustrialFacility("idle", "earth", "biomass_processing", "corp_test",
-                        com.spaceconquest.engine.industry.IndustrialFacility.PRIVATE_CORPORATE, 1, 10, "industrial_worker", false, 0))).build();
+                .industrialFacilities(List.of(com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(new com.spaceconquest.engine.industry.IndustrialFacility("idle", "earth", "biomass_processing", "corp_test",
+                        com.spaceconquest.engine.industry.IndustrialFacility.PRIVATE_CORPORATE, 1, 10, "industrial_worker", false, 0)))).build();
         assertFalse(investmentProcessor.canInvest(idle, "corp_test", "earth", "INFRASTRUCTURE", 8000),
                 "A material-starved existing process still reserves its installed electrical capacity");
     }
@@ -132,7 +132,7 @@ public class CorporateProcessorTest {
     }
 
     @Test
-    public void corporateFactoryConstructionQuotesTheTierRequiredByItsSelectedVariant() {
+    public void corporateFarmRefinementChangesCostWithoutInventingASizeOrSophisticationUpgrade() {
         GameState state = withApplicationResearch(investmentState("AGRICULTURE", 30_000.0, "food_matrix"),
                 "industrial_soil_cultivation");
         state = state.toBuilder().applicationOptimizations(List.of(new ApplicationOptimization("terran",
@@ -140,9 +140,11 @@ public class CorporateProcessorTest {
         GameState invested = investmentProcessor.invest(state, "corp_test", "earth", "INFRASTRUCTURE",
                 CorporateInvestmentProcessor.INFRASTRUCTURE_COST);
         var quote = invested.expansionProjects().getFirst();
-        assertEquals(2, quote.targetTier());
-        assertEquals(1_200.0, quote.requiredWorkHours(), 0.001);
-        assertEquals(1_200.0, quote.requiredMaterialsKg().get("refined_iron"), 0.001);
+        assertEquals(1, quote.targetTier());
+        assertEquals(1, quote.targetEquipment().installation().sophistication()); assertEquals(1, quote.targetEquipment().installation().size());
+        assertEquals(600.0, quote.requiredWorkHours(), 0.001);
+        assertEquals(600.0, quote.requiredMaterialsKg().get("refined_iron"), 0.001);
+        assertEquals(100.0, quote.requiredMaterialsKg().get("metalworking_tools_l0"), 0.001);
     }
 
     @Test
@@ -227,8 +229,9 @@ public class CorporateProcessorTest {
         GameState state = wet.toBuilder().solarSystems(List.of(system)).build();
         var hub = state.commercialHubs().getFirst(); var orders = new java.util.HashMap<>(hub.activeOrders());
         orders.put("water_ice", new MarketOrder("water_ice", 2000, 0, .1, 0));
+        orders.put("metalworking_tools_l0", new MarketOrder("metalworking_tools_l0", 1000, 0, 1, 0));
         state = state.withCommercialHubs(List.of(new CommercialHub(hub.id(), hub.entityId(), hub.transactionTariffRate(),
-                hub.storageCapacityKg(), hub.currentStoredWeightKg() + 2000, hub.logisticsRangeUnits(), orders)));
+                hub.storageCapacityKg(), hub.currentStoredWeightKg() + 3000, hub.logisticsRangeUnits(), orders)));
 
         GameState invested = investmentProcessor.invest(state, "corp_test", "earth",
                 "INFRASTRUCTURE", CorporateInvestmentProcessor.INFRASTRUCTURE_COST);
@@ -265,11 +268,11 @@ public class CorporateProcessorTest {
                 "yellow", List.of(earth), List.of());
         Map<String, MarketOrder> orders = new java.util.HashMap<>();
         orders.put(resource, new MarketOrder(resource, 5.0, 200.0, 15.0, 0.85));
-        for (String material : List.of("refined_iron", "refined_aluminum", "refined_copper", "silicon")) {
+        for (String material : List.of("refined_iron", "refined_aluminum", "refined_copper", "silicon", "metalworking_tools_l0")) {
             orders.put(material, new MarketOrder(material, 2_000.0, 0.0, 1.0, 0.0));
         }
         CommercialHub hub = new CommercialHub("hub_earth", "earth", 0.05, 100_000.0,
-                8_005.0, 10.0, Map.copyOf(orders));
+                10_005.0, 10.0, Map.copyOf(orders));
         return GameState.builder().corporations(List.of(corporation)).empires(List.of(empire))
                 .solarSystems(List.of(sol)).commercialHubs(List.of(hub))
                 .marketAccounts(List.of(new com.spaceconquest.engine.economy.MarketAccount(hub.id(), 1e6))).build();

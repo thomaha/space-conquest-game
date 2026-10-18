@@ -35,6 +35,8 @@ class ControlledCultivationLifecycleTest {
         String site = orbital ? "grow-station" : p.id();
         if (orbital) state = state.toBuilder().orbitalStations(List.of(new com.spaceconquest.engine.macrostructure.OrbitalStation(site,
                 "Growing station", "sol", p.id(), "owner", "PUBLIC_STATE", 12, List.of(), Map.of(), 0, 0, 0, 0, 100, 100, "steel", 1, true))).build();
+        state = state.withCommercialHubs(List.of(new CommercialHub("hub", site, 0, 1e9, 10000, 10,
+                Map.of("metalworking_tools_l0", new MarketOrder("metalworking_tools_l0", 10000, 0, 1, 0)))));
         state = research(state, "industrial_soil_cultivation");
         assertFalse(new BuildFacilityCommand(site, "industrial_soil_cultivation", "corp", "PRIVATE_CORPORATE", 1, "farmer").validate(state));
         assertFalse(new BuildFacilityCommand(site, application, "corp", "PRIVATE_CORPORATE", 4, "farmer").validate(state));
@@ -47,7 +49,7 @@ class ControlledCultivationLifecycleTest {
         state = queue.drainAndExecute(state); assertEquals(2, state.expansionProjects().size());
         var recipe = IndustryRecipeCatalog.find(application); var orders = new HashMap<String, MarketOrder>();
         var goods = new HashSet<>(recipe.infrastructure().constructionMaterialsKg().keySet()); goods.addAll(recipe.inputsKg().keySet());
-        goods.addAll(ConstructionMaterialCatalog.facility("food_processing", 1).keySet()); goods.add("refined_uranium");
+        goods.addAll(ConstructionMaterialCatalog.facility("food_processing", 1).keySet()); goods.add("refined_uranium"); goods.add("metalworking_tools_l0");
         goods.forEach(id -> orders.put(id, new MarketOrder(id, 1e6, 1e6, 1, 0)));
         recipe.outputsKg().keySet().forEach(id -> orders.putIfAbsent(id, new MarketOrder(id, 0, 1e6, 1, 0)));
         orders.put("food_matrix", new MarketOrder("food_matrix", 0, 1e6, 1, 0)); orders.put("harvested_crops", new MarketOrder("harvested_crops", 0, 1e6, 1, 0));
@@ -57,7 +59,7 @@ class ControlledCultivationLifecycleTest {
         assertTrue(state.expansionProjects().isEmpty());
         assertTrue(state.commercialHubs().getFirst().activeOrders().get("purified_water").supplyKg() < 1e6, "Enclosure commissioning consumes the initial water fill");
         var facilities = new ArrayList<>(state.industrialFacilities());
-        facilities.add(new IndustrialFacility("generator", site, "nuclear_power_app", "grid", "PRIVATE_CORPORATE", 1, 100, "technician", false, 0));
+        facilities.add(com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(new IndustrialFacility("generator", site, "nuclear_power_app", "grid", "PRIVATE_CORPORATE", 1, 100, "technician", false, 0)));
         state = state.toBuilder().industrialFacilities(facilities).householdAccounts(List.of()).build();
         var farm = facilities.getFirst(); var factory = facilities.get(1); var saves = new SaveGameManager(directory);
         double inputCosts = 0; double powerCosts = 0;

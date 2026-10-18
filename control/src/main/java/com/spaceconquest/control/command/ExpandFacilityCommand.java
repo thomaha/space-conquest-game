@@ -30,6 +30,10 @@ public record ExpandFacilityCommand(
         if (state == null || facilityId == null) {
             return false;
         }
+        var developed = developedCommand(state);
+        if (developed != null) return developed.validate(state);
+        if (state.industrialFacilities().stream().anyMatch(f -> f.id().equals(facilityId)
+                && com.spaceconquest.engine.technology.DevelopmentKnowledge.definition(f.applicationId()) != null)) return false;
         return state.industrialFacilities().stream().anyMatch(f ->
                 f.id().equals(facilityId) && targetTier > f.tier()
                         && state.spaceElevators().stream().noneMatch(e -> e.id().equals(f.id()))
@@ -45,6 +49,7 @@ public record ExpandFacilityCommand(
 
     @Override
     public GameState apply(GameState state) {
+        if (state != null && developedCommand(state) != null) return developedCommand(state).apply(state);
         if (!validate(state)) {
             return state;
         }
@@ -99,5 +104,11 @@ public record ExpandFacilityCommand(
                 .industrialFacilities(updatedFacilities)
                 .expansionProjects(updatedProjects)
                 .build();
+    }
+    private BuildDevelopedFactoryCommand developedCommand(GameState state) {
+        var facility = state.industrialFacilities().stream().filter(f -> facilityId != null && facilityId.equals(f.id())).findFirst().orElse(null);
+        var installed = facility == null ? null : com.spaceconquest.engine.industry.DevelopedFactory.installation(facility);
+        return installed == null ? null : new BuildDevelopedFactoryCommand(facility.ownerEntityId(), facility.planetId(),
+                facility.applicationId(), installed.sophistication(), targetTier, facility.id());
     }
 }

@@ -19,6 +19,8 @@ public record SetFacilityRecipeCommand(
             return false;
         }
         return state.industrialFacilities().stream().anyMatch(f -> f.id().equals(facilityId)
+                && com.spaceconquest.engine.industry.DevelopedFactory.installation(f) == null
+                && com.spaceconquest.engine.technology.DevelopmentKnowledge.definition(targetRecipeOrApplicationId) == null
                 && !f.isUndergoingExpansion()
                 && state.industryAccounts().stream().noneMatch(a -> a.facilityId().equals(f.id())
                 && a.farmingState().cultivatedBatches() > 0 && !f.applicationId().equals(targetRecipeOrApplicationId))

@@ -98,14 +98,14 @@ class SolarRadiationTest {
 
     @Test void planetarySolarUsesStellarStrengthAndParentMoonDistanceIncludingVeryDistantOrbits() {
         var empire = new Empire("owner", "Owner", "human", "Individualist", 0, 0, List.of("system"), List.of(), Map.of(),
-                List.of("electricity"), List.of());
-        var plant = new IndustrialFacility("solar", "moon", "solar_power", "owner", IndustrialFacility.PUBLIC_STATE,
-                1, 100, "technician", false, 0);
+                List.of("electricity", "industrial_production", "solar_power"), List.of());
+        var plant = com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(new IndustrialFacility("solar", "moon", "solar_power", "owner", IndustrialFacility.PUBLIC_STATE,
+                1, 100, "technician", false, 0));
         for (double distance : new double[]{.5, 2, 100}) {
             var state = state(system(2, distance, "none", "")).toBuilder().empires(List.of(empire))
                     .industrialFacilities(List.of(plant)).build();
             double factor = Math.pow(2, 3.5) / (distance * distance);
-            var generation = new PowerGenerationProcessor().process(state, Map.of("solar", 100), Map.of());
+            var generation = new PowerGenerationProcessor().process(state, Map.of("solar", 100), Map.of(), false);
             assertEquals(6000 * factor, generation.generationKw().get("moon"), .000001);
         }
     }

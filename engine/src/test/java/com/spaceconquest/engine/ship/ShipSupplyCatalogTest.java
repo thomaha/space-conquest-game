@@ -19,6 +19,7 @@ class ShipSupplyCatalogTest {
         assertFalse(ShipSupplyCatalog.fits(design, Map.of("liquid_oxygen", 20000.0, "liquid_hydrogen", 20001.0)));
         assertFalse(ShipSupplyCatalog.fits(design, Map.of("food_matrix", 1.0)));
         assertFalse(ShipSupplyCatalog.fits(design, Map.of("antimatter_containment_cell", 1.0)));
+        assertFalse(ShipSupplyCatalog.fits(design, Map.of("contained_antimatter", 1.0)));
         assertEquals(1000, ShipSupplyCatalog.transferKgPerHour(design));
         var module = ShipComponentCatalog.module(ShipSupplyCatalog.CRYOGENIC_TANK);
         assertEquals(40, module.powerDrawKw());

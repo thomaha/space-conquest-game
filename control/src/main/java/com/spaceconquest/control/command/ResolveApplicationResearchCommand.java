@@ -34,7 +34,7 @@ public record ResolveApplicationResearchCommand(String empireId, String applicat
         ApplicationOptimization development = ApplicationRefinement.find(state.applicationOptimizations(), empireId, applicationId);
         ApplicationOptimization resolved = accept ? ApplicationRefinement.resolve(development, development.pendingOutcome(), "RESEARCH")
                 : new ApplicationOptimization(empireId, applicationId, development.pathChoice(), development.result(),
-                        null, development.completedRefinements() + 1);
+                        null, development.completedRefinements() + 1, development.generationLevel());
         var updated = state.withApplicationOptimizations(ApplicationRefinement.replace(state.applicationOptimizations(), resolved));
         var reason = decision == null ? new com.spaceconquest.engine.technology.ResearchDecision(
                 com.spaceconquest.engine.technology.ResearchDecision.Actor.PLAYER, accept ? "Accepted the completed improvement." : "Discarded the completed prototype.", applicationId) : decision;

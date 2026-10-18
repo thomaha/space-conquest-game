@@ -29,7 +29,7 @@ class ResearchInvestmentLifecycleTest {
                 .corporations(List.of(new Corporation("maker", "Maker", "owner", "research-world", "CONSUMER", 500000, List.of(), List.of(), List.of())))
                 .commercialHubs(List.of(new CommercialHub("hub", "research-world", 0, 1000000, 30000, 10, stock)))
                 .marketAccounts(List.of(new com.spaceconquest.engine.economy.MarketAccount("hub", 1e7)))
-                .industrialFacilities(List.of(new IndustrialFacility("solar", "research-world", "solar_power", "owner", IndustrialFacility.PUBLIC_STATE, 4, 100, "technician", false, 0)))
+                .industrialFacilities(List.of(com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(new IndustrialFacility("solar", "research-world", "solar_power", "owner", IndustrialFacility.PUBLIC_STATE, 1, 100, "technician", false, 0))))
                 .industryAccounts(List.of(IndustryAccount.empty("solar").withOperatingCash(100000))).build();
     }
     private GameState payroll(GameState state, HouseholdEconomyProcessor.TurnResult payroll) {
@@ -63,7 +63,8 @@ class ResearchInvestmentLifecycleTest {
         var generation = new PowerGenerationProcessor().process(state, paid.paidWorkersByFacility(), paid.wagesByFacility());
         state = state.toBuilder().empires(generation.empires()).corporations(generation.corporations()).commercialHubs(generation.hubs()).industryAccounts(generation.industryAccounts()).build();
         var power = new PowerProcessor().balanceDay(state, generation.generationKw(), paid.paidWorkersByFacility());
-        assertTrue(power.poweredWorkers().getOrDefault(facility.id(), 0) > 0);
+        assertTrue(power.poweredWorkers().getOrDefault(facility.id(), 0) > 0,
+                () -> "Generation " + generation.generationKw() + "; payroll " + paid.paidWorkersByFacility() + "; accounts " + generation.industryAccounts());
         var billed = new PowerBillingProcessor().process(state, power, generation.accounts(), paid.paidWorkersByFacility());
         state = state.toBuilder().industryAccounts(billed.industryAccounts()).householdAccounts(billed.households()).build();
         var produced = new IndustryMarketProcessor().process(state, billed.poweredWorkers(), paid.wagesByFacility(), paid.paidWorkersByFacility(), billed.productionEnergy());

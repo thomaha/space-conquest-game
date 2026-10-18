@@ -39,7 +39,7 @@ class ResearchHistoryTest {
         var state = world(); var queue = new CommandQueue(); EmpireResearchPlanner.plan(state, state.empires().getFirst()).forEach(queue::submit);
         state = queue.drainAndExecute(state); var original = state.researchProjects().getFirst();
         // Restore a fixture with previously earned points immediately before completion.
-        state = state.withResearchProjects(List.of(new ResearchProject(original.id(), "research", "solar_power", true, 499, 500, 5, 1, original.decision())));
+        state = state.withResearchProjects(List.of(new ResearchProject(original.id(), "research", "solar_power", true, 499, 500, 5, 1, original.decision(), original.generation())));
         var tick = new ResearchTickProcessor().process(state, List.of(), new ResearchProcessor(new Random() { @Override public double nextDouble() { return .1; } }));
         state = state.toBuilder().empires(tick.empires()).researchProjects(tick.projects()).applicationOptimizations(tick.optimizations()).researchHistory(tick.history()).build();
         assertTrue(state.researchProjects().isEmpty()); assertEquals(ResearchEvent.Kind.COMPLETED, state.researchHistory().getLast().kind());

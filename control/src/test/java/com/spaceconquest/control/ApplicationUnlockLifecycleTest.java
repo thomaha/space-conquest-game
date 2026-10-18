@@ -14,8 +14,13 @@ class ApplicationUnlockLifecycleTest {
     @TempDir Path directory;
     private GameState world() {
         var empire = new Empire("owner", "Owner", "human", "Individualist", 100000, 0,
-                List.of("sol"), List.of(), Map.of(), List.of("electricity", "industrial_production"), List.of());
-        return ResearchTestWorld.staffed(GameState.builder().empires(List.of(empire)).build());
+                List.of("sol"), List.of(), Map.of(), List.of("electricity", "industrial_production", "rocketry", "space_stations"), List.of());
+        var bill = new HashMap<>(DevelopmentKnowledge.definition("solar_power").generation(1).size(1).materialsKg());
+        bill.put("metalworking_tools_l0", 1000.0);
+        var orders = new HashMap<String, MarketOrder>(); bill.forEach((id, kg) -> orders.put(id, new MarketOrder(id, kg * 10, 0, 2, 0)));
+        return ResearchTestWorld.staffed(GameState.builder().empires(List.of(empire))
+                .commercialHubs(List.of(new CommercialHub("hub", "research-world", 0, 1e8,
+                        orders.values().stream().mapToDouble(MarketOrder::supplyKg).sum(), 10, orders))).build());
     }
     @Test void paidResearchUnlocksMaterialFundedConstructionGenerationAndDiskReload() throws Exception {
         var state = world(); var build = new BuildFacilityCommand("owner", "research-world", "solar_power", "technician", 1);
@@ -26,13 +31,13 @@ class ApplicationUnlockLifecycleTest {
         for (int tick = 0; tick < 20 && !state.researchProjects().isEmpty(); tick++) {
             var result = new ResearchTickProcessor().process(state, List.of(), processor);
             state = state.toBuilder().empires(result.empires()).researchProjects(result.projects())
-                    .applicationOptimizations(result.optimizations()).build();
+                    .applicationOptimizations(result.optimizations()).developmentKnowledge(result.knowledge()).build();
         }
         assertTrue(state.researchProjects().isEmpty()); assertTrue(state.empires().getFirst().unlockedTechIds().contains("solar_power"));
         queue.submit(new ResolveApplicationResearchCommand("owner", "solar_power", true)); state = queue.drainAndExecute(state);
         assertTrue(build.validate(state)); queue.submit(build); state = queue.drainAndExecute(state);
         var project = state.expansionProjects().getFirst(); assertFalse(project.requiredMaterialsKg().isEmpty());
-        var blocked = new IndustryProcessor().processIndustrialProduction(state);
+        var blocked = new IndustryProcessor().processIndustrialProduction(state.withCommercialHubs(List.of()));
         assertEquals(0, blocked.expansionProjects().getFirst().accumulatedWorkHours());
         var orders = new HashMap<String, MarketOrder>();
         project.requiredMaterialsKg().forEach((id, kg) -> orders.put(id, new MarketOrder(id, kg, 0, 2, 0)));

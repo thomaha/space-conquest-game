@@ -180,15 +180,16 @@ public class CommandQueueTest {
     }
 
     @Test
-    public void testCorporateInvestAndNationalizeAssetCommands() {
-        // Corporate investment: place a funded ship construction order
-        commandQueue.submit(new CorporateInvestCommand("corp_mining", "earth", "FLEET", 12000.0));
+    public void unbackedCorporateInvestmentIsRejectedAndExistingFacilityCanBeNationalized() {
+        // This fixture has no owned buildable blueprint; the rejected proposal spends nothing.
+        var investment = new CorporateInvestCommand("corp_mining", "earth", "FLEET", 12000.0);
+        assertFalse(investment.validate(initialState)); commandQueue.submit(investment);
         GameState postInvest = commandQueue.drainAndExecute(initialState);
 
         Corporation corpPostInvest = postInvest.corporations().getFirst();
-        assertEquals(8000.0, corpPostInvest.liquidCapitalReserves(), 0.001);
+        assertEquals(20000.0, corpPostInvest.liquidCapitalReserves(), 0.001);
         assertEquals(1, corpPostInvest.ownedShipIds().size());
-        assertEquals(1, postInvest.shipConstructionOrders().size());
+        assertTrue(postInvest.shipConstructionOrders().isEmpty());
         assertTrue(postInvest.fleets().isEmpty());
 
         // State nationalization of the facility

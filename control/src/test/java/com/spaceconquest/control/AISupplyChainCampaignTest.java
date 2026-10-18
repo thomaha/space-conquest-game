@@ -76,8 +76,8 @@ class AISupplyChainCampaignTest {
         var state = world(true); var queue = new CommandQueue();
         new EmpireAIController("owner", queue).onGameStateUpdate(state);
         assertFalse(queue.drainAndExecute(state).expansionProjects().isEmpty());
-        var plant = new IndustrialFacility("plant", "research-world", "combustion_power", "owner",
-                IndustrialFacility.PUBLIC_STATE, 1, 100, "technician", false, 0);
+        var plant = com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(new IndustrialFacility("plant", "research-world", "combustion_power", "owner",
+                IndustrialFacility.PUBLIC_STATE, 1, 100, "technician", false, 0));
         state = state.toBuilder().industrialFacilities(List.of(plant))
                 .industryAccounts(List.of(IndustryAccount.empty("plant").withOperatingCash(1000000))).build();
         assertEquals(0, SupplyInvestmentQuote.freePower(state, plant.planetId()));

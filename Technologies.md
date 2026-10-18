@@ -1,4 +1,37 @@
 #### Technologies with applications
+
+### Development levels and catalog direction (Draft)
+
+Most technologies and applications should have development levels, provisionally perhaps 1 to 10. The actual range and maximum remain undecided. A development level represents an engineering generation; refinement and miniaturization improve a generation without replacing its supporting prerequisites. Production complexity and factory size are separate concepts. See [Technology mechanics](TechnologyMechanics.md#development-levels-and-supporting-capabilities-draft).
+
+Electronics is a central level-based prerequisite for most equipment. Applications can require electronics level 4, level 6 or another declared minimum. The electronics requirement for building a factory is separate from the requirements of products manufactured there. A laser level 4 could require electronics level 4 and a laser level 6 could require electronics level 6; these are illustrative thresholds rather than universal scaling rules.
+
+Machine tools support building or expanding any factory. The rule requires machine tools level L - 1 for target factory level L, including machine tools level 1 for factory level 2 and machine tools level 7 for factory level 8. This is a construction prerequisite, not a universal operating or product-manufacturing requirement. Factory level measures sophistication while size is separate. Factories can be built directly at any supported level using the required technology and resources, including components and equipment transported off world. Level 0 tools need no research and enable construction of a level 1 machine-tool factory. See [Factory construction prerequisites](FactoryApplications.md#factory-construction-prerequisites-draft).
+
+Review the existing catalog through this level model before adding separate applications for every improvement. Priorities are early surveying and sensors, coherent automation and genetics prerequisites, thermal management, life support and habitation, electronics and navigation, power storage and precision manufacturing. Ordinary versions should be available through appropriate early capabilities; advanced generations can require superconductors, nanotechnology or other advanced fields. Existing named applications without operational effects should gain useful consumers before the catalog is expanded substantially.
+
+The lists below mix implemented capabilities with older design proposals. Their unqualified prerequisite labels are not final level thresholds. In particular, the older electronics-above-level-4 nanotechnology threshold remains a proposal rather than an implemented or settled level rule. The [catalog coherence review](TechnologyResearchReview.md#catalog-coherence-and-development-levels-review) records specific corrections. The [antimatter fuel boundary](AntimatterFuel.md) separates empty containment hardware from charged fuel; acquisition and charging remain unimplemented.
+
+### Machine-tool progression (Draft)
+
+The initial machine-tool application now implements a research-free generation 0 workshop and researched generations 1 and 2 with typed physical equipment, separate size and sophistication and saved construction receipts. The supporting bands below remain proposals for broader progression. See [Machine-tool development](MachineToolDevelopment.md) for current data and behavior.
+
+Machine tools should be a researchable supporting field with applications defining specialized equipment types and the capabilities produced by each generation. Factory applications require particular equipment types, minimum capability levels and quantities rather than a generic machine-tool level alone. For example, suitable lithography equipment cannot be replaced by unrelated high-level metalworking tools. Equipment is consumed from stock into installed factory machinery. Importing it can satisfy physical supply requirements without local equipment production; research knowledge remains a separate prerequisite. See [Specialized equipment supply](FactoryApplications.md#specialized-equipment-supply-draft). The following prerequisite groups are a game-design proposal. Exact levels remain open because the development scale is not fixed.
+
+| Tool generation | Suggested supporting capabilities | Purpose in progression |
+| --- | --- | --- |
+| Level 0 bootstrap | No research; basic resources and work | Simple tools allow construction of the first level 1 machine-tool factory |
+| Early researched generations | Industrial production, metallurgy and precision measurement | Establish controlled fabrication, suitable tool materials and verification of manufactured parts |
+| Controlled precision generations | Increasing electronics, electronic computers and precision measurement | Enable programmed machining, feedback control and repeatable precision |
+| Automated generations | Robotics plus stronger electronics, computing and materials capabilities | Enable coordinated equipment, automated handling and more demanding construction assemblies |
+| Advanced generations | Nanotechnology plus advanced measurement, electronics and materials capabilities | Enable the highest proposed manufacturing sophistication; nanotechnology is a required supporting field at these generations |
+
+Precision measurement is a proposed application family, not an assertion that it already exists in the catalog. It could develop from mechanical gauges through electronic sensing to nanoscale measurement. A possible 1 to 10 allocation is early tools at levels 1 to 2, controlled precision at 3 to 4, automation at 5 to 6 and nanotechnology-supported tools at 7 and above. These bands are illustrative and must be revisited when the actual scale is chosen. Artificial intelligence could improve automation but need not be a universal prerequisite; superconductors and exotic fields should be required only by equipment that uses them.
+
+Distinguish research prerequisites from the equipment supply chain. Producing machine tools of level N needs a suitable application-defined factory and material inputs. Constructing that factory at level N consumes tools of at least level N - 1 as components of its installed machinery, allowing the previous generation to establish the next without demanding its own output first. Application data defines the quantities consumed for construction, size expansion and sophistication upgrades. The exact tool-production factory requirement remains application data. Shipping tools and components allows direct construction at the destination without reproducing this progression locally.
+
+### Application improvement and catalog outline
+
 All applications can be improved upon by doing more research on it. Applications have a base type with a given starting cost in work and materials and effect of what it can achieve.
 When improving an application by researching it, you can either increase its effect at the cost of more complexity and materials or better materials or the research can result in reduced cost in work and materials.
 There should be some randomness to the actual effect of such research.
@@ -178,7 +211,7 @@ The `space_stations` application unlocks orbital station frames and station modu
 - Defensive weapons (point defense systems – PDS). Useless against energy beams.
 - Flak cannons (Industrial/metallurgy): fires bursts of shrapnel. Cheap to manufacture, highly effective at shredding swarms of fragile bombers or missiles.
 - PD lasers (energy fields/lasers): low-yield, rapid-tracking lasers. Instantly zaps incoming physical torpedoes or particle streams before they hit the main shields. High-power draw.
-- Nanotechnology. Required for electronics > 4
+- Nanotechnology. Proposed prerequisite for advanced electronics generations; the earlier electronics > 4 threshold remains unsettled.
 - Antimatter
 - Antimatter harvesting / storage: magnetic containment facilities capable of holding positrons and antiprotons. req: Superconductors
 - Antimatter bombs / warheads: the ultimate destructive bomb category for erasing planetary fortifications or vaporizing enemy capital ships.

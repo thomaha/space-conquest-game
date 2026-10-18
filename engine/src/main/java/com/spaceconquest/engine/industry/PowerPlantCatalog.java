@@ -42,6 +42,13 @@ public final class PowerPlantCatalog {
     public static Plant find(String applicationId) {
         return applicationId == null ? null : PLANTS.get(applicationId);
     }
+    public static Plant forFacility(IndustrialFacility facility) {
+        var installed = DevelopedFactory.installation(facility);
+        if (installed == null) return find(facility.applicationId());
+        var definition = com.spaceconquest.engine.technology.DevelopmentKnowledge.definition(facility.applicationId());
+        var generation = definition == null ? null : definition.generation(installed.sophistication());
+        return generation == null ? null : generation.powerPlant();
+    }
 
     public static Map<String, Plant> all() {
         return PLANTS;

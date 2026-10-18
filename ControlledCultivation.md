@@ -1,5 +1,7 @@
 # Controlled cultivation
 
+Hydroponics and macro farms now use application-defined generation 1 machinery and shared sizes 1 to 10. The same multiplier scales production, enclosure materials, growing area, footprint, volume and station slots. References to the original tier model below describe the earlier implementation. See [Food and cultivation development](FoodFactoryDevelopment.md).
+
 Implemented on 16 October 2026. Hydroponic growth arrays and automated biosphere macro farms now have researchable, application-owned farming definitions. They share cultivation, construction, work, power and marketplace settlement with outdoor farming. Food processing remains a separate factory operation. No named farm behavior is selected in the production executor.
 
 ## Applications and space

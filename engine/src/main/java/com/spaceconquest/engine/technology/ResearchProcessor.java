@@ -29,7 +29,7 @@ public class ResearchProcessor {
         double earned = ResearchFunding.earned(project, points, routes);
         return new ResearchProject(project.id(), project.empireId(), project.targetTechOrAppId(), project.isApplication(),
                 Math.min(project.requiredPoints(), project.accumulatedPoints() + earned), project.requiredPoints(),
-                project.assignedScientists(), project.speedModifier(), project.decision());
+                project.assignedScientists(), project.speedModifier(), project.decision(), project.generation());
     }
 
     /**
@@ -82,7 +82,7 @@ public class ResearchProcessor {
         }
 
         double routeBonus = 0.0;
-        if (exchangeRoutes != null) {
+        if (exchangeRoutes != null && project.generation() == null) {
             for (TechnologyExchangeRoute route : exchangeRoutes) {
                 if (route.receiverEmpireId().equals(project.empireId())
                         && route.technologyId().equals(project.targetTechOrAppId())) {
@@ -109,7 +109,7 @@ public class ResearchProcessor {
                 newAccumulated,
                 project.requiredPoints(),
                 project.assignedScientists(),
-                project.speedModifier(), project.decision()
+                project.speedModifier(), project.decision(), project.generation()
         );
     }
 

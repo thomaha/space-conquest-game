@@ -37,14 +37,14 @@ class FarmingApplicationDataTest {
         var owner = new Empire("owner", "Owner", "human", "Individualist", 1e8, 0, List.of(), List.of(), Map.of(), knowledge, List.of());
         var equipment = recipe.work().equipment();
         var automatic = new ProductionEquipment("automatic", equipment.processType(), 1e6, 1, "farmer", 1, 2);
-        var facility = new IndustrialFacility("farm", "earth", recipe.applicationId(), "owner", IndustrialFacility.PUBLIC_STATE, 1, 0, "farmer", false, 0, automatic);
+        var facility = com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(new IndustrialFacility("farm", "earth", recipe.applicationId(), "owner", IndustrialFacility.PUBLIC_STATE, 1, 0, "farmer", false, 0, automatic));
         var state = GameState.builder().solarSystems(DataModelLoader.loadSolarSystems()).empires(List.of(owner)).industrialFacilities(List.of(facility)).build();
         assertEquals(1.0 / recipe.farming().growingDays(), ProductionWork.quote(state, facility, 0).batchesPerDay(), 1e-12);
-        var manual = new IndustrialFacility("farm", "earth", recipe.applicationId(), "owner", IndustrialFacility.PUBLIC_STATE, 1, 1, "farmer", false, 0);
+        var manual = com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(new IndustrialFacility("farm", "earth", recipe.applicationId(), "owner", IndustrialFacility.PUBLIC_STATE, 1, 1, "farmer", false, 0));
         assertEquals(0, ProductionWork.quote(state, manual, 0).batchesPerDay());
         assertEquals(1.0 / recipe.farming().growingDays(), ProductionWork.quote(state, manual, 1).batchesPerDay(), 1e-12);
         var learnerEquipment = new ProductionEquipment("learner", equipment.processType(), equipment.workUnitsPerDay(), 1, "farmer", 0, .5);
-        var learner = new IndustrialFacility("farm", "earth", recipe.applicationId(), "owner", IndustrialFacility.PUBLIC_STATE, 1, 1, "farmer", false, 0, learnerEquipment);
+        var learner = com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(new IndustrialFacility("farm", "earth", recipe.applicationId(), "owner", IndustrialFacility.PUBLIC_STATE, 1, 1, "farmer", false, 0, learnerEquipment));
         assertEquals(.5 / recipe.farming().growingDays(), ProductionWork.quote(state, learner, 1).batchesPerDay(), 1e-12);
         assertFalse(recipe.farming().permits(state, new IndustrialFacility("dry", "moon", recipe.applicationId(), "owner", IndustrialFacility.PUBLIC_STATE, 1, 1, "farmer", false, 0)));
     }

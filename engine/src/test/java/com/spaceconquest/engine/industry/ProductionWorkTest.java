@@ -113,10 +113,10 @@ class ProductionWorkTest {
     }
 
     @Test void normalEngineTickPublishesActualWorkEnergyAndHiveMaterialTransfers() throws Exception {
-        var steel = new IndustrialFacility("work", "earth", "alloy_steel", "empire", IndustrialFacility.HIVE_GRID,
-                1, 10, "industrial_worker", false, 0);
-        var plant = new IndustrialFacility("plant", "earth", "solar_power", "empire", IndustrialFacility.HIVE_GRID,
-                1, 100, "technician", false, 0);
+        var steel = com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(new IndustrialFacility("work", "earth", "alloy_steel", "empire", IndustrialFacility.HIVE_GRID,
+                1, 10, "industrial_worker", false, 0));
+        var plant = com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(new IndustrialFacility("plant", "earth", "solar_power", "empire", IndustrialFacility.HIVE_GRID,
+                1, 100, "technician", false, 0));
         var state = world(List.of(), Map.of("refined_iron", 980.0, "carbon", 20.0), 0);
         var empire = state.empires().getFirst();
         empire = new Empire(empire.id(), empire.name(), empire.raceId(), "Hive Mind", 0, 0,
@@ -142,8 +142,8 @@ class ProductionWorkTest {
     }
     private IndustrialFacility facility(String recipe, ProductionEquipment equipment, int workers) {
         var profile = ProductionWork.definition(recipe);
-        return new IndustrialFacility("work", "earth", recipe, "corp", IndustrialFacility.PRIVATE_CORPORATE,
-                1, workers, profile.equipment().operatorProfession(), false, 0, equipment);
+        return com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(new IndustrialFacility("work", "earth", recipe, "corp", IndustrialFacility.PRIVATE_CORPORATE,
+                1, workers, profile.equipment().operatorProfession(), false, 0, equipment));
     }
     private GameState world(List<IndustrialFacility> factories, Map<String, Double> inputs, double funds) throws Exception {
         var orders = new HashMap<String, MarketOrder>();
@@ -158,7 +158,7 @@ class ProductionWorkTest {
                         List.of("sol"), List.of(), Map.of(), List.of("industrial_production", "electricity", "pyro_iron_smelting", "alloy_steel", "mining_outpost", "solar_power"), List.of())))
                 .corporations(List.of(new Corporation("corp", "Corp", "empire", "earth", "INDUSTRY", funds,
                         factories.stream().map(IndustrialFacility::id).toList(), List.of(), List.of())))
-                .industrialFacilities(all).commercialHubs(List.of(new CommercialHub("hub", "earth", 0, 1e8,
+                .industrialFacilities(all.stream().map(com.spaceconquest.engine.scenario.ScenarioFactoryAssets::commission).toList()).commercialHubs(List.of(new CommercialHub("hub", "earth", 0, 1e8,
                         inputs.values().stream().mapToDouble(Double::doubleValue).sum(), 10, orders)))
                 .marketAccounts(List.of(new MarketAccount("hub", 1e8))).build();
     }

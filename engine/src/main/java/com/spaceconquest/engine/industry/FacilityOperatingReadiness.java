@@ -28,7 +28,7 @@ public record FacilityOperatingReadiness(String facilityId, Status status, int p
         if (policy == null) return blocked(facilityId, Status.NO_POLICY);
         if (facility.tier() <= 0 || facility.isUndergoingExpansion() || state.expansionProjects().stream()
                 .anyMatch(project -> facilityId.equals(project.facilityId()))) return blocked(facilityId, Status.NOT_OPERATIONAL);
-        var plant = PowerPlantCatalog.find(facility.applicationId()); var recipe = IndustryRecipeCatalog.forFacility(state, facility);
+        var plant = PowerPlantCatalog.forFacility(facility); var recipe = IndustryRecipeCatalog.forFacility(state, facility);
         var service = com.spaceconquest.engine.logistics.InfrastructureService.find(facility.applicationId());
         if ((plant == null && recipe == null && service == null) || !ApplicationProduction.isAvailable(empire, ApplicationProduction.capabilityApplication(facility.applicationId()))
                 || (recipe != null && !IndustryRecipeCatalog.isUnlocked(recipe, empire))
@@ -50,7 +50,7 @@ public record FacilityOperatingReadiness(String facilityId, Status status, int p
         var operation = service != null ? new Operation(null, 0)
                 : plant == null ? factory(state, empire, facility, recipe, hub, workers, policy.maximumCashCredits()) : generation(state, empire, facility, plant, hub, workers);
         if (operation.blocker() != null) return blocked(facilityId, operation.blocker());
-        int units = plant == null ? 1 : GenerationCapacity.units(facility);
+        double units = plant == null ? 1 : GenerationCapacity.capacityUnits(facility);
         double daily = operation.cost() + workers * Profession.getBaseWageForProfession(facility.workerProfessionId())
                 + policy.maintenanceCreditsPerTier() * facility.tier() * units;
         double target = Math.min(policy.maximumCashCredits() * units, daily * policy.targetDays());
@@ -66,7 +66,7 @@ public record FacilityOperatingReadiness(String facilityId, Status status, int p
         double environment = PowerGenerationProcessor.environmentFactor(state.solarSystems(), facility);
         if (environment <= 0) return new Operation(Status.NO_ENVIRONMENT, 0);
         double scale = GenerationCapacity.scale(facility, plant, workers);
-        double output = plant.kwPerTier() * scale * environment * ApplicationProduction.modifiersForOwner(state, empire.id(), facility.applicationId()).effectMultiplier();
+        double output = plant.kwPerTier() * scale * environment * ApplicationProduction.modifiersForFacility(state, facility).effectMultiplier();
         double ownKw = state.industryAccounts().stream().filter(account -> facility.id().equals(account.facilityId()))
                 .mapToDouble(account -> account.generatedKwh() / 24).findFirst().orElse(0);
         if (output <= 0 || state.powerGrids().stream().noneMatch(grid -> facility.planetId().equals(grid.entityId())
@@ -95,7 +95,7 @@ public record FacilityOperatingReadiness(String facilityId, Status status, int p
         double tariff = GridSupplyPricing.priceWithOperatingCash(state, facility, workingCash);
         double previousLoad = Math.min(PowerProcessor.requestedIndustryKw(facility, account.paidWorkers()),
                 account.powerCostsCredits() / (24 * tariff));
-        if (kw > 0 && (grid == null || grid.totalGenerationKw() + grid.currentStoredKwh() / 24
+        if (kw > 0 && (grid == null || availableGenerationKw(state, facility.planetId()) + grid.currentStoredKwh() / 24
                 - Math.max(0, grid.totalDemandKw() - previousLoad) < kw)) return new Operation(Status.NO_POWER, 0);
         boolean wanted = recipe.outputsKg().keySet().stream().anyMatch(id -> {
             var order = hub.activeOrders().get(id);
@@ -115,6 +115,30 @@ public record FacilityOperatingReadiness(String facilityId, Status status, int p
             cost += input.getValue() * Math.max(0, order.pricePerKg());
         }
         return new Operation(null, cost);
+    }
+    /** Spare dispatch is available only from actual paid crews, current fuel stock and supplier cash. */
+    private static double availableGenerationKw(GameState state, String body) {
+        var workers = new HashMap<String, Integer>();
+        var paid = new HashMap<String, Integer>(); state.industryAccounts().forEach(a -> paid.put(a.facilityId(), a.paidWorkers()));
+        var cash = new IndustryOperatingLedger(state.industryAccounts());
+        var companies = new HashMap<String, Corporation>(); state.corporations().forEach(c -> companies.put(c.id(), c));
+        var generators = state.industrialFacilities().stream().filter(f -> body.equals(f.planetId()) && PowerPlantCatalog.find(f.applicationId()) != null).toList();
+        for (var generator : generators) {
+            if (IndustrialFacility.HIVE_GRID.equals(generator.ownershipType())) continue;
+            var company = companies.get(generator.ownerEntityId());
+            boolean corporate = IndustrialFacility.PRIVATE_CORPORATE.equals(generator.ownershipType());
+            double balance = corporate ? company == null ? 0 : company.liquidCapitalReserves() : cash.balance(generator);
+            double wage = Profession.getBaseWageForProfession(generator.workerProfessionId());
+            int crew = Math.min(Math.max(0, generator.allocatedWorkers()), paid.getOrDefault(generator.id(), 0));
+            if (wage > 0) crew = (int) Math.min(crew, Math.max(0, balance) / wage);
+            workers.put(generator.id(), crew);
+            double payroll = crew * wage;
+            if (!corporate) cash.change(generator, -payroll);
+            else if (company != null) companies.put(company.id(), new Corporation(company.id(), company.name(), company.empireId(), company.headquartersEntityId(),
+                    company.marketOrientation(), company.liquidCapitalReserves() - payroll, company.ownedFacilityIds(), company.ownedShipIds(), company.claimedVeinIds()));
+        }
+        var local = state.toBuilder().industrialFacilities(generators).industryAccounts(cash.snapshot()).corporations(List.copyOf(companies.values())).build();
+        return new PowerGenerationProcessor().process(local, workers, Map.of(), false).generationKw().getOrDefault(body, 0.0);
     }
     private static List<Population> populations(GameState state, Empire empire, String body) {
         if (empire == null) return null;

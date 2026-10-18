@@ -1,0 +1,97 @@
+package com.spaceconquest.frontend;
+
+import com.spaceconquest.control.command.*;
+import com.spaceconquest.engine.*;
+import com.spaceconquest.engine.technology.*;
+import javafx.application.Platform;
+import javafx.scene.control.*;
+import javafx.scene.layout.VBox;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicReference;
+import org.junit.jupiter.api.*;
+import static org.junit.jupiter.api.Assertions.*;
+
+class DevelopedFactoryCardTest {
+    private static TechnicalApplication application;
+    @BeforeAll static void start() throws Exception {
+        application = DataModelLoader.loadTechnologies().stream().flatMap(t -> t.applications().stream())
+                .filter(a -> a.id().equals("machine_tool_manufacturing")).findFirst().orElseThrow();
+        var ready = new CountDownLatch(1);
+        try { Platform.startup(ready::countDown); } catch (IllegalStateException running) { ready.countDown(); }
+        assertTrue(ready.await(5, TimeUnit.SECONDS));
+    }
+    @Test void migratedMetalApplicationsExposeGenerationOneAndAllSizesWithoutFactorySpecificControls() throws Exception {
+        var apps = DataModelLoader.loadTechnologies().stream().flatMap(t -> t.applications().stream())
+                .filter(a -> a.development() != null && a.development().generations().stream().anyMatch(DevelopmentDefinition.Generation::facility)).toList();
+        var state = GameState.builder().build(); var commands = new ArrayList<GameCommand>();
+        fx(() -> {
+            var box = new VBox(); DevelopedFactoryCard.render(box, state, "owner", () -> state, commands::add, apps);
+            @SuppressWarnings("unchecked") var selector = (ComboBox<String>) box.lookup("#factory-generation-application");
+            @SuppressWarnings("unchecked") var level = (ComboBox<Integer>) box.lookup("#factory-generation-level");
+            @SuppressWarnings("unchecked") var size = (ComboBox<Integer>) box.lookup("#factory-generation-size");
+            for (String app : List.of("pyro_iron_smelting", "alloy_steel", "copper_refining", "aluminum_refining", "silicon_refining",
+                    "mining_outpost", "copper_ore_mining", "aluminum_ore_mining", "silicates_mining", "carbon_mining",
+                    "nitrates_mining", "phosphates_mining", "potash_mining",
+                    "rare_earth_fluorides_mining", "rare_earth_refining", "consumer_goods_mfg", "luxury_goods_mfg",
+                    "hydrocarbons_mining", "rp1_refining", "hydrogen_liquefaction", "oxygen_liquefaction",
+                    "uranium_refining", "thorium_refining", "water_isotope_separation",
+                    "methane_ice_extraction", "methane_liquefaction",
+                    "uranium_ore_mining", "thorium_ore_mining",
+                    "solar_power", "combustion_power", "nuclear_power_app", "hydropower", "wind_power", "thermoelectric_power",
+                    "fusion_power_app", "antimatter_power_app", "water_ice_mining", "surface_water_treatment", "ice_water_treatment", "water_electrolysis",
+                    "industrial_soil_cultivation", "industrial_biomass_cultivation", "hydroponic_growth_arrays", "automated_biosphere_macro_farms", "food_processing", "biomass_processing")) {
+                assertTrue(selector.getItems().contains(app)); selector.setValue(app);
+                assertEquals(List.of(1), level.getItems());
+                assertEquals(java.util.stream.IntStream.rangeClosed(1, 10).boxed().toList(), size.getItems());
+            }
+            assertTrue(commands.isEmpty());
+        });
+    }
+
+    private void fx(Runnable action) throws Exception {
+        var done = new CompletableFuture<Void>();
+        Platform.runLater(() -> { try { action.run(); done.complete(null); } catch (Throwable failure) { done.completeExceptionally(failure); } });
+        done.get(10, TimeUnit.SECONDS);
+    }
+    @Test void bootstrapPreviewQueuesACommandWithoutChangingTheSnapshotAndResearchCarriesItsGeneration() throws Exception {
+        var owner = new Empire("owner", "Owner", "human", "Individualist", 1e6, 0, List.of("sol"), List.of(), Map.of(), List.of(), List.of());
+        var state = GameState.builder().empires(List.of(owner)).solarSystems(DataModelLoader.loadSolarSystems())
+                .commercialHubs(List.of(new CommercialHub("hub", "earth", 0, 10000, 2000, 10,
+                        Map.of("steel", new MarketOrder("steel", 1000, 0, 1, 0), "refined_copper", new MarketOrder("refined_copper", 1000, 0, 1, 0))))).build();
+        var current = new AtomicReference<>(state); var box = new AtomicReference<VBox>(); var submitted = new ArrayList<GameCommand>();
+        var ready = new CompletableFuture<Void>();
+        fx(() -> {
+            box.set(new VBox()); DevelopedFactoryCard.render(box.get(), state, "owner", current::get, submitted::add, List.of(application));
+            var build = (Button) box.get().lookup("#factory-generation-build");
+            assertTrue(build.isDisabled());
+            assertTrue(((Button) box.get().lookup("#factory-generation-research")).isDisabled());
+            build.disabledProperty().addListener((o, a, b) -> { if (!b) ready.complete(null); });
+            ((Button) box.get().lookup("#factory-generation-preview")).fire();
+        });
+        ready.get(10, TimeUnit.SECONDS);
+        fx(() -> {
+            ((Button) box.get().lookup("#factory-generation-build")).fire();
+            assertEquals(1, submitted.size());
+            var command = assertInstanceOf(BuildDevelopedFactoryCommand.class, submitted.getFirst());
+            assertEquals(0, command.sophistication()); assertEquals(1, command.size());
+            assertTrue(state.industrialFacilities().isEmpty());
+            @SuppressWarnings("unchecked") var level = (ComboBox<Integer>) box.get().lookup("#factory-generation-level");
+            level.setValue(1);
+            @SuppressWarnings("unchecked") var size = (ComboBox<Integer>) box.get().lookup("#factory-generation-size");
+            assertEquals(java.util.stream.IntStream.rangeClosed(1, 10).boxed().toList(), size.getItems());
+            size.setValue(2);
+            assertTrue(((Button) box.get().lookup("#factory-generation-build")).isDisabled());
+            ((Button) box.get().lookup("#factory-generation-research")).fire();
+            var research = assertInstanceOf(StartResearchCommand.class, submitted.getLast());
+            assertEquals(new ResearchGeneration(1, false), research.generation());
+            ((Button) box.get().lookup("#factory-generation-procure")).fire();
+            var procurement = assertInstanceOf(RequestFactoryEquipmentStockCommand.class, submitted.getLast());
+            assertEquals(1, procurement.sophistication());
+            assertEquals(2, procurement.size());
+            current.set(state.withTurn(1));
+            ((Button) box.get().lookup("#factory-generation-research")).fire();
+            assertEquals(3, submitted.size(), "A stale panel cannot submit an action");
+        });
+    }
+}

@@ -144,6 +144,8 @@ public class IndustryView {
 
         // 1. Interactive Construction & Prospecting Workbench
         content.getChildren().add(createConstructionWorkbench());
+        content.getChildren().add(DevelopedFactoryCard.create(snapshot, playerEmpireId, () -> snapshot,
+                command -> { if (humanController != null) humanController.stageCommand(command); }, expandedInspections));
         content.getChildren().add(SupplyInvestmentStatusCard.create(snapshot, playerEmpireId, () -> snapshot, expandedInspections));
 
         // 2. Facilities List
@@ -277,7 +279,7 @@ public class IndustryView {
                 facTitle.setFont(Font.font("Verdana", FontWeight.BOLD, 12));
                 HBox.setHgrow(facTitle, Priority.ALWAYS);
 
-                Button upgradeBtn = new Button("Upgrade tier (+1)");
+                Button upgradeBtn = new Button(com.spaceconquest.engine.industry.DevelopedFactory.installation(fac) == null ? "Upgrade tier (+1)" : "Use generation controls");
                 upgradeBtn.setStyle("-fx-background-color: #fdcb6e; -fx-text-fill: black; -fx-font-weight: bold; -fx-font-size: 10px;");
                 upgradeBtn.setOnAction(e -> {
                     if (humanController != null) {
@@ -290,10 +292,10 @@ public class IndustryView {
                 });
                 boolean projectActive = expansionProjects.stream()
                         .anyMatch(project -> fac.id().equals(project.facilityId()));
-                upgradeBtn.setDisable(projectActive || snapshot.spaceElevators().stream().anyMatch(e -> e.id().equals(fac.id())));
+                upgradeBtn.setDisable(projectActive || com.spaceconquest.engine.industry.DevelopedFactory.installation(fac) != null || snapshot.spaceElevators().stream().anyMatch(e -> e.id().equals(fac.id())));
 
                 topRow.getChildren().add(facTitle);
-                if (!com.spaceconquest.engine.ship.ShipyardTechnology.isSurface(fac.applicationId())
+                if (com.spaceconquest.engine.industry.DevelopedFactory.installation(fac) == null && !com.spaceconquest.engine.ship.ShipyardTechnology.isSurface(fac.applicationId())
                         && com.spaceconquest.engine.logistics.InfrastructureService.find(fac.applicationId()) == null) {
                     ComboBox<String> recipeCombo = new ComboBox<>();
                     for (RefinementRecipe rec : RefinementProcessor.STANDARD_RECIPES) {

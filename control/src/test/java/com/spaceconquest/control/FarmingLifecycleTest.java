@@ -26,7 +26,7 @@ class FarmingLifecycleTest {
             assertTrue(build.validate(state)); queue.submit(build); state = queue.drainAndExecute(state);
         }
         var orders = new HashMap<String, MarketOrder>();
-        for (String id : List.of("refined_iron", "refined_aluminum", "refined_copper", "silicon", "nitrates", "phosphates", "potash"))
+        for (String id : List.of("refined_iron", "refined_aluminum", "refined_copper", "silicon", "nitrates", "phosphates", "potash", "metalworking_tools_l0"))
             orders.put(id, new MarketOrder(id, 100000, 1e6, 1, 0));
         for (String id : List.of("food_matrix", "harvested_crops", "agricultural_biomass"))
             orders.put(id, new MarketOrder(id, 0, 1e6, 1, 0));
@@ -78,7 +78,7 @@ class FarmingLifecycleTest {
         state = farm.apply(state);
         assertFalse(farm.validate(state));
         var built = state.industrialFacilities().getFirst();
-        assertFalse(FarmingDefinition.canInstall(state, built.applicationId(), built.planetId(), built.id(), 2, built.productionEquipment()));
+        assertFalse(new BuildDevelopedFactoryCommand("corp", built.planetId(), built.applicationId(), 1, 2, null).validate(state));
         assertFalse(new PlaceFacilityOnTileCommand("research-world", 1, built.applicationId(), "corp", IndustrialFacility.PRIVATE_CORPORATE, 1, "farmer").validate(state));
         assertFalse(new BuildFacilityCommand("missing", built.applicationId(), "corp", IndustrialFacility.PRIVATE_CORPORATE, 1, "farmer").validate(state));
     }
@@ -89,7 +89,9 @@ class FarmingLifecycleTest {
                 .corporations(List.of(new Corporation("corp", "Corp", "owner", "research-world", "AGRICULTURE", 1e8, List.of(), List.of(), List.of()))).build());
         var old = state.solarSystems().getFirst(); var p = old.planets().getFirst();
         var planet = new Planet(p.id(), p.name(), "", p.mass(), p.gravity(), p.distance(), p.inclination(), p.diameter(), p.type(), "nitrogen_oxygen", true, .7, p.resources(), p.moons(), p.populations());
-        return state.withSolarSystems(List.of(new SolarSystem(old.id(), old.name(), "", 0, 0, 0, 1, 1, "Yellow", List.of(planet), List.of())));
+        return state.withSolarSystems(List.of(new SolarSystem(old.id(), old.name(), "", 0, 0, 0, 1, 1, "Yellow", List.of(planet), List.of())))
+                .withCommercialHubs(List.of(new CommercialHub("hub", "research-world", 0, 1e8, 10000, 10,
+                        Map.of("metalworking_tools_l0", new MarketOrder("metalworking_tools_l0", 10000, 0, 1, 0)))));
     }
     private GameState research(GameState state, String application) {
         var research = new ResearchProcessor(new Random() { @Override public double nextDouble() { return .01; } });

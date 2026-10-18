@@ -40,17 +40,18 @@ class ApplicationOptimizationIntegrationTest {
         GameState building = new BuildFacilityCommand("empire", "earth", "solar_power", "technician", 1)
                 .apply(selected);
         var project = building.expansionProjects().getFirst();
-        assertEquals(2, project.targetTier());
-        assertEquals(1_200.0, project.requiredWorkHours(), 0.001);
-        assertEquals(1_200.0, project.requiredMaterialsKg().get("refined_iron"), 0.001);
+        assertEquals(1, project.targetTier());
+        assertEquals(600.0, project.requiredWorkHours(), 0.001);
+        assertEquals(600.0, project.requiredMaterialsKg().get("refined_iron"), 0.001);
+        assertEquals(200.0, project.requiredMaterialsKg().get("metalworking_tools_l0"), 0.001);
 
         GameState switched = select(building, "solar_power", "miniaturization");
         assertEquals(project, switched.expansionProjects().getFirst(), "Existing construction keeps its quoted costs");
         assertEquals(6_000.0, generation(switched), 0.001);
-        assertEquals(0.0, generation(selected), 0.001, "Tier 1 cannot run the more complex variant");
-        selected = selected.withIndustrialFacilities(List.of(new IndustrialFacility("solar", "earth", "solar_power",
-                "empire", IndustrialFacility.PUBLIC_STATE, 2, 100, "technician", false, 0.0)));
-        assertEquals(13_800.0, generation(selected), 0.001);
+        assertEquals(6_900.0, generation(selected), 0.001);
+        selected = selected.withIndustrialFacilities(List.of(com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(
+                new IndustrialFacility("solar", "earth", "solar_power", "empire", IndustrialFacility.PUBLIC_STATE, 2, 150, "technician", false, 0.0))));
+        assertEquals(10_350.0, generation(selected), 0.001);
 
         SaveGameManager saves = new SaveGameManager();
         var file = tempDir.resolve("optimization.scsave").toFile();
@@ -59,7 +60,7 @@ class ApplicationOptimizationIntegrationTest {
         SpaceConquestEngine engine = new SpaceConquestEngine();
         engine.applyGameState(loaded);
         assertEquals(selected.applicationOptimizations(), engine.getGameState().applicationOptimizations());
-        assertEquals(13_800.0, generation(engine.getGameState()), 0.001);
+        assertEquals(10_350.0, generation(engine.getGameState()), 0.001);
     }
 
     @Test
@@ -70,9 +71,10 @@ class ApplicationOptimizationIntegrationTest {
         assertEquals(425.0, tile.expansionProjects().getFirst().requiredWorkHours(), 0.001);
         assertEquals(425.0, tile.expansionProjects().getFirst().requiredMaterialsKg().get("refined_iron"), 0.001);
         GameState expansion = new ExpandFacilityCommand("solar", 2, 200.0, 0.0).apply(selected);
-        assertEquals(com.spaceconquest.engine.industry.PowerPlantCatalog.find("solar_power").expansionWorkHoursPerTier() * 0.85,
+        assertEquals(100 * 0.85,
                 expansion.expansionProjects().getFirst().requiredWorkHours(), 0.001);
-        assertEquals(425.0, expansion.expansionProjects().getFirst().requiredMaterialsKg().get("refined_iron"), 0.001);
+        assertEquals(212.5, expansion.expansionProjects().getFirst().requiredMaterialsKg().get("refined_iron"), 0.001);
+        assertEquals(100.0, expansion.expansionProjects().getFirst().requiredMaterialsKg().get("metalworking_tools_l0"), 0.001);
         var application = DataModelLoader.loadTechnologies().stream().flatMap(tech -> tech.applications().stream())
                 .filter(app -> "solar_power".equals(app.id())).findFirst().orElseThrow();
         var miniaturization = ApplicationProduction.modifiers(selected, "empire", "solar_power");
@@ -96,9 +98,10 @@ class ApplicationOptimizationIntegrationTest {
         var result = new IndustryMarketProcessor().process(corporate, Map.of("electrolysis", 10), Map.of());
         assertTrue(result.industryAccounts().getFirst().producedKg().isEmpty());
         assertEquals(10_000.0, result.hubs().getFirst().activeOrders().get("purified_water").supplyKg());
-        corporate = corporate.withIndustrialFacilities(List.of(new IndustrialFacility("electrolysis", "earth", "water_electrolysis",
-                "corp", IndustrialFacility.PRIVATE_CORPORATE, 2, 10, "industrial_worker", false, 0.0)));
-        result = new IndustryMarketProcessor().process(corporate, Map.of("electrolysis", 10), Map.of());
+        corporate = corporate.withIndustrialFacilities(List.of(com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(
+                new IndustrialFacility("electrolysis", "earth", "water_electrolysis",
+                "corp", IndustrialFacility.PRIVATE_CORPORATE, 2, 15, "industrial_worker", false, 0.0))));
+        result = new IndustryMarketProcessor().process(corporate, Map.of("electrolysis", 15), Map.of());
         var account = result.industryAccounts().getFirst();
         assertEquals(890.0 * 1.15 * 1.5, account.producedKg().get("oxygen_gas"), 0.001);
         assertEquals(110.0 * 1.15 * 1.5, account.producedKg().get("hydrogen_gas"), 0.001);
@@ -132,7 +135,8 @@ class ApplicationOptimizationIntegrationTest {
     }
 
     private double generation(GameState state) {
-        return new PowerGenerationProcessor().process(state, Map.of("solar", 100), Map.of(), false)
+        int workers = state.industrialFacilities().stream().filter(f -> f.id().equals("solar")).findFirst().orElseThrow().allocatedWorkers();
+        return new PowerGenerationProcessor().process(state, Map.of("solar", workers), Map.of(), false)
                 .generationKw().get("earth");
     }
 
@@ -144,7 +148,12 @@ class ApplicationOptimizationIntegrationTest {
                 .solarSystems(List.of(new SolarSystem("sol", "Sol", "", 0, 0, 0, SolarRadiation.SOLAR_MASS_KG,
                         1392700, "yellow", List.of(new Planet("earth", "Earth", "", 1, 9.81, SolarRadiation.AU_KM,
                         0, 12742, "terrestrial", "none", false, 0, List.of(), List.of(), List.of())), List.of())))
-                .industrialFacilities(List.of(new IndustrialFacility("solar", "earth", "solar_power", "empire",
-                        IndustrialFacility.PUBLIC_STATE, 1, 100, "technician", false, 0.0))).build();
+                .industrialFacilities(List.of(com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(
+                        new IndustrialFacility("solar", "earth", "solar_power", "empire",
+                        IndustrialFacility.PUBLIC_STATE, 1, 100, "technician", false, 0.0))))
+                .commercialHubs(List.of(new CommercialHub("construction", "earth", 0, 1e9, 50000, 10,
+                        Map.of("refined_iron", stock("refined_iron"), "refined_aluminum", stock("refined_aluminum"),
+                                "refined_copper", stock("refined_copper"), "silicon", stock("silicon"), "metalworking_tools_l0", stock("metalworking_tools_l0"))))).build();
     }
+    private MarketOrder stock(String id) { return new MarketOrder(id, 10000, 0, 1, 0); }
 }

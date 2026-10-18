@@ -30,7 +30,11 @@ public record SupplyInvestmentQuote(BuildFacilityCommand command, double operati
         String profession = plant != null ? plant.workerProfessionId() : equipment.operatorProfession();
         var command = new BuildFacilityCommand(body, application, empire.id(), IndustrialFacility.PUBLIC_STATE, workers, profession);
         if (!command.validate(state)) return blocked("Research or installation requirements are not met");
-        var preview = new IndustrialFacility("supply-preview", body, application, empire.id(), IndustrialFacility.PUBLIC_STATE, tier, workers, profession, false, 0);
+        var developed = com.spaceconquest.engine.technology.DevelopmentKnowledge.definition(application) == null ? null
+                : DevelopedFactory.quote(state, empire.id(), body, application, 1, 1, null);
+        if (developed != null) tier = 1;
+        var preview = new IndustrialFacility("supply-preview", body, application, empire.id(), IndustrialFacility.PUBLIC_STATE, tier, workers, profession, false, 0,
+                developed == null ? equipment : developed.equipment());
         if (workers > availableWorkers(state, empire, body)) return blocked("Insufficient uncommitted workforce");
         var hub = state.commercialHubs().stream().filter(h -> h.entityId().equals(body)).findFirst().orElse(null);
         if (hub == null) return blocked("No local market");
@@ -39,7 +43,7 @@ public record SupplyInvestmentQuote(BuildFacilityCommand command, double operati
                 ? com.spaceconquest.engine.ship.PropulsionCatalog.drive(service.capability().driveId()).propellantMaterials(service.capability().fuelStockKgPerTier()) : Map.<String, Double>of();
         if (inputs.entrySet().stream().anyMatch(e -> SupplyChainNeeds.stock(hub, e.getKey()) < e.getValue()
                 && !fundedSupplier(state, empire, body, e.getKey()))) return blocked("Missing feedstock or funded upstream supplier");
-        double load = load(state, body, application, tier);
+        double load = load(state, preview);
         if (plant == null && load > freePower(state, body) + 1e-6) return blocked("Insufficient uncommitted generation");
         if (plant != null && PowerGenerationProcessor.environmentFactor(state.solarSystems(), preview) <= 0) return blocked("Generation environment is unavailable");
         double inputCost = inputs.entrySet().stream().mapToDouble(e -> e.getValue() * price(hub, e.getKey())).sum();
@@ -51,7 +55,7 @@ public record SupplyInvestmentQuote(BuildFacilityCommand command, double operati
         var built = command.apply(state);
         var fresh = built.industrialFacilities().stream().filter(f -> state.industrialFacilities().stream().noneMatch(old -> old.id().equals(f.id()))).findFirst().orElseThrow();
         double opening = built.industryAccounts().stream().filter(a -> a.facilityId().equals(fresh.id())).mapToDouble(IndustryAccount::operatingCashCredits).findFirst().orElse(0);
-        var bill = ConstructionMaterialCatalog.facility(state, empire.id(), application, tier);
+        var bill = developed == null ? ConstructionMaterialCatalog.facility(state, empire.id(), application, tier) : developed.materialsKg();
         var purchase = ConstructionMaterials.buyUpTo(built, body, empire.id(), bill);
         if (!purchase.covers(bill) || EconomicOwnership.cash(purchase.state(), empire.id())
                 < Math.max(0, reserve - opening) + policy.treasuryReserveCredits()) return blocked("Construction materials or combined working capital are unavailable");
@@ -126,12 +130,17 @@ public record SupplyInvestmentQuote(BuildFacilityCommand command, double operati
         // Discarded rated probe still checks paid crew, research, fuel stock and fuel cash.
         double rated = new PowerGenerationProcessor().process(state, paidWorkers, Map.of(), false).generationKw().getOrDefault(body, 0.0);
         double committed = state.industrialFacilities().stream().filter(f -> body.equals(f.planetId()))
-                .mapToDouble(f -> load(state, new IndustrialFacility(f.id(), body, f.applicationId(), f.ownerEntityId(), f.ownershipType(),
-                        Math.max(f.tier(), state.expansionProjects().stream().filter(p -> p.facilityId().equals(f.id()))
-                                .mapToInt(FacilityExpansionProject::targetTier).max().orElse(f.tier())),
-                        f.allocatedWorkers(), f.workerProfessionId(), false, 0, f.productionEquipment()))).sum();
+                .mapToDouble(f -> load(state, committedFacility(state, f))).sum();
         var grid = state.powerGrids().stream().filter(g -> body.equals(g.entityId())).findFirst().orElse(null);
         return Math.max(0, rated - Math.max(committed, grid == null ? 0 : grid.totalDemandKw()));
+    }
+    private static IndustrialFacility committedFacility(GameState state, IndustrialFacility facility) {
+        var project = state.expansionProjects().stream().filter(p -> p.facilityId().equals(facility.id())).findFirst().orElse(null);
+        var equipment = project != null && project.targetEquipment() != null ? project.targetEquipment() : facility.productionEquipment();
+        return new IndustrialFacility(facility.id(), facility.planetId(), facility.applicationId(), facility.ownerEntityId(),
+                facility.ownershipType(), Math.max(facility.tier(), project == null ? facility.tier() : project.targetTier()),
+                project != null && project.targetEquipment() != null ? Math.toIntExact(equipment.referenceCrew()) : facility.allocatedWorkers(),
+                facility.workerProfessionId(), false, 0, equipment);
     }
     public static String generation(GameState state, Empire empire, String body) {
         return PowerPlantCatalog.all().entrySet().stream().filter(e -> {

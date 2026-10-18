@@ -145,16 +145,15 @@ class PowerGenerationProcessorTest {
     }
 
     private IndustrialFacility plant(String id, String application, String bodyId) {
-        return new IndustrialFacility(id, bodyId, application, "empire",
-                IndustrialFacility.PUBLIC_STATE, 1, 100, "technician", false, 0.0);
+        return com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(new IndustrialFacility(id, bodyId, application, "empire",
+                IndustrialFacility.PUBLIC_STATE, 1, 100, "technician", false, 0.0));
     }
 
     private GameState state(List<String> tech, double fuelKg, double treasury) {
-        var knowledge = new java.util.ArrayList<>(tech); knowledge.add("nuclear_power_app");
+        var knowledge = new java.util.ArrayList<>(tech); knowledge.add("nuclear_power_app"); knowledge.add("industrial_production");
         Empire empire = new Empire("empire", "Empire", "human", "Individualist", treasury,
                 0.2, List.of("sol"), List.of(), Map.of(), knowledge, List.of());
-        IndustrialFacility reactor = new IndustrialFacility("reactor", "earth", "nuclear_power_app",
-                "empire", IndustrialFacility.PUBLIC_STATE, 1, 100, "engineer", false, 0.0);
+        IndustrialFacility reactor = plant("reactor", "nuclear_power_app");
         CommercialHub hub = new CommercialHub("hub", "earth", 0.05, 1_000.0, fuelKg, 10.0,
                 Map.of("refined_uranium", new MarketOrder("refined_uranium", fuelKg, 0.0, 2.0, 0.0)));
         return GameState.builder().empires(List.of(empire)).industrialFacilities(List.of(reactor))

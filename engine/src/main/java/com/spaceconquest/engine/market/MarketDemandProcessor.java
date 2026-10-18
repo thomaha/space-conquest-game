@@ -69,7 +69,7 @@ public class MarketDemandProcessor {
                                             Double::sum));
                     continue;
                 }
-                PowerPlantCatalog.Plant plant = PowerPlantCatalog.find(facility.applicationId());
+                PowerPlantCatalog.Plant plant = PowerPlantCatalog.forFacility(facility);
                 if (plant != null) {
                     if (owner != null && facility.tier() > 0 && facility.allocatedWorkers() > 0
                             && owner.unlockedTechIds().contains("electricity")
@@ -83,7 +83,7 @@ public class MarketDemandProcessor {
                     continue;
                 }
                 IndustryRecipeCatalog.Recipe recipe = IndustryRecipeCatalog.forFacility(state, facility);
-                if (!IndustryRecipeCatalog.isUnlocked(recipe, owner)
+                if (!IndustryRecipeCatalog.isUnlocked(state, facility, owner)
                         || facility.tier() < recipe.minTier()
                         || !FacilityManufacturingCapacity.canOperate(state, facility)) continue;
                 double batches = Math.max(0, facility.allocatedWorkers())
@@ -289,7 +289,7 @@ public class MarketDemandProcessor {
         for (Race race : races) {
             resources.addAll(populationProcessor.calculateDailyMarketRequirements(1_000, race, "none").keySet());
         }
-        for (IndustryRecipeCatalog.Recipe recipe : IndustryRecipeCatalog.all()) {
+        for (IndustryRecipeCatalog.Recipe recipe : IndustryRecipeCatalog.allDefinedRecipes()) {
             resources.addAll(recipe.inputsKg().keySet());
             resources.addAll(recipe.outputsKg().keySet());
             if (recipe.refineryProcess() != null) {

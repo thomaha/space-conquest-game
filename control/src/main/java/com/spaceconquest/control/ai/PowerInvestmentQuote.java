@@ -44,8 +44,10 @@ public record PowerInvestmentQuote(String empireId, String bodyId, String applic
         return state.industrialFacilities().stream().anyMatch(facility -> body.equals(facility.planetId())
                 && PowerPlantCatalog.find(facility.applicationId()) != null
                 && (facility.isUndergoingExpansion() || state.industryAccounts().stream()
-                .anyMatch(account -> facility.id().equals(account.facilityId()) && account.subsidyCredits() > 0
-                        && (account.paidWorkers() == 0 || account.generatedKwh() <= 0))
+                .anyMatch(account -> facility.id().equals(account.facilityId())
+                        && (account.subsidyCredits() > 0 && (account.paidWorkers() == 0 || account.generatedKwh() <= 0)
+                        || DevelopedFactory.installation(facility) != null && facility.tier() > 0
+                        && account.paidWorkers() < GenerationCapacity.workers(facility, PowerPlantCatalog.forFacility(facility))))
                 || state.expansionProjects().stream()
                 .anyMatch(project -> facility.id().equals(project.facilityId()))));
     }
@@ -83,16 +85,26 @@ public record PowerInvestmentQuote(String empireId, String bodyId, String applic
         if (existing != null && (account == null || account.paidWorkers() < GenerationCapacity.workers(existing, plant)
                 || existing.allocatedWorkers() < GenerationCapacity.workers(existing, plant) || account.operatingCashCredits() <= 0)) return null;
         if (existing == null && availableWorkers(state, empire, body) < plant.requiredWorkers()) return null;
-        int oldTier = existing == null ? 0 : existing.tier();
-        int tier = Math.max(oldTier + 1, FacilityManufacturingCapacity.minimumTier(state, empire.id(), app));
+        var installed = existing == null ? null : DevelopedFactory.installation(existing);
+        boolean developed = com.spaceconquest.engine.technology.DevelopmentKnowledge.definition(app) != null;
+        int oldTier = existing == null ? 0 : installed == null ? existing.tier() : installed.size();
+        int tier = developed ? oldTier + 1 : Math.max(oldTier + 1, FacilityManufacturingCapacity.minimumTier(state, empire.id(), app));
+        var construction = !developed ? null : DevelopedFactory.quote(state, empire.id(), body, app,
+                installed == null ? 1 : installed.sophistication(), tier, existing);
+        if (developed && !construction.valid()) return null;
+        double targetScale = developed ? FactorySizing.multiplier(tier) : tier;
+        double priorScale = existing == null ? 0 : developed ? FactorySizing.multiplier(oldTier) : oldTier;
+        long targetWorkers = developed ? construction.equipment().referenceCrew() : (long) plant.requiredWorkers() * units;
+        if (Math.max(0, targetWorkers - (existing == null ? 0 : existing.allocatedWorkers())) > availableWorkers(state, empire, body)) return null;
         var preview = new IndustrialFacility("preview", body, app, empire.id(), IndustrialFacility.PUBLIC_STATE,
                 tier, plant.requiredWorkers(), plant.workerProfessionId(), false, 0);
         double environment = PowerGenerationProcessor.environmentFactor(state.solarSystems(), preview);
-        double multiplier = ApplicationProduction.modifiersForOwner(state, empire.id(), app).effectMultiplier();
-        double prior = existing != null && FacilityManufacturingCapacity.canOperate(state, existing) ? oldTier : 0;
-        double extra = plant.kwPerTier() * (tier - prior) * environment * multiplier * units;
+        double multiplier = developed ? ApplicationProduction.modifiers(state, empire.id(), app, installed == null ? 1 : installed.sophistication()).effectMultiplier()
+                : ApplicationProduction.modifiersForOwner(state, empire.id(), app).effectMultiplier();
+        double prior = existing != null && FacilityManufacturingCapacity.canOperate(state, existing) ? priorScale : 0;
+        double extra = plant.kwPerTier() * (targetScale - prior) * environment * multiplier * units;
         if (!Double.isFinite(extra) || extra <= 0) return null;
-        var bill = existing == null ? ConstructionMaterialCatalog.facility(state, empire.id(), app, tier - oldTier)
+        var bill = developed ? construction.materialsKg() : existing == null ? ConstructionMaterialCatalog.facility(state, empire.id(), app, tier - oldTier)
                 : ConstructionMaterialCatalog.facility(state, existing, tier - oldTier);
         var purchase = ConstructionMaterials.buyUpTo(state, body, empire.id(), bill);
         double capital = existing == null ? plant.operatingCapitalCredits() : 0;
@@ -103,11 +115,11 @@ public record PowerInvestmentQuote(String empireId, String bodyId, String applic
         if (plant.fuelMaterialId() != null) {
             var fuel = state.commercialHubs().stream().filter(hub -> body.equals(hub.entityId()))
                     .map(hub -> hub.activeOrders().get(plant.fuelMaterialId())).filter(Objects::nonNull).findFirst().orElse(null);
-            double needed = plant.fuelKgPerTierDay() * tier * units;
+            double needed = plant.fuelKgPerTierDay() * targetScale * units;
             if (fuel == null || fuel.supplyKg() < needed) return null;
             fuelCost = needed * Math.max(0, fuel.pricePerKg());
         }
-        double wages = (long) plant.requiredWorkers() * units * Profession.getBaseWageForProfession(plant.workerProfessionId());
+        double wages = targetWorkers * Profession.getBaseWageForProfession(plant.workerProfessionId());
         if (fuelCost + wages > (existing == null ? capital : account.operatingCashCredits())) return null;
         double cost = empire.treasuryCredits() - remaining + capital + fuelCost;
         return new PowerInvestmentQuote(empire.id(), body, app, facilityId, tier, extra,

@@ -15,13 +15,14 @@ class GenerationCapacityTest {
         for (int i = 0; i < 4; i++) {
             var facility = new IndustrialFacility("plant-" + i, original.planetId(), original.applicationId(), original.ownerEntityId(), original.ownershipType(),
                     1, plant.requiredWorkers(), plant.workerProfessionId(), false, 0);
-            separate.add(facility); crews.put(facility.id(), plant.requiredWorkers()); wages.put(facility.id(), 1000.0);
+            separate.add(com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(facility)); crews.put(facility.id(), plant.requiredWorkers()); wages.put(facility.id(), 1000.0);
         }
-        var pool = GenerationCapacity.pool(separate.getFirst(), 4);
+        var pool = com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(GenerationCapacity.pool(separate.getFirst(), 4));
         var many = base.withIndustrialFacilities(separate); var one = base.withIndustrialFacilities(List.of(pool));
         var executor = new PowerGenerationProcessor();
         var a = executor.process(many, crews, wages, false);
         var b = executor.process(one, Map.of(pool.id(), pool.allocatedWorkers()), Map.of(pool.id(), 4000.0), false);
+        assertTrue(a.generationKw().get("site") > 0);
         assertEquals(a.generationKw(), b.generationKw()); assertEquals(a.hubs(), b.hubs()); assertEquals(a.corporations(), b.corporations());
         assertEquals(a.accounts().stream().mapToDouble(IndustryAccount::wageCostsCredits).sum(), b.accounts().getFirst().wageCostsCredits());
         assertEquals(4L * plant.requiredWorkers(), GenerationCapacity.workers(pool, plant));

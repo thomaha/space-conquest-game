@@ -42,7 +42,7 @@ public final class PropulsionCatalog {
             "mod_fission_thruster", new Drive("mod_fission_thruster", "nuclear_fission", "hydrogen_gas", 9_000.0),
             "mod_fusion_drive", new Drive("mod_fusion_drive", "nuclear_fusion", "hydrogen_gas", 1_000_000.0),
             "mod_ion_drive", new Drive("mod_ion_drive", "superconductors", "methane_ice", 40_000.0),
-            "mod_antimatter_drive", new Drive("mod_antimatter_drive", "antimatter", "antimatter_containment_cell", 100_000_000.0));
+            "mod_antimatter_drive", new Drive("mod_antimatter_drive", "antimatter", "contained_antimatter", 100_000_000.0));
 
     public static final List<String> MAIN_DRIVE_IDS = List.of("mod_chemical_rocket",
             "mod_methalox_rocket", "mod_hydrolox_rocket",

@@ -1,4 +1,5 @@
 # Project exclude paths
+/target/
 /control/target/
 /engine/target/
 /frontend/target/

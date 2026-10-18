@@ -1,5 +1,41 @@
 # Engine module
 
+Declared station jobs now use ordinary payroll even when they provide no ship-construction capacity. Orbital previews cache complete immutable inputs in a bounded per-thread cache. Safe elliptic coasts use a closed-form two-body solution; thrust and unsafe trajectories retain numerical domain checks. Changed fuel and station phase are checked alongside paid repair and resupply. See [Regression verification](../RegressionVerification.md).
+
+Uranium and thorium ore mining declare generation 1 machinery and shared sizes. Generic source and recovery execution preserves finite ore, actual refined fuel and retained elemental residue. See [Radioactive ore mining development](../RadioactiveMiningDevelopment.md).
+
+Methane-ice extraction and methane liquefaction declare generation 1 machinery and shared sizes. Generic execution preserves local deposit, feedstock, electricity and paid propellant limits. See [Methane fuel factory development](../MethaneFuelDevelopment.md).
+
+Five synthesis and fuel applications retain elemental process residue using generic refinery recovery. Paid partial batches, storage limits and persistence preserve the unchanged saleable yields. The complete metallurgical conservation audit passes. See [Retained production residue](../ProcessResidue.md).
+
+Uranium refining, thorium refining and water isotope separation declare generation 1 machinery and shared sizes. Generic execution preserves recovery residue, isotope byproducts, paid electricity and finite fuel consumption. See [Nuclear fuel factory development](../NuclearFuelDevelopment.md).
+
+The four basic fuel applications declare generation 1 machinery and shared sizes while retaining their feedstocks, yields and electricity requirements. Physical extraction, combustion fuel and ship propellant consumers use generic data-driven execution. See [Fuel factory development](../FuelFactoryDevelopment.md).
+
+Rare-earth mining, rare-earth separation, consumer goods and luxury goods define generation 1 machinery and shared sizes. Separator work, recovery profiles and tailings remain application-defined. See [Rare-earth and consumer factory development](../ConsumerFactoryDevelopment.md).
+
+Protected semiconductors, advanced optical alloys and quantum spin glass now declare increasing rare-earth inputs per tonne of output. Material compositions match the recipes. Shared stock, work, electricity, settlement and AI consumers retain the same generic execution. See [Rare-earth demand](../RareEarthDemand.md).
+
+Nitrate, phosphate and potash extraction define generation 1 machinery and shared sizes in application data. Existing generic machinery, source, electricity and settlement rules consume these definitions. See [Fertilizer mining development](../FertilizerFactoryDevelopment.md).
+
+Four cultivation applications and both food-chain processors now define generation 1 machinery and shared sizes. Target equipment reserves cultivation space and pending electrical capacity. Corporate expansion waits for its material bill. See [Food and cultivation development](../FoodFactoryDevelopment.md).
+
+The four core water-chain applications now define generation 1 machinery and shared sizes. Generic process inputs, installed capacity, electricity settlement and hub storage retain their existing limits. See [Water factory development](../WaterFactoryDevelopment.md).
+
+Development generations carry actual power capabilities for all eight grid power applications. Shared sizes, physical installed machinery and generation-specific data preserve environmental and actual fuel limits. Fuel, crew, maintenance and capital forecasts follow installed capacity. See [Power factory development](../PowerFactoryDevelopment.md).
+
+The five core mining applications now define generation 1 construction machinery and shared sizes in technology data. Generic deposit limits remain authoritative after size expansion; opening equipment retains physical machinery for every grouped unit. See [Mining factory development](../MiningFactoryDevelopment.md).
+
+Copper, aluminum and silicon refineries use application-owned generation 1 definitions and shared sizes. Grouped opening equipment retains its parallel-unit count, with operation and expansion bills accounting for every unit. See [Copper, aluminum and silicon factory development](../NonferrousFactoryDevelopment.md).
+
+FacilityOperatingReadiness distinguishes dispatched electricity from available generation for public factory recovery. Its discarded forecast uses actual paid generator crews, affordable payroll and real fuel stock and cash without changing state. See [Multi-system economy probe](../MultiSystemEconomy.md).
+
+Iron smelting and steel alloying use application-owned generation 1 machinery bills and the common sizes 1 to 10. Shared expansion preserves captured equipment skill and automation. ScenarioFactoryAssets explicitly endows generated opening factories with installed assets from application data. See [Iron and steel factory development](../MetalFactoryDevelopment.md).
+
+DevelopmentDefinition separates generation-specific research, construction and product requirements. DevelopmentKnowledge, research targets, per-generation refinement and FactoryInstallation receipts survive coordinated ticks, immutable snapshots and current-format saves. Machine-tool generations 0 to 2 use shared finite production and paid construction with separate sophistication and size. See [Machine-tool development](../MachineToolDevelopment.md).
+
+Antimatter generators and drives consume `contained_antimatter`, separate from manufactured empty containment cells. The material has no natural source or production recipe; ordinary campaign supply remains blocked. Generic paid fueling and current-format persistence preserve separate inventories. See [Antimatter fuel boundary](../AntimatterFuel.md).
+
 Standing geological surveys now repeat paid fieldwork and automated orbital mapping. Research defines equipment and work, explorers use normal travel and electrical reserves and finite hidden deposits are seeded during galaxy generation. Teams, coverage and blockers survive current-format saves. See [Continuous geological surveying](../GeologicalProspecting.md).
 
 Public AI can now develop a source on another controlled world when local production is unavailable. Saved plans fund source-market procurement once, guide research and construction and reserve or request transport. Exhausted extraction jobs can move to viable local machinery through ordinary payroll. The industry inspector shows plan blockers. See [AI supply-chain investment](../AISupplyChains.md).
@@ -10,7 +46,7 @@ Public AI investment now follows funded marketplace shortages through missing pr
 
 Launch services and shipyard discovery now consume researchable infrastructure capabilities, construction bills and application gates. Paid crew work, skill and automation now limit service throughput. Quotes include payroll, maintenance, tax and replacement reserves. Paid launch resources and delivered cargo survive current-format saves. The orbital refuelling preflight regression is fixed. See [Infrastructure applications](../InfrastructureApplications.md).
 
-All 100 material-production recipes now own their process, equipment, construction and operating definitions on researchable applications. Catalog checks cover material paths, elemental conservation and physical market delivery. See [Production coverage review](../ProductionCoverageReview.md).
+All original 100 material-production recipes own their process, equipment, construction and operating definitions on researchable applications. The current catalog has 103 generation-specific definitions across 101 production applications. Catalog checks cover material paths, elemental conservation and physical market delivery. See [Production coverage review](../ProductionCoverageReview.md).
 
 Operating decisions now retain measured resource constraints for immutable rendering. Procurement includes upstream process delays and funded byproduct inputs. Seasonal receipts and actual offworld return voyages are audited without tuning profitability. See [Supply-chain diagnostics](../SupplyChainDiagnostics.md).
 

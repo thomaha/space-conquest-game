@@ -19,14 +19,17 @@ class ManufacturingApplicationLifecycleTest {
         var old = state.industrialFacilities().getFirst(); var equipment = old.productionEquipment();
         var pool = new ProductionEquipment(equipment.id(), equipment.processType(), equipment.workUnitsPerDay(), equipment.referenceOperators(),
                 equipment.operatorProfession(), equipment.autonomousFraction(), equipment.operatorSkill(), 4);
-        var installed = new IndustrialFacility(old.id(), old.planetId(), old.applicationId(), old.ownerEntityId(), old.ownershipType(), old.tier(),
-                old.allocatedWorkers(), old.workerProfessionId(), false, 0, pool);
+        var installed = com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(new IndustrialFacility(old.id(), old.planetId(), old.applicationId(), old.ownerEntityId(), old.ownershipType(), old.tier(),
+                old.allocatedWorkers(), old.workerProfessionId(), false, 0, pool));
         state = state.withIndustrialFacilities(List.of(installed));
         var expanded = new ExpandFacilityCommand(installed.id(), installed.tier() + 1, 0).apply(state);
         var project = expanded.expansionProjects().getFirst();
-        var perLine = ConstructionMaterialCatalog.facility(state, installed.ownerEntityId(), installed.applicationId(), 1);
-        perLine.forEach((id, kg) -> assertEquals(kg * 4, project.requiredMaterialsKg().get(id), 1e-8));
-        assertEquals(pool, expanded.industrialFacilities().getFirst().productionEquipment());
+        var quote = DevelopedFactory.quote(state, installed.ownerEntityId(), installed.planetId(), installed.applicationId(), 1, 2, installed);
+        assertEquals(quote.materialsKg(), project.requiredMaterialsKg());
+        assertEquals(1000 * ApplicationProduction.modifiers(state, state.corporations().getFirst().empireId(), installed.applicationId(), 1).costMultiplier(),
+                project.requiredMaterialsKg().get("refined_iron"), 1e-8);
+        assertEquals(200, project.requiredMaterialsKg().get("metalworking_tools_l0"));
+        assertEquals(installed.productionEquipment(), expanded.industrialFacilities().getFirst().productionEquipment());
     }
     @Test void consumerGoodsDiscoveryBuildsAnApplicationDefinedFactoryAndPaysForMarketDelivery() throws Exception {
         var state = build(List.of("consumer_goods_mfg"), Map.of("bio_polymers", 4990.0, "refined_rare_earths", 10.0));
@@ -69,7 +72,7 @@ class ManufacturingApplicationLifecycleTest {
         var state = ResearchTestWorld.staffed(GameState.builder().empires(List.of(owner)).corporations(List.of(new Corporation("corp", "Factory owner",
                 "owner", "research-world", "INDUSTRY", 1e9, List.of(), List.of(), List.of()))).build());
         var orders = new HashMap<String, MarketOrder>();
-        for (String material : List.of("refined_iron", "refined_aluminum", "refined_copper", "silicon"))
+        for (String material : List.of("refined_iron", "refined_aluminum", "refined_copper", "silicon", "metalworking_tools_l0"))
             orders.put(material, new MarketOrder(material, 1e5, 1e6, 1, 0));
         inputs.forEach((id, kg) -> orders.put(id, new MarketOrder(id, kg, 1e6, 1, 0)));
         for (String goal : goals) IndustryRecipeCatalog.find(goal).outputsKg().keySet().forEach(id ->

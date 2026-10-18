@@ -2,7 +2,7 @@ package com.spaceconquest.engine.ship;
 
 import static com.spaceconquest.engine.ship.VectorFlight.*;
 
-/** Bounded RK4 propagation with central gravity and phase-constant funded thrust. */
+/** Domain-checked central gravity with exact safe elliptic coasts and bounded RK4 thrust. */
 public final class TwoBodyFlight {
     private static final LocalSiteGeometry.Point ZERO = new LocalSiteGeometry.Point(0, 0, 0);
     private TwoBodyFlight() {}
@@ -41,6 +41,10 @@ public final class TwoBodyFlight {
                 boundary = Math.min(end, trajectory.burnSeconds() + trajectory.coastSeconds());
             } else if (!interrupted && cursor < trajectory.totalSeconds()) {
                 thrust = trajectory.lastAcceleration(); boundary = Math.min(end, trajectory.totalSeconds());
+            }
+            if (norm(thrust) == 0) {
+                var coast = TwoBodyCoast.advance(state.position(), state.velocity(), trajectory.gravity(), boundary - cursor);
+                if (coast != null) { state = new State(coast.position(), coast.velocity()); cursor = boundary; continue; }
             }
             while (cursor < boundary) {
                 double radius = Math.max(trajectory.gravity().minimumRadiusMeters(), norm(state.position()));

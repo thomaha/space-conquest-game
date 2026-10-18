@@ -23,8 +23,13 @@ public record StartResearchCommand(
         String targetTechOrAppId,
         boolean isApplication,
         int assignedScientists,
-        com.spaceconquest.engine.technology.ResearchDecision decision
+        com.spaceconquest.engine.technology.ResearchDecision decision,
+        com.spaceconquest.engine.technology.ResearchGeneration generation
 ) implements GameCommand {
+    public StartResearchCommand(String empireId, String targetTechOrAppId, boolean isApplication, int assignedScientists,
+            com.spaceconquest.engine.technology.ResearchDecision decision) {
+        this(empireId, targetTechOrAppId, isApplication, assignedScientists, decision, null);
+    }
     public StartResearchCommand(String empireId, String targetTechOrAppId, boolean isApplication, int assignedScientists) {
         this(empireId, targetTechOrAppId, isApplication, assignedScientists, null);
     }
@@ -45,13 +50,22 @@ public record StartResearchCommand(
         try {
             if (!ApplicationProduction.canResearch(empire, targetTechOrAppId, isApplication,
                     DataModelLoader.loadTechnologies())) return false;
+            var target = effectiveGeneration(state);
+            if (!com.spaceconquest.engine.technology.DevelopmentResearch.eligible(state, empire,
+                    new ResearchProject("quote", empireId, targetTechOrAppId, isApplication, 0, 1, assignedScientists, 1, null, target),
+                    DataModelLoader.loadTechnologies())) return false;
+            if (existing != null && !java.util.Objects.equals(existing.generation(), target)) return false;
         } catch (IOException e) {
             return false;
         }
         if (empire.unlockedTechIds().contains(targetTechOrAppId)) {
-            if (!isApplication) return false;
-            var development = ApplicationRefinement.find(state.applicationOptimizations(), empireId, targetTechOrAppId);
+            if (!isApplication && effectiveGeneration(state) == null) return false;
+            var target = effectiveGeneration(state);
+            var development = ApplicationRefinement.find(state.applicationOptimizations(), empireId, targetTechOrAppId,
+                    target == null ? 1 : target.level());
             if (development != null && development.pendingOutcome() != null) return false;
+            if (state.applicationOptimizations().stream().anyMatch(o -> o.empireId().equals(empireId)
+                    && o.applicationId().equals(targetTechOrAppId) && o.pendingOutcome() != null)) return false;
         }
 
         // A funding shortage must not prevent reducing an existing requested assignment.
@@ -81,7 +95,9 @@ public record StartResearchCommand(
         List<ResearchProject> updatedProjects = new ArrayList<>();
         boolean replaced = false;
         var receipt = decision == null ? new com.spaceconquest.engine.technology.ResearchDecision(
-                com.spaceconquest.engine.technology.ResearchDecision.Actor.PLAYER, "Requested " + assignedScientists + " scientists.", isApplication ? targetTechOrAppId : null) : decision;
+                com.spaceconquest.engine.technology.ResearchDecision.Actor.PLAYER, "Requested " + assignedScientists + " scientists."
+                + (effectiveGeneration(state) == null ? "" : " Generation " + effectiveGeneration(state).level()
+                + (effectiveGeneration(state).refinement() ? " refinement." : " development.")), isApplication ? targetTechOrAppId : null) : decision;
 
         for (ResearchProject project : state.researchProjects()) {
             if (project.empireId().equals(empireId) && project.targetTechOrAppId().equals(targetTechOrAppId)) {
@@ -93,7 +109,7 @@ public record StartResearchCommand(
                         project.accumulatedPoints(),
                         project.requiredPoints(),
                         assignedScientists,
-                        project.speedModifier(), project.decision() == null ? receipt : project.decision()
+                        project.speedModifier(), project.decision() == null ? receipt : project.decision(), project.generation()
                 ));
                 replaced = true;
             } else {
@@ -108,7 +124,10 @@ public record StartResearchCommand(
             try {
                 var catalog = DataModelLoader.loadTechnologies();
                 requiredPoints = ResearchPolicy.current().cost(empire, targetTechOrAppId, isApplication, catalog);
-                initialPoints = ResearchExchange.openingPoints(state, empire, targetTechOrAppId, requiredPoints, catalog);
+                var target = effectiveGeneration(state);
+                if (target != null && !target.refinement()) requiredPoints = com.spaceconquest.engine.technology.DevelopmentKnowledge
+                        .definition(targetTechOrAppId).generation(target.level()).researchPoints();
+                initialPoints = target == null ? ResearchExchange.openingPoints(state, empire, targetTechOrAppId, requiredPoints, catalog) : 0;
             } catch (IOException failure) { return state; }
             updatedProjects.add(new ResearchProject(
                     "res_" + UUID.randomUUID().toString().substring(0, 8),
@@ -118,7 +137,7 @@ public record StartResearchCommand(
                     initialPoints,
                     requiredPoints,
                     assignedScientists,
-                    1.0, receipt
+                    1.0, receipt, effectiveGeneration(state)
             ));
         }
 
@@ -131,5 +150,15 @@ public record StartResearchCommand(
         var project = updatedProjects.stream().filter(value -> empireId.equals(value.empireId()) && targetTechOrAppId.equals(value.targetTechOrAppId())).findFirst().orElseThrow();
         return com.spaceconquest.engine.technology.ResearchHistory.record(state.withResearchProjects(updatedProjects),
                 new com.spaceconquest.engine.technology.ResearchEvent(state.turn(), empireId, project.id(), targetTechOrAppId, kind, receipt, null));
+    }
+
+    private com.spaceconquest.engine.technology.ResearchGeneration effectiveGeneration(GameState state) {
+        if (generation != null) return generation;
+        var existing = state.researchProjects().stream().filter(p -> p.empireId().equals(empireId)
+                && p.targetTechOrAppId().equals(targetTechOrAppId)).findFirst().orElse(null);
+        if (existing != null) return existing.generation();
+        if (com.spaceconquest.engine.technology.DevelopmentKnowledge.definition(targetTechOrAppId) == null) return null;
+        int known = state.developmentKnowledge().level(state, empireId, targetTechOrAppId);
+        return new com.spaceconquest.engine.technology.ResearchGeneration(Math.max(1, known), known > 0);
     }
 }

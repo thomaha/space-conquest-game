@@ -1,5 +1,37 @@
 # Control module
 
+Radioactive mine construction and AI expansion use shared developed quotes. A paid campaign checks finite extraction, refinery purchases, residue, uranium grid generation and two fission voyages across reload. See [Radioactive ore mining development](../RadioactiveMiningDevelopment.md).
+
+Methane construction and public AI expansion use shared developed quotes. Paid methane-and-oxygen production, orbital delivery and a methalox voyage are checked across current-format reload. See [Methane fuel factory development](../MethaneFuelDevelopment.md).
+
+Nuclear fuel construction and AI size expansion use shared developed quotes. Paid refinery and isotope production, reactor use and three nuclear ship voyages are checked across current-format reload. See [Nuclear fuel factory development](../NuclearFuelDevelopment.md).
+
+Basic fuel construction and public AI expansion use shared developed quotes. Finite paid water-to-propellant production, orbital refuelling, generator resupply and local voyages are checked across current-format reload. See [Fuel factory development](../FuelFactoryDevelopment.md).
+
+Rare-earth and consumer factories use shared developed construction, corporate payment and public AI expansion. A finite paid campaign verifies household goods and protected-electronics supply with current-format checkpoint replay. See [Rare-earth and consumer factory development](../ConsumerFactoryDevelopment.md).
+
+RareEarthDemandTest checks finite rare-earth input, power limits, paid component delivery, upstream AI dependency discovery and current-format reload. Computer production applications remain a separate design task. See [Rare-earth demand](../RareEarthDemand.md).
+
+Fertilizer mining uses shared developed construction and size-expansion quotes. Lifecycle checks cover paid machinery, partial projects, public AI expansion and finite-source delivery into cultivation and food processing across reload. See [Fertilizer mining development](../FertilizerFactoryDevelopment.md).
+
+Public supplier expansion forecasts the application-defined target size and installed machinery, including full target staffing, construction materials and operating capital. Pending developed projects reserve their target electrical load. Queued expansion, paid deliveries, size limits, active crops and current-format reload are checked by AISupplyExpansionTest. See [AI supply-chain investment](../AISupplyChains.md).
+
+Cultivation, food processing and biomass processing use shared developed construction and size-expansion quotes. Checks cover target space, crop protection, finite inputs, paid harvests and matching current-format checkpoint replay. See [Food and cultivation development](../FoodFactoryDevelopment.md).
+
+Ice mining, surface-water treatment, ice treatment and electrolysis use shared developed construction and expansion quotes. Paid water-chain checks cover sources, supporting levels, machinery, electricity and independent current-format checkpoint replay. See [Water factory development](../WaterFactoryDevelopment.md).
+
+All eight grid power applications share developed factory quotes for construction and expansion. Automatic power investment includes installed machinery, geometric capacity, target crew and fuel and waits for payroll to catch up after an expansion. Research opportunities check generation prerequisites and collect missing supporting foundations. See [Power factory development](../PowerFactoryDevelopment.md).
+
+Core mine construction and expansion use developed factory commands and application-owned machinery bills. Lifecycle checks cover finite deposits, paid extraction-to-material chains, survey and supply integration and reload. See [Mining factory development](../MiningFactoryDevelopment.md).
+
+Copper, aluminum and silicon refinery construction, expansion and procurement consume shared application definitions. Procurement includes every unit of existing grouped equipment. Lifecycle checks cover finite deposits and paid normal-tick production under funded contracts. See [Copper, aluminum and silicon factory development](../NonferrousFactoryDevelopment.md).
+
+The repaired two-system economy test uses explicit funded buyers, finite startup accounts and a physical solar shortfall. It verifies operating recovery, paid production, existing-plant expansion and matching inventory and financial receipts after reload. See [Multi-system economy probe](../MultiSystemEconomy.md).
+
+Iron and steel construction and size expansion use the shared developed factory commands. Public investment budgets include the actual machinery bill. Unequipped developed factories cannot fall back to legacy tier expansion. See [Iron and steel factory development](../MetalFactoryDevelopment.md).
+
+BuildDevelopedFactoryCommand revalidates generation knowledge, supporting levels, controlled sites and typed physical tool stock for direct builds, added size and sophistication upgrades. Legacy construction and expansion paths route developed factories through the same quote. Research commands capture their generation and retain paid assignment rules. See [Machine-tool development](../MachineToolDevelopment.md).
+
 Standing geological surveys now repeat paid fieldwork and automated orbital mapping. Research defines equipment and work, explorers use normal travel and electrical reserves and finite hidden deposits are seeded during galaxy generation. Teams, coverage and blockers survive current-format saves. See [Continuous geological surveying](../GeologicalProspecting.md).
 
 Public AI can now develop a source on another controlled world when local production is unavailable. Saved plans fund source-market procurement once, guide research and construction and reserve or request transport. Exhausted extraction jobs can move to viable local machinery through ordinary payroll. The industry inspector shows plan blockers. See [AI supply-chain investment](../AISupplyChains.md).

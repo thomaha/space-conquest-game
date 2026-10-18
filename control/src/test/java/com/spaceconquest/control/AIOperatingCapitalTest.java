@@ -22,8 +22,8 @@ class AIOperatingCapitalTest {
     }
     private GameState plant() throws Exception {
         var state = new AIPowerInvestmentTest().world("combustion_power", "none", false);
-        return staffedSnapshot(state.toBuilder().industrialFacilities(List.of(new IndustrialFacility("plant", "world", "combustion_power", "owner",
-                IndustrialFacility.PUBLIC_STATE, 1, 100, "technician", false, 0)))
+        return staffedSnapshot(state.toBuilder().industrialFacilities(List.of(com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(new IndustrialFacility("plant", "world", "combustion_power", "owner",
+                IndustrialFacility.PUBLIC_STATE, 1, 100, "technician", false, 0))))
                 .industryAccounts(List.of(IndustryAccount.empty("plant"))).build());
     }
     private GameState factory() throws Exception {
@@ -36,7 +36,7 @@ class AIOperatingCapitalTest {
                 owner.controlledSystemIds(), owner.ministries(), owner.systemGovernorAssignments(), knowledge, owner.activeShipDesignIds())))
                 .commercialHubs(List.of(hub)).marketAccounts(List.of(new MarketAccount(hub.id(), 100000)))
                 .industrialFacilities(List.of(new IndustrialFacility("factory", "world", "cannon_ammunition_mfg", "owner", IndustrialFacility.PUBLIC_STATE, 1, 1, "industrial_worker", false, 0),
-                        new IndustrialFacility("solar", "world", "solar_power", "owner", IndustrialFacility.PUBLIC_STATE, 1, 100, "technician", false, 0)))
+                        com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(new IndustrialFacility("solar", "world", "solar_power", "owner", IndustrialFacility.PUBLIC_STATE, 1, 100, "technician", false, 0))))
                 .industryAccounts(List.of(IndustryAccount.empty("factory"), IndustryAccount.empty("solar").withOperatingCash(10000))).build();
         var paid = new HouseholdEconomyProcessor().process(state, DataModelLoader.loadRaces()); state = staffedSnapshot(state);
         // Recovery needs available capacity, including output not yet dispatched to the cash-starved factory.
@@ -122,7 +122,7 @@ class AIOperatingCapitalTest {
     }
     @Test void competingTransfersRespectTheTreasuryFloorAndNegativeFacilityCashIsRepaid() throws Exception {
         var state = plant(); var first = state.industrialFacilities().getFirst();
-        var second = new IndustrialFacility("second", first.planetId(), first.applicationId(), first.ownerEntityId(), first.ownershipType(), 1, 100, first.workerProfessionId(), false, 0);
+        var second = new IndustrialFacility("second", first.planetId(), first.applicationId(), first.ownerEntityId(), first.ownershipType(), 1, 100, first.workerProfessionId(), false, 0, first.productionEquipment());
         state = state.toBuilder().industrialFacilities(List.of(first, second)).industryAccounts(List.of(IndustryAccount.empty("plant").withOperatingCash(-80), IndustryAccount.empty("second"))).build();
         double requested = quote(state, "plant").transferCredits(); var policy = OperatingReservePolicy.forApplication(first.applicationId()); var owner = state.empires().getFirst();
         state = state.withEmpires(List.of(new Empire(owner.id(), owner.name(), owner.raceId(), owner.societyStructure(), requested + policy.treasuryReserveCredits(), 0,
@@ -134,12 +134,41 @@ class AIOperatingCapitalTest {
         double before = state.empires().getFirst().treasuryCredits() + state.industryAccounts().stream().mapToDouble(IndustryAccount::operatingCashCredits).sum();
         assertEquals(before, funded.empires().getFirst().treasuryCredits() + funded.industryAccounts().stream().mapToDouble(IndustryAccount::operatingCashCredits).sum(), .001);
     }
+    @Test void restartQuotesRequireFundedCrewsAndRealAffordableFuelWithoutChangingTheSnapshot() throws Exception {
+        var state = factory().withPowerGrids(List.of(new PowerGridState("world", 50, 50, 0, 0, 0, false)));
+        assertEquals(FacilityOperatingReadiness.Status.CASH_LOW, quote(state, "factory").status());
+        for (boolean noCrew : List.of(true, false)) {
+            var unavailable = state.toBuilder().industryAccounts(state.industryAccounts().stream().map(a -> !a.facilityId().equals("solar") ? a
+                    : noCrew ? a.withPaidWorkers(0) : a.withOperatingCash(0)).toList()).build();
+            assertEquals(FacilityOperatingReadiness.Status.NO_POWER, quote(unavailable, "factory").status());
+        }
+        var owner = state.empires().getFirst(); var knowledge = new ArrayList<>(owner.unlockedTechIds()); knowledge.add("combustion_power");
+        state = state.withEmpires(List.of(new Empire(owner.id(), owner.name(), owner.raceId(), owner.societyStructure(), owner.treasuryCredits(), 0,
+                owner.controlledSystemIds(), owner.ministries(), owner.systemGovernorAssignments(), knowledge, owner.activeShipDesignIds())))
+                .withIndustrialFacilities(state.industrialFacilities().stream().map(f -> !f.id().equals("solar") ? f
+                        : com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(new IndustrialFacility(f.id(), f.planetId(), "combustion_power", f.ownerEntityId(), f.ownershipType(), 1, 100, "technician", false, 0))).toList());
+        var before = state; var fuelId = PowerPlantCatalog.find("combustion_power").fuelMaterialId();
+        assertEquals(FacilityOperatingReadiness.Status.CASH_LOW, quote(state, "factory").status());
+        assertEquals(before.commercialHubs(), state.commercialHubs()); assertEquals(before.industryAccounts(), state.industryAccounts());
+        var hub = state.commercialHubs().getFirst(); var orders = new HashMap<>(hub.activeOrders());
+        orders.put(fuelId, new MarketOrder(fuelId, 1, 0, 2, 0)); // Enough for the factory input, insufficient generator fuel.
+        var dry = state.withCommercialHubs(List.of(hub.withInventory(state.turn(), hub.currentStoredWeightKg(), orders)));
+        assertEquals(FacilityOperatingReadiness.Status.NO_POWER, quote(dry, "factory").status());
+        double payroll = 100 * Profession.getBaseWageForProfession("technician");
+        var poor = state.toBuilder().industryAccounts(state.industryAccounts().stream()
+                .map(a -> a.facilityId().equals("solar") ? a.withOperatingCash(payroll) : a).toList()).build();
+        assertEquals(FacilityOperatingReadiness.Status.NO_POWER, quote(poor, "factory").status(), "Crew wages and fuel cannot spend the same cash");
+    }
+
     @Test void aLoadShedBrownoutRetainsUsefulDemandAndUnpaidWorkersDoNotReservePower() throws Exception {
         var state = plant().withPowerGrids(List.of(new PowerGridState("world", 0, 0, 0, 0, 0, true)));
         assertEquals(FacilityOperatingReadiness.Status.CASH_LOW, quote(state, "plant").status());
         var factory = factory();
         factory = factory.toBuilder().powerGrids(List.of(new PowerGridState("world", 100, 75, 25, 0, 0, false)))
                 .industryAccounts(factory.industryAccounts().stream().map(account -> account.facilityId().equals("factory") ? account.withPaidWorkers(1) : account).toList()).build();
+        assertEquals(FacilityOperatingReadiness.Status.CASH_LOW, quote(factory, "factory").status(), "Low prior dispatch does not remove funded spare capacity");
+        factory = factory.toBuilder().industryAccounts(factory.industryAccounts().stream()
+                .map(account -> account.facilityId().equals("solar") ? account.withPaidWorkers(1) : account).toList()).build();
         assertEquals(FacilityOperatingReadiness.Status.NO_POWER, quote(factory, "factory").status());
         assertEquals(FacilityOperatingReadiness.Status.RESERVE_TOO_SMALL,
                 FacilityOperatingReadiness.inspect(state, "owner", "plant", new OperatingReservePolicy(3, 1, 1, 10000, 80)).status());

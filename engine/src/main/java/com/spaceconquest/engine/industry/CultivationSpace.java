@@ -12,7 +12,9 @@ public final class CultivationSpace {
     }
     public static double scale(GameState state, IndustrialFacility facility) {
         var recipe = IndustryRecipeCatalog.find(facility.applicationId());
-        return facility.productionEquipment().parallelLines()
+        var equipment = state.expansionProjects().stream().filter(p -> p.facilityId().equals(facility.id()) && p.targetEquipment() != null)
+                .map(FacilityExpansionProject::targetEquipment).findFirst().orElse(facility.productionEquipment());
+        return equipment.effectiveLines()
                 * Math.pow(recipe.infrastructure().tierCapacityMultiplier(), Math.max(0, targetTier(state, facility) - 1));
     }
     public static long farmSlots(GameState state, String stationId, String excludingId) {

@@ -42,6 +42,7 @@ public record IndustrialFacility(
     public static final String HIVE_GRID = "HIVE_GRID";
 
     public double getEffectiveThroughputMultiplier() {
+        if (productionEquipment != null && productionEquipment.installation() != null) return isUndergoingExpansion ? 0.5 : 1.0;
         var definition = FactoryDefinition.find(applicationId);
         if (definition != null) return definition.capacity(tier, isUndergoingExpansion);
         double tierMultiplier = Math.pow(1.5, Math.max(0, tier - 1));

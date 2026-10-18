@@ -110,7 +110,7 @@ class PowerBillingProcessorTest {
         return GameState.builder().empires(List.of(empire)).corporations(List.of(corporation))
                 .commercialHubs(List.of(new com.spaceconquest.engine.CommercialHub("hub", "earth", 0, 10000, 1000, 10,
                         Map.of("harvested_crops", new com.spaceconquest.engine.MarketOrder("harvested_crops", 1000, 0, 0, 0)))))
-                .industrialFacilities(List.of(plant, farm)).householdAccounts(List.of(household))
+                .industrialFacilities(List.of(plant, farm).stream().map(com.spaceconquest.engine.scenario.ScenarioFactoryAssets::commission).toList()).householdAccounts(List.of(household))
                 .industryAccounts(List.of(IndustryAccount.empty("plant").withOperatingCash(1_000.0)))
                 .powerGrids(List.of(new PowerGridState("earth", 0.0, 100.0 / 24.0,
                         -100.0 / 24.0, 0.0, 0.0, false))).build();

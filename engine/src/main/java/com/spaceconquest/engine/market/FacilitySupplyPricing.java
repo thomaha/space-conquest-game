@@ -29,7 +29,7 @@ public final class FacilitySupplyPricing {
             if (recipe == null || !FacilityManufacturingCapacity.canOperate(state, facility)) continue;
             var ownerId = state.corporations().stream().filter(c -> c.id().equals(facility.ownerEntityId())).map(Corporation::empireId).findFirst().orElse(facility.ownerEntityId());
             var owner = state.empires().stream().filter(e -> e.id().equals(ownerId)).findFirst().orElse(null);
-            if (!IndustryRecipeCatalog.isUnlocked(recipe, owner) || facility.tier() < recipe.minTier()) continue;
+            if (!IndustryRecipeCatalog.isUnlocked(state, facility, owner) || facility.tier() < recipe.minTier()) continue;
             boolean typed = ProductionWork.definition(facility.applicationId()) != null;
             double rated = typed ? ProductionWork.quote(state, facility, facility.allocatedWorkers()).batchesPerDay()
                     : facility.allocatedWorkers() * facility.getEffectiveThroughputMultiplier()
@@ -103,17 +103,27 @@ public final class FacilitySupplyPricing {
     public static double declaredMaintenance(IndustrialFacility facility) {
         var policy = OperatingReservePolicy.forApplication(facility.applicationId());
         return policy == null ? OperatingReservePolicy.maintenance(facility) : policy.maintenanceCreditsPerTier() * facility.tier()
-                * (PowerPlantCatalog.find(facility.applicationId()) == null ? 1 : GenerationCapacity.units(facility));
+                * (PowerPlantCatalog.forFacility(facility) == null ? 1 : GenerationCapacity.capacityUnits(facility));
     }
     public static double capital(GameState state, CommercialHub hub, IndustrialFacility facility) {
+        var installed = DevelopedFactory.installation(facility);
+        if (installed != null) {
+            var size = com.spaceconquest.engine.technology.DevelopmentKnowledge.definition(facility.applicationId())
+                    .generation(installed.sophistication()).size(installed.size());
+            var bill = new HashMap<>(size.materialsKg());
+            bill.replaceAll((id, kg) -> kg * DevelopedFactory.equipmentPools(facility));
+            installed.machinery().forEach(m -> bill.merge(m.materialId(), m.kg(), Double::sum));
+            return bill.entrySet().stream().mapToDouble(e -> e.getValue() * (hub != null && hub.activeOrders().containsKey(e.getKey())
+                    ? hub.activeOrders().get(e.getKey()).pricePerKg() : MarketProcessor.basePricePerKg(e.getKey()))).sum();
+        }
         var definition = FactoryDefinition.find(facility.applicationId());
         var service = com.spaceconquest.engine.logistics.InfrastructureService.find(facility.applicationId());
         if (definition == null && service != null) definition = service.capability().infrastructure();
-        var plant = PowerPlantCatalog.find(facility.applicationId());
+        var plant = PowerPlantCatalog.forFacility(facility);
         var materials = definition == null ? plant == null ? ConstructionMaterialCatalog.facility(facility.applicationId(), 1) : plant.constructionMaterialsKg() : definition.constructionMaterialsKg();
         double cost = materials.entrySet().stream().mapToDouble(e -> e.getValue() * (hub != null && hub.activeOrders().containsKey(e.getKey())
                 ? hub.activeOrders().get(e.getKey()).pricePerKg() : MarketProcessor.basePricePerKg(e.getKey()))).sum();
-        double lines = facility.productionEquipment() == null ? 1 : facility.productionEquipment().parallelLines();
+        double lines = facility.productionEquipment() == null ? 1 : facility.productionEquipment().effectiveLines();
         return (cost + (definition == null ? 0 : definition.investmentCredits())) * facility.tier() * lines;
     }
 }

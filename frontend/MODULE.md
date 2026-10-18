@@ -1,5 +1,33 @@
 # Frontend module
 
+Industry cards distinguish factory generation from size and include the common size multiplier in displayed capacity. Rendering continues to consume immutable snapshots. See [Regression verification](../RegressionVerification.md).
+
+The generic generation selector exposes uranium and thorium ore mining at generation 1 with sizes 1 to 10. Actions continue through shared queued commands. See [Radioactive ore mining development](../RadioactiveMiningDevelopment.md).
+
+The generic generation selector exposes methane-ice extraction and methane liquefaction at generation 1 with sizes 1 to 10. Actions continue through shared queued commands. See [Methane fuel factory development](../MethaneFuelDevelopment.md).
+
+The generic generation selector exposes uranium refining, thorium refining and water isotope separation at generation 1 and sizes 1 to 10. Actions continue through shared queued commands. See [Nuclear fuel factory development](../NuclearFuelDevelopment.md).
+
+The generic generation selector exposes hydrocarbon extraction, RP-1 refining and hydrogen and oxygen liquefaction at generation 1 with sizes 1 to 10. Actions continue to queue shared commands. See [Fuel factory development](../FuelFactoryDevelopment.md).
+
+The generic generation selector exposes rare-earth mining and separation plus consumer-goods and luxury-goods manufacturing at generation 1 with sizes 1 to 10. Actions remain queued through shared commands. See [Rare-earth and consumer factory development](../ConsumerFactoryDevelopment.md).
+
+The existing generation selector exposes nitrate, phosphate and potash mining at generation 1 with sizes 1 to 10 through application data. Construction continues to queue shared commands. See [Fertilizer mining development](../FertilizerFactoryDevelopment.md).
+
+The generic generation panel discovers all four cultivation applications, food processing and biomass processing at generation 1 and sizes 1 to 10. Actions remain queued against snapshots. See [Food and cultivation development](../FoodFactoryDevelopment.md).
+
+The generic generation panel discovers ice mining, surface-water treatment, ice treatment and electrolysis at generation 1 and sizes 1 to 10. Actions remain queued against snapshots. See [Water factory development](../WaterFactoryDevelopment.md).
+
+The generic generation panel discovers developed power capabilities alongside material recipes and offers all eight grid power applications at generation 1 and sizes 1 to 10. Actions remain queued commands against snapshots. See [Power factory development](../PowerFactoryDevelopment.md).
+
+The generic generation panel discovers iron ore, copper ore, aluminum ore, silicates and carbon mining from application data and exposes generation 1 at sizes 1 to 10. See [Mining factory development](../MiningFactoryDevelopment.md).
+
+The generic generation panel also discovers copper, aluminum and silicon refining, with generation 1 and sizes 1 to 10. See [Copper, aluminum and silicon factory development](../NonferrousFactoryDevelopment.md).
+
+The generic generation panel discovers iron smelting and steel alloying from application data and offers their generation 1 factories at sizes 1 to 10. See [Iron and steel factory development](../MetalFactoryDevelopment.md).
+
+DevelopedFactoryCard provides snapshot-only generation, size, research and construction controls in the industry page. Catalog loading and stock quotes run asynchronously. Actions stage commands and stale snapshots cannot submit through the panel. See [Machine-tool development](../MachineToolDevelopment.md).
+
 Standing geological surveys now repeat paid fieldwork and automated orbital mapping. Research defines equipment and work, explorers use normal travel and electrical reserves and finite hidden deposits are seeded during galaxy generation. Teams, coverage and blockers survive current-format saves. See [Continuous geological surveying](../GeologicalProspecting.md).
 
 Public AI can now develop a source on another controlled world when local production is unavailable. Saved plans fund source-market procurement once, guide research and construction and reserve or request transport. Exhausted extraction jobs can move to viable local machinery through ordinary payroll. The industry inspector shows plan blockers. See [AI supply-chain investment](../AISupplyChains.md).

@@ -91,8 +91,8 @@ class SupplyContractLifecycleTest {
     }
     @Test void aFundedByproductBuyerCanSupportRealMixedOutputWithoutASpeculativePrimaryBuyer() throws Exception {
         var state = BusinessTestWorld.create("hydroponic_growth_arrays"); var original = state.industrialFacilities().getFirst();
-        var smelter = new IndustrialFacility(original.id(), original.planetId(), "pyro_iron_smelting", original.ownerEntityId(), original.ownershipType(),
-                1, 100, "industrial_worker", false, 0);
+        var smelter = com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(new IndustrialFacility(original.id(), original.planetId(), "pyro_iron_smelting", original.ownerEntityId(), original.ownershipType(),
+                1, 100, "industrial_worker", false, 0));
         var facilities = new ArrayList<>(state.industrialFacilities()); facilities.set(0, smelter);
         var hub = state.commercialHubs().getFirst(); var orders = new HashMap<>(hub.activeOrders());
         orders.put("iron_ore", new MarketOrder("iron_ore", 1e6, 0, 2, 0)); orders.put("carbon", new MarketOrder("carbon", 1e6, 0, 2, 0));

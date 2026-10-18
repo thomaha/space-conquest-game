@@ -74,7 +74,7 @@ public class IndustryMarketProcessor {
         var refinery = previous == null ? RefineryState.empty() : previous.refineryState();
         var farming = previous == null ? FarmingState.empty() : previous.farmingState();
         var refining = RefineryProcess.plan(ledger.state, facility, refinery);
-        IndustryRecipeCatalog.Recipe recipe = refining == null ? IndustryRecipeCatalog.find(facility.applicationId()) : refining.recipe();
+        IndustryRecipeCatalog.Recipe recipe = refining == null ? DevelopedFactory.recipe(facility) : refining.recipe();
         Empire technologyOwner = ledger.technologyOwner(facility);
         if (technologyOwner == null) {
             return new IndustryAccount(facility.id(), stock, produced, sold,
@@ -84,14 +84,14 @@ public class IndustryMarketProcessor {
         double inputCosts = 0.0;
         double powerCosts = 0.0;
         boolean workBased = ProductionWork.definition(facility.applicationId()) != null;
-        if (hub != null && (workBased || poweredWorkers > 0 && facility.allocatedWorkers() > 0)
+        if (recipe != null && hub != null && (workBased || poweredWorkers > 0 && facility.allocatedWorkers() > 0)
                 && com.spaceconquest.engine.economy.BusinessOperatingPlan.allowed(ledger.state, facility)
-                && IndustryRecipeCatalog.isUnlocked(recipe, technologyOwner)
+                && IndustryRecipeCatalog.isUnlocked(ledger.state, facility, technologyOwner)
                 && facility.tier() >= recipe.minTier()
                 && FacilityManufacturingCapacity.canOperate(ledger.state, facility)) {
             double batches = Math.min(poweredWorkers, facility.allocatedWorkers())
                     * facility.getEffectiveThroughputMultiplier()
-                    * ApplicationProduction.modifiers(ledger.state, technologyOwner.id(), facility.applicationId()).effectMultiplier()
+                    * ApplicationProduction.modifiersForFacility(ledger.state, facility).effectMultiplier()
                     * recipe.technologyMultiplier(technologyOwner) / recipe.workersPerBatch();
             ProductionWork.EnergyBudget budget = null;
             if (workBased) {

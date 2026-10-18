@@ -14,10 +14,13 @@ class SurfaceBatteryWithdrawalTest {
         var state = new FleetProtectionTest().world(1);
         var mapper = new ObjectMapper().configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
         var observerDesign = state.shipDesigns().stream().filter(d -> d.ownerEntityId().equals("enemy")).findFirst().orElseThrow();
-        ObjectNode json = mapper.valueToTree(observerDesign); var modules = (ArrayNode) json.get("equippedModuleIds"); modules.removeAll();
-        observerDesign.equippedModuleIds().stream().filter(id -> CombatModuleCatalog.module(observerDesign, id) == null
-                || !CombatModuleCatalog.module(observerDesign, id).operationalStats().containsKey("weaponDamage")).forEach(modules::add);
-        var observer = mapper.treeToValue(json, ShipDesign.class);
+        var modules = observerDesign.equippedModuleIds().stream().filter(id -> CombatModuleCatalog.module(observerDesign, id) == null
+                || !CombatModuleCatalog.module(observerDesign, id).operationalStats().containsKey("weaponDamage")).toList();
+        var evaluated = ShipBlueprintFactory.evaluate(state, new ShipDesignSpecification(observerDesign.id(), observerDesign.name(),
+                observerDesign.ownerEntityId(), observerDesign.role(), observerDesign.hullMaterialId(), modules,
+                observerDesign.armorMaterialId(), observerDesign.armorThicknessCm()));
+        assertTrue(evaluated.valid(), evaluated.errors().toString());
+        var observer = evaluated.design();
         state = state.withShipDesigns(state.shipDesigns().stream().map(d -> d.id().equals(observer.id()) ? observer : d).toList());
         var weapon = CombatModuleCatalog.module(CombatModuleCatalog.MASS_DRIVER); var batteries = new ArrayList<AuxiliaryForces.OwnedBattery>();
         for (int i = 0; i < 2; i++) {

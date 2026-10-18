@@ -89,7 +89,8 @@ class TradePropulsionAuditTest {
                 1392000, "yellow", List.of(planet), List.of()), new SolarSystem("b", "B", "", 1, 0, 0,
                 SolarRadiation.SOLAR_MASS_KG, 1392000, "yellow", List.of(), List.of()));
         var owner = new Empire("owner", "Owner", "human", "Individualist", 1000000, 0, List.of("a", "b"), List.of(), Map.of(),
-                List.of("rocketry", "electricity", "industrial_production", "nuclear_fission", "superconductors"), List.of());
+                List.of("rocketry", "electricity", "industrial_production", "nuclear_fission", "superconductors",
+                        "rp1_refining", "oxygen_liquefaction", "uranium_refining"), List.of());
         var facilities = new ArrayList<IndustrialFacility>();
         facilities.add(new IndustrialFacility("yard", "earth", "surface_shipyard", "owner", IndustrialFacility.PUBLIC_STATE, 3, 0, "engineer", false, 0));
         var ports = new ArrayList<CommercialHub>(); var stations = new ArrayList<OrbitalStation>();
@@ -105,8 +106,11 @@ class TradePropulsionAuditTest {
             orders.put("hydrogen_gas", new MarketOrder("hydrogen_gas", 100000, 0, .001, 0));
             orders.put("methane_ice", new MarketOrder("methane_ice", 100000, 0, .001, 0));
             ports.add(new CommercialHub(id, id, 0, 1000000000, orders.values().stream().mapToDouble(MarketOrder::supplyKg).sum(), 10, orders));
-            for (String recipe : List.of("rp1_refining", "oxygen_liquefaction", "uranium_refining"))
-                facilities.add(new IndustrialFacility(id + recipe, id, recipe, "owner", IndustrialFacility.PUBLIC_STATE, 1, 40, "technician", false, 0));
+            for (String recipe : List.of("rp1_refining", "oxygen_liquefaction", "uranium_refining")) {
+                var equipment = com.spaceconquest.engine.industry.ProductionWork.initialEquipment(recipe);
+                facilities.add(com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(new IndustrialFacility(id + recipe, id, recipe,
+                        "owner", IndustrialFacility.PUBLIC_STATE, 1, equipment.referenceOperators(), equipment.operatorProfession(), false, 0)));
+            }
         }
         var state = GameState.builder().solarSystems(systems).empires(List.of(owner)).industrialFacilities(facilities)
                 .industryAccounts(facilities.stream().map(facility -> IndustryAccount.empty(facility.id()).withOperatingCash(100000)).toList())

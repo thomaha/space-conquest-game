@@ -20,7 +20,7 @@ public class IndustryCommandTest {
     private GameState initialState;
 
     @BeforeEach
-    public void setUp() {
+    public void setUp() throws Exception {
         commandQueue = new CommandQueue();
         GeologicalDeposit hiddenVein = new GeologicalDeposit(
                 "dep_hidden_1", "earth", "titanium_ore", 200_000.0, 200_000.0, 1.2, false, ""
@@ -30,6 +30,9 @@ public class IndustryCommandTest {
                 .turn(1)
                 .status("RUNNING")
                 .geologicalDeposits(List.of(hiddenVein))
+                .solarSystems(com.spaceconquest.engine.DataModelLoader.loadSolarSystems())
+                .commercialHubs(List.of(new com.spaceconquest.engine.CommercialHub("hub", "earth", 0, 1e6, 1000, 10,
+                        java.util.Map.of("metalworking_tools_l0", new com.spaceconquest.engine.MarketOrder("metalworking_tools_l0", 1000, 0, 1, 0)))))
                 .empires(List.of(new com.spaceconquest.engine.Empire("emp_terran", "Terran", "human", "Individualist", 100000, 0,
                         List.of("sol"), List.of(), java.util.Map.of(), List.of("industrial_production", "pyro_iron_smelting"), List.of())))
                 .build();
@@ -49,7 +52,7 @@ public class IndustryCommandTest {
         assertEquals("earth", fac.planetId());
         assertEquals("pyro_iron_smelting", fac.applicationId());
         assertEquals(0, fac.tier());
-        assertEquals(25, fac.allocatedWorkers());
+        assertEquals(100, fac.allocatedWorkers());
         assertTrue(fac.isUndergoingExpansion());
         assertEquals(1, stateWithFacility.expansionProjects().size());
     }
@@ -62,9 +65,9 @@ public class IndustryCommandTest {
         );
         GameState site = buildCmd.apply(initialState);
         IndustrialFacility unfinished = site.industrialFacilities().getFirst();
-        IndustrialFacility operational = new IndustrialFacility(unfinished.id(), unfinished.planetId(),
+        IndustrialFacility operational = com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(new IndustrialFacility(unfinished.id(), unfinished.planetId(),
                 unfinished.applicationId(), unfinished.ownerEntityId(), unfinished.ownershipType(),
-                1, unfinished.allocatedWorkers(), unfinished.workerProfessionId(), false, 0.0);
+                1, unfinished.allocatedWorkers(), unfinished.workerProfessionId(), false, 0.0));
         GameState stateWithFacility = site.toBuilder().industrialFacilities(List.of(operational))
                 .expansionProjects(List.of()).build();
         String facId = stateWithFacility.industrialFacilities().getFirst().id();

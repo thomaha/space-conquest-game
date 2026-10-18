@@ -54,7 +54,12 @@ public final class OrbitalRendezvousPlanner {
         double burn = seconds / 4;
         VectorFlight baseline;
         var tiny = new LocalSiteGeometry.Point(1e-30, 0, 0);
-        try { baseline = new VectorFlight.Trajectory(start, initial, tiny, tiny, burn, seconds - 2 * burn, gravity).at(seconds); }
+        try {
+            var trajectory = new VectorFlight.Trajectory(start, initial, tiny, tiny, burn, seconds - 2 * burn, gravity);
+            var coast = TwoBodyCoast.advance(start, initial, gravity, seconds);
+            baseline = coast == null ? trajectory.at(seconds)
+                    : new VectorFlight(trajectory, coast.position(), coast.velocity(), seconds);
+        }
         catch (IllegalArgumentException outsideDomain) { return null; }
         var change = subtract(velocity, baseline.velocity());
         var first = scale(subtract(subtract(goal, baseline.position()), scale(change, burn / 2)), 1 / (burn * (seconds - burn)));

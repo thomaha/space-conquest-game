@@ -171,8 +171,9 @@ public final class ShipyardWorkCapacity {
                 Map.of(facility.applicationId(), 1), false);
     }
 
+    /** Includes declared station jobs even when their module provides no ship-construction capacity. */
     public static boolean isYardWorkforceModule(StationModule module) {
-        return module != null && ShipyardTechnology.yard(module.type()) != null;
+        return module != null && (module.requiredWorkers() > 0 || ShipyardTechnology.yard(module.type()) != null);
     }
 
     public static int requiredWorkers(StationModule module) {

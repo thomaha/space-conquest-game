@@ -279,8 +279,12 @@ public class EmpireView {
         name.setFont(Font.font("Verdana", FontWeight.BOLD, 12));
         card.getChildren().add(name);
 
-        String size = String.format("Tier %d; %.2fx effective throughput%s", facility.tier(),
-                facility.getEffectiveThroughputMultiplier(),
+        var installation = com.spaceconquest.engine.industry.DevelopedFactory.installation(facility);
+        String level = installation == null ? "Tier " + facility.tier()
+                : "Generation " + installation.sophistication() + "; size " + installation.size();
+        String size = String.format("%s; %.2fx effective throughput%s", level,
+                facility.getEffectiveThroughputMultiplier() * (installation == null ? 1
+                        : com.spaceconquest.engine.industry.FactorySizing.multiplier(installation.size())),
                 facility.isUndergoingExpansion() ? " during expansion" : "");
         card.getChildren().add(createIndustryDetailRow("Size:", size));
         card.getChildren().add(createIndustryDetailRow("Manufacturing complexity:",
@@ -379,8 +383,8 @@ public class EmpireView {
         card.getChildren().add(createIndustryDetailRow("Process:", equipment.processType().toLowerCase().replace('_', ' ')));
         if (work != null) card.getChildren().add(createIndustryDetailRow("Base recipe work:",
                 String.format("%,.0f work units/batch; %s kWh/batch", work.workPerBatch(), new java.text.DecimalFormat("#,##0.###").format(work.energyKwhPerBatch()))));
-        card.getChildren().add(createIndustryDetailRow("Equipment capacity:", String.format("%,.0f work units/day across %,d installed lines",
-                equipment.ratedWorkPerDay() * facility.getEffectiveThroughputMultiplier(), equipment.parallelLines())));
+        card.getChildren().add(createIndustryDetailRow("Equipment capacity:", String.format("%,.0f work units/day across %,.3f equivalent lines",
+                equipment.ratedWorkPerDay() * facility.getEffectiveThroughputMultiplier(), equipment.effectiveLines())));
         card.getChildren().add(createIndustryDetailRow("Operator skill:", String.format("%.0f%% of reference proficiency", equipment.operatorSkill() * 100)));
         card.getChildren().add(createIndustryDetailRow("Automation:", String.format("%.0f%% autonomous capacity", equipment.autonomousFraction() * 100)));
     }

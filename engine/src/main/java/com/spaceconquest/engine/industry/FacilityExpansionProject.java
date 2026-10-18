@@ -22,8 +22,14 @@ public record FacilityExpansionProject(
         double requiredWorkHours,
         double costCredits,
         Map<String, Double> requiredMaterialsKg,
-        Map<String, Double> consumedMaterialsKg
+        Map<String, Double> consumedMaterialsKg,
+        ProductionEquipment targetEquipment
 ) {
+    public FacilityExpansionProject(String projectId, String facilityId, int targetTier, double accumulatedWorkHours,
+                                    double requiredWorkHours, double costCredits, Map<String, Double> requiredMaterialsKg,
+                                    Map<String, Double> consumedMaterialsKg) {
+        this(projectId, facilityId, targetTier, accumulatedWorkHours, requiredWorkHours, costCredits, requiredMaterialsKg, consumedMaterialsKg, null);
+    }
     public FacilityExpansionProject {
         requiredMaterialsKg = requiredMaterialsKg == null ? Map.of() : Map.copyOf(requiredMaterialsKg);
         consumedMaterialsKg = consumedMaterialsKg == null ? Map.of() : Map.copyOf(consumedMaterialsKg);

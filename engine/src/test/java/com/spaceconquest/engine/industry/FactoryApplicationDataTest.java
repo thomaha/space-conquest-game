@@ -62,7 +62,7 @@ class FactoryApplicationDataTest {
     }
 
     private IndustrialFacility facility(String application, String profession) {
-        return new IndustrialFacility(application, "body", application, "owner", IndustrialFacility.PUBLIC_STATE, 1, 100, profession, false, 0);
+        return com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(new IndustrialFacility(application, "body", application, "owner", IndustrialFacility.PUBLIC_STATE, 1, 100, profession, false, 0));
     }
     private Empire owner(List<String> known) {
         return new Empire("owner", "Owner", "human", "Individualist", 1e6, 0, List.of("sol"), List.of(), Map.of(), known, List.of());

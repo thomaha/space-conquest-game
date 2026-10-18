@@ -88,6 +88,7 @@ class WeaponApplicationDataTest {
             var recipe = (ObjectNode) changed.get("productionRecipe");
             recipe.put("workersPerBatch", 3); recipe.put("powerDrawKw", 123); recipe.put("minTier", 2);
             recipe.putObject("inputsKg").put("steel", 7);
+            recipe.putNull("inputSources");
             recipe.putObject("outputsKg").put(app.productionRecipe().outputsKg().keySet().iterator().next(), 4);
             var decoded = mapper.treeToValue(changed, TechnicalApplication.class).productionRecipe();
             assertEquals(3, decoded.workersPerBatch()); assertEquals(123, decoded.powerDrawKw()); assertEquals(2, decoded.minTier());

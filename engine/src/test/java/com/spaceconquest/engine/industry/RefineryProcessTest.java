@@ -148,10 +148,10 @@ class RefineryProcessTest {
         var state = world(false); var owner = state.empires().getFirst();
         owner = new Empire(owner.id(), owner.name(), owner.raceId(), "Hive Mind", 0, 0, owner.controlledSystemIds(),
                 owner.ministries(), owner.systemGovernorAssignments(), owner.unlockedTechIds(), List.of());
-        var refinery = new IndustrialFacility("refinery", "earth", "rare_earth_refining", "owner", IndustrialFacility.HIVE_GRID,
-                1, 10, "industrial_worker", false, 0);
-        var plant = new IndustrialFacility("plant", "earth", "solar_power", "owner", IndustrialFacility.HIVE_GRID,
-                1, 100, "technician", false, 0);
+        var refinery = com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(new IndustrialFacility("refinery", "earth", "rare_earth_refining", "owner", IndustrialFacility.HIVE_GRID,
+                1, 10, "industrial_worker", false, 0));
+        var plant = com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(new IndustrialFacility("plant", "earth", "solar_power", "owner", IndustrialFacility.HIVE_GRID,
+                1, 100, "technician", false, 0));
         var planet = new Planet("earth", "Earth", "", 5.97e24, 9.81, SolarRadiation.AU_KM, 0, 12742,
                 "terrestrial", "breathable", true, 1, List.of(), List.of(), List.of(new Population("human", Map.of(25, 20000L))));
         var system = new SolarSystem("sol", "Sol", "", 0, 0, 0, SolarRadiation.SOLAR_MASS_KG, 1392700, "Yellow", List.of(planet), List.of());
@@ -214,8 +214,8 @@ class RefineryProcessTest {
         return GameState.builder().empires(List.of(new Empire("owner", "Owner", "human", "Individualist", 1e6, 0,
                         List.of("sol"), List.of(), Map.of(), knowledge, List.of())))
                 .corporations(List.of(new Corporation("corp", "Corp", "owner", "earth", "INDUSTRY", 1e6, List.of("refinery"), List.of(), List.of())))
-                .industrialFacilities(List.of(new IndustrialFacility("refinery", "earth", "rare_earth_refining", "corp", IndustrialFacility.PRIVATE_CORPORATE,
-                        1, 10, "industrial_worker", false, 0), new IndustrialFacility("plant", "earth", "solar_power", "owner", IndustrialFacility.PUBLIC_STATE, 1, 100, "technician", false, 0)))
+                .industrialFacilities(List.of(com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(new IndustrialFacility("refinery", "earth", "rare_earth_refining", "corp", IndustrialFacility.PRIVATE_CORPORATE,
+                        1, 10, "industrial_worker", false, 0)), com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(new IndustrialFacility("plant", "earth", "solar_power", "owner", IndustrialFacility.PUBLIC_STATE, 1, 100, "technician", false, 0))))
                 .industryAccounts(List.of(IndustryAccount.empty("refinery"), new IndustryAccount("plant", Map.of(), Map.of(), Map.of(),
                         0, 0, 0, 0, 1e6, 0).withOperatingCash(10000)))
                 .commercialHubs(List.of(new CommercialHub("hub", "earth", 0, 1e8, 30000, 10, orders)))

@@ -1,6 +1,8 @@
 # Production coverage review
 
-Implemented on 16 October 2026. The catalog now contains 187 researchable applications, 123 materials and 100 production recipes: 96 factory processes and four cultivation processes. All production recipes own their infrastructure, process work, installed equipment, input/output specifications and operating policies through application data. This completes the 13 legacy recipe migrations and four partial ammunition definitions identified in the earlier factory review.
+Implemented on 16 October 2026. At that checkpoint the catalog contained 187 researchable applications, 123 materials and 100 production recipes: 96 factory processes and four cultivation processes. All production recipes owned their infrastructure, process work, installed equipment, input/output specifications and operating policies through application data. This completed the 13 legacy recipe migrations and four partial ammunition definitions identified in the earlier factory review.
+
+The subsequent machine-tool implementation brings the catalog to 189 applications, 127 materials and 103 generation-specific recipe definitions across 101 production applications. Current graph closure reaches 111 industrial materials and a conditional upper bound of 120 when natural goods are additionally supplied. Contained antimatter remains unavailable. The regenerated reports include bootstrap and later tool generations; the historical counts and verification below describe the original migration. See [Machine-tool development](MachineToolDevelopment.md).
 
 The generated [coverage report](ProductionCoverage.md) records construction and input paths, elemental checks, missing material sources and applications without operational consumers. The [catalog audit](ProductionCatalogAudit.md) retains per-recipe resource and baseline cost figures. These checks do not establish profitability or automatic campaign access to every deposit, research node or facility.
 
@@ -14,7 +16,7 @@ Separation uses the existing elemental refinery executor. It retains unrecovered
 
 ## Material accounting corrections
 
-The migrated ammunition processes use refined tungsten rather than treating raw tungsten ore as pure metal. Packaged ammunition and consumer-goods compositions now reflect their declared input bills. Metamaterial and quantum spin-glass recipes consume the elements present in their outputs. Boron nitride consumes enough boron-bearing ore. An antimatter containment cell is explicitly empty containment hardware and does not manufacture antimatter.
+The migrated ammunition processes use refined tungsten rather than treating raw tungsten ore as pure metal. Packaged ammunition and consumer-goods compositions now reflect their declared input bills. Metamaterial and quantum spin-glass recipes consume the elements present in their outputs. Boron nitride consumes enough boron-bearing ore. An antimatter containment cell is explicitly empty containment hardware and does not manufacture antimatter. Generators and drives now require separate contained antimatter fuel, which has no implemented acquisition or charging path. See [Antimatter fuel boundary](AntimatterFuel.md).
 
 Water electrolysis and isotope separation now match the catalog's 11% hydrogen and 89% oxygen water composition. The existing isotope keys are normalized to their parent element for the audit's elemental balance check; this is not a nuclear reaction simulator.
 

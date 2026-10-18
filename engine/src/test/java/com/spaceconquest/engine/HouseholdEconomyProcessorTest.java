@@ -127,6 +127,33 @@ class HouseholdEconomyProcessorTest {
     }
 
     @Test
+    void declaredOrbitalJobsRequireFundedPayrollWithoutShipConstructionCapability() {
+        var initial = state(25);
+        var workshop = com.spaceconquest.engine.ship.BaseRepairCatalog.module().withPayroll(2, 0);
+        var station = new OrbitalStation("workshop", "Workshop", "sol", "earth", "empire",
+                OrbitalStation.OWNERSHIP_PUBLIC_STATE, 30, List.of(workshop), Map.of(),
+                100, 50, 0, 0, 100, 100, "steel", 1, true,
+                List.of(new Population("human", Map.of(25, 200L))));
+        var workers = new HouseholdAccount(station.id(), "sol", "empire", "human", "engineer",
+                200, 1000, 0, 0, 0, 0, Map.of(), 1, 1, 0, 0,
+                HouseholdWellbeing.healthy(), new HouseholdEmployment(200, 0, 0, 0));
+        var staffed = initial.toBuilder().orbitalStations(List.of(station)).householdAccounts(List.of(workers)).build();
+        var payroll = processor.process(staffed, List.of(human()));
+        var paid = payroll.orbitalStations().getFirst().modules().getFirst();
+        assertEquals(2, paid.paidWorkers());
+        assertTrue(paid.dailyWageCostsCredits() > 0);
+        assertEquals(paid.dailyWageCostsCredits(), payroll.wagesByFacility().get(workshop.id()));
+        var owner = initial.empires().getFirst();
+        var bankrupt = new Empire(owner.id(), owner.name(), owner.raceId(), owner.societyStructure(), 0,
+                owner.corporateTaxRate(), owner.controlledSystemIds(), owner.ministries(),
+                owner.systemGovernorAssignments(), owner.unlockedTechIds(), owner.activeShipDesignIds());
+        var unpaid = processor.process(staffed.withEmpires(List.of(bankrupt)), List.of(human()))
+                .orbitalStations().getFirst().modules().getFirst();
+        assertEquals(0, unpaid.paidWorkers());
+        assertEquals(0, unpaid.dailyWageCostsCredits());
+    }
+
+    @Test
     void orbitalYardPayrollUsesResearchedStaffingReductions() {
         GameState initial = state(25);
         Empire original = initial.empires().getFirst();

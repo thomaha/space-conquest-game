@@ -1,4 +1,58 @@
 [
+{
+  "id": "metalworking_tools_l0",
+  "name": "Bootstrap metalworking tools",
+  "description": "Physical machinery stock for application-defined installation. Quantities are measured in kg and remain installed after construction.",
+  "foundInNature": false,
+  "composition": {
+    "Fe": 98,
+    "C": 2
+  },
+  "weightPerUnit": 1,
+  "strength": 500,
+  "complexity": 1,
+  "equipment": {
+    "type": "metalworking",
+    "level": 0
+  }
+},
+{
+  "id": "metalworking_tools_l1",
+  "name": "Generation 1 metalworking tools",
+  "description": "Physical machinery stock for application-defined installation. Quantities are measured in kg and remain installed after construction.",
+  "foundInNature": false,
+  "composition": {
+    "Fe": 88.2,
+    "C": 1.8,
+    "Cu": 10
+  },
+  "weightPerUnit": 1,
+  "strength": 500,
+  "complexity": 1,
+  "equipment": {
+    "type": "metalworking",
+    "level": 1
+  }
+},
+{
+  "id": "metalworking_tools_l2",
+  "name": "Generation 2 metalworking tools",
+  "description": "Physical machinery stock for application-defined installation. Quantities are measured in kg and remain installed after construction.",
+  "foundInNature": false,
+  "composition": {
+    "Fe": 78.4,
+    "C": 1.6,
+    "Cu": 10,
+    "Si": 10
+  },
+  "weightPerUnit": 1,
+  "strength": 500,
+  "complexity": 2,
+  "equipment": {
+    "type": "metalworking",
+    "level": 2
+  }
+},
   {
     "id":  "cannon_round",
     "name":  "Cannon round",
@@ -1217,18 +1271,21 @@
     "complexity": 7
   },
   {
-    "id": "radiation_hardened_semiconductors",
-    "name": "Radiation-Hardened Semiconductors",
-    "description": "Advanced semiconductor micro-components manufactured from refined silicon and gallium, resistant to deep space cosmic radiation.",
-    "foundInNature": false,
-    "composition": {
-      "Si": 50,
-      "Ga": 50
-    },
-    "weightPerUnit": 4.0,
-    "strength": 50.0,
-    "complexity": 5
+  "id": "radiation_hardened_semiconductors",
+  "name": "Radiation-Hardened Semiconductors",
+  "description": "Radiation-hardened electronic components incorporating silicon, gallium and rare-earth dopants. Rare-earth content is a provisional game coefficient.",
+  "foundInNature": false,
+  "composition": {
+    "Si": 49,
+    "Ga": 50,
+    "La": 0.375,
+    "Ce": 0.375,
+    "Nd": 0.25
   },
+  "weightPerUnit": 4.0,
+  "strength": 50.0,
+  "complexity": 5
+},
   {
     "id": "boron_ore",
     "name": "Borate Mineral Ore (Borax)",
@@ -1300,6 +1357,16 @@
     "complexity": 8
   },
   {
+    "id": "contained_antimatter",
+    "name": "Contained antimatter fuel",
+    "description": "Actual contained antihydrogen fuel inventory, distinct from empty containment hardware. No natural source, acquisition or charging process is implemented. Empty cells cannot supply this fuel. Containment equipment and losses remain to be defined.",
+    "foundInNature": false,
+    "composition": { "AntiH": 100 },
+    "weightPerUnit": 1.0,
+    "strength": 0.0,
+    "complexity": 10
+  },
+  {
     "id":  "antimatter_containment_cell",
     "name":  "Antimatter Containment Cell",
     "description":  "Empty containment hardware made from tungsten, superconducting material and high-temperature alloy. Contains no antimatter.",
@@ -1319,33 +1386,39 @@
     "complexity":  9
 },
   {
-    "id": "exotic_plasmonic_alloys",
-    "name": "Exotic Plasmonic Alloys",
-    "description": "High-conductivity metallic alloys exhibiting surface plasmon resonance for laser optics and energy shields.",
-    "foundInNature": false,
-    "composition": {
-      "Au": 50,
-      "Ag": 30,
-      "Cu": 20
-    },
-    "weightPerUnit": 12.0,
-    "strength": 600.0,
-    "complexity": 7
+  "id": "exotic_plasmonic_alloys",
+  "name": "Exotic Plasmonic Alloys",
+  "description": "Rare-earth-bearing optical alloys for advanced laser optics and energy-field components. Composition is a provisional game coefficient.",
+  "foundInNature": false,
+  "composition": {
+    "Au": 47.5,
+    "Ag": 30,
+    "Cu": 20,
+    "La": 0.9375,
+    "Ce": 0.9375,
+    "Nd": 0.625
   },
+  "weightPerUnit": 12.0,
+  "strength": 600.0,
+  "complexity": 7
+},
   {
-    "id": "quantum_spin_glass",
-    "name": "Quantum Spin Glass",
-    "description": "Frustrated magnetic state material providing room-temperature quantum qubit coherence and sensor precision.",
-    "foundInNature": false,
-    "composition": {
-      "Cu": 40,
-      "Mn": 30,
-      "Fe": 30
-    },
-    "weightPerUnit": 5.8,
-    "strength": 450.0,
-    "complexity": 8
+  "id": "quantum_spin_glass",
+  "name": "Quantum Spin Glass",
+  "description": "Rare-earth-bearing quantum and sensor material with a higher rare-earth requirement than protected electronics and optical alloys. Composition is a provisional game coefficient.",
+  "foundInNature": false,
+  "composition": {
+    "Fe": 25,
+    "Cu": 40,
+    "Mn": 30,
+    "La": 1.875,
+    "Ce": 1.875,
+    "Nd": 1.25
   },
+  "weightPerUnit": 5.8,
+  "strength": 450.0,
+  "complexity": 8
+},
   {
     "id": "cryogenic_superinsulator",
     "name": "Cryogenic Superinsulator",
@@ -1479,15 +1552,19 @@
     "complexity":  3
 },
   {
-    "id": "refined_rare_earths",
-    "name": "Refined rare earths",
-    "description": "Separated lanthanides for small but essential electronic components.",
-    "foundInNature": false,
-    "composition": {"La": 37.5, "Ce": 37.5, "Nd": 25},
-    "weightPerUnit": 6.0,
-    "strength": 5.0,
-    "complexity": 4
+  "id": "refined_rare_earths",
+  "name": "Refined rare earths",
+  "description": "Separated lanthanide feedstock for household electronics, radiation-hardened components, advanced optical alloys and quantum materials. Producing applications declare the required quantities.",
+  "foundInNature": false,
+  "composition": {
+    "La": 37.5,
+    "Ce": 37.5,
+    "Nd": 25
   },
+  "weightPerUnit": 6.0,
+  "strength": 5.0,
+  "complexity": 4
+},
   {
     "id": "fluoride_tailings",
     "name": "Fluoride tailings",

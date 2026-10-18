@@ -728,8 +728,8 @@ public class EmpireViewTest {
 
     @Test
     public void testPlanetIndustryListingUsesOnlySelectedBodyAndReportsRealizedFinances() {
-        IndustrialFacility goods = new IndustrialFacility("fac_goods", "earth", "consumer_goods_mfg",
-                "terran_confederation", IndustrialFacility.PUBLIC_STATE, 2, 120, "industrial_worker", false, 0.0);
+        IndustrialFacility goods = com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(new IndustrialFacility("fac_goods", "earth", "consumer_goods_mfg",
+                "terran_confederation", IndustrialFacility.PUBLIC_STATE, 2, 120, "industrial_worker", false, 0.0));
         IndustrialFacility smelter = new IndustrialFacility("fac_smelter", "earth", "smelter",
                 "terran_confederation", IndustrialFacility.PUBLIC_STATE, 1, 50, "smelter_operator", true, 0.5);
         IndustrialFacility otherBody = new IndustrialFacility("fac_mars", "mars", "mining_outpost",
@@ -747,8 +747,8 @@ public class EmpireViewTest {
         assertTrue(earthDetails.contains("fac_goods"));
         assertTrue(earthDetails.contains("fac_smelter"));
         assertFalse(earthDetails.contains("fac_mars"));
-        assertTrue(earthDetails.contains("Tier 2; 1.50x effective throughput"));
-        assertTrue(earthDetails.contains("120 assigned Industrial worker"));
+        assertTrue(earthDetails.contains("Generation 1; size 2; 1.50x effective throughput"));
+        assertTrue(earthDetails.contains(goods.allocatedWorkers() + " assigned Industrial worker"));
         assertTrue(earthDetails.contains("Consumer goods (1,000 kg/recipe)"));
         assertTrue(earthDetails.contains("Sales: 150.00 credits"));
         assertTrue(earthDetails.contains("Electricity: 5.00 credits"));

@@ -158,7 +158,7 @@ class IndustryMarketProcessorTest {
         CommercialHub iceHub = new CommercialHub("hub", "moon", 0.0, 10_000.0, 0.0, 10.0,
                 Map.of("water_ice", order("water_ice", 0.0, 1.0),
                         "purified_water", order("purified_water", 0.0, 1.5)));
-        GameState iceState = dry.toBuilder().industrialFacilities(iceFacilities)
+        GameState iceState = dry.toBuilder().industrialFacilities(iceFacilities.stream().map(com.spaceconquest.engine.scenario.ScenarioFactoryAssets::commission).toList())
                 .empires(List.of(new Empire("empire", "Empire", "human", "Individualist", 0, .05,
                         List.of("sol"), List.of(), Map.of(), List.of("industrial_production", "water_ice_mining", "ice_water_treatment"), List.of())))
                 .geologicalDeposits(List.of(ice)).commercialHubs(List.of(iceHub))
@@ -185,7 +185,7 @@ class IndustryMarketProcessorTest {
 
     @Test
     void stateFoodProcessorReportsGrossReceiptsAndInputExpensesSeparately() {
-        var plant = new IndustrialFacility("state_food", "earth", "food_processing", "empire", IndustrialFacility.PUBLIC_STATE, 1, 10, "industrial_worker", false, 0);
+        var plant = com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(new IndustrialFacility("state_food", "earth", "food_processing", "empire", IndustrialFacility.PUBLIC_STATE, 1, 10, "industrial_worker", false, 0));
         var hub = new CommercialHub("hub", "earth", .05, 10000, 1000, 10,
                 Map.of("harvested_crops", order("harvested_crops", 1000, .1),
                         "food_matrix", order("food_matrix", 0, 2), "agricultural_biomass", order("agricultural_biomass", 0, 2)));
@@ -202,7 +202,7 @@ class IndustryMarketProcessorTest {
     }
     @Test
     void hiveFoodProcessorUsesPhysicalInputsAndStoresOutputWithoutCreditsOrCorporation() {
-        var plant = new IndustrialFacility("hive_food", "nest", "food_processing", "hive", IndustrialFacility.HIVE_GRID, 1, 10, "industrial_worker", false, 0);
+        var plant = com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(new IndustrialFacility("hive_food", "nest", "food_processing", "hive", IndustrialFacility.HIVE_GRID, 1, 10, "industrial_worker", false, 0));
         var hub = new CommercialHub("hub", "nest", .05, 10000, 1000, 10, Map.of("harvested_crops", order("harvested_crops", 1000, 1)));
         var hive = new Empire("hive", "Hive", "plasma_anomaly", "Hive mind", 0, 0, List.of("nest_system"), List.of(), Map.of(),
                 List.of("industrial_production", "food_processing"), List.of());
@@ -250,7 +250,7 @@ class IndustryMarketProcessorTest {
                 1_000_000.0, facilities.stream().map(IndustrialFacility::id).toList(), List.of(), List.of());
         GameState state = GameState.builder().empires(List.of(empire)).corporations(List.of(corp))
                 .solarSystems(DataModelLoader.loadSolarSystems())
-                .industrialFacilities(facilities).commercialHubs(List.of(hub))
+                .industrialFacilities(facilities.stream().map(com.spaceconquest.engine.scenario.ScenarioFactoryAssets::commission).toList()).commercialHubs(List.of(hub))
                 .marketAccounts(List.of(new MarketAccount("hub", 1_000_000.0))).build();
 
         for (int day = 0; day < 119; day++) {
@@ -389,9 +389,9 @@ class IndustryMarketProcessorTest {
 
     private IndustrialFacility facility(String application) {
         var work = ProductionWork.definition(application);
-        return new IndustrialFacility("farm", "earth", application, "corp",
+        return com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(new IndustrialFacility("farm", "earth", application, "corp",
                 IndustrialFacility.PRIVATE_CORPORATE, 1, 100,
-                work == null ? "farmer" : work.equipment().operatorProfession(), false, 0.0);
+                work == null ? "farmer" : work.equipment().operatorProfession(), false, 0.0));
     }
 
     private GameState requestStock(GameState state, String material, double kg) {

@@ -21,8 +21,14 @@ public record ResearchProject(
         double requiredPoints,
         int assignedScientists,
         double speedModifier,
-        ResearchDecision decision
+        ResearchDecision decision,
+        ResearchGeneration generation
 ) {
+    public ResearchProject(String id, String empireId, String targetTechOrAppId, boolean isApplication,
+                           double accumulatedPoints, double requiredPoints, int assignedScientists, double speedModifier,
+                           ResearchDecision decision) {
+        this(id, empireId, targetTechOrAppId, isApplication, accumulatedPoints, requiredPoints, assignedScientists, speedModifier, decision, null);
+    }
     public ResearchProject(String id, String empireId, String targetTechOrAppId, boolean isApplication,
                            double accumulatedPoints, double requiredPoints, int assignedScientists, double speedModifier) {
         this(id, empireId, targetTechOrAppId, isApplication, accumulatedPoints, requiredPoints, assignedScientists, speedModifier, null);

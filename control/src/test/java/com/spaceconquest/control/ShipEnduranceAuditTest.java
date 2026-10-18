@@ -123,8 +123,8 @@ class ShipEnduranceAuditTest {
     }
 
     private Fixture fixture(Scenario scenario) {
-        var moon = new Moon("moon", "Moon", "", 1, 1.62, 384400, 3474, "none", false, 0, List.of(), List.of());
-        var planet = new Planet("earth", "Reference planet", "", 1, 9.81, scenario.distanceAu() * SolarRadiation.AU_KM,
+        var moon = new Moon("moon", "Moon", "", 7.342e22, 1.62, 384400, 3474, "none", false, 0, List.of(), List.of());
+        var planet = new Planet("earth", "Reference planet", "", 5.972e24, 9.81, scenario.distanceAu() * SolarRadiation.AU_KM,
                 0, 12000, "terrestrial", "air", false, 0, List.of(), List.of(moon), List.of());
         var system = new SolarSystem("a", "A", "", 0, 0, 0, scenario.starMass() * SolarRadiation.SOLAR_MASS_KG,
                 1392000, "yellow", List.of(planet), List.of());
@@ -152,7 +152,7 @@ class ShipEnduranceAuditTest {
         var ship = new ShipInstance("ship", "design", "owner", 100, 0, design.fuelCapacityKg(), cargo, scenario.passengers(),
                 "human", scenario.stasis() ? ShipInstance.MODE_CRYOGENIC_STASIS : ShipInstance.MODE_CONSCIOUS, power);
         var origin = scenario.crossingLy() > 0 ? FleetLocation.Site.deepSpace() : FleetLocation.Site.orbit("earth");
-        var destination = scenario.atmosphere() ? FleetLocation.Site.surface("earth") : FleetLocation.Site.orbit("moon");
+        var destination = scenario.atmosphere() ? FleetLocation.Site.surface("earth") : FleetLocation.Site.orbit("earth", 1000);
         var fleet = new Fleet("fleet", "Fleet", "owner", "a", "", 0, 0, 0, false, "PASSIVE", List.of(ship), FleetLocation.at(origin));
         return new Fixture(state.withShipDesigns(List.of(design)).withFleets(List.of(fleet)), destination);
     }
@@ -181,7 +181,8 @@ class ShipEnduranceAuditTest {
             assertNotNull(local, scenario.name());
             preview = ShipPowerForecast.departure(initial, original, fixture.destination(), local, null).getFirst();
             plannedDays = Math.ceil(local.days());
-            var command = new MoveFleetLocalCommand("fleet", fixture.destination().kind(), fixture.destination().entityId());
+            var command = new MoveFleetLocalCommand("fleet", fixture.destination().kind(), fixture.destination().entityId(), false,
+                    fixture.destination().parkingAltitudeKm());
             commandReady = command.validate(initial);
             current = commandReady ? command.apply(initial) : initial.withFleets(List.of(LocalTravel.depart(original, fixture.destination(), local)));
         }
@@ -231,8 +232,10 @@ class ShipEnduranceAuditTest {
         var initial = fixture.state();
         var receiver = ship(initial).withPowerState(ShipPowerState.empty());
         var fleet = fleet(initial).withShips(List.of(receiver));
-        var plan = LocalTravel.plan(initial.withFleets(List.of(fleet)), fleet, fixture.destination());
-        assertNotNull(plan);
+        // Exercise powered-flight interruption separately from unpowered orbital coasting.
+        var physical = com.spaceconquest.engine.ship.LocalSpaceTravel.plan(initial.withFleets(List.of(fleet)), fleet, fixture.destination());
+        assertNotNull(physical);
+        var plan = new LocalTravel.Plan(physical.days(), physical.propellantKg(), physical.reactorFuelKg(), physical);
         var stopped = initial.withFleets(List.of(LocalTravel.depart(fleet, fixture.destination(), plan)));
         for (int day = 0; day < 3; day++) stopped = tick(stopped);
         assertEquals(0, fleet(stopped).location().progress());
@@ -267,7 +270,7 @@ class ShipEnduranceAuditTest {
                 .append("The default output is `control/target/ship-endurance-report.md`. Add `-Dendurance.report=../ShipEnduranceReport.md` to refresh this checked-in report. Rows and arithmetic are deterministic; there is no wall-clock timestamp.\n\n")
                 .append("## Scope and assumptions\n\n")
                 .append("All blueprints pass the normal catalog builder with unoptimized steel hulls, a 500 kWh fully charged battery, a 15,000 kg full propulsion tank and the workbench cargo vault. Fueled sources use a full dedicated compartment except the explicitly under-supplied row. Food loads start at 1,000 kg except the 30,000 kg full-hold row; empty holds use standby draw. Stasis rows use one occupied 100-seat pod and a tier 3 manufacturing fixture. Solar stasis requires two panels to pass the builder's 1 AU static power check. Passenger counts are fixed electrical load probes; nutritional consumption, casualties and ticket economics are excluded. No simulation runs on the UI thread.\n\n")
-                .append("Local planet-to-moon transfers use deterministic geometry and loaded acceleration, coasting and braking. Stationary departures conserve fuel within the earliest funded arrival day while protecting the default 5% main-tank contingency target. Atmospheric landing retains its one-day abstract phase. Stellar strength uses the existing mass-to-luminosity relation. Crossings marked synthetic span 5 billion metres, far shorter than actual star separation. All cases exceeding 180 days remain bounded analytic plan-only probes; no arrival or daily endurance is asserted for them.\n\n")
+                .append("Local transfers use physical Earth parking orbits at 500 and 1,000 km with funded departure and capture. Atmospheric landing retains its one-day abstract phase. The recovery diagnostic separately forces a straight powered-flight plan to test electrical interruption and resupply. Stellar strength uses the existing mass-to-luminosity relation. Crossings marked synthetic span 5 billion metres, far shorter than actual star separation. All cases exceeding 180 days remain bounded analytic plan-only probes; no arrival or daily endurance is asserted for them.\n\n")
                 .append("Rejected short scenarios are deliberately forced through engine tick processing to diagnose depletion. Normal commands still reject them. Readiness includes a separate 48-hour essential and cargo reserve. Known local arrivals use destination sunlight with an initial eclipse; interstellar and unknown arrivals assume darkness. Forecast fuel use describes the journey alone; checking the reserve consumes no actual stock.\n\n")
                 .append("## Journey outcomes\n\n| Scenario | Planned days | Sunlit solar kW | Essential / cargo / drive kW | Command ready | Actual outcome |\n| --- | ---: | ---: | --- | --- | --- |\n");
         for (Measurement r : results) text.append(String.format(Locale.ROOT, "| %s | %.2f | %.2f | %.1f / %.1f / %.1f | %s | %s |\n",

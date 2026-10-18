@@ -68,6 +68,8 @@ public class CorporateInvestmentProcessor {
                                     && application.equals(facility.applicationId())));
             if (alreadyBuilding) return false;
             IndustryRecipeCatalog.Recipe recipe = IndustryRecipeCatalog.find(application);
+            var developed = developedQuote(state, corporationId, bodyId, application);
+            if (developed != null && (!developed.valid() || !expansionMaterialsAvailable(state, corporationId, bodyId, application, developed))) return false;
             return credits == infrastructureCost(application) && corporation.liquidCapitalReserves() >= credits
                     && IndustryRecipeCatalog.isUnlocked(recipe, empire)
                     && (recipe.infrastructure() == null || recipe.infrastructure().permitsSite(state, bodyId))
@@ -100,10 +102,12 @@ public class CorporateInvestmentProcessor {
                     bestInvestmentOrder(state, corporation, hub).resourceId());
             IndustryRecipeCatalog.Recipe recipe = IndustryRecipeCatalog.find(application);
             var existing = existingFactory(state, corporationId, bodyId, application);
+            var developed = developedQuote(state, corporationId, bodyId, application);
             var equipment = com.spaceconquest.engine.industry.ProductionWork.initialEquipment(application);
             String id = existing == null ? "facility_corp_" + UUID.randomUUID() : existing.id();
             int targetTier = Math.max(recipe.minTier(), Math.max(existing == null ? 1 : existing.tier() + 1,
                     FacilityManufacturingCapacity.minimumTier(state, corporationId, application)));
+            if (developed != null) targetTier = 1;
             String profession = equipment != null ? equipment.operatorProfession() : "industrial_worker";
             List<IndustrialFacility> facilities = new ArrayList<>(state.industrialFacilities());
             facilities.removeIf(facility -> id.equals(facility.id()));
@@ -111,16 +115,17 @@ public class CorporateInvestmentProcessor {
                     IndustrialFacility.PRIVATE_CORPORATE, existing == null ? 0 : existing.tier(),
                     existing == null ? (equipment == null ? Math.max(1, recipe.workersPerBatch()) : Math.toIntExact(equipment.referenceCrew())) : existing.allocatedWorkers(),
                     existing == null ? profession : existing.workerProfessionId(), true, 0.0,
-                    existing == null ? null : existing.productionEquipment()));
+                    existing == null ? developed == null ? null : developed.equipment().withInstallation(
+                            new com.spaceconquest.engine.industry.FactoryInstallation(1, 1, List.of(), List.of())) : existing.productionEquipment()));
             builder.industrialFacilities(facilities);
             List<FacilityExpansionProject> projects = new ArrayList<>(state.expansionProjects());
             projects.add(new FacilityExpansionProject("project_corp_" + UUID.randomUUID(), id,
-                    targetTier, 0.0, ApplicationProduction.constructionWorkHours(
+                    targetTier, 0.0, developed != null ? developed.work() : ApplicationProduction.constructionWorkHours(
                     state, corporationId, application, ConstructionMaterialCatalog.facilityWork(application,
                             existing == null ? targetTier : targetTier - existing.tier(), existing != null)
                             * ConstructionMaterialCatalog.installedLines(existing)), credits,
-                    existing == null ? ConstructionMaterialCatalog.facility(state, corporationId, application, targetTier)
-                            : ConstructionMaterialCatalog.facility(state, existing, targetTier - existing.tier()), Map.of()));
+                    developed != null ? developed.materialsKg() : existing == null ? ConstructionMaterialCatalog.facility(state, corporationId, application, targetTier)
+                            : ConstructionMaterialCatalog.facility(state, existing, targetTier - existing.tier()), Map.of(), developed == null ? null : developed.equipment()));
             builder.expansionProjects(projects);
             if (!facilityIds.contains(id)) facilityIds.add(id);
         } else {
@@ -144,6 +149,25 @@ public class CorporateInvestmentProcessor {
                     item.liquidCapitalReserves() - credits, facilityIds, shipIds, item.claimedVeinIds()) : item);
         }
         return builder.corporations(corporations).build();
+    }
+
+    private com.spaceconquest.engine.industry.DevelopedFactory.Quote developedQuote(GameState state, String owner, String body, String application) {
+        if (com.spaceconquest.engine.technology.DevelopmentKnowledge.definition(application) == null) return null;
+        var existing = existingFactory(state, owner, body, application);
+        var installed = existing == null ? null : com.spaceconquest.engine.industry.DevelopedFactory.installation(existing);
+        if (existing != null && (installed == null || installed.sophistication() != 1))
+            return new com.spaceconquest.engine.industry.DevelopedFactory.Quote("Generation-specific investment requires an explicit order", Map.of(), null, 0);
+        return com.spaceconquest.engine.industry.DevelopedFactory.quote(state, owner, body, application, 1, installed == null ? 1 : installed.size() + 1, existing);
+    }
+
+    private boolean expansionMaterialsAvailable(GameState state, String owner, String body, String application,
+                                                com.spaceconquest.engine.industry.DevelopedFactory.Quote quote) {
+        if (existingFactory(state, owner, body, application) == null) return true;
+        var hub = state.commercialHubs().stream().filter(h -> h.entityId().equals(body)).findFirst().orElse(null);
+        return hub != null && quote.materialsKg().entrySet().stream().allMatch(material -> {
+            var stock = hub.activeOrders().get(material.getKey());
+            return stock != null && stock.supplyKg() + 1e-6 >= material.getValue();
+        });
     }
 
     private String fleetRole(Corporation corporation) {
@@ -200,6 +224,8 @@ public class CorporateInvestmentProcessor {
         IndustryRecipeCatalog.Recipe recipe = IndustryRecipeCatalog.find(application);
         if (recipe == null || order.demandKg() <= 0.0 || order.shortcomingScore() <= 0.0) return 0.0;
         var existing = state == null ? null : existingFactory(state, corporation.id(), hub.entityId(), application);
+        var developed = state == null ? null : developedQuote(state, corporation.id(), hub.entityId(), application);
+        if (developed != null && (!developed.valid() || !expansionMaterialsAvailable(state, corporation.id(), hub.entityId(), application, developed))) return 0;
         int tier = state == null ? recipe.minTier() : Math.max(recipe.minTier(), Math.max(existing == null ? 1 : existing.tier() + 1,
                 FacilityManufacturingCapacity.minimumTier(state, corporation.id(), application)));
         double effect = state == null ? 1 : ApplicationProduction.modifiersForOwner(state, corporation.id(), application).effectMultiplier();
@@ -211,10 +237,11 @@ public class CorporateInvestmentProcessor {
         if (installed != null) profession = installed.operatorProfession();
         int operators = com.spaceconquest.engine.industry.ProductionWork.initialEquipment(application) == null ? recipe.workersPerBatch()
                 : Math.toIntExact(com.spaceconquest.engine.industry.ProductionWork.initialEquipment(application).referenceCrew());
+        if (developed != null) { tier = 1; installed = developed.equipment(); operators = Math.toIntExact(installed.referenceCrew()); }
         var preview = new IndustrialFacility(existing == null ? "preview" : existing.id(), hub.entityId(), application, corporation.id(),
-                IndustrialFacility.PRIVATE_CORPORATE, tier, existing == null ? operators : existing.allocatedWorkers(),
+                IndustrialFacility.PRIVATE_CORPORATE, tier, developed != null || existing == null ? operators : existing.allocatedWorkers(),
                 existing == null ? profession : existing.workerProfessionId(), false, 0,
-                existing == null ? null : existing.productionEquipment());
+                developed != null ? installed : existing == null ? null : existing.productionEquipment());
         double throughput = workBased ? com.spaceconquest.engine.industry.ProductionWork.quote(state, preview, preview.allocatedWorkers()).batchesPerDay()
                 : Math.pow(1.5, Math.max(0, tier - 1)) * effect * technology;
         double priorThroughput = existing == null || !FacilityManufacturingCapacity.canOperate(state, existing) ? 0
@@ -232,7 +259,8 @@ public class CorporateInvestmentProcessor {
             return input.getValue() * (throughput - priorThroughput) * (seller == null
                     ? MarketProcessor.basePricePerKg(input.getKey()) : seller.pricePerKg());
         }).sum();
-        double payroll = existing == null ? operators * Profession.getBaseWageForProfession(profession) : 0;
+        double payroll = (existing == null ? operators : developed == null ? 0 : Math.max(0, operators - existing.allocatedWorkers()))
+                * Profession.getBaseWageForProfession(profession);
         if (state != null) revenue = Math.min(revenue, inputs + state.marketAccounts().stream()
                 .filter(a -> a.hubId().equals(hub.id())).mapToDouble(com.spaceconquest.engine.economy.MarketAccount::unsettledSalesCredits).findFirst().orElse(0));
         double tariff = state == null ? com.spaceconquest.engine.industry.PowerBillingProcessor.PRICE_PER_KWH
@@ -241,7 +269,7 @@ public class CorporateInvestmentProcessor {
                 * com.spaceconquest.engine.industry.ProductionWork.definition(state, preview).energyKwhPerBatch() * tariff
                 : recipe.powerDrawKw() * (tier - (existing == null ? 0 : existing.tier())) * 24.0 * tariff;
         int addedTiers = existing == null ? tier : tier - existing.tier();
-        double construction = (state == null ? ConstructionMaterialCatalog.facility(application, addedTiers)
+        double construction = (developed != null ? developed.materialsKg() : state == null ? ConstructionMaterialCatalog.facility(application, addedTiers)
                 : existing == null ? ConstructionMaterialCatalog.facility(state, corporation.id(), application, addedTiers)
                 : ConstructionMaterialCatalog.facility(state, existing, addedTiers))
                 .entrySet().stream().mapToDouble(material ->
@@ -322,11 +350,17 @@ public class CorporateInvestmentProcessor {
         var preview = existing == null ? new IndustrialFacility("preview", body, recipe.applicationId(), corporation.id(),
                 IndustrialFacility.PRIVATE_CORPORATE, tier, equipment == null ? recipe.workersPerBatch() : Math.toIntExact(equipment.referenceCrew()),
                 equipment == null ? "industrial_worker" : equipment.operatorProfession(), false, 0) : atTier(existing, tier);
+        var developed = developedQuote(state, corporation.id(), body, recipe.applicationId());
+        if (developed != null) {
+            if (!developed.valid()) return false;
+            preview = new IndustrialFacility(preview.id(), body, recipe.applicationId(), corporation.id(), IndustrialFacility.PRIVATE_CORPORATE,
+                    1, Math.toIntExact(developed.equipment().referenceCrew()), developed.equipment().operatorProfession(), false, 0, developed.equipment());
+        }
         double additional = Math.max(0, nominalPower(state, preview) - (existing == null ? 0 : nominalPower(state, existing)));
         double reserved = 0;
         for (var project : state.expansionProjects()) {
             var facility = state.industrialFacilities().stream().filter(f -> f.id().equals(project.facilityId()) && f.planetId().equals(body)).findFirst().orElse(null);
-            if (facility != null) reserved += Math.max(0, nominalPower(state, atTier(facility, project.targetTier())) - nominalPower(state, facility));
+            if (facility != null) reserved += Math.max(0, nominalPower(state, atProject(facility, project)) - nominalPower(state, facility));
         }
         double committed = state.industrialFacilities().stream().filter(f -> f.planetId().equals(body))
                 .mapToDouble(f -> nominalPower(state, f)).sum();
@@ -346,6 +380,12 @@ public class CorporateInvestmentProcessor {
     private IndustrialFacility atTier(IndustrialFacility facility, int tier) {
         return new IndustrialFacility(facility.id(), facility.planetId(), facility.applicationId(), facility.ownerEntityId(),
                 facility.ownershipType(), tier, facility.allocatedWorkers(), facility.workerProfessionId(), false, 0, facility.productionEquipment());
+    }
+    private IndustrialFacility atProject(IndustrialFacility facility, FacilityExpansionProject project) {
+        var equipment = project.targetEquipment();
+        return equipment == null ? atTier(facility, project.targetTier()) : new IndustrialFacility(facility.id(), facility.planetId(),
+                facility.applicationId(), facility.ownerEntityId(), facility.ownershipType(), project.targetTier(),
+                Math.toIntExact(equipment.referenceCrew()), equipment.operatorProfession(), false, 0, equipment);
     }
 
     private boolean controlsBody(GameState state, Corporation corporation, String bodyId) {

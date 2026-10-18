@@ -59,7 +59,7 @@ class ShipActivityPowerTest {
     }
 
     @Test void fundedCombatShotsDisplaceWorkshopIdleDrawAndThreatQuotesMatchExecution() {
-        var design = design(1); var ship = ship("ship", "owner", 104, Map.of());
+        var design = design(1); var ship = ship("ship", "owner", 104, Map.of("cannon_round", 20.0));
         var result = ShipCombatPower.round(ship, design, 1.0 / 60, true);
         assertEquals(1, result.paidWeaponKwh(), 1e-7); assertEquals(80, result.firepower(), 1e-5);
         assertEquals(Set.of(ShipServicePower.WORKSHOPS), result.ship().powerState().shedServices());
@@ -96,15 +96,15 @@ class ShipActivityPowerTest {
     }
 
     @Test void currentDetectedDangerOverridesRepairButLostCoverageDoesNotInventCombat() {
-        var design = design(1); var source = ship("own", "owner", 50, Map.of());
+        var design = design(1); var source = ship("own", "owner", 50, Map.of("cannon_round", 20.0));
         var own = fleet("own", "owner", List.of(source));
-        var enemy = fleet("enemy", "enemy", List.of(ship("enemy", "enemy", 50, Map.of())));
+        var enemy = fleet("enemy", "enemy", List.of(ship("enemy", "enemy", 50, Map.of("cannon_round", 20.0))));
         var state = world(design, own, enemy).withDiplomaticRelations(List.of(new DiplomaticRelation("owner", "enemy", "TOTAL_WAR", 0)));
         assertEquals(ShipServicePower.Activity.COMBAT, ShipServicePower.activity(state, own));
         var fighting = ShipPowerProcessor.advanceDay(state).getFirst().ships().getFirst();
         assertEquals(Set.of(ShipServicePower.WORKSHOPS), fighting.powerState().shedServices());
         assertEquals(0, fighting.powerState().lastUnmetEssentialKwh());
-        var reinforced = enemy.withShips(java.util.stream.IntStream.range(0, 20).mapToObj(i -> ship("enemy-" + i, "enemy", 500, Map.of())).toList());
+        var reinforced = enemy.withShips(java.util.stream.IntStream.range(0, 20).mapToObj(i -> ship("enemy-" + i, "enemy", 500, Map.of("cannon_round", 20.0))).toList());
         assertEquals(ShipServicePower.Activity.ESCAPE, ShipServicePower.activity(state.withFleets(List.of(own, reinforced)), own));
         var hidden = own.withShips(List.of(source.withModuleDamage(new ShipModuleDamage(Map.of(0, 90.0, 1, 100.0)))));
         assertEquals(ShipServicePower.Activity.REPAIR, ShipServicePower.activity(state.withFleets(List.of(hidden, reinforced)), hidden));

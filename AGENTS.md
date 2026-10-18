@@ -13,6 +13,11 @@ These are intended boundaries. Current integration gaps are recorded in the modu
 - Refer to individual package rules located in each module's `MODULE.md` file before making structural refactors.
 - NEVER perform a mass refactor or split large Java classes without asking the user for permission in chat first.
 
+## Test scope
+- Run focused checks for the code changed and stop once they pass.
+- Run the full repository suite or long simulation audits only when the user explicitly requests them. General instructions to resume or carry on do not authorize these runs.
+- Do not expand feature work into test-performance optimization or broad fixture cleanup without an explicit request.
+
 ## Capitalization and formatting rules
 - Always use sentence case for all headings, section titles, subheadings and list item labels across Markdown documentation files (e.g., `README.md`, `MODULE.md`).
 - Only capitalize the first letter of a heading, title, sentence, sentence in a bullet list, plus proper nouns, acronyms or specific technical terms (e.g., `JSON`, `UI`, `FXGL`, `ID`, `Java`, `Spring Boot`).
@@ -24,6 +29,7 @@ These are intended boundaries. Current integration gaps are recorded in the modu
 - Older development saves do not require compatibility or migration support at this stage. Validate the current data model and current-format save/load behavior.
 - Factories are generic input-processing-output facilities. Every factory-specific name, property, input specification, output specification, process requirement and capability must be defined by a researchable technological application. Engine, control and frontend code must consume that data or immutable capabilities captured from it rather than hardcoding named factory behavior. Shared execution may implement generic resource constraints, work capacity, elemental conservation, recovery and market settlement. Existing hardcoded factory tables and ID-based branches are migration gaps and must not be extended.
 - All weapon capabilities must be defined by technological applications. Weapon consumers must read application data or immutable blueprint capabilities captured from that data rather than hardcoding weapon-specific values.
+- The technological application that unlocks each factory sophistication level must specify its size-one quantities of machine tools and all other manufactured equipment, components and materials. These requirements belong to the factory-unlocking application, not to the applications that produce its inputs. Shared factory sizing uses levels 1 to 10 with a common multiplier of 1.5^(size - 1), applied equally to production capacity, installed equipment, construction materials and work. Keep the growth factor in one shared policy so it can be changed consistently. Input-producer batch sizes do not determine construction quantities.
 - Java files are not allowed to be longer than 1000 lines.
 - Code methods should not exceed 100 lines of code.
 - Never execute long-running simulation math, pathfinding, or heavy IO operations on the JavaFX application thread.

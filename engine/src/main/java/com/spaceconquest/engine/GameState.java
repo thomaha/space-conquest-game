@@ -97,9 +97,11 @@ public record GameState(
         com.spaceconquest.engine.ship.ShipMiningState shipMiningState,
         com.spaceconquest.engine.economy.BusinessLedger businessLedger,
         List<com.spaceconquest.engine.logistics.SupplyDevelopmentPlan> supplyDevelopmentPlans,
-        List<com.spaceconquest.engine.industry.SurveyTeam> surveyTeams
+        List<com.spaceconquest.engine.industry.SurveyTeam> surveyTeams,
+        com.spaceconquest.engine.technology.DevelopmentKnowledge developmentKnowledge
 ) {
     public GameState {
+        if (developmentKnowledge == null) developmentKnowledge = com.spaceconquest.engine.technology.DevelopmentKnowledge.empty();
         supplyDevelopmentPlans = immutableList(supplyDevelopmentPlans);
         surveyTeams = immutableList(surveyTeams);
         if (businessLedger == null) businessLedger = com.spaceconquest.engine.economy.BusinessLedger.empty();
@@ -177,7 +179,7 @@ public record GameState(
                 builder.householdAccounts, builder.marketAccounts, builder.industryAccounts,
                 builder.corporateTaxAccounts, builder.launchUsageKg, builder.launchActivities,
                 builder.warDeclarations, builder.diplomaticProposals, builder.fleetEngagements,
-                builder.applicationOptimizations, builder.auxiliaryForces, builder.fleetServiceEvents, builder.researchHistory, builder.shipyardLedger, builder.shipMiningState, builder.businessLedger, builder.supplyDevelopmentPlans, builder.surveyTeams
+                builder.applicationOptimizations, builder.auxiliaryForces, builder.fleetServiceEvents, builder.researchHistory, builder.shipyardLedger, builder.shipMiningState, builder.businessLedger, builder.supplyDevelopmentPlans, builder.surveyTeams, builder.developmentKnowledge
         );
     }
 
@@ -241,6 +243,7 @@ public record GameState(
         private com.spaceconquest.engine.economy.BusinessLedger businessLedger;
         private List<com.spaceconquest.engine.logistics.SupplyDevelopmentPlan> supplyDevelopmentPlans;
         private List<com.spaceconquest.engine.industry.SurveyTeam> surveyTeams;
+        private com.spaceconquest.engine.technology.DevelopmentKnowledge developmentKnowledge;
         private com.spaceconquest.engine.ship.ShipMiningState shipMiningState;
 
         public Builder() {}
@@ -297,6 +300,7 @@ public record GameState(
             this.businessLedger = state.businessLedger();
             this.supplyDevelopmentPlans = state.supplyDevelopmentPlans();
             this.surveyTeams = state.surveyTeams();
+            this.developmentKnowledge = state.developmentKnowledge();
             this.shipMiningState = state.shipMiningState();
         }
 
@@ -351,6 +355,7 @@ public record GameState(
         public Builder shipMiningState(com.spaceconquest.engine.ship.ShipMiningState value) { this.shipMiningState = value; return this; }
         public Builder shipyardLedger(com.spaceconquest.engine.ship.ShipyardLedger value) { this.shipyardLedger = value; return this; }
         public Builder surveyTeams(List<com.spaceconquest.engine.industry.SurveyTeam> value) { this.surveyTeams = value; return this; }
+        public Builder developmentKnowledge(com.spaceconquest.engine.technology.DevelopmentKnowledge value) { this.developmentKnowledge = value; return this; }
         public Builder supplyDevelopmentPlans(List<com.spaceconquest.engine.logistics.SupplyDevelopmentPlan> value) { this.supplyDevelopmentPlans = value; return this; }
         public Builder businessLedger(com.spaceconquest.engine.economy.BusinessLedger value) { this.businessLedger = value; return this; }
         public GameState build() {

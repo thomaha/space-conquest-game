@@ -17,7 +17,9 @@ class ControlledCultivationStationTest {
         var owner = new Empire("owner", "Owner", "human", "Individualist", 1e8, 0, List.of("sol"), List.of(), Map.of(), knowledge, List.of());
         var station = new OrbitalStation("station", "Station", "sol", "earth", "owner", "PUBLIC_STATE", 5,
                 List.of(), Map.of(), 0, 0, 0, 0, 100, 100, "steel", 1, true);
-        var state = GameState.builder().empires(List.of(owner)).orbitalStations(List.of(station)).build();
+        var state = GameState.builder().empires(List.of(owner)).orbitalStations(List.of(station))
+                .commercialHubs(List.of(new CommercialHub("hub", "station", 0, 1e8, 10000, 10,
+                        Map.of("metalworking_tools_l0", new MarketOrder("metalworking_tools_l0", 10000, 0, 1, 0))))).build();
         var farm = new BuildFacilityCommand("station", "hydroponic_growth_arrays", "owner", "PUBLIC_STATE", 4, "farmer");
         var module = new AddStationModuleCommand("station", "Cargo", StationModule.TYPE_STORAGE, 2, 100, 0, 0, "technician", 1);
         assertTrue(farm.validate(state)); assertTrue(module.validate(state));

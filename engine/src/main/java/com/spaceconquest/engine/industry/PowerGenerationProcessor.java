@@ -40,7 +40,7 @@ public class PowerGenerationProcessor {
         List<IndustryAccount> accounts = new ArrayList<>();
         Map<String, Double> generation = new HashMap<>();
         for (IndustrialFacility facility : state.industrialFacilities()) {
-            PowerPlantCatalog.Plant plant = plants.get(facility.applicationId());
+            PowerPlantCatalog.Plant plant = plant(facility);
             if (plant == null) continue;
             int staffed = IndustrialFacility.HIVE_GRID.equals(facility.ownershipType())
                     ? facility.allocatedWorkers() : paidWorkers.getOrDefault(facility.id(), 0);
@@ -57,7 +57,7 @@ public class PowerGenerationProcessor {
                 double scale = GenerationCapacity.scale(facility, plant, staffed);
                 if (followDemand) scale *= dispatch.getOrDefault(facility.id(), 0.0);
                 kw = plant.kwPerTier() * scale * environment
-                        * ApplicationProduction.modifiers(state, technologyOwner.id(), facility.applicationId()).effectMultiplier();
+                        * ApplicationProduction.modifiersForFacility(state, facility).effectMultiplier();
                 if (plant.fuelMaterialId() != null && kw > 0.0) {
                     double[] fuel = ledger.buyFuel(facility, plant.fuelMaterialId(),
                             plant.fuelKgPerTierDay() * scale);
@@ -78,7 +78,7 @@ public class PowerGenerationProcessor {
         var capacity = new HashMap<String, Double>();
         var availability = new HashMap<String, Double>();
         for (var facility : state.industrialFacilities()) {
-            var plant = plants.get(facility.applicationId()); var owner = ledger.technologyOwner(facility);
+            var plant = plant(facility); var owner = ledger.technologyOwner(facility);
             if (plant == null || owner == null || !owner.unlockedTechIds().contains("electricity")
                     || !owner.unlockedTechIds().contains(plant.requiredTechnology()) || !ApplicationProduction.isAvailable(owner, facility.applicationId())
                     || !FacilityManufacturingCapacity.canOperate(state, facility)) continue;
@@ -87,7 +87,7 @@ public class PowerGenerationProcessor {
             double fraction = availableFuelFraction(ledger, facility, plant, scale);
             availability.put(facility.id(), fraction);
             capacity.merge(facility.planetId(), plant.kwPerTier() * scale * fraction * environmentFactor(state.solarSystems(), facility, plant)
-                    * ApplicationProduction.modifiers(state, owner.id(), facility.applicationId()).effectMultiplier(), Double::sum);
+                    * ApplicationProduction.modifiersForFacility(state, facility).effectMultiplier(), Double::sum);
         }
         var result = new HashMap<String, Double>();
         for (var grid : new PowerProcessor().balanceDay(state, capacity, paidWorkers).grids()) {
@@ -113,10 +113,13 @@ public class PowerGenerationProcessor {
     }
 
     public static double environmentFactor(List<SolarSystem> systems, IndustrialFacility facility) {
-        return environmentFactor(systems, facility, PowerPlantCatalog.find(facility.applicationId()));
+        return environmentFactor(systems, facility, PowerPlantCatalog.forFacility(facility));
+    }
+    private PowerPlantCatalog.Plant plant(IndustrialFacility facility) {
+        return DevelopedFactory.installation(facility) == null ? plants.get(facility.applicationId()) : PowerPlantCatalog.forFacility(facility);
     }
 
-    private static double environmentFactor(List<SolarSystem> systems, IndustrialFacility facility, PowerPlantCatalog.Plant plant) {
+    public static double environmentFactor(List<SolarSystem> systems, IndustrialFacility facility, PowerPlantCatalog.Plant plant) {
         if (plant == null) return 0;
         for (SolarSystem system : systems) {
             for (Planet planet : system.planets()) {

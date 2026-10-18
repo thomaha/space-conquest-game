@@ -42,17 +42,36 @@ class FleetStandOffApproachTest {
     private GameState weapon(GameState state, String fleetId, String moduleId) throws Exception {
         var fleet = FleetOrganization.find(state, fleetId); var original = fleet.ships().getFirst();
         var design = state.shipDesigns().stream().filter(value -> value.id().equals(original.designId())).findFirst().orElseThrow();
-        var mapper = new ObjectMapper(); ObjectNode json = mapper.valueToTree(design);
-        var modules = (com.fasterxml.jackson.databind.node.ArrayNode) json.get("equippedModuleIds");
+        var mapper = new ObjectMapper();
+        var modules = new ArrayList<>(design.equippedModuleIds());
+        modules.replaceAll(id -> id.equals(SensorModuleCatalog.ADVANCED) ? SensorModuleCatalog.BASIC : id);
         var weapon = CombatModuleCatalog.module(moduleId); double oldDraw = 0;
+        var application = CombatModuleCatalog.application(moduleId);
+        var catalog = DataModelLoader.loadTechnologies();
+        var parent = catalog.stream().filter(t -> t.applications().contains(application)).findFirst().orElseThrow();
+        state = state.withEmpires(state.empires().stream().map(empire -> {
+            var known = new HashSet<>(empire.unlockedTechIds()); known.add(parent.id()); known.add(application.id());
+            known.addAll(application.requiredTechnologies());
+            catalog.stream().filter(t -> t.applications().stream().anyMatch(a ->
+                    a.hullTechnology() != null && a.hullTechnology().maximumCapacity() >= 40)).forEach(t -> {
+                known.add(t.id());
+                t.applications().stream().filter(a -> a.hullTechnology() != null && a.hullTechnology().maximumCapacity() >= 40)
+                        .forEach(a -> { known.add(a.id()); known.addAll(a.requiredTechnologies()); });
+            });
+            return new Empire(empire.id(), empire.name(), empire.raceId(), empire.societyStructure(), empire.treasuryCredits(),
+                    empire.corporateTaxRate(), empire.controlledSystemIds(), empire.ministries(), empire.systemGovernorAssignments(),
+                    List.copyOf(known), empire.activeShipDesignIds());
+        }).toList());
         for (int mount = 0; mount < modules.size(); mount++) {
-            var old = CombatModuleCatalog.module(design, modules.get(mount).asText());
+            var old = CombatModuleCatalog.module(design, modules.get(mount));
             if (old != null && old.operationalStats().containsKey("weaponDamage")) {
-                oldDraw += old.powerDrawKw(); modules.set(mount, mapper.valueToTree(moduleId));
+                oldDraw += old.powerDrawKw(); modules.set(mount, moduleId);
             }
         }
-        json.put("id", fleetId + "-probe");
-        ((ObjectNode) json.get("combatModules")).set(moduleId, mapper.valueToTree(weapon));
+        var evaluated = ShipBlueprintFactory.evaluate(state, new ShipDesignSpecification(fleetId + "-probe", design.name(),
+                design.ownerEntityId(), design.role(), design.hullMaterialId(), modules, design.armorMaterialId(), design.armorThicknessCm(), 40));
+        assertTrue(evaluated.valid(), evaluated.errors().toString());
+        ObjectNode json = mapper.valueToTree(evaluated.design());
         var power = (ObjectNode) json.get("powerProfile");
         power.put("hotelKw", design.powerProfile().hotelKw() - oldDraw + weapon.powerDrawKw());
         power.put("fissionKw", 10000);

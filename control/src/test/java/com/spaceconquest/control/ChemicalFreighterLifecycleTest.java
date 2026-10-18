@@ -70,8 +70,10 @@ class ChemicalFreighterLifecycleTest {
         assertTrue(command.validate(initial));
         assertEquals("port", command.resolveYardEntity(initial));
         var queued = command.apply(initial);
-        assertEquals(400, queued.shipConstructionOrders().getFirst().requiredWorkHours());
-        assertEquals(40000, queued.shipConstructionOrders().getFirst().requiredMaterialsKg().values().stream().mapToDouble(Double::doubleValue).sum());
+        var assembly = initial.shipDesigns().getFirst().assembly();
+        assertNotNull(assembly);
+        assertEquals(assembly.total().workHours(), queued.shipConstructionOrders().getFirst().requiredWorkHours());
+        assertEquals(assembly.total().materialsKg(), queued.shipConstructionOrders().getFirst().requiredMaterialsKg());
         var noOrbit = initial.toBuilder().orbitalStations(List.of()).build();
         assertFalse(command.validate(noOrbit), "Ground manufacturing capacity cannot replace orbital assembly.");
         assertSame(noOrbit, command.apply(noOrbit));

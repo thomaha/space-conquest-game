@@ -45,9 +45,11 @@ class ControlledCultivationTest {
         var first = new IndustrialFacility("a", "station", "hydroponic_growth_arrays", "owner", "PUBLIC_STATE", 0, 4, "farmer", true, 0);
         state = state.toBuilder().industrialFacilities(List.of(first)).build();
         assertFalse(FarmingDefinition.canInstall(state, first.applicationId(), "station", "b", 1, null));
-        assertTrue(FarmingDefinition.canInstall(state, first.applicationId(), "station", "a", 2, null));
-        assertFalse(FarmingDefinition.canInstall(state, first.applicationId(), "station", "a", 3, null));
         var e = first.productionEquipment();
+        assertTrue(FarmingDefinition.canInstall(state, first.applicationId(), "station", "a", 1,
+                e.withInstallation(new FactoryInstallation(1, 2, List.of(), List.of()))));
+        assertFalse(FarmingDefinition.canInstall(state, first.applicationId(), "station", "a", 1,
+                e.withInstallation(new FactoryInstallation(1, 3, List.of(), List.of()))));
         var twoLines = new ProductionEquipment(e.id(), e.processType(), e.workUnitsPerDay(), e.referenceOperators(), e.operatorProfession(), e.autonomousFraction(), 1, 2);
         assertFalse(FarmingDefinition.canInstall(state, first.applicationId(), "station", "a", 1, twoLines));
     }
@@ -57,7 +59,7 @@ class ControlledCultivationTest {
         var state = GameState.builder().empires(List.of(owner)).solarSystems(DataModelLoader.loadSolarSystems()).build();
         for (String id : List.of("hydroponic_growth_arrays", "automated_biosphere_macro_farms")) {
             var recipe = IndustryRecipeCatalog.find(id);
-            var farm = new IndustrialFacility("farm", "moon", id, "owner", "PUBLIC_STATE", 1, 4, "farmer", false, 0);
+            var farm = com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(new IndustrialFacility("farm", "moon", id, "owner", "PUBLIC_STATE", 1, 4, "farmer", false, 0));
             var automatic = ProductionWork.quote(state, farm, 0); var staffed = ProductionWork.quote(state, farm, 4);
             assertEquals(recipe.work().equipment().autonomousFraction() / recipe.farming().growingDays(), automatic.batchesPerDay(), 1e-12);
             assertEquals(1.0 / recipe.farming().growingDays(), staffed.batchesPerDay(), 1e-12);

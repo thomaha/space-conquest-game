@@ -6,7 +6,7 @@ import com.spaceconquest.engine.economy.EconomicOwnership;
 import com.spaceconquest.engine.industry.*;
 import java.util.*;
 
-/** Conditional public supplier expansion; the existing machine pool and paid crew are preserved. */
+/** Conditional public supplier expansion with target machinery, staffing and operating reserves. */
 public record SupplyExpansionQuote(ExpandFacilityCommand command, String bodyId, String applicationId,
                                    double operatingCapitalCredits) {
     public record Assessment(SupplyExpansionQuote quote, String reason, double additionalPowerKw) {}
@@ -40,7 +40,20 @@ public record SupplyExpansionQuote(ExpandFacilityCommand command, String bodyId,
                 || !IndustryRecipeCatalog.isUnlocked(recipe, empire)) return blocked("Research or site requirements are not met");
         var account = state.industryAccounts().stream().filter(a -> a.facilityId().equals(facility.id())).findFirst().orElse(IndustryAccount.empty(facility.id()));
         if (account.paidWorkers() < facility.allocatedWorkers()) return blocked("Restore paid supplier staffing before expansion");
-        var preview = atTier(facility, Math.max(facility.tier() + 1, FacilityManufacturingCapacity.minimumTier(state, empire.id(), facility.applicationId())));
+        var installed = DevelopedFactory.installation(facility);
+        int target = installed == null ? Math.max(facility.tier() + 1,
+                FacilityManufacturingCapacity.minimumTier(state, empire.id(), facility.applicationId())) : installed.size() + 1;
+        var developed = installed == null ? null : DevelopedFactory.quote(state, empire.id(), goal.bodyId(),
+                facility.applicationId(), installed.sophistication(), target, facility);
+        if (developed != null && !developed.valid()) return blocked(developed.blocker());
+        var preview = developed == null ? atTier(facility, target) : new IndustrialFacility(facility.id(), facility.planetId(),
+                facility.applicationId(), facility.ownerEntityId(), facility.ownershipType(), 1,
+                Math.toIntExact(developed.equipment().referenceCrew()), developed.equipment().operatorProfession(), false, 0, developed.equipment());
+        long available = state.householdAccounts().stream().filter(a -> a.empireId().equals(empire.id()) && a.bodyId().equals(goal.bodyId()))
+                .mapToLong(a -> Math.max(0, a.employment().workingAge() - a.employment().publicWorkers())).sum()
+                - state.industrialFacilities().stream().filter(f -> f.planetId().equals(goal.bodyId()))
+                .mapToLong(IndustrialFacility::allocatedWorkers).sum();
+        if (preview.allocatedWorkers() - facility.allocatedWorkers() > available) return blocked("Additional supplier workers are unavailable");
         var work = ProductionWork.quote(state, preview, preview.allocatedWorkers());
         if (work.batchesPerDay() <= 0 || output(state, preview, goal.materialId()) <= output(state, facility, goal.materialId()) + 1e-6)
             return blocked("Physical source or installed equipment cannot support more output");
@@ -55,15 +68,15 @@ public record SupplyExpansionQuote(ExpandFacilityCommand command, String bodyId,
                 * (hub.activeOrders().containsKey(e.getKey()) ? hub.activeOrders().get(e.getKey()).pricePerKg() : 0)).sum();
         double daily = inputs + preview.allocatedWorkers() * Profession.getBaseWageForProfession(preview.workerProfessionId())
                 + work.energyKwh() * GridSupplyPricing.priceWithFacility(state, preview, policy.maximumCashCredits())
-                + policy.maintenanceCreditsPerTier() * preview.tier();
+                + com.spaceconquest.engine.market.FacilitySupplyPricing.declaredMaintenance(preview);
         double reserve = Math.min(policy.maximumCashCredits(), daily * policy.targetDays());
         if (!Double.isFinite(daily) || reserve < daily) return blocked("Expanded operating period exceeds the reserve limit");
-        var bill = ConstructionMaterialCatalog.facility(state, facility, preview.tier() - facility.tier());
+        var bill = developed == null ? ConstructionMaterialCatalog.facility(state, facility, target - facility.tier()) : developed.materialsKg();
         var purchase = ConstructionMaterials.buyUpTo(state, goal.bodyId(), empire.id(), bill);
         if (!purchase.covers(bill) || EconomicOwnership.cash(purchase.state(), empire.id())
                 < Math.max(0, reserve - account.operatingCashCredits()) + policy.treasuryReserveCredits())
             return blocked("Expansion materials or working capital are unavailable");
-        var command = new ExpandFacilityCommand(facility.id(), preview.tier(), 0);
+        var command = new ExpandFacilityCommand(facility.id(), target, 0);
         return command.validate(state) ? new Assessment(new SupplyExpansionQuote(command, goal.bodyId(), goal.applicationId(), reserve), "Ready to expand", 0)
                 : blocked("An active process or site requirement blocks expansion");
     }

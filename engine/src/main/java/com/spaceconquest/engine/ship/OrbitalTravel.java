@@ -10,6 +10,11 @@ import java.util.Map;
 public final class OrbitalTravel {
     public record Parking(OrbitalBody body, double altitudeKm, boolean configured) {}
     public record Preview(LocalTravel.Plan plan, String problem) {}
+    private record PreviewKey(GameState state, Fleet fleet, FleetLocation.Site target, boolean economical) {}
+    private static final ThreadLocal<Map<PreviewKey, Preview>> PREVIEWS = ThreadLocal.withInitial(() ->
+            new java.util.LinkedHashMap<>(32, .75f, true) {
+                @Override protected boolean removeEldestEntry(Map.Entry<PreviewKey, Preview> entry) { return size() > 32; }
+            });
     private OrbitalTravel() {}
 
     public static Parking parking(GameState state, String systemId, FleetLocation.Site site) {
@@ -41,6 +46,15 @@ public final class OrbitalTravel {
         return preview(state, fleet, target, false);
     }
     public static Preview preview(GameState state, Fleet fleet, FleetLocation.Site target, boolean economical) {
+        var key = new PreviewKey(state, fleet, target, economical);
+        var cache = PREVIEWS.get();
+        var existing = cache.get(key);
+        if (existing != null) return existing;
+        var result = calculatePreview(state, fleet, target, economical);
+        cache.put(key, result);
+        return result;
+    }
+    private static Preview calculatePreview(GameState state, Fleet fleet, FleetLocation.Site target, boolean economical) {
         if (ShipRefitPlan.reserved(state, fleet)) return new Preview(null, "Finish the ship refit before departing");
         if (state == null || fleet == null || target == null) return new Preview(null, "Choose a known fleet and destination");
         try {

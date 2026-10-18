@@ -14,7 +14,7 @@ public record SetHubStockTargetCommand(String empireId, String hubId, String mat
                 || !Double.isFinite(reorderThresholdKg) || !Double.isFinite(targetStockKg)
                 || reorderThresholdKg < 0 || targetStockKg < reorderThresholdKg) return false;
         var hub = state.commercialHubs().stream().filter(item -> hubId.equals(item.id())).findFirst().orElse(null);
-        if (hub == null || state.commercialHubs().stream().noneMatch(item -> item.activeOrders().containsKey(materialId))) return false;
+        if (hub == null || !HubStockTargetMaterial.known(state, materialId)) return false;
         String system = FleetPositioning.systemForHub(state, hub);
         if (system == null || state.empires().stream().noneMatch(empire -> empireId.equals(empire.id())
                 && empire.controlledSystemIds().contains(system))) return false;

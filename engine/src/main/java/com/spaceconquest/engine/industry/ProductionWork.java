@@ -47,8 +47,8 @@ public final class ProductionWork {
         return service == null ? null : service.capability().work().equipment();
     }
     public static Definition definition(GameState state, IndustrialFacility facility) {
-        var recipe = IndustryRecipeCatalog.find(facility.applicationId());
-        return recipe == null || recipe.refineryProcess() == null ? definition(facility.applicationId())
+        var recipe = DevelopedFactory.recipe(facility);
+        return recipe == null ? null : recipe.refineryProcess() == null ? recipe.work()
                 : recipe.refineryProcess().profile(state, facility.ownerEntityId()).work();
     }
     public static boolean supports(IndustrialFacility facility, String target) {
@@ -75,33 +75,34 @@ public final class ProductionWork {
         var refining = RefineryProcess.plan(state, facility, RefineryProcess.inventory(state, facility.id()));
         if (refining != null && !refining.blocker().isEmpty()) return blocked(definition, refining.blocker());
         var owner = owner(state, facility.ownerEntityId());
-        if (facility.tier() < recipe.minTier() || !IndustryRecipeCatalog.isUnlocked(recipe, owner)
+        if (facility.tier() < recipe.minTier() || !IndustryRecipeCatalog.isUnlocked(state, facility, owner)
                 || !FacilityManufacturingCapacity.canOperate(state, facility))
             return blocked(definition, "Research or manufacturing capacity unavailable");
-        double effect = ApplicationProduction.modifiersForOwner(state, facility.ownerEntityId(), facility.applicationId()).effectMultiplier()
+        double effect = ApplicationProduction.modifiersForFacility(state, facility).effectMultiplier()
                 * recipe.technologyMultiplier(owner);
         double required = definition.workPerBatch() / Math.max(0.000001, effect);
         int operators = Math.min(Math.max(0, paidOperators), Math.max(0, facility.allocatedWorkers()));
         double scale = facility.getEffectiveThroughputMultiplier();
         double work = equipment.ratedWorkPerDay() * scale * equipment.staffedFraction(operators);
         double batches = work / required;
-        if (definition.minimumProcessingDays() > 0) batches = Math.min(batches, scale * equipment.parallelLines() / definition.minimumProcessingDays());
-        if (recipe.farming() != null) batches = Math.min(batches, scale * equipment.parallelLines() / recipe.farming().growingDays());
+        if (definition.minimumProcessingDays() > 0) batches = Math.min(batches, scale * equipment.effectiveLines() / definition.minimumProcessingDays());
+        if (recipe.farming() != null) batches = Math.min(batches, scale * equipment.effectiveLines() / recipe.farming().growingDays());
         if (refining != null) batches = Math.min(batches, refining.maximumBatches());
         return new Quote(definition.processType(), required, batches * required, batches,
                 batches * definition.energyKwhPerBatch(), batches > 0 ? "" : "No effective operating capacity");
     }
     /** Rated baseline load for catalogs and opening assets without a world snapshot. */
     public static double nominalKw(IndustrialFacility facility, int operators) {
-        var definition = definition(facility.applicationId());
+        var selected = DevelopedFactory.recipe(facility);
+        var definition = selected != null && selected.work() != null ? selected.work() : definition(facility.applicationId());
         if (definition == null || facility.tier() <= 0 || !supports(facility, facility.applicationId())) return 0;
         double scale = facility.getEffectiveThroughputMultiplier();
         double batches = facility.productionEquipment().ratedWorkPerDay() * scale
                 * facility.productionEquipment().staffedFraction(Math.min(Math.max(0, operators), Math.max(0, facility.allocatedWorkers())))
                 / definition.workPerBatch();
-        if (definition.minimumProcessingDays() > 0) batches = Math.min(batches, scale * facility.productionEquipment().parallelLines() / definition.minimumProcessingDays());
+        if (definition.minimumProcessingDays() > 0) batches = Math.min(batches, scale * facility.productionEquipment().effectiveLines() / definition.minimumProcessingDays());
         var recipe = IndustryRecipeCatalog.find(facility.applicationId());
-        if (recipe.farming() != null) batches = Math.min(batches, scale * facility.productionEquipment().parallelLines() / recipe.farming().growingDays());
+        if (recipe.farming() != null) batches = Math.min(batches, scale * facility.productionEquipment().effectiveLines() / recipe.farming().growingDays());
         return batches * definition.energyKwhPerBatch() / 24;
     }
     private static Quote blocked(Definition definition, String reason) {

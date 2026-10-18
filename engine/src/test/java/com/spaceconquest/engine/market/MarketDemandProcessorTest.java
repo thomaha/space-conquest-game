@@ -37,14 +37,14 @@ class MarketDemandProcessorTest {
         base = base.withEmpires(List.of(owner));
         var processor = new MarketDemandProcessor(); var races = DataModelLoader.loadRaces();
         var without = processor.refresh(base, races).getFirst();
-        var farm = new IndustrialFacility("farm", "earth", "hydroponic_growth_arrays", "terran", "PUBLIC_STATE", 1, 4, "farmer", false, 0);
+        var farm = com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(new IndustrialFacility("farm", "earth", "hydroponic_growth_arrays", "terran", "PUBLIC_STATE", 1, 4, "farmer", false, 0));
         var producing = processor.refresh(base.withIndustrialFacilities(List.of(farm)), races).getFirst();
         assertEquals(without.activeOrders().get("food_matrix").demandKg(), producing.activeOrders().get("food_matrix").demandKg());
         assertEquals(without.activeOrders().get("oxygen_gas").demandKg(), producing.activeOrders().get("oxygen_gas").demandKg());
         assertTrue(!producing.activeOrders().containsKey("cultivation_residue"));
         assertTrue(!producing.activeOrders().containsKey("harvested_crops"));
         assertTrue(producing.activeOrders().get("carbon_dioxide_gas").demandKg() > 0);
-        var factory = new IndustrialFacility("processor", "earth", "food_processing", "terran", "PUBLIC_STATE", 1, 10, "industrial_worker", false, 0);
+        var factory = com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(new IndustrialFacility("processor", "earth", "food_processing", "terran", "PUBLIC_STATE", 1, 10, "industrial_worker", false, 0));
         var buying = processor.refresh(base.withIndustrialFacilities(List.of(farm, factory)), races).getFirst();
         assertTrue(buying.activeOrders().get("harvested_crops").demandKg() > 0);
         assertEquals(producing.activeOrders().get("food_matrix").demandKg(), buying.activeOrders().get("food_matrix").demandKg());
@@ -75,10 +75,10 @@ class MarketDemandProcessorTest {
         Empire researched = new Empire(old.id(), old.name(), old.raceId(),
                 old.societyStructure(), old.treasuryCredits(), old.corporateTaxRate(),
                 old.controlledSystemIds(), old.ministries(), old.systemGovernorAssignments(),
-                List.of("electricity", "nuclear_fission"), old.activeShipDesignIds());
-        IndustrialFacility reactor = new IndustrialFacility("reactor", "earth",
+                List.of("electricity", "industrial_production", "nuclear_fission", "nuclear_power_app"), old.activeShipDesignIds());
+        IndustrialFacility reactor = com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(new IndustrialFacility("reactor", "earth",
                 "nuclear_power_app", old.id(), IndustrialFacility.PUBLIC_STATE,
-                1, 100, "engineer", false, 0.0);
+                1, 100, "technician", false, 0.0));
         GameState fueled = base.toBuilder().empires(List.of(researched))
                 .industrialFacilities(List.of(reactor)).build();
         CommercialHub hub = new MarketDemandProcessor().refresh(fueled,

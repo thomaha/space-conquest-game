@@ -15,7 +15,7 @@ class ResearchFeedbackTest {
     @Test void estimatesMatchActualDailyProgressAndShareShortagesWithoutPromisingFullAssignments() throws Exception {
         var fixture = new ResearchLifecycleTest(); var state = fixture.scientists(fixture.world(), 6);
         var first = new ResearchProject("first", "research", "nuclear_fission", false, 11, 100, 15, 2);
-        var second = new ResearchProject("second", "research", "solar_power", true, 0, 500, 15, 1);
+        var second = new ResearchProject("second", "research", "solar_power", true, 0, 500, 15, 1, null, new ResearchGeneration(1, true));
         state = state.withResearchProjects(List.of(first, second));
         var forecast = estimate(state, first); assertEquals(3, forecast.fundedScientists()); assertEquals(6, forecast.pointsPerDay());
         assertEquals(15L, forecast.daysRemaining()); assertTrue(forecast.reason().contains("shared"));

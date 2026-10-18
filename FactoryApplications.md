@@ -1,6 +1,24 @@
 # Application-defined factories
 
-The current catalog has 100 application-owned production recipes: 96 factory processes and four cultivation processes. Propellant, consumer, advanced-synthesis and ammunition migrations are complete. See [ProductionCoverageReview.md](ProductionCoverageReview.md) and the generated [coverage report](ProductionCoverage.md). Earlier counts below describe historical migration stages.
+Uranium and thorium ore mining now declare generation 1 machinery and shared sizes. Finite deposits supply paid refining and actual fission fuel use across reload. See [Radioactive ore mining development](RadioactiveMiningDevelopment.md).
+
+Methane-ice extraction and methane liquefaction now declare generation 1 machinery with shared sizes and separate supporting-level maps. Finite deposits, purchased feedstock and paid electricity retain their limits. See [Methane fuel factory development](MethaneFuelDevelopment.md).
+
+Boron-nitride, graphite, graphene, nanotube and RP-1 applications declare recovery profiles for retained process residue. Their saleable yields and existing work and energy costs remain unchanged. See [Retained production residue](ProcessResidue.md).
+
+Uranium refining, thorium refining and water isotope separation now declare generation 1 machinery with shared sizes and separate supporting-level maps. Recovery, tailings and isotope byproducts retain their existing physical limits. See [Nuclear fuel factory development](NuclearFuelDevelopment.md).
+
+The four basic fuel applications now use generation 1 machinery and shared sizes. Explicit propulsion and electricity supporting levels remain on each application generation. See [Fuel factory development](FuelFactoryDevelopment.md).
+
+Rare-earth fluoride mining and separation plus consumer-goods and luxury-goods manufacturing now use generation 1 machinery and shared sizes. Recovery chemistry, finite deposits and funded component demand remain authoritative. See [Rare-earth and consumer factory development](ConsumerFactoryDevelopment.md).
+
+Electronics and advanced-component recipes now declare increasing rare-earth quantities for comparable output. These production inputs and their conserved product compositions are separate from factory construction machinery. See [Rare-earth demand](RareEarthDemand.md).
+
+Nitrate, phosphate and potash extraction now use application-defined generation 1 machinery and shared sizes 1 to 10. Paid construction, public AI expansion and finite nutrient delivery into cultivation and food processing are checked across reload. See [Fertilizer mining development](FertilizerFactoryDevelopment.md).
+
+Four cultivation applications, food processing and biomass processing now also use application-owned generation 1 machinery and shared sizes 1 to 10. Cultivation keeps its distinct farming definition and biological cycle. See [Food and cultivation development](FoodFactoryDevelopment.md).
+
+The current catalog has 103 application-owned recipe definitions across 101 production applications: 99 factory-generation recipes and four cultivation processes. Machine-tool manufacturing contributes three generations under one application. Propellant, consumer, advanced-synthesis and ammunition migrations are complete. See [Machine-tool development](MachineToolDevelopment.md), [ProductionCoverageReview.md](ProductionCoverageReview.md) and the generated [coverage report](ProductionCoverage.md). Earlier counts below describe historical migration stages.
 
 Factories are generic input-processing-output facilities. Researchable applications own their specific capabilities. Completed migrations cover all existing extraction recipes, ordinary metal refining and alloys, rare-earth separation and four water-processing applications. Their recipes, installed equipment, work requirements, construction bills and scaling rules come from [technologies.json](engine/src/main/resources/technologies.json). [MetalProduction.md](MetalProduction.md) records the latest migration and calibration limits.
 
@@ -22,6 +40,43 @@ Application names supply the migrated factories' display names. Operator profess
 The separate `production_work.json` file has been removed. `DataModelLoader.loadProductionWork()` now projects ordinary work definitions from applications. The older refinement API also projects the migrated smelting and alloying recipes from application data, including their names, byproducts and energy. It has no second Java definition of these processes.
 
 ## Construction and operation
+
+### Factory construction prerequisites (Draft)
+
+The technological application that makes a particular factory sophistication level available must specify its complete size-one physical construction bill. This includes the actual quantities of each required machine-tool type and every other required manufactured machine, component and material. A tool-producing application defines how tools are produced; it does not decide how many tools another factory requires. Factory sizes run from 1 to 10. A shared factor of 1.5 per size step scales production capacity, installed equipment, construction materials and work by `1.5^(size - 1)`. Size 2 is 1.5 times the base, size 3 is 2.25 times and size 10 is approximately 38.44 times. The factor is defined once for consistent later balancing. The L - 1 rule specifies minimum qualification, not quantity.
+
+Factory construction and expansion should require both the electronics capability specified by the factory application and sufficient machine tools. These capabilities serve different purposes:
+
+| Supporting capability | Factory construction and expansion | Ordinary production and products |
+| --- | --- | --- |
+| Machine tools | Supplies the specific equipment types, capability levels and quantities installed for the requested factory level and size | Installed equipment supports production; loose tools are not consumed again for every ordinary batch |
+| Electronics | Enables the controls and equipment specified for the factory's requested generation | Also supports many manufactured products; each product application can require its own electronics level |
+
+The proposed machine-tool rule uses the target factory level: required machine-tool level = target factory level - 1, applied to the relevant equipment types declared by the application. Building a level 2 factory requires the specified types at least at level 1. Building a level 8 factory or expanding a lower-level factory to level 8 requires the specified types at least at level 7. A single generic tool-level score cannot satisfy these requirements. Checking only the existing factory level would permit an unsupported expansion.
+
+Machine tools are specialized production equipment installed in a factory or incorporated into its machines. Construction, size expansion and sophistication upgrades must supply the application-defined types and quantities at the required capability levels. Consumption means transfer from available inventory into installed machinery, not physical destruction. These assets are not released back into inventory when construction finishes. They are not a universal ingredient consumed in every ordinary production batch. A completed factory still needs its installed machinery, staff, inputs, maintenance, power and product-specific research under their own rules. Electronics requirements for its products remain separate from the electronics requirement used to construct the factory.
+
+Level 0 machine tools can be built without research, using basic resources and work. They provide the construction equipment needed to build a level 1 machine-tool factory. This is an explicit bootstrap exception to the normal researched technology levels, not a research project for level 0. Higher machine-tool generations require research, with nanotechnology required for advanced generations. Their exact supporting thresholds remain a proposal; see [Machine-tool progression](Technologies.md#machine-tool-progression-draft).
+
+Factory level measures manufacturing sophistication. Factory size, installed parallel lines and production capacity are separate properties. Increasing size does not raise sophistication. Adding capacity at an existing level uses that level's construction requirements; upgrading sophistication checks the requested new level. The current facility tier must not automatically stand for sophistication; its implementation mapping still needs review.
+
+A factory can be built directly at any level for which its owner has the required technology and resources. No sequence of lower-level factories is required. For example, a level 10 factory can be built off world by transporting the necessary components and construction equipment, including machine tools of at least level 9, while satisfying its electronics, work and site requirements. Local production of those components or tools is not required. Available technology alone does not supply the physical equipment or materials.
+
+Application data should own construction thresholds, required equipment types, capability levels, consumed quantities and product thresholds; player orders, public investment and corporate investment should use the same authoritative eligibility rules. Their quotes should expose target sophistication, requested size and missing supporting capabilities or resources, including each equipment shortfall. Exact quantities, consumption timing, transport allocation and recovery from replaced machinery remain to be defined.
+
+Machine-tool manufacturing implements generations 0 to 2, distinct sophistication and size, typed equipment quantities and installed asset receipts through shared construction. Iron smelting, steel alloying, copper, aluminum and silicon refining, the five core mining applications, the four core water-chain applications and all eight grid power applications implement generation 1 with the same shared size and installed-equipment model. Other factories retain application discovery, material bills, work and existing capacity checks pending migration. See [Machine-tool development](MachineToolDevelopment.md), [Iron and steel factory development](MetalFactoryDevelopment.md), [Copper, aluminum and silicon factory development](NonferrousFactoryDevelopment.md), [Mining factory development](MiningFactoryDevelopment.md), [Water factory development](WaterFactoryDevelopment.md), [Power factory development](PowerFactoryDevelopment.md) and [Technology mechanics](TechnologyMechanics.md#development-levels-and-supporting-capabilities-draft).
+
+### Specialized equipment supply (Draft)
+
+A processor factory illustrates the requirement: its application can specify lithography equipment alongside other production equipment. High-level metalworking tools cannot replace missing lithography equipment. Money, raw materials and research knowledge cannot substitute for the physical machines. Equipment definitions and any permitted substitutions must come from application data rather than named Java branches.
+
+Construction eligibility must check each required equipment type, its minimum capability level and its quantity at the build site. Increasing size requires equipment for the added capacity at the retained sophistication. Upgrading sophistication checks the equipment requirements of the resulting generation; rules for retaining or replacing existing machines remain to be defined.
+
+Research prerequisites govern the knowledge needed to construct the factory, operate it and manufacture its equipment under their respective applications. Importing suitable equipment can satisfy the physical requirement without a local equipment-producing industry. Importing equipment does not itself grant research knowledge and owning the research does not create equipment. Supply shortages can therefore block a factory even when its owner has the required knowledge and funding.
+
+Installed machinery should retain its application-defined identity and captured capabilities. The future construction model must account for equipment moving from stock into the installed facility without duplicating it. Detailed equipment families, qualification rules and catalog quantities remain Draft; the lithography example is a design illustration rather than an implemented recipe.
+
+### Current construction behavior
 
 Public construction, tile placement, expansion and corporate investment read the migrated application requirements. Supplying an arbitrary expansion-work amount cannot reduce the declared work. Corporate construction and expansion now charge materials for the actual number of tiers being added. Paid pending projects retain their quoted work and material bills through saves; installed equipment retains its captured capacity, automation and proficiency.
 

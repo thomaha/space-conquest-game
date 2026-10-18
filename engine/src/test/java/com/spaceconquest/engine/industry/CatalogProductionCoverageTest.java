@@ -13,7 +13,7 @@ class CatalogProductionCoverageTest {
         var technologies = DataModelLoader.loadTechnologies();
         var materials = new TreeMap<String, Material>(); DataModelLoader.loadMaterials().forEach(m -> materials.put(m.id(), m));
         var apps = new TreeMap<String, TechnicalApplication>(); technologies.forEach(t -> t.applications().forEach(a -> apps.put(a.id(), a)));
-        var recipes = IndustryRecipeCatalog.all().stream().sorted(Comparator.comparing(IndustryRecipeCatalog.Recipe::applicationId)).toList();
+        var recipes = IndustryRecipeCatalog.allDefinedRecipes().stream().sorted(Comparator.comparing(IndustryRecipeCatalog.Recipe::applicationId)).toList();
         var reachable = new TreeSet<String>();
         boolean changed;
         do {
@@ -30,7 +30,8 @@ class CatalogProductionCoverageTest {
         var violations = new ArrayList<String>();
         for (var recipe : recipes) {
             var app = apps.get(recipe.applicationId()); assertNotNull(app, recipe.applicationId());
-            assertEquals(app.productionRecipe(), recipe);
+            assertTrue(app.productionRecipe().equals(recipe) || app.development() != null
+                    && app.development().generations().stream().anyMatch(g -> recipe.equals(g.recipe())));
             assertNotNull(recipe.infrastructure(), recipe.applicationId());
             assertNotNull(ProductionWork.definition(recipe.applicationId()), recipe.applicationId());
             assertNotNull(app.operatingReserve(), recipe.applicationId());
@@ -45,7 +46,10 @@ class CatalogProductionCoverageTest {
             outputs.forEach((element, kg) -> { double excess = kg - inputMass.getOrDefault(element, 0.0);
                 if (excess > Math.max(1e-7, kg * 1e-8)) created.put(element, excess); });
             if (!created.isEmpty()) violations.add(recipe.applicationId() + " creates " + created);
-            report.append("| ").append(recipe.applicationId()).append(" | ").append(recipe.farming() == null ? "Factory" : "Cultivation")
+            String label = recipe.applicationId();
+            if (app.development() != null) label += " (generation " + app.development().generations().stream()
+                    .filter(g -> recipe.equals(g.recipe())).findFirst().orElseThrow().level() + ")";
+            report.append("| ").append(label).append(" | ").append(recipe.farming() == null ? "Factory" : "Cultivation")
                     .append(" | ").append(missing).append(" | ").append(construction).append(" | ").append(created.isEmpty() ? "Conserved" : created).append(" |\n");
         }
         report.append("\n## Materials without a bulk industrial market path\n\n| Material | Natural source declared | Applications declaring the material |\n|---|---|---|\n");
@@ -71,6 +75,7 @@ class CatalogProductionCoverageTest {
         report.append("\nFluoride-rich residue is retained as elemental refinery tailings, not credited as a sale of the fluoride_tailings bulk commodity. ")
                 .append("Hyperdense neutronium, tachyon condensate, programmable matter, polymorphic nanofluid and radioisotopic matrices still need defined production processes or feedstocks. ")
                 .append("An antimatter containment cell is empty hardware and does not create antimatter. ")
+                .append("Generators and drives require separate contained_antimatter stock, which has no implemented acquisition or charging path. ")
                 .append("Power, shipyards and launch services use separate application capabilities. The named opening scenario lineup remains a migration gap. ")
                 .append("No profitability assertion is made.\n");
         Files.createDirectories(Path.of("target")); Files.writeString(Path.of("target/production-coverage.md"), report);

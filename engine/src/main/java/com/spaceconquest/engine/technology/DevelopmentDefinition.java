@@ -1,0 +1,100 @@
+package com.spaceconquest.engine.technology;
+
+import com.spaceconquest.engine.industry.IndustryRecipeCatalog;
+import com.spaceconquest.engine.industry.FactorySizing;
+import com.spaceconquest.engine.industry.PowerPlantCatalog;
+import com.spaceconquest.engine.industry.ProductionEquipment;
+import java.util.*;
+
+/** Application-owned engineering generations; no global maximum or inferred prerequisite thresholds. */
+public record DevelopmentDefinition(List<Generation> generations) {
+    public record EquipmentNeed(String type, int minimumLevel, double quantityKg) {
+        public EquipmentNeed {
+            if (type == null || type.isBlank() || minimumLevel < 0 || !Double.isFinite(quantityKg) || quantityKg <= 0)
+                throw new IllegalArgumentException("Invalid installed equipment requirement");
+        }
+    }
+    /** Complete cumulative bill, scaled from the application's size-one requirements. */
+    public record SizeDefinition(Map<String, Double> materialsKg, List<EquipmentNeed> equipment,
+                                 double constructionWork, double expansionWork) {
+        public SizeDefinition {
+            materialsKg = Map.copyOf(materialsKg); equipment = List.copyOf(equipment);
+            if (materialsKg.isEmpty() || materialsKg.values().stream().anyMatch(v -> !Double.isFinite(v) || v <= 0)
+                    || !Double.isFinite(constructionWork) || constructionWork <= 0 || !Double.isFinite(expansionWork) || expansionWork <= 0
+                    || equipment.stream().map(EquipmentNeed::type).distinct().count() != equipment.size())
+                throw new IllegalArgumentException("Invalid factory size bill");
+        }
+        public SizeDefinition scaled(double multiplier) {
+            var materials = new HashMap<String, Double>();
+            materialsKg.forEach((id, kg) -> materials.put(id, kg * multiplier));
+            return new SizeDefinition(materials, equipment.stream().map(e -> new EquipmentNeed(e.type(), e.minimumLevel(),
+                    e.quantityKg() * multiplier)).toList(), constructionWork * multiplier, expansionWork * multiplier);
+        }
+    }
+    public record Generation(int level, double researchPoints, Map<String, Integer> researchRequirements,
+                             Map<String, Integer> constructionRequirements, Map<String, Integer> productRequirements,
+                             Map<Integer, SizeDefinition> sizes, IndustryRecipeCatalog.Recipe recipe, PowerPlantCatalog.Plant powerPlant) {
+        public Generation(int level, double researchPoints, Map<String, Integer> researchRequirements,
+                          Map<String, Integer> constructionRequirements, Map<String, Integer> productRequirements,
+                          Map<Integer, SizeDefinition> sizes, IndustryRecipeCatalog.Recipe recipe) {
+            this(level, researchPoints, researchRequirements, constructionRequirements, productRequirements, sizes, recipe, null);
+        }
+        public boolean facility() { return recipe != null || powerPlant != null; }
+        public ProductionEquipment equipmentTemplate(String applicationId) {
+            return recipe != null ? recipe.work().equipment() : powerPlant == null ? null
+                    : new ProductionEquipment(applicationId + "_units", "GENERATION", powerPlant.kwPerTier() * 24,
+                    powerPlant.requiredWorkers(), powerPlant.workerProfessionId(), 0, 1, 1);
+        }
+        public Generation(int level, double researchPoints, Map<String, Integer> researchRequirements,
+                          Map<String, Integer> constructionRequirements, Map<String, Integer> productRequirements,
+                          List<EquipmentNeed> equipment, IndustryRecipeCatalog.Recipe recipe) {
+            this(level, researchPoints, researchRequirements, constructionRequirements, productRequirements,
+                    recipe == null ? Map.of() : Map.of(1, new SizeDefinition(recipe.infrastructure().constructionMaterialsKg(), equipment,
+                            recipe.infrastructure().constructionWorkPerTier(), recipe.infrastructure().expansionWorkPerTier())), recipe);
+        }
+        public Generation {
+            researchRequirements = levels(researchRequirements);
+            constructionRequirements = levels(constructionRequirements);
+            productRequirements = levels(productRequirements);
+            sizes = sizes == null ? Map.of() : Map.copyOf(sizes);
+            if (sizes.keySet().stream().anyMatch(size -> size < 1)) throw new IllegalArgumentException("Invalid factory size level");
+            if (level < 0 || !Double.isFinite(researchPoints) || (level == 0 ? researchPoints != 0 : researchPoints <= 0))
+                throw new IllegalArgumentException("Invalid development generation");
+            if (recipe != null && (recipe.work() == null || recipe.infrastructure() == null || recipe.minTier() != 1))
+                throw new IllegalArgumentException("Developed factories need work and infrastructure at capacity tier one");
+            if (recipe != null && powerPlant != null) throw new IllegalArgumentException("A generation declares one facility capability");
+            if ((recipe != null || powerPlant != null) && (!sizes.containsKey(1) || !sizes.get(1).materialsKg().equals(
+                    recipe != null ? recipe.infrastructure().constructionMaterialsKg() : powerPlant.constructionMaterialsKg())))
+                throw new IllegalArgumentException("Factory size one must declare the base construction bill");
+            if (recipe != null || powerPlant != null) {
+                var base = sizes.get(1); var scaled = new HashMap<Integer, SizeDefinition>();
+                for (int size = 1; size <= FactorySizing.MAX_SIZE; size++) scaled.put(size, base.scaled(FactorySizing.multiplier(size)));
+                if (sizes.entrySet().stream().anyMatch(entry -> !entry.getValue().equals(scaled.get(entry.getKey()))))
+                    throw new IllegalArgumentException("Size bills must follow the shared factory size policy");
+                sizes = Map.copyOf(scaled);
+            }
+            if (level == 0 && (!researchRequirements.isEmpty() || !constructionRequirements.isEmpty() || !productRequirements.isEmpty()))
+                throw new IllegalArgumentException("Bootstrap generation cannot require research");
+            if ((recipe != null || powerPlant != null) && level > 0 && sizes.values().stream().anyMatch(size -> size.equipment().isEmpty()
+                    || size.equipment().stream().anyMatch(e -> e.minimumLevel() < level - 1)))
+                throw new IllegalArgumentException("Installed tool requirements must support target sophistication minus one");
+        }
+        public SizeDefinition size(int sizeLevel) { return sizes.get(sizeLevel); }
+        public List<EquipmentNeed> equipment() { return size(1) == null ? List.of() : size(1).equipment(); }
+    }
+    public DevelopmentDefinition {
+        generations = List.copyOf(generations);
+        var seen = new HashSet<Integer>();
+        if (generations.isEmpty() || generations.stream().anyMatch(g -> !seen.add(g.level())))
+            throw new IllegalArgumentException("Missing or duplicate development generations");
+    }
+    public Generation generation(int level) {
+        return generations.stream().filter(g -> g.level() == level).findFirst().orElse(null);
+    }
+    private static Map<String, Integer> levels(Map<String, Integer> values) {
+        var result = values == null ? Map.<String, Integer>of() : Map.copyOf(values);
+        if (result.entrySet().stream().anyMatch(e -> e.getKey().isBlank() || e.getValue() <= 0))
+            throw new IllegalArgumentException("Invalid supporting development level");
+        return result;
+    }
+}

@@ -30,7 +30,8 @@ class OffworldProductionCampaignTest {
         var target = state.commercialHubs().getLast(); var remoteOrders = new HashMap<>(target.activeOrders());
         remoteOrders.put("purified_water", new MarketOrder("purified_water", 0, 100, 8, 1));
         return state.toBuilder().empires(List.of(owner)).corporations(List.of(new Corporation("launch-firm", "Launch firm", "owner", "earth", "TRANSPORT", 1e6, List.of("terminal"), List.of(), List.of())))
-                .industrialFacilities(List.of(factory, terminal, power))
+                .industrialFacilities(List.of(com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(factory), terminal,
+                        com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(power)))
                 .industryAccounts(List.of(IndustryAccount.empty("factory").withOperatingCash(1000000), IndustryAccount.empty("terminal").withOperatingCash(1000000),
                         IndustryAccount.empty("power").withOperatingCash(1000000)))
                 .commercialHubs(List.of(state.commercialHubs().getFirst(), target.withInventory(0, target.currentStoredWeightKg(), remoteOrders), ground))

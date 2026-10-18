@@ -17,7 +17,7 @@ class ResearchLifecycleTest {
     private final ObjectMapper mapper = new ObjectMapper().configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
     GameState world() {
         var empire = new Empire("research", "Research", "human", "Individualist", 100000, 0,
-                List.of("sol"), List.of(), Map.of(), List.of("electricity", "solar_power"), List.of());
+                List.of("sol"), List.of(), Map.of(), List.of("electricity", "industrial_production", "solar_power"), List.of());
         return ResearchTestWorld.staffed(GameState.builder().empires(List.of(empire)).build());
     }
     GameState scientists(GameState state, int count) {
@@ -44,6 +44,10 @@ class ResearchLifecycleTest {
     }
     @Test void competingAssignmentsRevalidateAndShortagesAreSharedWithoutInventedOutput() {
         var state = world(); var queue = new CommandQueue();
+        var owner = state.empires().getFirst(); var known = new ArrayList<>(owner.unlockedTechIds()); known.add("industrial_production");
+        state = state.withEmpires(List.of(new Empire(owner.id(), owner.name(), owner.raceId(), owner.societyStructure(),
+                owner.treasuryCredits(), owner.corporateTaxRate(), owner.controlledSystemIds(), owner.ministries(),
+                owner.systemGovernorAssignments(), known, owner.activeShipDesignIds())));
         var first = queue.submitTracked(new StartResearchCommand("research", "nuclear_fission", false, 20));
         var second = queue.submitTracked(new StartResearchCommand("research", "solar_power", true, 11));
         var assigned = queue.drainAndExecute(state);

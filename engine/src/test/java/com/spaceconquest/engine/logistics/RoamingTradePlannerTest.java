@@ -152,6 +152,11 @@ class RoamingTradePlannerTest {
                         initial.commercialHubs().get(1), initial.commercialHubs().getLast()))
                 .fleets(List.of(fleet)).spaceElevators(List.of(new com.spaceconquest.engine.macrostructure.SpaceElevator(
                         "lift", "earth", "provider", 10000, .95, 100, true)))
+                .industryAccounts(List.of(com.spaceconquest.engine.industry.IndustryAccount.empty("lift").withOperatingCash(10000)
+                        .withPaidWorkers(InfrastructureService.find("SPACE_ELEVATOR").capability().workers())))
+                .industrialFacilities(List.of(new com.spaceconquest.engine.industry.IndustrialFacility("lift", "earth", "SPACE_ELEVATOR", "provider",
+                        com.spaceconquest.engine.industry.IndustrialFacility.PUBLIC_STATE, 1, InfrastructureService.find("SPACE_ELEVATOR").capability().workers(),
+                        InfrastructureService.find("SPACE_ELEVATOR").capability().professionId(), false, 0)))
                 .powerGrids(List.of(new com.spaceconquest.engine.industry.PowerGridState("earth", 100, 0, 100, 0, 0, false))).build();
         var selected = new LogisticsProcessor().previewBasket(state, state.tradeRoutes().getFirst(), Map.of("steel", 5.0, "refined_copper", 15.0));
         assertNotNull(selected);

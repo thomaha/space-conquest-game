@@ -14,18 +14,23 @@ public final class ApplicationRefinement {
 
     public static ApplicationOptimization find(List<ApplicationOptimization> values, String empireId, String appId) {
         return values.stream().filter(value -> empireId.equals(value.empireId())
-                && appId.equals(value.applicationId())).findFirst().orElse(null);
+                && appId.equals(value.applicationId())).max(java.util.Comparator.comparingInt(ApplicationOptimization::generationLevel)).orElse(null);
+    }
+    public static ApplicationOptimization find(List<ApplicationOptimization> values, String empireId, String appId, int level) {
+        return values.stream().filter(v -> empireId.equals(v.empireId()) && appId.equals(v.applicationId())
+                && v.generationLevel() == level).findFirst().orElse(null);
     }
 
     public static List<ApplicationOptimization> completed(List<ApplicationOptimization> values,
                                                          ResearchProject project, ResearchVarianceResult outcome) {
-        ApplicationOptimization previous = find(values, project.empireId(), project.targetTechOrAppId());
+        int level = project.generation() == null ? 1 : project.generation().level();
+        ApplicationOptimization previous = find(values, project.empireId(), project.targetTechOrAppId(), level);
         if (previous == null) previous = new ApplicationOptimization(
-                project.empireId(), project.targetTechOrAppId(), "NONE", null);
+                project.empireId(), project.targetTechOrAppId(), "NONE", null, null, 0, level);
         // A pending decision must not be overwritten by a duplicate project in an older save.
         if (previous.pendingOutcome() != null) return values;
         ApplicationOptimization pending = new ApplicationOptimization(previous.empireId(), previous.applicationId(),
-                previous.pathChoice(), previous.result(), outcome, previous.completedRefinements());
+                previous.pathChoice(), previous.result(), outcome, previous.completedRefinements(), level);
         return replace(values, pending);
     }
 
@@ -33,7 +38,7 @@ public final class ApplicationRefinement {
                                                        ApplicationOptimization replacement) {
         List<ApplicationOptimization> updated = new ArrayList<>(values);
         updated.removeIf(value -> value.empireId().equals(replacement.empireId())
-                && value.applicationId().equals(replacement.applicationId()));
+                && value.applicationId().equals(replacement.applicationId()) && value.generationLevel() == replacement.generationLevel());
         updated.add(replacement);
         return updated;
     }
@@ -49,7 +54,7 @@ public final class ApplicationRefinement {
             int shift = Math.max(1 - baseline, modifiers.complexityShift());
             return new ApplicationOptimization(resolved.empireId(), resolved.applicationId(), resolved.pathChoice(),
                     new ResearchVarianceResult(modifiers.outcomeType(), modifiers.effectMultiplier(),
-                            modifiers.costMultiplier(), shift), resolved.pendingOutcome(), resolved.completedRefinements());
+                            modifiers.costMultiplier(), shift), resolved.pendingOutcome(), resolved.completedRefinements(), resolved.generationLevel());
         } catch (IOException e) {
             throw new UncheckedIOException("Cannot resolve application research", e);
         }

@@ -88,12 +88,15 @@ class GuardObjectCommandTest {
         assertNull(resolver().resolveEncounters(departed).fleets().getFirst().guardOrder());
     }
 
-    @Test void guardTakesHostileEncounterBeforeProtectedFleetRegardlessOfIds() {
+    @Test void guardTakesHostileEncounterBeforeProtectedFleetRegardlessOfIds() throws Exception {
         var initial = world();
+        var armed = new OrbitalRendezvousTest().world();
+        initial = initial.toBuilder().empires(armed.empires()).shipDesigns(armed.shipDesigns()).build();
         var site = initial.fleets().getFirst().location().current();
         var civilian = fleet("a-protected", "owner", site);
-        var hostile = fleet("b-hostile", "enemy", site);
-        var state = initial.withFleets(List.of(civilian, hostile, initial.fleets().getFirst()))
+        var hostile = fleet("b-hostile", "enemy", site).withShips(armed.fleets().getLast().ships());
+        var guard = initial.fleets().getFirst().withShips(armed.fleets().getFirst().ships());
+        var state = initial.withFleets(List.of(civilian, hostile, guard))
                 .toBuilder().diplomaticRelations(List.of(new DiplomaticRelation("owner", "enemy", "TOTAL_WAR", 0))).build();
         var guarded = new GuardObjectCommand("owner", "guard", FleetGuardOrder.TargetType.FLEET, "a-protected").apply(state);
         var resolved = resolver().resolveEncounters(guarded);

@@ -103,7 +103,8 @@ class ApplicationRefinementIntegrationTest {
     @Test
     void liveTickStoresApplicationOutcomeAndUnlocksTheApplicationOnlyOnce() {
         GameState state = state().withResearchProjects(List.of(
-                new ResearchProject("project", "empire", "solar_power", true, 500, 500, 5, 1)));
+                new ResearchProject("project", "empire", "solar_power", true, 500, 500, 5, 1, null,
+                        new com.spaceconquest.engine.technology.ResearchGeneration(1, true))));
         SpaceConquestEngine engine = new SpaceConquestEngine();
         engine.applyGameState(state);
         engine.stepTurn();
@@ -124,7 +125,7 @@ class ApplicationRefinementIntegrationTest {
 
     private GameState state() {
         return ResearchTestWorld.staffed(GameState.builder().empires(List.of(new Empire("empire", "Empire", "human", "Individualist",
-                100_000, 0, List.of(), List.of(), Map.of(), List.of("electricity", "solar_power"), List.of())))
+                100_000, 0, List.of(), List.of(), Map.of(), List.of("electricity", "industrial_production", "solar_power"), List.of())))
                 .systemEconomies(List.of(SystemEconomy.createDefault("sol", "empire", 100_000))).build());
     }
 }

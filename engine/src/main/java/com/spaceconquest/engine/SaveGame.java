@@ -97,11 +97,13 @@ public record SaveGame(
         com.spaceconquest.engine.ship.ShipMiningState shipMiningState,
         com.spaceconquest.engine.economy.BusinessLedger businessLedger,
         List<com.spaceconquest.engine.logistics.SupplyDevelopmentPlan> supplyDevelopmentPlans,
-        List<com.spaceconquest.engine.industry.SurveyTeam> surveyTeams
+        List<com.spaceconquest.engine.industry.SurveyTeam> surveyTeams,
+        com.spaceconquest.engine.technology.DevelopmentKnowledge developmentKnowledge
 ) {
     public static final int CURRENT_VERSION = 1;
 
     public SaveGame {
+        if (developmentKnowledge == null) developmentKnowledge = com.spaceconquest.engine.technology.DevelopmentKnowledge.empty();
         supplyDevelopmentPlans = supplyDevelopmentPlans == null ? List.of() : List.copyOf(supplyDevelopmentPlans);
         surveyTeams = surveyTeams == null ? List.of() : List.copyOf(surveyTeams);
         if (businessLedger == null) businessLedger = com.spaceconquest.engine.economy.BusinessLedger.empty();
@@ -174,7 +176,7 @@ public record SaveGame(
                 state.householdAccounts(), state.marketAccounts(), state.industryAccounts(),
                 state.corporateTaxAccounts(), state.launchUsageKg(), state.launchActivities(),
                 state.warDeclarations(), state.diplomaticProposals(),
-                state.fleetEngagements(), state.applicationOptimizations(), state.auxiliaryForces(), state.fleetServiceEvents(), state.researchHistory(), state.shipyardLedger(), state.shipMiningState(), state.businessLedger(), state.supplyDevelopmentPlans(), state.surveyTeams()
+                state.fleetEngagements(), state.applicationOptimizations(), state.auxiliaryForces(), state.fleetServiceEvents(), state.researchHistory(), state.shipyardLedger(), state.shipMiningState(), state.businessLedger(), state.supplyDevelopmentPlans(), state.surveyTeams(), state.developmentKnowledge()
         );
     }
 
@@ -203,7 +205,7 @@ public record SaveGame(
                 systemEconomies, courierShips, planetaryBalanceSheets, imperialBalanceSheets,
                 householdAccounts, marketAccounts, industryAccounts, corporateTaxAccounts,
                 launchUsageKg, launchActivities, warDeclarations, diplomaticProposals,
-                fleetEngagements, applicationOptimizations, auxiliaryForces, fleetServiceEvents, researchHistory, shipyardLedger, shipMiningState, businessLedger, supplyDevelopmentPlans, surveyTeams
+                fleetEngagements, applicationOptimizations, auxiliaryForces, fleetServiceEvents, researchHistory, shipyardLedger, shipMiningState, businessLedger, supplyDevelopmentPlans, surveyTeams, developmentKnowledge
         );
     }
 }

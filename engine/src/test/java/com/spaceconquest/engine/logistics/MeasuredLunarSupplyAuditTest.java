@@ -32,9 +32,14 @@ class MeasuredLunarSupplyAuditTest {
 
     @Test void compareMeasuredBuffersWithTrafficGrowthAndSupplierInterruptions() throws Exception {
         var results = new ArrayList<Result>();
-        for (var policy : List.of(new Policy("steady", false, 0, 2), new Policy("growth", true, 0, 2),
-                new Policy("pause", false, 30, 2), new Policy("covered-pause", false, 30, 30),
-                new Policy("long-pause", false, 70, 2))) results.add(audit(policy));
+        // Each policy owns its state and ledgers and writes distinct checkpoint names.
+        try (var workers = java.util.concurrent.Executors.newFixedThreadPool(Math.min(4, Runtime.getRuntime().availableProcessors()))) {
+            var pending = new ArrayList<java.util.concurrent.Future<Result>>();
+            for (var policy : List.of(new Policy("steady", false, 0, 2), new Policy("growth", true, 0, 2),
+                    new Policy("pause", false, 30, 2), new Policy("covered-pause", false, 30, 30),
+                    new Policy("long-pause", false, 70, 2))) pending.add(workers.submit(() -> audit(policy)));
+            for (var result : pending) results.add(result.get());
+        }
         String report = report(results);
         Files.createDirectories(Path.of("target"));
         Files.writeString(Path.of("target/measured-lunar-supply-report.md"), report);

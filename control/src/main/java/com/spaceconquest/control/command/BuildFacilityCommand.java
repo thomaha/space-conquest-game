@@ -33,6 +33,8 @@ public record BuildFacilityCommand(
         if (state == null || planetId == null || applicationId == null || ownerEntityId == null) {
             return false;
         }
+        if (com.spaceconquest.engine.technology.DevelopmentKnowledge.definition(applicationId) != null)
+            return new BuildDevelopedFactoryCommand(ownerEntityId, planetId, applicationId, 1, 1, null).validate(state);
         var work = com.spaceconquest.engine.industry.ProductionWork.definition(applicationId);
         var factory = com.spaceconquest.engine.industry.FactoryDefinition.find(applicationId);
         var service = com.spaceconquest.engine.logistics.InfrastructureService.find(applicationId);
@@ -52,6 +54,8 @@ public record BuildFacilityCommand(
 
     @Override
     public GameState apply(GameState state) {
+        if (state != null && com.spaceconquest.engine.technology.DevelopmentKnowledge.definition(applicationId) != null)
+            return new BuildDevelopedFactoryCommand(ownerEntityId, planetId, applicationId, 1, 1, null).apply(state);
         if (!validate(state)) {
             return state;
         }

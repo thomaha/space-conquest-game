@@ -18,7 +18,7 @@ class ProductionChainAuditTest {
         var technologies = DataModelLoader.loadTechnologies();
         var materials = DataModelLoader.loadMaterials();
         var applications = technologies.stream().flatMap(t -> t.applications().stream()).toList();
-        var recipes = IndustryRecipeCatalog.all().stream()
+        var recipes = IndustryRecipeCatalog.allDefinedRecipes().stream()
                 .sorted(Comparator.comparing(IndustryRecipeCatalog.Recipe::applicationId)).toList();
         var materialIds = new TreeSet<String>();
         materials.forEach(m -> assertTrue(materialIds.add(m.id()), "Duplicate material: " + m.id()));
@@ -110,8 +110,8 @@ class ProductionChainAuditTest {
             var missing = new TreeSet<>(recipe.inputsKg().keySet()); missing.removeAll(reachable);
             var blocked = new TreeSet<>(recipe.inputsKg().keySet()); blocked.removeAll(conditional);
             double input = value(recipe.inputsKg()), sales = value(recipe.outputsKg()) * IndustryMarketProcessor.WHOLESALE_SHARE;
-            var work = ProductionWork.definition(recipe.applicationId());
-            report.append("| ").append(recipe.applicationId()).append(" | ").append(appIds.contains(recipe.applicationId()))
+            var work = recipe.work() == null ? ProductionWork.definition(recipe.applicationId()) : recipe.work();
+            report.append("| ").append(recipeLabel(recipe)).append(" | ").append(appIds.contains(recipe.applicationId()))
                     .append(" | ").append(missing).append(" / ").append(blocked).append(" | ")
                     .append(work == null ? recipe.workersPerBatch() : work.equipment().referenceOperators()).append(" | ")
                     .append(number(work == null ? recipe.powerDrawKw() * 24 * recipe.minTier() : work.energyKwhPerBatch()))
@@ -144,16 +144,17 @@ class ProductionChainAuditTest {
         systems.forEach(system -> system.planets().forEach(planet -> {
             sites.add(planet.id()); planet.moons().forEach(moon -> sites.add(moon.id()));
         }));
-        for (var recipe : IndustryRecipeCatalog.all()) {
+        for (var recipe : IndustryRecipeCatalog.allDefinedRecipes()) {
             String body = sites.stream().filter(id -> recipe.infrastructure() == null || recipe.infrastructure().permitsSite(environment, id))
                     .filter(id -> recipe.farming() == null || recipe.farming().availableHectares(environment, id) > 0)
                     .filter(id -> ProcessInput.environmentAvailable(environment, id, recipe.inputSources())).findFirst()
                     .orElseThrow(() -> new AssertionError("No compatible audit site for " + recipe.applicationId()));
             int tier = recipe.minTier();
-            var work = ProductionWork.definition(recipe.applicationId());
+            var work = recipe.work() == null ? ProductionWork.definition(recipe.applicationId()) : recipe.work();
             var facility = new IndustrialFacility("factory", body, recipe.applicationId(), "corp",
                     IndustrialFacility.PRIVATE_CORPORATE, tier, recipe.workersPerBatch(),
                     work == null ? "industrial_worker" : work.equipment().operatorProfession(), false, 0);
+            facility = installFixtureMachinery(facility, recipe);
             var orders = new HashMap<String, MarketOrder>();
             recipe.outputsKg().keySet().forEach(id -> orders.put(id, new MarketOrder(id, 0, 1e8, MarketProcessor.basePricePerKg(id), 0)));
             recipe.inputsKg().forEach((id, kg) -> orders.put(id, new MarketOrder(id, kg * 1000, 1e8, MarketProcessor.basePricePerKg(id), 0)));
@@ -167,6 +168,10 @@ class ProductionChainAuditTest {
                     .corporations(List.of(new Corporation("corp", "Corp", "empire", body, "INDUSTRY", 1e12,
                             List.of("factory"), List.of(), List.of())))
                     .industrialFacilities(List.of(facility)).geologicalDeposits(deposits)
+                    .developmentKnowledge(facility.productionEquipment() != null && facility.productionEquipment().installation() != null
+                            && facility.productionEquipment().installation().sophistication() > 1
+                            ? com.spaceconquest.engine.technology.DevelopmentKnowledge.empty().learn("empire", recipe.applicationId(), facility.productionEquipment().installation().sophistication())
+                            : com.spaceconquest.engine.technology.DevelopmentKnowledge.empty())
                     .commercialHubs(List.of(new CommercialHub("hub", body, 0, 1e12, stored, 10, orders)))
                     .marketAccounts(List.of(new MarketAccount("hub", 1e12))).build();
             var refreshed = state.withCommercialHubs(new MarketDemandProcessor().refresh(state, DataModelLoader.loadRaces()));
@@ -195,6 +200,27 @@ class ProductionChainAuditTest {
             assertEquals(2e12 - account.maintenanceCostsCredits(), money, 0.01, recipe.applicationId());
             assertTrue(account.unsoldStockKg().isEmpty(), recipe.applicationId());
         }
+    }
+
+    private String recipeLabel(IndustryRecipeCatalog.Recipe recipe) {
+        var development = com.spaceconquest.engine.technology.DevelopmentKnowledge.definition(recipe.applicationId());
+        return development == null ? recipe.applicationId() : recipe.applicationId() + " (generation "
+                + development.generations().stream().filter(g -> recipe.equals(g.recipe())).findFirst().orElseThrow().level() + ")";
+    }
+
+    private IndustrialFacility installFixtureMachinery(IndustrialFacility facility, IndustryRecipeCatalog.Recipe recipe) throws Exception {
+        var development = com.spaceconquest.engine.technology.DevelopmentKnowledge.definition(facility.applicationId());
+        if (development == null) return facility;
+        var installed = new ArrayList<FactoryInstallation.Machine>();
+        var generation = development.generations().stream().filter(g -> recipe.equals(g.recipe())).findFirst().orElseThrow();
+        for (var need : generation.equipment()) {
+            var material = DataModelLoader.loadMaterials().stream().filter(m -> m.equipment() != null
+                    && m.equipment().type().equals(need.type()) && m.equipment().level() >= need.minimumLevel()).findFirst().orElseThrow();
+            installed.add(new FactoryInstallation.Machine(material.id(), need.type(), material.equipment().level(), need.quantityKg()));
+        }
+        return new IndustrialFacility(facility.id(), facility.planetId(), facility.applicationId(), facility.ownerEntityId(), facility.ownershipType(),
+                facility.tier(), facility.allocatedWorkers(), facility.workerProfessionId(), false, 0,
+                recipe.work().equipment().withInstallation(new FactoryInstallation(generation.level(), 1, installed, List.of())));
     }
 
     private double value(Map<String, Double> amounts) {

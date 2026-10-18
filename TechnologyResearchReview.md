@@ -95,3 +95,64 @@ Follow-up on 12 October 2026 addressed all seven findings:
 - Replaced the generic theoretical bonus and fixed progress claims with actual costs, unlocks and configured optimization values.
 
 All 72 focused tests passed across commands, real payroll timing, shortages, mixed-species output, Hive capacity, persistence, exchange suspension and revocation, AI lifecycle, resource edits, JavaFX controls and existing application, economy and combat integrations. The final assignment-shortage adjustment also passed its 20-test command regression subset. Physical salvage recovery, paid exchange negotiation and full research balance remain future work. See [TechnologyMechanics.md](TechnologyMechanics.md) for current behavior.
+
+## Catalog coherence and development levels review
+
+Reviewed on 17 October 2026 through catalog and source inspection. The current catalog has 31 foundations and 188 applications. Including each application's parent foundation, all 219 nodes are reachable with no duplicate IDs or missing prerequisite references. Structural reachability does not establish sensible progression or working application effects. The older counts and test results above describe their original review dates.
+
+The foundation/application distinction, extensive material-production chains and captured hardware generations provide a useful base. However, 101 applications sit under industrial production while robotics, artificial intelligence and biological cloning have no applications directly attached. Some of those fields do enable applications elsewhere. Reorganizing and developing existing applications should precede adding large numbers of new research entries.
+
+### Level-based interpretation (Draft)
+
+Most technologies and applications should have discrete development levels. A possible 1 to 10 range is provisional; the maximum is undecided. Requirements should describe minimum supporting levels for a particular generation. Electronics is a central stepping stone for most equipment and can be needed both to build a factory and to manufacture its products. These are separate requirements. Laser level 4 requiring electronics level 4 and laser level 6 requiring electronics level 6 are illustrative examples, not a universal equality rule.
+
+Machine tools support factory construction and expansion. Target factory level L requires machine tools level L - 1, such as level 1 tools for a level 2 factory or level 7 tools for a level 8 factory. Factory level means sophistication while size is separate. Sophistication upgrades check the resulting level and size expansion checks the retained level. This does not impose the same machine-tool requirement on ordinary operation or every manufactured product. Level 0 tools can be built without research and enable a level 1 machine-tool factory. Any supported factory level can be constructed directly using the required technology and resources, including transported components and equipment off world. Advanced tool generations require nanotechnology. Additional proposed supporting fields include metallurgy, precision measurement, electronics, computing and robotics; their level thresholds are unsettled. See [Factory construction prerequisites](FactoryApplications.md#factory-construction-prerequisites-draft) and [Machine-tool progression](Technologies.md#machine-tool-progression-draft). Physical equipment quantities and the mapping to current facility tiers remain implementation questions.
+
+Machine-tool requirements must identify equipment types, minimum capability levels and quantities. The L - 1 rule applies to the relevant types; a generic tool-level score is insufficient. Equipment is consumed from stock into installed machinery rather than destroyed or released after construction. A processor factory's required lithography equipment illustrates a specialized supply constraint: unrelated high-level tools cannot substitute and imports can supply the machines without a local equipment-producing industry. Research knowledge remains separate. See [Specialized equipment supply](FactoryApplications.md#specialized-equipment-supply-draft).
+
+Refinement should improve a generation's performance, size or cost while preserving its supporting requirements. It should not bypass electronics thresholds or unlock a new generation implicitly. Manufacturing complexity, factory development level and installed production capacity must remain distinct. Current discovered-ID prerequisites and accumulated optimization multipliers do not implement this model. See [Technology mechanics](TechnologyMechanics.md#development-levels-and-supporting-capabilities-draft).
+
+### Prerequisite findings
+
+| Area | Current catalog finding | Proposed direction |
+| --- | --- | --- |
+| Geological surveying | Surface seismic work and orbital mapping inherit energy fields and superconductors through geological prospecting | Enable early surface surveying through industrial capabilities and orbital mapping through suitable spacecraft and electronics; reserve advanced requirements for advanced generations |
+| Cryogenic stasis | The foundation requires only electricity and its pod has no additional prerequisites | Distinguish industrial cryogenics from biological stasis and add appropriate biological, control and life-support requirements |
+| Sensors and defensive guns | Scanners and flak inherit energy fields and superconductors | Distinguish basic optical or radar sensing and conventional defenses from advanced sensors and field-dependent weapons |
+| Agriculture and air recycling | Aeroponics requires nanotechnology and algae carbon scrubbing requires energy fields | Use appropriate early pumping, electronics and biological capabilities for basic versions; advanced levels can add further dependencies |
+| Genetics | Sequencing, editing and therapy are parallel applications without an explicit application progression | Define appropriate sequencing and treatment prerequisites by application generation |
+| Automation | Automated assembly needs only industrial production while robotics and AI lack direct applications | Define mechanical, programmable, robotic and autonomous generations with useful operational consumers |
+| Megastructures | Dyson swarms inherit gravitational engineering; space elevators require superconductors without a tether-material application gate | Consider conventional orbital engineering for swarms and explicit tether-material, manufacturing and deployment capabilities for elevators |
+
+These findings recommend a progression review rather than asserting that every basic and advanced version needs a separate application ID. Level-specific capabilities can fill many apparent gaps within existing applications.
+
+### Capability gaps and economic progression
+
+- Thermal management: Define heat exchangers, cooling loops, radiators and advanced heat rejection where they create meaningful equipment constraints. NASA's [Orion overview](https://www.nasa.gov/missions/meet-nasas-orion-spacecraft/) describes radiators and heat exchangers as distinct spacecraft systems.
+- Life support and habitation: Connect pressure control, carbon dioxide removal, water recovery and waste treatment into a coherent progression for ships and settlements. Existing industrial processes provide some pieces. NASA's [life-support overview](https://www.nasa.gov/reference/environmental-control-and-life-support-systems-eclss/) describes the related subsystems.
+- Electronics, control and navigation: Develop semiconductor manufacturing, flight computers, guidance, communications and autonomous control. Existing electronics and computer applications should gain concrete consumers rather than remaining descriptive promises.
+- Power storage and distribution: Connect the batteries application to actual hardware before extending storage, conversion and distribution capabilities.
+- Precision manufacturing and maintenance: Define machine tools, precision measurement, equipment assembly and repair capabilities. Keep the proposed machine-tool construction gate distinct from product-specific electronics and manufacturing requirements.
+- Research costs and refinement limits: 187 of 188 applications currently use 500 discovery points and 500 refinement points. Review difficulty and repeated improvement by generation while retaining distinct research, construction and operating costs.
+
+### Antimatter fuel and scientific descriptions
+
+The material `antimatter_containment_cell` is explicitly empty hardware containing no antimatter. Its manufacturing recipe consumes superconducting cuprates, Inconel and tungsten. Nevertheless, `antimatter_power_app` selects it as fuel and `PropulsionCatalog` selects it as antimatter-drive propellant. Separate empty hardware, actual antimatter acquisition or production and charged fuel inventory before treating this chain as coherent. Empty container manufacturing must not supply antimatter energy.
+
+The quantum-computer description promises instant communications through entanglement. [IBM's quantum teleportation explanation](https://quantum.cloud.ibm.com/learning/en/modules/computer-science/quantum-teleportation) explicitly requires classical communication and excludes faster-than-light information transfer. If instant communications are intended gameplay, define a separate speculative foundation. Review other speculative descriptions such as near-infinite singularity power for explicit limits and resource costs.
+
+### Recommended order and verification scope
+
+Correct the empty-container fuel inconsistency and define the level and prerequisite data model using the agreed sophistication/size distinction, direct construction and level 0 tool bootstrap. Machine tools are consumed as components of the factory's installed machines; define application-owned quantities for construction, size expansion and sophistication upgrades and review the proposed machine-tool supporting thresholds. Then revise prerequisite placement and develop thermal management, life support and existing electronics, battery and automation applications. Assess progression through the resulting levels before enlarging the catalog.
+
+This follow-up records design direction and source findings only. No Java, catalog data, research costs or simulation behavior changed and no new simulation or test run was performed for this documentation update.
+
+### Antimatter fuel correction
+
+The subsequent implementation separates `contained_antimatter` from empty containment hardware. Generators and drives require actual finite charged stock and cannot consume the empty-cell recipe's output as fuel. Acquisition and charging remain undefined, so ordinary campaign supply is blocked rather than manufactured from empty hardware. Five new boundary tests and the related focused engine checks pass. The broader selection also exposes two unresolved loader and combat test failures. See [Antimatter fuel boundary](AntimatterFuel.md) for scope, evidence and remaining work. Development levels and the machine-tool lifecycle remain Draft and have not been implemented by this correction.
+
+### Initial machine-tool implementation
+
+The next implementation adds explicit generation definitions and minimum supporting levels, paid generation research, generation-specific refinement, distinct factory sophistication and size and typed physical machinery receipts. Machine-tool manufacturing defines a research-free level 0 workshop and researched levels 1 and 2 under one application. Direct offworld construction, expansion, sophistication replacement, partial paid construction and current-format reload are covered. The wider prerequisite tree and proposed advanced bands remain Draft. See [Machine-tool development](MachineToolDevelopment.md).
+
+The loader fixture now expects the existing 31 foundations and the propulsion-damage fixture supplies actual ammunition and electrical power. Both previously reported failures pass without changing combat behavior.

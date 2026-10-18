@@ -23,6 +23,6 @@ public record OperatingReservePolicy(double targetDays, double refillBelowDays, 
         if (!IndustrialFacility.PUBLIC_STATE.equals(facility.ownershipType())) return 0;
         var policy = forApplication(facility.applicationId());
         return (policy == null ? 80 : policy.maintenanceCreditsPerTier()) * Math.max(0, facility.tier())
-                * (PowerPlantCatalog.find(facility.applicationId()) == null ? 1 : GenerationCapacity.units(facility));
+                * (PowerPlantCatalog.find(facility.applicationId()) == null ? 1 : GenerationCapacity.capacityUnits(facility));
     }
 }

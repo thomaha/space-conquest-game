@@ -73,7 +73,7 @@ public class SpaceConquestEngineTest {
             if (!"earth".equals(hub.entityId())) return hub;
             Map<String, MarketOrder> orders = new HashMap<>(hub.activeOrders());
             orders.put("food_matrix", new MarketOrder("food_matrix", 0.0, 100000.0, 2.0, 100.0));
-            for (String material : List.of("refined_iron", "refined_aluminum", "refined_copper", "silicon")) {
+            for (String material : List.of("refined_iron", "refined_aluminum", "refined_copper", "silicon", "metalworking_tools_l0")) {
                 orders.put(material, new MarketOrder(material, 2_000.0, 0.0, 1.0, 0.0));
             }
             return new CommercialHub(hub.id(), hub.entityId(), hub.transactionTariffRate(),

@@ -52,6 +52,23 @@ class ParkingOrbitTravelTest {
         assertTrue(ShipPowerForecast.ready(ShipPowerForecast.departure(state, state.fleets().getFirst(), target, preview.plan(), null)));
         return preview.plan();
     }
+    @Test void repeatedPreviewsRevalidateChangedFuelAndStationPhaseWithoutMutatingTheSnapshot() throws Exception {
+        var state = funded(500, 2000); var fleet = state.fleets().getFirst();
+        var target = FleetLocation.Site.docked("target"); var original = plan(state, target);
+        assertEquals(original, OrbitalTravel.preview(state.toBuilder().build(), fleet, target).plan());
+        var ship = fleet.ships().getFirst();
+        var dry = new ShipInstance(ship.id(), ship.designId(), ship.ownerEntityId(), ship.currentHullHealth(),
+                ship.currentShieldHealth(), 0, ship.storedCargoKg()).withPowerState(ship.powerState());
+        var stranded = fleet.withShips(List.of(dry));
+        assertNull(OrbitalTravel.preview(state.withFleets(List.of(stranded)), stranded, target).plan());
+        var shifted = state.withOrbitalStations(state.orbitalStations().stream().map(station -> station.id().equals("target")
+                ? station.withOrbitalPhaseRadians(station.orbitalPhaseRadians() + .2) : station).toList());
+        var changed = OrbitalTravel.preview(shifted, fleet, target);
+        assertNotNull(changed.plan(), changed.problem());
+        assertNotEquals(original, changed.plan());
+        assertEquals(original, OrbitalTravel.preview(state, fleet, target).plan());
+        assertEquals(ship, state.fleets().getFirst().ships().getFirst());
+    }
 
     @Test void outwardAndInwardPaidTransfersMatchForecastAndKeepActualParkingAltitude() throws Exception {
         for (boolean outward : List.of(true, false)) {

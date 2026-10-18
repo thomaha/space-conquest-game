@@ -1,5 +1,43 @@
 # Space conquest game
 
+The repository regression sweep now checks application-owned factory machinery, size-based equipment bills and generation-aware research alongside paid orbital services. Current findings and verification status are recorded in [Regression verification](RegressionVerification.md).
+
+Uranium and thorium mines now define generation 1 machinery and shared sizes 1 to 10. A finite paid campaign starts with no market ore or radioactive fuel and supplies actual refining, uranium grid generation and two fission voyages across reload. See [Radioactive ore mining development](RadioactiveMiningDevelopment.md).
+
+Methane-ice extraction and methane liquefaction now define generation 1 machinery and shared sizes 1 to 10. A finite paid methane-and-oxygen campaign supplies an actual methalox voyage across reload. See [Methane fuel factory development](MethaneFuelDevelopment.md).
+
+Boron-nitride, graphite, graphene, nanotube and RP-1 processing now retain their previously unrecorded material remainders through application-defined recovery. The complete metallurgical conservation audit passes. See [Retained production residue](ProcessResidue.md).
+
+Uranium refining, thorium refining and water isotope separation now define generation 1 machinery and shared sizes 1 to 10. A paid production campaign supplies actual grid reactors and nuclear ship voyages across reload. See [Nuclear fuel factory development](NuclearFuelDevelopment.md).
+
+Hydrocarbon extraction, RP-1 refining and hydrogen and oxygen liquefaction now define generation 1 machinery and shared sizes 1 to 10. Paid production supplies real combustion fuel and rocket propellants; a finite campaign checks water-to-fuel delivery and ship voyages across reload. See [Fuel factory development](FuelFactoryDevelopment.md).
+
+Rare-earth mining and separation plus consumer-goods and luxury-goods manufacturing now define generation 1 machinery and shared sizes 1 to 10. A finite paid campaign supplies household purchases and protected electronics across reload. See [Rare-earth and consumer factory development](ConsumerFactoryDevelopment.md).
+
+Rare-earth demand now rises from basic consumer electronics to protected electronics, advanced optical alloys and quantum material through explicit application recipes. Product compositions retain the consumed rare earths. Finite input, paid settlement, AI sourcing and reload checks are recorded in [Rare-earth demand](RareEarthDemand.md).
+
+Nitrate, phosphate and potash extraction now define generation 1 machinery and shared factory sizes 1 to 10. Finite deposits and electricity bound actual extraction. Lifecycle checks cover paid construction, AI expansion and a funded fertilizer-to-harvest-to-food campaign across reload. See [Fertilizer mining development](FertilizerFactoryDevelopment.md).
+
+Public AI supplier expansion now forecasts the actual next factory size, machinery bill, target crew and operating resources. Pending equipment reserves its full electricity demand. A funded shortage test checks queued expansion, increased paid deliveries and matching save/load results. See [AI supply-chain investment](AISupplyChains.md).
+
+Four cultivation applications, food processing and biomass processing now use generation 1 machinery and shared sizes 1 to 10. Target size governs land, enclosure fills and station space as well as materials and production. A 135-day paid campaign checks harvests, processor sales and independent checkpoint replay. See [Food and cultivation development](FoodFactoryDevelopment.md).
+
+Ice mining, surface-water treatment, ice treatment and electrolysis now use application-owned generation 1 machinery bills and shared sizes 1 to 10. Source availability, finite ice, purchased feedstock, electricity and hub storage remain authoritative. A paid 25-day water-to-gas chain matches an independent checkpoint replay. See [Water factory development](WaterFactoryDevelopment.md).
+
+All eight grid power applications now use generation 1 machinery bills and shared sizes 1 to 10. Rated power, fuel, staffing and physical construction requirements scale together. Hydro and wind retain their environmental limits; antimatter requires actual charged fuel with no implemented acquisition path. Public investment waits for an expanded plant's payroll to catch up before commissioning more capacity. See [Power factory development](PowerFactoryDevelopment.md).
+
+Iron ore, copper ore, aluminum ore, silicates and carbon extraction now use generation 1 machinery bills and shared factory sizes. A paid 60-day extraction-to-materials campaign covers all five mines, their downstream producers, expansion and reload while matching extraction to finite deposit depletion. See [Mining factory development](MiningFactoryDevelopment.md).
+
+Copper, aluminum and silicon refining now use generation 1 application-defined machinery bills and shared sizes 1 to 10. Research, paid construction, size expansion, finite feedstocks and normal-tick sales under funded contracts are checked through save/load. Existing grouped opening capacity retains matching physical machinery. See [Copper, aluminum and silicon factory development](NonferrousFactoryDevelopment.md).
+
+The two-system economy regression now has persistent funded buyers and a physical solar shortfall. Public factory restart quotes recognize spare generation from paid crews while reserving payroll and real fuel costs. A 60-day run reaches paid production and power expansion with matching inventories, receipts and balances after a day-30 reload. See [Multi-system economy probe](MultiSystemEconomy.md).
+
+Iron smelting and steel alloying now use application-owned generation 1 machinery bills and shared factory sizes 1 to 10 with a 1.5 multiplier per size step. Player and corporate construction, size expansion, opening assets and current-format saves retain physical installed machinery. A paid ore-to-steel chain and shortage recovery are checked through reload. See [Iron and steel factory development](MetalFactoryDevelopment.md).
+
+Machine-tool manufacturing now has a research-free bootstrap workshop and researched generations 1 and 2. Factory sophistication and parallel size remain separate. Construction purchases typed equipment into retained installed machinery, including direct offworld construction from supplied stock. Queued industry controls and current-format saves preserve generations and partial projects. See [Machine-tool development](MachineToolDevelopment.md).
+
+Antimatter generators and drives now require actual contained antimatter fuel rather than empty containment cells. Empty-cell manufacturing remains operational; fuel acquisition and charging have no implemented supply path. Finite paid stock and current-format persistence are checked separately. See [Antimatter fuel boundary](AntimatterFuel.md).
+
 Standing geological surveys now repeat paid fieldwork and automated orbital mapping. Research defines equipment and work, explorers use normal travel and electrical reserves and finite hidden deposits are seeded during galaxy generation. Teams, coverage and blockers survive current-format saves. See [Continuous geological surveying](GeologicalProspecting.md).
 
 Public AI can now develop a source on another controlled world when local production is unavailable. Saved plans fund source-market procurement once, guide research and construction and reserve or request transport. Exhausted extraction jobs can move to viable local machinery through ordinary payroll. The industry inspector shows plan blockers. See [AI supply-chain investment](AISupplyChains.md).
@@ -10,7 +48,7 @@ Public AI investment now follows funded marketplace shortages through missing pr
 
 Launch services and shipyard discovery now consume researchable infrastructure capabilities, construction bills and application gates. Paid crew work, skill and automation now limit service throughput. Quotes include payroll, maintenance, tax and replacement reserves. Paid launch resources and delivered cargo survive current-format saves. The orbital refuelling preflight regression is fixed. See [Infrastructure applications](InfrastructureApplications.md).
 
-All 100 material-production recipes now own their process, equipment, construction and operating definitions on researchable applications. Catalog checks cover material paths, elemental conservation and physical market delivery. See [Production coverage review](ProductionCoverageReview.md).
+All original 100 material-production recipes own their process, equipment, construction and operating definitions on researchable applications. The later machine-tool generations bring the current definition count to 103 across 101 production applications. Catalog checks cover material paths, elemental conservation and physical market delivery. See [Production coverage review](ProductionCoverageReview.md).
 
 Operating decisions now retain measured resource constraints for immutable rendering. Procurement includes upstream process delays and funded byproduct inputs. Seasonal receipts and actual offworld return voyages are audited without tuning profitability. See [Supply-chain diagnostics](SupplyChainDiagnostics.md).
 
@@ -108,7 +146,11 @@ Asteroids can be mined from space and can be used to build spaceships and other 
 ### Technology
 The technology tree will feature different areas where researching an area will give the possibility of practical application in that area. 
 For instance, the area of atomic fission would grant access to practical application in propulsion, energy production and weapons.
-Most technical applications will have several levels of miniaturization and optimization reflecting how useful that application is. For instance, 
+Most technologies and applications should have development levels, provisionally perhaps 1 to 10, with the actual maximum undecided. Each generation can require minimum levels in supporting fields. Electronics is a central prerequisite both for constructing factories and for many products manufactured in them. Machine tools support factory construction and expansion: a target factory level L requires machine tools level L - 1. Factory level means sophistication; size is separate. Any supported level can be built directly, including off world using transported components and equipment. Level 0 tools can be built without research to establish a level 1 machine-tool factory. Higher tool generations require research and advanced generations require nanotechnology. These level requirements are design direction and are not yet implemented. See [Development levels and supporting capabilities](TechnologyMechanics.md#development-levels-and-supporting-capabilities-draft), [Factory construction prerequisites](FactoryApplications.md#factory-construction-prerequisites-draft) and the proposed [machine-tool progression](Technologies.md#machine-tool-progression-draft).
+
+Factory applications must specify the equipment types, minimum capability levels and quantities required for their machinery. The L - 1 tool rule applies to the relevant equipment types; unrelated high-level tools cannot substitute for missing specialized equipment. Equipment is consumed from inventory into installed machinery. Imports can supply that equipment without local equipment production, while research requirements remain separate. This is design direction, not implemented behavior. See [Specialized equipment supply](FactoryApplications.md#specialized-equipment-supply-draft).
+
+Within a development generation, technical applications can undergo repeated miniaturization and optimization while retaining their supporting prerequisites. For instance,
 it might be better to build a spaceship with a highly optimized fission drive instead of using a newly researched fusion drive. 
 To model this, we can use the following rules:
 Every time a player optimizes a technical application, its attributes can be modified using an inverse scaling formula.
@@ -120,6 +162,7 @@ Each technology has:
 - Id
 - Name
 - Description
+- Development level and minimum prerequisite levels (Draft; distinct from discovery complexity)
 - Complexity: How challenging it is to discover.
 - List of required technologies to research
 
@@ -127,6 +170,7 @@ Each technical application has:
 - Id
 - Name
 - Description
+- Development level and generation-specific supporting requirements (Draft; distinct from refinement and production complexity)
 - List of required technologies
 - List of factors it affects (power production, production increase, combat strength, etc.)
 - Cost to build per unit in work hours

@@ -30,7 +30,7 @@ public final class FacilitySupplyNeeds {
                     .mapToLong(value -> value.employment().unemployedWorkers()).sum();
             workers = Math.min(Math.min(Math.max(0, facility.allocatedWorkers()), workers), population(state, facility.planetId()));
             if (workers <= 0 && (facility.productionEquipment() == null || facility.productionEquipment().autonomousFraction() <= 0)) continue;
-            var plant = PowerPlantCatalog.find(facility.applicationId()); var recipe = IndustryRecipeCatalog.forFacility(state, facility);
+            var plant = PowerPlantCatalog.forFacility(facility); var recipe = IndustryRecipeCatalog.forFacility(state, facility);
             var inputs = requirements.computeIfAbsent(hub.id(), key -> new HashMap<>());
             if (plant != null) {
                 if (plant.fuelMaterialId() == null || !empire.unlockedTechIds().contains("electricity")

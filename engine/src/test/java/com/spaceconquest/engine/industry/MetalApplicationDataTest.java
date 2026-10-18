@@ -23,6 +23,7 @@ class MetalApplicationDataTest {
         technologies.forEach(t -> { knowledge.add(t.id()); t.applications().forEach(a -> knowledge.add(a.id())); });
         var owner = new Empire("owner", "Owner", "human", "Individualist", 1e9, 0, List.of(), List.of(), Map.of(), knowledge, List.of());
         var state = GameState.builder().empires(List.of(owner)).build();
+        var checks = new ArrayList<org.junit.jupiter.api.function.Executable>();
         for (var recipe : IndustryRecipeCatalog.all()) {
             if (recipe.factory() == null || !recipe.factory().marketOrientations().contains("METALLURGY")) continue;
             var input = new TreeMap<String, Double>(); var output = new TreeMap<String, Double>();
@@ -39,9 +40,10 @@ class MetalApplicationDataTest {
                 recipe.outputsKg().forEach((id, kg) -> elements(output, id, kg));
             }
             var elements = new TreeSet<>(input.keySet()); elements.addAll(output.keySet());
-            for (String element : elements) assertEquals(input.getOrDefault(element, 0.0), output.getOrDefault(element, 0.0), 1e-6,
-                    recipe.applicationId() + " changes " + element);
+            for (String element : elements) checks.add(() -> assertEquals(input.getOrDefault(element, 0.0), output.getOrDefault(element, 0.0), 1e-6,
+                    recipe.applicationId() + " changes " + element));
         }
+        assertAll("Metallurgical elemental conservation", checks);
     }
 
     @Test void nuclearSeparationRetainsTheMassThatUsedToDisappear() {

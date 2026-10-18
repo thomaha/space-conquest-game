@@ -17,6 +17,8 @@ class WaterProcessingLifecycleTest {
 
     @Test void fundedDiscoveryBuildsARealWaterPlantAndProducesMarketStockAfterCurrentFormatReload() throws Exception {
         var state = ResearchTestWorld.staffed(GameState.builder().empires(List.of(owner(List.of("industrial_production", "electricity")))).build());
+        state = state.withCommercialHubs(List.of(new CommercialHub("hub", "research-world", 0, 1e6, 100, 10,
+                Map.of("metalworking_tools_l0", new MarketOrder("metalworking_tools_l0", 100, 0, 1, 0)))));
         var build = new BuildFacilityCommand("research-world", "surface_water_treatment", "owner", IndustrialFacility.PUBLIC_STATE, 10, "technician");
         assertFalse(build.validate(state));
         var queue = new CommandQueue(); queue.submit(new StartResearchCommand("owner", "surface_water_treatment", true, 30));
@@ -53,15 +55,18 @@ class WaterProcessingLifecycleTest {
         assertEquals("ice_water_treatment", dry.industrialFacilities().getFirst().applicationId());
         var alternate = processor.invest(world(true, List.of("ice_water_treatment")), "corp", "body", "INFRASTRUCTURE", 8000);
         assertEquals("ice_water_treatment", alternate.industrialFacilities().getFirst().applicationId());
-        assertEquals(FactoryDefinition.find("ice_water_treatment").constructionMaterialsKg(), alternate.expansionProjects().getFirst().requiredMaterialsKg());
+        assertEquals(100.0, alternate.expansionProjects().getFirst().requiredMaterialsKg().get("metalworking_tools_l0"));
+        FactoryDefinition.find("ice_water_treatment").constructionMaterialsKg().forEach((id, kg) ->
+                assertEquals(kg, alternate.expansionProjects().getFirst().requiredMaterialsKg().get(id)));
     }
 
-    @Test void publicAndTileCommandsRejectMissingEnvironmentalInputsAndIncorrectEquipmentProfession() {
+    @Test void publicAndTileCommandsRejectMissingEnvironmentalInputsAndCaptureTheDeclaredProfession() {
         var dry = world(false, List.of("surface_water_treatment", "ice_water_treatment"));
         assertFalse(new BuildFacilityCommand("body", "surface_water_treatment", "owner", IndustrialFacility.PUBLIC_STATE, 10, "technician").validate(dry));
         assertFalse(new PlaceFacilityOnTileCommand("body", 0, "surface_water_treatment", "owner", IndustrialFacility.PUBLIC_STATE, 10, "technician").validate(dry));
         assertTrue(new BuildFacilityCommand("body", "ice_water_treatment", "owner", IndustrialFacility.PUBLIC_STATE, 10, "technician").validate(dry));
-        assertFalse(new BuildFacilityCommand("body", "ice_water_treatment", "owner", IndustrialFacility.PUBLIC_STATE, 10, "farmer").validate(dry));
+        var canonical = new BuildFacilityCommand("body", "ice_water_treatment", "owner", IndustrialFacility.PUBLIC_STATE, 10, "farmer").apply(dry);
+        assertEquals("technician", canonical.industrialFacilities().getFirst().workerProfessionId());
     }
 
     private Empire owner(List<String> known) {
@@ -71,11 +76,14 @@ class WaterProcessingLifecycleTest {
         var known = new ArrayList<>(applications); known.addAll(List.of("industrial_production", "electricity"));
         var planet = new Planet("body", "Body", "", 1e24, 9.81, SolarRadiation.AU_KM, 0, 12742, "terrestrial", "breathable", wet, wet ? 1 : 0, List.of(), List.of(), List.of());
         var system = new SolarSystem("sol", "Sol", "", 0, 0, 0, SolarRadiation.SOLAR_MASS_KG, 1392700, "Yellow", List.of(planet), List.of());
-        var orders = Map.of("purified_water", new MarketOrder("purified_water", 0, 10000, 1, 1),
-                "water_ice", new MarketOrder("water_ice", 10000, 0, 1, 0));
+        var orders = new HashMap<String, MarketOrder>();
+        orders.put("purified_water", new MarketOrder("purified_water", 0, 10000, 1, 1));
+        orders.put("water_ice", new MarketOrder("water_ice", 10000, 0, 1, 0));
+        for (String id : List.of("refined_iron", "refined_aluminum", "refined_copper", "silicon", "metalworking_tools_l0"))
+            orders.put(id, new MarketOrder(id, 10000, 0, 1, 0));
         return GameState.builder().empires(List.of(owner(known))).solarSystems(List.of(system))
                 .corporations(List.of(new Corporation("corp", "Corp", "owner", "body", "AGRICULTURE", 1e6, List.of(), List.of(), List.of())))
-                .commercialHubs(List.of(new CommercialHub("hub", "body", 0, 1e9, 10000, 10, orders)))
+                .commercialHubs(List.of(new CommercialHub("hub", "body", 0, 1e9, orders.values().stream().mapToDouble(MarketOrder::supplyKg).sum(), 10, orders)))
                 .marketAccounts(List.of(new MarketAccount("hub", 1e6))).build();
     }
 }

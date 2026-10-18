@@ -52,14 +52,18 @@ class FoodImportCostAuditTest {
             var state = world(new Scenario("mod_hydrolox_rocket", body));
             var orders = Map.of("rp1_kerosene", new MarketOrder("rp1_kerosene", 1e6, 0, 4, 0),
                     "liquid_oxygen", new MarketOrder("liquid_oxygen", 1e6, 0, 4, 0));
-            var terminal = new IndustrialFacility("terminal", body, "cargo_terminal", "port-owner", "PUBLIC_STATE", 1, 0, "technician", false, 0);
+            var service = InfrastructureService.find("cargo_terminal").capability();
+            var terminal = new IndustrialFacility("terminal", body, "cargo_terminal", "port-owner", "PUBLIC_STATE", 1,
+                    service.workers(), service.professionId(), false, 0);
             var portOwner = new Empire("port-owner", "Port", "human", "Individualist", 0, 0, List.of(), List.of(), Map.of(), List.of(), List.of());
             state = state.toBuilder().empires(List.of(state.empires().getFirst(), portOwner)).industrialFacilities(List.of(terminal))
+                    .industryAccounts(List.of(IndustryAccount.empty(terminal.id()).withPaidWorkers(service.workers())))
                     .commercialHubs(List.of(new CommercialHub("ground", body, 0, 1e8, 2e6, 10, orders)))
                     .marketAccounts(List.of(new MarketAccount("ground", 0))).build();
             var plan = LaunchService.choose(state, body, "owner", CARGO_KG, false, false, 0, LaunchService.Mode.ROCKET);
             assertNotNull(plan); double cash = state.empires().getFirst().treasuryCredits();
             var paid = LaunchService.settle(state, "owner", plan);
+            assertEquals(plan.serviceFeeCredits(), paid.industryAccounts().getFirst().operatingCashCredits(), 1e-6);
             assertEquals(plan.totalCredits(), cash - paid.empires().stream().filter(e -> e.id().equals("owner")).findFirst().orElseThrow().treasuryCredits(), 1e-6);
             assertEquals(2e6 - plan.fuelKg(), paid.commercialHubs().getFirst().activeOrders().values().stream().mapToDouble(MarketOrder::supplyKg).sum(), 1e-6);
             assertTrue(plan.fuelKg() > 0);

@@ -1,16 +1,16 @@
 # Production catalog audit
 
-Catalog: 31 foundations, 188 applications, 123 materials and 100 production recipes, including cultivation.
+Catalog: 31 foundations, 189 applications, 127 materials and 103 production recipes, including cultivation.
 
-Consumer classifications reported by ApplicationIntegration: {AVAILABLE=14, PARTIAL=133, PLANNED=41}. These are metadata classifications, not proof of complete production chains.
+Consumer classifications reported by ApplicationIntegration: {AVAILABLE=14, PARTIAL=136, PLANNED=39}. These are metadata classifications, not proof of complete production chains.
 
-Reachable through industrial recipes with all research, facilities, power, labor and funding assumed: 108 materials. Deposit extraction, surface liquid water and declared atmospheric intake are assumed where required.
+Reachable through industrial recipes with all research, facilities, power, labor and funding assumed: 111 materials. Deposit extraction, surface liquid water and declared atmospheric intake are assumed where required.
 
-Reachable when every natural material is additionally supplied by a hypothetical accessible small-body deposit and mining ship: 117 materials. This is a conditional upper bound, not a generated-campaign guarantee.
+Reachable when every natural material is additionally supplied by a hypothetical accessible small-body deposit and mining ship: 120 materials. This is a conditional upper bound, not a generated-campaign guarantee.
 
-Still unreachable under that upper bound: [fluoride_tailings, hyperdense_neutronium, polymorphic_nanofluid, programmable_matter, radioisotopic_thermoelectric_matrix, tachyon_condensate].
+Still unreachable under that upper bound: [contained_antimatter, fluoride_tailings, hyperdense_neutronium, polymorphic_nanofluid, programmable_matter, radioisotopic_thermoelectric_matrix, tachyon_condensate].
 
-No industrial output recipe (includes natural goods potentially accessible to ships): [ammonia_ice, carbon_dioxide_ice, carbon_monoxide_ice, fluoride_tailings, heavy_sands, helium_gas, hyperdense_neutronium, iridium, limestone, palladium, platinum_group_metals, polymorphic_nanofluid, programmable_matter, radioisotopic_thermoelectric_matrix, tachyon_condensate].
+No industrial output recipe (includes natural goods potentially accessible to ships): [ammonia_ice, carbon_dioxide_ice, carbon_monoxide_ice, contained_antimatter, fluoride_tailings, heavy_sands, helium_gas, hyperdense_neutronium, iridium, limestone, palladium, platinum_group_metals, polymorphic_nanofluid, programmable_matter, radioisotopic_thermoelectric_matrix, tachyon_condensate].
 
 Research nodes unreachable from an empty knowledge set under catalog prerequisites: [].
 
@@ -22,27 +22,27 @@ One complete recipe batch at tier 1-equivalent staffing; cultivation batches spa
 | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | --- |
 | aerogel_fabrication | true | [] / [] | 100 | 72000.00 | 5680.00 | 8000.00 | 2320.00 | 1000.00 / 1000.00 |
 | alloy_inconel | true | [] / [] | 100 | 1000.00 | 9250.00 | 8000.00 | -1250.00 | 1000.00 / 1000.00 |
-| alloy_steel | true | [] / [] | 10 | 1000.00 | 4940.00 | 8000.00 | 3060.00 | 1000.00 / 1000.00 |
+| alloy_steel (generation 1) | true | [] / [] | 10 | 1000.00 | 4940.00 | 8000.00 | 3060.00 | 1000.00 / 1000.00 |
 | alloy_titanium_aluminide | true | [] / [] | 100 | 1500.00 | 10000.00 | 8000.00 | -2000.00 | 1000.00 / 1000.00 |
-| aluminum_ore_mining | true | [] / [] | 100 | 50.00 | 0.00 | 1600.00 | 1600.00 | 0.00 / 1000.00 |
-| aluminum_refining | true | [] / [] | 10 | 7500.00 | 2000.00 | 8000.00 | 6000.00 | 1000.00 / 1000.00 |
-| automated_biosphere_macro_farms | true | [] / [] | 4 | 218400.00 | 38080.00 | 34546.05 | -3533.95 | 20540.00 / 18976.36 |
+| aluminum_ore_mining (generation 1) | true | [] / [] | 100 | 50.00 | 0.00 | 1600.00 | 1600.00 | 0.00 / 1000.00 |
+| aluminum_refining (generation 1) | true | [] / [] | 10 | 7500.00 | 2000.00 | 8000.00 | 6000.00 | 1000.00 / 1000.00 |
+| automated_biosphere_macro_farms (generation 1) | true | [] / [] | 4 | 218400.00 | 38080.00 | 34546.05 | -3533.95 | 20540.00 / 18976.36 |
 | beryllium_ore_extraction | true | [] / [] | 100 | 12000.00 | 0.00 | 1600.00 | 1600.00 | 0.00 / 1000.00 |
 | beryllium_refining | true | [] / [] | 100 | 96000.00 | 2000.00 | 1752.00 | -248.00 | 1000.00 / 219.00 |
-| biomass_processing | true | [] / [] | 10 | 2000.00 | 1150.00 | 1504.00 | 354.00 | 1100.00 / 1100.00 |
+| biomass_processing (generation 1) | true | [] / [] | 10 | 2000.00 | 1150.00 | 1504.00 | 354.00 | 1100.00 / 1100.00 |
 | boron_ore_extraction | true | [] / [] | 100 | 12000.00 | 0.00 | 1600.00 | 1600.00 | 0.00 / 1000.00 |
 | cannon_ammunition_mfg | true | [] / [] | 1 | 1800.00 | 42.00 | 40.00 | -2.00 | 5.00 / 5.00 |
-| carbon_mining | true | [] / [] | 100 | 50.00 | 0.00 | 1600.00 | 1600.00 | 0.00 / 1000.00 |
+| carbon_mining (generation 1) | true | [] / [] | 100 | 50.00 | 0.00 | 1600.00 | 1600.00 | 0.00 / 1000.00 |
 | ceramic_synthesis | true | [] / [] | 100 | 120000.00 | 7200.00 | 8000.00 | 800.00 | 1000.00 / 1000.00 |
 | chromium_ore_mining | true | [] / [] | 100 | 50.00 | 0.00 | 1600.00 | 1600.00 | 0.00 / 1000.00 |
 | chromium_refining | true | [] / [] | 10 | 5000.00 | 2000.00 | 4680.00 | 2680.00 | 1000.00 / 710.00 |
 | cobalt_ore_extraction | true | [] / [] | 100 | 12000.00 | 0.00 | 1600.00 | 1600.00 | 0.00 / 1000.00 |
 | cobalt_refining | true | [] / [] | 100 | 96000.00 | 2000.00 | 5160.00 | 3160.00 | 1000.00 / 645.00 |
-| consumer_goods_mfg | true | [] / [] | 10 | 144000.00 | 8244.00 | 9600.00 | 1356.00 | 1000.00 / 1000.00 |
-| copper_ore_mining | true | [] / [] | 100 | 50.00 | 0.00 | 1600.00 | 1600.00 | 0.00 / 1000.00 |
-| copper_refining | true | [] / [] | 10 | 3000.00 | 2000.00 | 8000.00 | 6000.00 | 1000.00 / 1000.00 |
+| consumer_goods_mfg (generation 1) | true | [] / [] | 10 | 144000.00 | 8244.00 | 9600.00 | 1356.00 | 1000.00 / 1000.00 |
+| copper_ore_mining (generation 1) | true | [] / [] | 100 | 50.00 | 0.00 | 1600.00 | 1600.00 | 0.00 / 1000.00 |
+| copper_refining (generation 1) | true | [] / [] | 10 | 3000.00 | 2000.00 | 8000.00 | 6000.00 | 1000.00 / 1000.00 |
 | cryogenic_insulator_fabrication | true | [] / [] | 100 | 120000.00 | 6800.00 | 8000.00 | 1200.00 | 1000.00 / 1000.00 |
-| food_processing | true | [] / [] | 10 | 150.00 | 2000.00 | 2720.00 | 720.00 | 1000.00 / 1000.00 |
+| food_processing (generation 1) | true | [] / [] | 10 | 150.00 | 2000.00 | 2720.00 | 720.00 | 1000.00 / 1000.00 |
 | fuel_fusion_pellets | true | [] / [] | 100 | 360000.00 | 501000.00 | 1600000.00 | 1099000.00 | 1000.00 / 1000.00 |
 | gallium_bearing_ore_extraction | true | [] / [] | 100 | 12000.00 | 0.00 | 1600.00 | 1600.00 | 0.00 / 1000.00 |
 | gallium_refining | true | [] / [] | 100 | 96000.00 | 2000.00 | 1632.00 | -368.00 | 1000.00 / 204.00 |
@@ -51,24 +51,27 @@ One complete recipe batch at tier 1-equivalent staffing; cultivation batches spa
 | graphite_purification | true | [] / [] | 100 | 120000.00 | 2000.00 | 7920.00 | 5920.00 | 1000.00 / 990.00 |
 | guided_missile_mfg | true | [] / [] | 10 | 12000.00 | 760.00 | 800.00 | 40.00 | 100.00 / 100.00 |
 | helium_3_extraction | true | [] / [] | 100 | 12000.00 | 0.00 | 1600.00 | 1600.00 | 0.00 / 1000.00 |
-| hydrocarbons_mining | true | [] / [] | 100 | 50.00 | 0.00 | 1600.00 | 1600.00 | 0.00 / 1000.00 |
-| hydrogen_liquefaction | true | [] / [] | 10 | 144000.00 | 2000.00 | 6400.00 | 4400.00 | 1000.00 / 1000.00 |
-| hydroponic_growth_arrays | true | [] / [] | 4 | 58800.00 | 10270.00 | 8636.51 | -1633.49 | 5635.00 / 4744.09 |
-| ice_water_treatment | true | [] / [] | 10 | 150.00 | 1000.00 | 1180.00 | 180.00 | 1000.00 / 1000.00 |
-| industrial_biomass_cultivation | true | [] / [] | 10 | 10000.00 | 12000.00 | 96000.00 | 84000.00 | 6000.00 / 120000.00 |
-| industrial_soil_cultivation | true | [] / [] | 1 | 3000.00 | 4800.00 | 80640.00 | 75840.00 | 2400.00 / 43200.00 |
+| hydrocarbons_mining (generation 1) | true | [] / [] | 100 | 50.00 | 0.00 | 1600.00 | 1600.00 | 0.00 / 1000.00 |
+| hydrogen_liquefaction (generation 1) | true | [] / [] | 10 | 144000.00 | 2000.00 | 6400.00 | 4400.00 | 1000.00 / 1000.00 |
+| hydroponic_growth_arrays (generation 1) | true | [] / [] | 4 | 58800.00 | 10270.00 | 8636.51 | -1633.49 | 5635.00 / 4744.09 |
+| ice_water_treatment (generation 1) | true | [] / [] | 10 | 150.00 | 1000.00 | 1180.00 | 180.00 | 1000.00 / 1000.00 |
+| industrial_biomass_cultivation (generation 1) | true | [] / [] | 10 | 10000.00 | 12000.00 | 96000.00 | 84000.00 | 6000.00 / 120000.00 |
+| industrial_soil_cultivation (generation 1) | true | [] / [] | 1 | 3000.00 | 4800.00 | 80640.00 | 75840.00 | 2400.00 / 43200.00 |
 | kinetic_pd_ammunition_mfg | true | [] / [] | 1 | 2400.00 | 50.00 | 40.00 | -10.00 | 5.00 / 5.00 |
 | lead_ore_extraction | true | [] / [] | 100 | 12000.00 | 0.00 | 1600.00 | 1600.00 | 0.00 / 1000.00 |
 | lead_refining | true | [] / [] | 100 | 96000.00 | 2000.00 | 6460.00 | 4460.00 | 1000.00 / 807.50 |
 | lithium_ore_mining | true | [] / [] | 100 | 200.00 | 0.00 | 160.00 | 160.00 | 0.00 / 100.00 |
 | lithium_refining | true | [] / [] | 100 | 96000.00 | 2000.00 | 2480.00 | 480.00 | 1000.00 / 310.00 |
-| luxury_goods_mfg | true | [] / [] | 10 | 120000.00 | 8200.00 | 15360.00 | 7160.00 | 800.00 / 800.00 |
+| luxury_goods_mfg (generation 1) | true | [] / [] | 10 | 120000.00 | 8200.00 | 15360.00 | 7160.00 | 800.00 / 800.00 |
+| machine_tool_manufacturing (generation 1) | true | [] / [] | 10 | 240.00 | 1000.00 | 800.00 | -200.00 | 100.00 / 100.00 |
+| machine_tool_manufacturing (generation 0) | true | [] / [] | 10 | 24.00 | 1000.00 | 800.00 | -200.00 | 100.00 / 100.00 |
+| machine_tool_manufacturing (generation 2) | true | [] / [] | 10 | 480.00 | 1000.00 | 800.00 | -200.00 | 100.00 / 100.00 |
 | magnesium_ore_extraction | true | [] / [] | 100 | 12000.00 | 0.00 | 1600.00 | 1600.00 | 0.00 / 1000.00 |
 | magnesium_refining | true | [] / [] | 100 | 96000.00 | 2000.00 | 2128.00 | 128.00 | 1000.00 / 266.00 |
 | mass_driver_ammunition_mfg | true | [] / [] | 2 | 3600.00 | 200.00 | 160.00 | -40.00 | 20.00 / 20.00 |
-| methane_ice_extraction | true | [] / [] | 100 | 12000.00 | 0.00 | 1600.00 | 1600.00 | 0.00 / 1000.00 |
-| methane_liquefaction | true | [] / [] | 10 | 84000.00 | 2000.00 | 4000.00 | 2000.00 | 1000.00 / 1000.00 |
-| mining_outpost | true | [] / [] | 100 | 12000.00 | 0.00 | 160.00 | 160.00 | 0.00 / 100.00 |
+| methane_ice_extraction (generation 1) | true | [] / [] | 100 | 12000.00 | 0.00 | 1600.00 | 1600.00 | 0.00 / 1000.00 |
+| methane_liquefaction (generation 1) | true | [] / [] | 10 | 84000.00 | 2000.00 | 4000.00 | 2000.00 | 1000.00 / 1000.00 |
+| mining_outpost (generation 1) | true | [] / [] | 100 | 12000.00 | 0.00 | 160.00 | 160.00 | 0.00 / 100.00 |
 | molybdenum_ore_mining | true | [] / [] | 100 | 50.00 | 0.00 | 1600.00 | 1600.00 | 0.00 / 1000.00 |
 | molybdenum_refining | true | [] / [] | 10 | 5000.00 | 2000.00 | 8000.00 | 6000.00 | 1000.00 / 1000.00 |
 | nanotube_fabrication | true | [] / [] | 100 | 192000.00 | 2000.00 | 7920.00 | 5920.00 | 1000.00 / 990.00 |
@@ -76,45 +79,45 @@ One complete recipe batch at tier 1-equivalent staffing; cultivation batches spa
 | neodymium_separation | true | [] / [] | 100 | 96000.00 | 2000.00 | 5040.00 | 3040.00 | 1000.00 / 630.00 |
 | nickel_ore_mining | true | [] / [] | 100 | 200.00 | 0.00 | 160.00 | 160.00 | 0.00 / 100.00 |
 | nickel_refining | true | [] / [] | 10 | 4000.00 | 2000.00 | 6400.00 | 4400.00 | 1000.00 / 1000.00 |
-| nitrates_mining | true | [] / [] | 100 | 50.00 | 0.00 | 1600.00 | 1600.00 | 0.00 / 1000.00 |
+| nitrates_mining (generation 1) | true | [] / [] | 100 | 50.00 | 0.00 | 1600.00 | 1600.00 | 0.00 / 1000.00 |
 | nitrogen_gas_extraction | true | [] / [] | 100 | 12000.00 | 0.00 | 1600.00 | 1600.00 | 0.00 / 1000.00 |
-| oxygen_liquefaction | true | [] / [] | 10 | 72000.00 | 2000.00 | 3200.00 | 1200.00 | 1000.00 / 1000.00 |
-| phosphates_mining | true | [] / [] | 100 | 50.00 | 0.00 | 1600.00 | 1600.00 | 0.00 / 1000.00 |
+| oxygen_liquefaction (generation 1) | true | [] / [] | 10 | 72000.00 | 2000.00 | 3200.00 | 1200.00 | 1000.00 / 1000.00 |
+| phosphates_mining (generation 1) | true | [] / [] | 100 | 50.00 | 0.00 | 1600.00 | 1600.00 | 0.00 / 1000.00 |
 | phosphorus_refining | true | [] / [] | 100 | 96000.00 | 2000.00 | 1296.00 | -704.00 | 1000.00 / 162.00 |
-| plasmonic_alloy_synthesis | true | [] / [] | 100 | 192000.00 | 132000.00 | 8000.00 | -124000.00 | 1000.00 / 1000.00 |
+| plasmonic_alloy_synthesis | true | [] / [] | 100 | 192000.00 | 133250.00 | 8000.00 | -125250.00 | 1000.00 / 1000.00 |
 | platinum_ore_mining | true | [] / [] | 100 | 50.00 | 0.00 | 1600.00 | 1600.00 | 0.00 / 1000.00 |
-| potash_mining | true | [] / [] | 100 | 50.00 | 0.00 | 1600.00 | 1600.00 | 0.00 / 1000.00 |
-| pyro_iron_smelting | true | [] / [] | 100 | 4000.00 | 2225.00 | 3460.00 | 1235.00 | 1112.50 / 1112.50 |
-| radiation_hardened_semiconductor_fabrication | true | [] / [] | 100 | 192000.00 | 10000.00 | 8000.00 | -2000.00 | 1000.00 / 1000.00 |
-| rare_earth_fluorides_mining | true | [] / [] | 100 | 200.00 | 0.00 | 1000.00 | 1000.00 | 0.00 / 25.00 |
-| rare_earth_refining | true | [] / [] | 10 | 6000.00 | 50160.00 | 160041.60 | 109881.60 | 1105.00 / 800.51 |
-| rp1_refining | true | [] / [] | 10 | 36000.00 | 2000.00 | 2720.00 | 720.00 | 1000.00 / 850.00 |
-| silicates_mining | true | [] / [] | 100 | 50.00 | 0.00 | 1600.00 | 1600.00 | 0.00 / 1000.00 |
+| potash_mining (generation 1) | true | [] / [] | 100 | 50.00 | 0.00 | 1600.00 | 1600.00 | 0.00 / 1000.00 |
+| pyro_iron_smelting (generation 1) | true | [] / [] | 100 | 4000.00 | 2225.00 | 3460.00 | 1235.00 | 1112.50 / 1112.50 |
+| radiation_hardened_semiconductor_fabrication | true | [] / [] | 100 | 192000.00 | 12400.00 | 8000.00 | -4400.00 | 1000.00 / 1000.00 |
+| rare_earth_fluorides_mining (generation 1) | true | [] / [] | 100 | 200.00 | 0.00 | 1000.00 | 1000.00 | 0.00 / 25.00 |
+| rare_earth_refining (generation 1) | true | [] / [] | 10 | 6000.00 | 50160.00 | 160041.60 | 109881.60 | 1105.00 / 800.51 |
+| rp1_refining (generation 1) | true | [] / [] | 10 | 36000.00 | 2000.00 | 2720.00 | 720.00 | 1000.00 / 850.00 |
+| silicates_mining (generation 1) | true | [] / [] | 100 | 50.00 | 0.00 | 1600.00 | 1600.00 | 0.00 / 1000.00 |
 | silicon_carbide_synthesis | true | [] / [] | 100 | 120000.00 | 7600.00 | 8000.00 | 400.00 | 1000.00 / 1000.00 |
-| silicon_refining | true | [] / [] | 10 | 6500.00 | 2375.00 | 5100.00 | 2725.00 | 1187.50 / 1187.50 |
+| silicon_refining (generation 1) | true | [] / [] | 10 | 6500.00 | 2375.00 | 5100.00 | 2725.00 | 1187.50 / 1187.50 |
 | silver_ore_mining | true | [] / [] | 100 | 200.00 | 0.00 | 1200.00 | 1200.00 | 0.00 / 50.00 |
 | sodium_separation | true | [] / [] | 100 | 96000.00 | 2000.00 | 2016.00 | 16.00 | 1000.00 / 252.00 |
 | superconducting_cuprates | true | [] / [] | 100 | 4000.00 | 8000.00 | 8000.00 | 0.00 | 1000.00 / 1000.00 |
-| surface_water_treatment | true | [] / [] | 10 | 0.40 | 0.00 | 1200.00 | 1200.00 | 0.00 / 1000.00 |
+| surface_water_treatment (generation 1) | true | [] / [] | 10 | 0.40 | 0.00 | 1200.00 | 1200.00 | 0.00 / 1000.00 |
 | synthesis_antimatter_cells | true | [] / [] | 100 | 600000.00 | 10000.00 | 8000.00 | -2000.00 | 1000.00 / 1000.00 |
 | synthesis_boron_nitride | true | [] / [] | 100 | 336000.00 | 6000.00 | 8000.00 | 2000.00 | 3000.00 / 1000.00 |
 | synthesis_metallic_hydrogen | true | [] / [] | 100 | 720000.00 | 2000.00 | 8000.00 | 6000.00 | 1000.00 / 1000.00 |
 | synthesis_metamaterials | true | [] / [] | 100 | 432000.00 | 67000.00 | 8000.00 | -59000.00 | 1000.00 / 1000.00 |
 | synthesis_monomolecular_wire | true | [] / [] | 100 | 480000.00 | 10000.00 | 8000.00 | -2000.00 | 1000.00 / 1000.00 |
-| synthesis_quantum_spin_glass | true | [] / [] | 100 | 384000.00 | 8500.00 | 8000.00 | -500.00 | 1000.00 / 1000.00 |
-| thorium_ore_mining | true | [] / [] | 100 | 200.00 | 0.00 | 64.00 | 64.00 | 0.00 / 40.00 |
-| thorium_refining | true | [] / [] | 10 | 5600.00 | 2000.00 | 6400.00 | 4400.00 | 1000.00 / 80.00 |
+| synthesis_quantum_spin_glass | true | [] / [] | 100 | 384000.00 | 20750.00 | 8000.00 | -12750.00 | 1000.00 / 1000.00 |
+| thorium_ore_mining (generation 1) | true | [] / [] | 100 | 200.00 | 0.00 | 64.00 | 64.00 | 0.00 / 40.00 |
+| thorium_refining (generation 1) | true | [] / [] | 10 | 5600.00 | 2000.00 | 6400.00 | 4400.00 | 1000.00 / 80.00 |
 | tin_ore_extraction | true | [] / [] | 100 | 12000.00 | 0.00 | 1600.00 | 1600.00 | 0.00 / 1000.00 |
 | tin_refining | true | [] / [] | 100 | 96000.00 | 2000.00 | 5928.00 | 3928.00 | 1000.00 / 741.00 |
 | titanium_ore_mining | true | [] / [] | 100 | 50.00 | 0.00 | 1600.00 | 1600.00 | 0.00 / 1000.00 |
 | titanium_refining | true | [] / [] | 10 | 6000.00 | 2000.00 | 3800.00 | 1800.00 | 1000.00 / 650.00 |
 | tungsten_ore_extraction | true | [] / [] | 100 | 12000.00 | 0.00 | 1600.00 | 1600.00 | 0.00 / 1000.00 |
 | tungsten_refining | true | [] / [] | 100 | 96000.00 | 2000.00 | 5640.00 | 3640.00 | 1000.00 / 750.00 |
-| uranium_ore_mining | true | [] / [] | 100 | 200.00 | 0.00 | 80.00 | 80.00 | 0.00 / 50.00 |
-| uranium_refining | true | [] / [] | 10 | 6000.00 | 2000.00 | 8000.00 | 6000.00 | 1000.00 / 100.00 |
-| water_electrolysis | true | [] / [] | 10 | 6100.00 | 1500.00 | 1600.00 | 100.00 | 1000.00 / 1000.00 |
-| water_ice_mining | true | [] / [] | 100 | 50.00 | 0.00 | 800.00 | 800.00 | 0.00 / 1000.00 |
-| water_isotope_separation | true | [] / [] | 10 | 192000.00 | 1500.00 | 1719.76 | 219.76 | 1000.00 / 1000.00 |
+| uranium_ore_mining (generation 1) | true | [] / [] | 100 | 200.00 | 0.00 | 80.00 | 80.00 | 0.00 / 50.00 |
+| uranium_refining (generation 1) | true | [] / [] | 10 | 6000.00 | 2000.00 | 8000.00 | 6000.00 | 1000.00 / 100.00 |
+| water_electrolysis (generation 1) | true | [] / [] | 10 | 6100.00 | 1500.00 | 1600.00 | 100.00 | 1000.00 / 1000.00 |
+| water_ice_mining (generation 1) | true | [] / [] | 100 | 50.00 | 0.00 | 800.00 | 800.00 | 0.00 / 1000.00 |
+| water_isotope_separation (generation 1) | true | [] / [] | 10 | 192000.00 | 1500.00 | 1719.76 | 219.76 | 1000.00 / 1000.00 |
 | yttrium_ore_mining | true | [] / [] | 100 | 50.00 | 0.00 | 1600.00 | 1600.00 | 0.00 / 1000.00 |
 | yttrium_refining | true | [] / [] | 10 | 5000.00 | 2000.00 | 6000.00 | 4000.00 | 1000.00 / 750.00 |
 | zero_g_platinum | true | [] / [] | 100 | 12000.00 | 2000.00 | 6800.00 | 4800.00 | 1000.00 / 1000.00 |
@@ -152,6 +155,7 @@ Declared requiredMaterials are names without quantities. Hardware receipts can d
 | nuclear_fusion | fusion_weapons | None | [] |
 | nuclear_fusion | water_isotope_separation | IndustryMarketProcessor | [] |
 | nuclear_fusion | fuel_fusion_pellets | IndustryMarketProcessor | [] |
+| industrial_production | machine_tool_manufacturing | IndustryMarketProcessor | [] |
 | industrial_production | cannon_ammunition_mfg | IndustryMarketProcessor | [] |
 | industrial_production | ship_cannons | CombatModuleCatalog / ShipApplicationProduction | [] |
 | industrial_production | chromium_ore_mining | IndustryMarketProcessor | [] |
@@ -275,8 +279,8 @@ Declared requiredMaterials are names without quantities. Hardware receipts can d
 | interstellar_shipping_optimization | pressurized_cargo_holds | ShipApplicationProduction | [] |
 | supply_chain_automation | just_in_time_logistics_networks | None | [] |
 | supply_chain_automation | cybernetic_workforce_integration | ShipyardTechnology / ShipyardWorkCapacity | [] |
-| geological_prospecting | orbital_hyperspectral_mapping | None | [] |
-| geological_prospecting | seismic_crustal_sounding | None | [] |
+| geological_prospecting | orbital_hyperspectral_mapping | SurveyOperations / HouseholdEconomyProcessor | [] |
+| geological_prospecting | seismic_crustal_sounding | SurveyOperations / HouseholdEconomyProcessor | [] |
 | superconductors | mpd_ion_drives | ShipApplicationProduction | [] |
 | computers | electronic_computers | None | [] |
 | computers | quantum_computers | None | [] |

@@ -125,7 +125,7 @@ public class SpaceConquestEngine implements GameEngine {
     private List<WarDeclarationRecord> warDeclarations = new ArrayList<>();
     private List<DiplomaticProposal> diplomaticProposals = new ArrayList<>();
     private List<FleetEngagementRecord> fleetEngagements = new ArrayList<>();
-    private List<ApplicationOptimization> applicationOptimizations = new ArrayList<>();
+    private List<ApplicationOptimization> applicationOptimizations = new ArrayList<>(); private com.spaceconquest.engine.technology.DevelopmentKnowledge developmentKnowledge = com.spaceconquest.engine.technology.DevelopmentKnowledge.empty();
     private com.spaceconquest.engine.combat.AuxiliaryForces auxiliaryForces = com.spaceconquest.engine.combat.AuxiliaryForces.empty();
     private List<com.spaceconquest.engine.ship.FleetServiceEvent> fleetServiceEvents = List.of();
     private List<com.spaceconquest.engine.technology.ResearchEvent> researchHistory = List.of();
@@ -515,7 +515,7 @@ public class SpaceConquestEngine implements GameEngine {
         researchProjects = new ArrayList<>(result.projects());
         empires = new ArrayList<>(result.empires());
         applicationOptimizations = new ArrayList<>(result.optimizations());
-        researchHistory = result.history();
+        researchHistory = result.history(); developmentKnowledge = result.knowledge();
     }
 
     private void updateGovernance() {
@@ -772,7 +772,7 @@ public class SpaceConquestEngine implements GameEngine {
                 tradeRoutes, fogOfWarStates, systemEconomies, courierShips,
                 planetaryBalanceSheets, imperialBalanceSheets, householdAccounts, marketAccounts,
                 industryAccounts, corporateTaxAccounts, launchUsageKg, launchActivities,
-                warDeclarations, diplomaticProposals, fleetEngagements, applicationOptimizations, auxiliaryForces, fleetServiceEvents, researchHistory, shipyardLedger, shipMiningState, businessLedger, supplyDevelopmentPlans, surveyTeams
+                warDeclarations, diplomaticProposals, fleetEngagements, applicationOptimizations, auxiliaryForces, fleetServiceEvents, researchHistory, shipyardLedger, shipMiningState, businessLedger, supplyDevelopmentPlans, surveyTeams, developmentKnowledge
         );
     }
 
@@ -918,7 +918,7 @@ public class SpaceConquestEngine implements GameEngine {
         this.diplomaticProposals = new ArrayList<>(state.diplomaticProposals());
         this.fleetEngagements = new ArrayList<>(state.fleetEngagements());
         this.applicationOptimizations = new ArrayList<>(state.applicationOptimizations()); this.auxiliaryForces = state.auxiliaryForces(); fleetServiceEvents = state.fleetServiceEvents();
-        researchHistory = state.researchHistory();
+        researchHistory = state.researchHistory(); developmentKnowledge = state.developmentKnowledge();
     }
 
     public synchronized void recordCommandTreasuryChanges(List<Empire> before, List<Empire> after) {

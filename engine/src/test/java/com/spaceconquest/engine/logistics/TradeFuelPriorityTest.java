@@ -12,7 +12,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class TradeFuelPriorityTest {
     @Test void rejectedGreedyFuelBasketFindsAnotherFuelTogetherWithSmallGoodsLoad() {
-        var state = world(false, 500, 1500, 2);
+        var state = world(false, 500, 1500, 50);
         var source = state.commercialHubs().getFirst();
         var buyer = state.commercialHubs().get(1);
         var sellers = new HashMap<>(source.activeOrders());
@@ -39,13 +39,12 @@ class TradeFuelPriorityTest {
     }
 
     @Test void partialFuelAndGoodsCanDepartWithoutFillingTheHold() {
-        var state = world(false, 795, 800, 2);
+        var state = world(false, 795, 800, 50);
         var buyer = state.commercialHubs().get(1);
         var orders = new HashMap<>(buyer.activeOrders());
-        orders.put("steel", new MarketOrder("steel", 0, 3, 20, 0));
+        orders.put("steel", new MarketOrder("steel", 0, 3, 100, 0));
         state = state.withCommercialHubs(List.of(state.commercialHubs().getFirst(), new CommercialHub(buyer.id(),
-                buyer.entityId(), 0, buyer.storageCapacityKg(), buyer.currentStoredWeightKg(), 10, orders, buyer.stockTargets()),
-                state.commercialHubs().getLast()));
+                buyer.entityId(), 0, buyer.storageCapacityKg(), buyer.currentStoredWeightKg(), 10, orders, buyer.stockTargets())));
         var route = new LogisticsProcessor().processTradeRoutes(state).state().tradeRoutes().getFirst();
         assertEquals(5, route.cargoManifest().get("rp1_kerosene").massKg(), 1e-6);
         assertEquals(3, route.cargoManifest().get("steel").massKg(), 1e-6);
@@ -53,10 +52,10 @@ class TradeFuelPriorityTest {
     }
 
     @Test void roamingFuelReliefCanSelectADifferentDestinationFromTheBestGoodsMarket() {
-        var state = world(true, 1500, 1500, 2);
+        var state = world(true, 1500, 1500, 50);
         var third = state.commercialHubs().getLast();
         var orders = new HashMap<>(third.activeOrders());
-        orders.put("rp1_kerosene", new MarketOrder("rp1_kerosene", 500, 0, 2, 0));
+        orders.put("rp1_kerosene", new MarketOrder("rp1_kerosene", 500, 0, 50, 0));
         third = new CommercialHub(third.id(), third.entityId(), 0, third.storageCapacityKg(),
                 third.currentStoredWeightKg() - 9500, 10, orders,
                 Map.of("rp1_kerosene", new HubStockTarget(800, 1500)));
@@ -67,7 +66,7 @@ class TradeFuelPriorityTest {
     }
 
     @Test void ordinaryMaterialTargetsDoNotAcquireFuelPriority() {
-        var state = world(true, 1500, 1500, 2);
+        var state = world(true, 1500, 1500, 50);
         var source = state.commercialHubs().getFirst();
         var buyer = state.commercialHubs().get(1);
         var sourceOrders = new HashMap<>(source.activeOrders());
@@ -91,9 +90,19 @@ class TradeFuelPriorityTest {
 
     private GameState world(boolean roaming, double stock, double target, double fuelPrice) {
         var state = new RoamingTradePlannerTest().state(false, roaming);
+        // Keep the small ranking probe's electrical overhead below its finite freight margin on both legs.
+        var original = state.shipDesigns().getFirst();
+        var profile = new ShipPowerProfile(0, 100, 0, 0, 0, 0, 5000, 0, .01, .01, 0, .65, original.powerProfile().fuels());
+        var design = new ShipDesign(original.id(), original.name(), original.ownerEntityId(), original.role(), original.hullMaterialId(),
+                original.equippedModuleIds(), original.armorMaterialId(), original.armorThicknessCm(), original.totalDryMassKg(),
+                original.maxCargoMassKg(), original.fuelCapacityKg(), original.powerBalanceKw(), original.calculatedStructuralIntegrity(),
+                original.minLaunchThrustRequiredN(), original.totalThrustN(), original.isValidForLaunch(), original.isProprietaryCorporateDesign(),
+                original.manufacturingProfile(), profile);
+        state = state.withShipDesigns(List.of(design));
         var hub = state.commercialHubs().get(1);
         var orders = new HashMap<>(hub.activeOrders());
         orders.put("rp1_kerosene", new MarketOrder("rp1_kerosene", stock, 0, fuelPrice, 0));
+        orders.put("steel", new MarketOrder("steel", 0, 100, 100, 0));
         hub = new CommercialHub(hub.id(), hub.entityId(), 0, hub.storageCapacityKg(),
                 hub.currentStoredWeightKg() - 10000 + stock, 10, orders,
                 Map.of("rp1_kerosene", new HubStockTarget(800, target)));
@@ -104,7 +113,7 @@ class TradeFuelPriorityTest {
 
     @Test void scarceConfiguredFuelWinsOverMoreProfitableGoodsForFixedAndRoamingSuppliers() {
         for (boolean roaming : List.of(false, true)) {
-            var state = world(roaming, 500, 1500, 2);
+            var state = world(roaming, 500, 1500, 50);
             var result = new LogisticsProcessor().processTradeRoutes(state).state();
             var route = result.tradeRoutes().getFirst();
             assertEquals(20, route.cargoManifest().get("rp1_kerosene").massKg(), 1e-6);
@@ -117,7 +126,7 @@ class TradeFuelPriorityTest {
 
     @Test void spareCapacityCarriesProfitableGoodsAfterCoveringTheFuelTarget() {
         for (boolean roaming : List.of(false, true)) {
-            var state = world(roaming, 795, 800, 2);
+            var state = world(roaming, 795, 800, 50);
             var result = new LogisticsProcessor().processTradeRoutes(state).state();
             var cargo = result.tradeRoutes().getFirst().cargoManifest();
             assertEquals(5, cargo.get("rp1_kerosene").massKg(), 1e-6);
@@ -126,7 +135,7 @@ class TradeFuelPriorityTest {
     }
 
     @Test void coveredThresholdAndRefillIntentAboveItRestoreNormalProfitRanking() {
-        var state = world(true, 800, 1500, 2);
+        var state = world(true, 800, 1500, 50);
         var hub = state.commercialHubs().get(1);
         state = state.withCommercialHubs(List.of(state.commercialHubs().getFirst(),
                 hub.withStockTargets(Map.of("rp1_kerosene", new HubStockTarget(800, 1500, true))),
@@ -137,7 +146,7 @@ class TradeFuelPriorityTest {
     }
 
     @Test void actualCommittedInboundFuelRemovesUrgencyForAnotherSupplier() {
-        var state = world(true, 780, 800, 2);
+        var state = world(true, 780, 800, 50);
         var loaded = new LogisticsProcessor().processTradeRoutes(state).state();
         var fleet = state.fleets().getFirst();
         var ship = fleet.ships().getFirst();
@@ -164,12 +173,12 @@ class TradeFuelPriorityTest {
     }
 
     @Test void cashlessBuyerAndUnsafeTravelStillRejectUrgentFuel() {
-        var state = world(true, 500, 1500, 2).withMarketAccounts(List.of(new MarketAccount("buyer", 0)));
+        var state = world(true, 500, 1500, 50).withMarketAccounts(List.of(new MarketAccount("buyer", 0)));
         var result = new LogisticsProcessor().processTradeRoutes(state).state();
         assertEquals(0, result.tradeRoutes().getFirst().onboardKg());
         assertEquals(state.empires(), result.empires());
         assertEquals(state.fleets(), result.fleets());
-        state = world(true, 500, 1500, 2);
+        state = world(true, 500, 1500, 50);
         var fleet = state.fleets().getFirst();
         var ship = fleet.ships().getFirst();
         state = state.withFleets(List.of(fleet.withShips(List.of(new ShipInstance(ship.id(), ship.designId(),

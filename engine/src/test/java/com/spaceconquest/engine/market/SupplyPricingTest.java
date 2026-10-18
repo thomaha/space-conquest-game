@@ -26,7 +26,7 @@ class SupplyPricingTest {
     @Test void plantsOwnedByOneBusinessPoolCostsBeforeQuotingTheirElectricity() throws Exception {
         var state = world(); var generator = state.industrialFacilities().getLast();
         var second = new IndustrialFacility("small-plant", generator.planetId(), generator.applicationId(), generator.ownerEntityId(),
-                generator.ownershipType(), generator.tier(), generator.allocatedWorkers(), generator.workerProfessionId(), false, 0);
+                generator.ownershipType(), generator.tier(), generator.allocatedWorkers(), generator.workerProfessionId(), false, 0, generator.productionEquipment());
         state = state.toBuilder().industrialFacilities(List.of(generator, second)).build();
         var accounts = List.of(new IndustryAccount(generator.id(), Map.of(), Map.of(), Map.of(), 100, 1000, 0, 0, 100000, 0),
                 new IndustryAccount(second.id(), Map.of(), Map.of(), Map.of(), 0, 1000, 0, 0, 1, 0));
@@ -126,7 +126,7 @@ class SupplyPricingTest {
 
     @Test void meteredGridPaymentsCoverProviderCostsTaxAndCapitalAtTheQuotedLoad() throws Exception {
         var state = world(); var f = state.industrialFacilities().getFirst();
-        var generator = new IndustrialFacility("generator", "site", "nuclear_power_app", "corp", "PRIVATE_CORPORATE", 1, 100, "technician", false, 0);
+        var generator = com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(new IndustrialFacility("generator", "site", "nuclear_power_app", "corp", "PRIVATE_CORPORATE", 1, 100, "technician", false, 0));
         state = state.toBuilder().industrialFacilities(List.of(f, generator)).build();
         var workers = Map.of(f.id(), 4, generator.id(), 100); var wages = Map.of(f.id(), 40.0, generator.id(), 2500.0);
         var power = new PowerGenerationProcessor().process(state, workers, wages);
@@ -157,10 +157,10 @@ class SupplyPricingTest {
         orders.put("food_matrix", new MarketOrder("food_matrix", 0, 100, 4, 0));
         orders.put("harvested_crops", new MarketOrder("harvested_crops", 0, 100, 2, 0));
         var hub = new CommercialHub("hub", "site", 0, 1e8, orders.values().stream().mapToDouble(MarketOrder::supplyKg).sum(), 10, orders);
-        var facility = new IndustrialFacility("farm", "site", recipe.applicationId(), "corp", "PRIVATE_CORPORATE", 1, 4, "farmer", false, 0);
+        var facility = com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(new IndustrialFacility("farm", "site", recipe.applicationId(), "corp", "PRIVATE_CORPORATE", 1, 4, "farmer", false, 0));
         return GameState.builder().solarSystems(List.of(new SolarSystem("sol", "Sol", "", 0, 0, 0, SolarRadiation.SOLAR_MASS_KG, 1392700,
                         "yellow", List.of(planet), List.of()))).empires(List.of(empire)).corporations(List.of(corporation))
-                .industrialFacilities(List.of(facility, new IndustrialFacility("generator", "site", "nuclear_power_app", "corp", "PRIVATE_CORPORATE", 1, 100, "technician", false, 0)))
+                .industrialFacilities(List.of(facility, com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(new IndustrialFacility("generator", "site", "nuclear_power_app", "corp", "PRIVATE_CORPORATE", 1, 100, "technician", false, 0))))
                 .commercialHubs(List.of(hub)).marketAccounts(List.of(new MarketAccount("hub", 1e7))).build();
     }
 }

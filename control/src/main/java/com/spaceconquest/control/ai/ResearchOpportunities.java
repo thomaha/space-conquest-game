@@ -14,13 +14,20 @@ final class ResearchOpportunities {
         for (var technology : catalog) for (var app : technology.applications()) {
             if (ApplicationIntegration.describe(app).status() == ApplicationIntegration.Status.PLANNED) continue;
             int rank = needs.priority(app); boolean owned = empire.unlockedTechIds().contains(app.id());
+            int level = Math.max(1, state.developmentKnowledge().level(state, empire.id(), app.id()));
+            var generation = app.development() == null ? null : app.development().generation(level);
+            if (generation != null) generation.researchRequirements().forEach((id, minimum) -> {
+                if (state.developmentKnowledge().level(state, empire.id(), id) < minimum)
+                    collect(id, rank, app.id(), empire, catalog, foundationRanks, goals, new HashSet<>());
+            });
             if (!owned) {
                 collect(technology.id(), rank, app.id(), empire, catalog, foundationRanks, goals, new HashSet<>());
                 for (String prerequisite : app.requiredTechnologies()) collect(prerequisite, rank, app.id(), empire, catalog, foundationRanks, goals, new HashSet<>());
             }
             var development = ApplicationRefinement.find(state.applicationOptimizations(), empire.id(), app.id());
             if (!active.contains(app.id()) && (development == null || development.pendingOutcome() == null)
-                    && ApplicationProduction.canResearch(empire, app.id(), true, catalog))
+                    && DevelopmentResearch.eligible(state, empire, new ResearchProject("quote", empire.id(), app.id(), true,
+                    0, 1, 1, 1, null, generation == null ? null : new ResearchGeneration(level, owned)), catalog))
                 candidates.add(new Candidate(app.id(), true, owned && rank > 4 ? 9 : rank, owned,
                         ResearchPolicy.current().cost(empire, app.id(), true, catalog), app.id(),
                         (owned ? "Refinement: " : "Discovery: ") + needs.reason(app)));

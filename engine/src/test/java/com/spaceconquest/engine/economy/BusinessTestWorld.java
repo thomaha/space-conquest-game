@@ -31,7 +31,7 @@ public final class BusinessTestWorld {
         var hub = new CommercialHub("hub", "site", 0, 1e10, orders.values().stream().mapToDouble(MarketOrder::supplyKg).sum(), 10, orders);
         return GameState.builder().solarSystems(List.of(new SolarSystem("sol", "Sol", "", 0, 0, 0, SolarRadiation.SOLAR_MASS_KG, 1392700,
                         "yellow", List.of(planet), List.of()))).empires(List.of(empire)).corporations(corporations)
-                .industrialFacilities(List.of(farmer, factory, generator)).commercialHubs(List.of(hub)).marketAccounts(List.of(new MarketAccount("hub", 1e8)))
+                .industrialFacilities(List.of(farmer, factory, generator).stream().map(com.spaceconquest.engine.scenario.ScenarioFactoryAssets::commission).toList()).commercialHubs(List.of(hub)).marketAccounts(List.of(new MarketAccount("hub", 1e8)))
                 .industryAccounts(List.of(IndustryAccount.empty("producer"), IndustryAccount.empty("processor"), IndustryAccount.empty("generator")))
                 .householdAccounts(List.of(household("farmer", 100), household("industrial_worker", 200), household("technician", 200), household("miner", 500))).build();
     }

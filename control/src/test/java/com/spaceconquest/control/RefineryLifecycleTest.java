@@ -70,8 +70,8 @@ class RefineryLifecycleTest {
         var orders = new HashMap<String, MarketOrder>();
         for (String id : List.of("rare_earth_fluorides", "purified_water", "carbon")) orders.put(id, new MarketOrder(id, 10000, 100000, 1, 0));
         for (String id : List.of("refined_rare_earths", "silver", "gold")) orders.put(id, new MarketOrder(id, 0, 100000, 10, 0));
-        return state.toBuilder().industrialFacilities(List.of(new IndustrialFacility("refinery", "research-world", "rare_earth_refining", "owner",
-                        IndustrialFacility.PUBLIC_STATE, 1, 10, "industrial_worker", false, 0)))
+        return state.toBuilder().industrialFacilities(List.of(com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(new IndustrialFacility("refinery", "research-world", "rare_earth_refining", "owner",
+                        IndustrialFacility.PUBLIC_STATE, 1, 10, "industrial_worker", false, 0))))
                 .industryAccounts(List.of(IndustryAccount.empty("refinery").withOperatingCash(1e6)))
                 .commercialHubs(List.of(new CommercialHub("hub", "research-world", 0, 1e7, 30000, 10, orders)))
                 .marketAccounts(List.of(new MarketAccount("hub", 1e7))).build();

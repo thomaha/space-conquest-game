@@ -19,8 +19,13 @@ public record Technology(
     int complexity,
     List<String> requiredTechnologies,
     List<TechnicalApplication> applications,
-    Double researchPoints
+    Double researchPoints,
+    com.spaceconquest.engine.technology.DevelopmentDefinition development
 ) {
+    public Technology(String id, String name, String description, int complexity, List<String> requiredTechnologies,
+                      List<TechnicalApplication> applications, Double researchPoints) {
+        this(id, name, description, complexity, requiredTechnologies, applications, researchPoints, null);
+    }
     public Technology(String id, String name, String description, int complexity,
                       List<String> requiredTechnologies, List<TechnicalApplication> applications) {
         this(id, name, description, complexity, requiredTechnologies, applications, null);

@@ -43,8 +43,19 @@ class NewPillarsIntegrationTest {
 
     @Test
     void testPlaceFacilityOnTileCommand() {
+        initialState = ResearchTestWorld.staffed(initialState);
+        var empire = initialState.empires().getFirst();
+        initialState = initialState.withEmpires(List.of(new Empire(empire.id(), empire.name(), empire.raceId(),
+                empire.societyStructure(), empire.treasuryCredits(), empire.corporateTaxRate(), empire.controlledSystemIds(),
+                empire.ministries(), empire.systemGovernorAssignments(), List.of("electricity", "industrial_production", "solar_power"), List.of())));
+        var orders = new java.util.HashMap<String, com.spaceconquest.engine.MarketOrder>();
+        com.spaceconquest.engine.technology.DevelopmentKnowledge.definition("solar_power").generation(1).size(1).materialsKg()
+                .forEach((id, kg) -> orders.put(id, new com.spaceconquest.engine.MarketOrder(id, kg, 0, 1, 0)));
+        orders.put("metalworking_tools_l0", new com.spaceconquest.engine.MarketOrder("metalworking_tools_l0", 1000, 0, 1, 0));
+        initialState = initialState.withCommercialHubs(List.of(new com.spaceconquest.engine.CommercialHub("hub", "research-world", 0,
+                1e6, 1e5, 10, orders)));
         PlaceFacilityOnTileCommand cmd = new PlaceFacilityOnTileCommand(
-                "earth", 5, "solar_power", "terran_confederation", "PUBLIC_STATE", 50, "technician"
+                "research-world", 5, "solar_power", "terran_confederation", "PUBLIC_STATE", 50, "technician"
         );
 
         assertTrue(cmd.validate(initialState));
@@ -52,8 +63,10 @@ class NewPillarsIntegrationTest {
 
         assertNotNull(nextState);
         assertEquals(1, nextState.industrialFacilities().size());
-        assertEquals("earth", nextState.industrialFacilities().getFirst().planetId());
+        assertEquals("research-world", nextState.industrialFacilities().getFirst().planetId());
         assertEquals("solar_power", nextState.industrialFacilities().getFirst().applicationId());
+        assertTrue(nextState.industrialFacilities().getFirst().isUndergoingExpansion());
+        assertFalse(nextState.expansionProjects().getFirst().requiredMaterialsKg().isEmpty());
     }
 
     @Test

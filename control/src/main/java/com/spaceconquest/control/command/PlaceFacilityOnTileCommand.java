@@ -30,6 +30,9 @@ public record PlaceFacilityOnTileCommand(
         if (state == null || planetId == null || applicationId == null || ownerEntityId == null) {
             return false;
         }
+        if (com.spaceconquest.engine.technology.DevelopmentKnowledge.definition(applicationId) != null)
+            return tileIndex >= 0 && state.orbitalStations().stream().noneMatch(s -> s.id().equals(planetId))
+                    && new BuildDevelopedFactoryCommand(ownerEntityId, planetId, applicationId, 1, 1, null).validate(state);
         var work = com.spaceconquest.engine.industry.ProductionWork.definition(applicationId);
         var factory = com.spaceconquest.engine.industry.FactoryDefinition.find(applicationId);
         return tileIndex >= 0 && allocatedWorkers >= 0
@@ -48,6 +51,8 @@ public record PlaceFacilityOnTileCommand(
         if (!validate(state)) {
             return state;
         }
+        if (com.spaceconquest.engine.technology.DevelopmentKnowledge.definition(applicationId) != null)
+            return new BuildDevelopedFactoryCommand(ownerEntityId, planetId, applicationId, 1, 1, null).apply(state);
 
         String facilityId = "fac_tile_" + tileIndex + "_" + UUID.randomUUID().toString().substring(0, 6);
         IndustrialFacility newFacility = new IndustrialFacility(

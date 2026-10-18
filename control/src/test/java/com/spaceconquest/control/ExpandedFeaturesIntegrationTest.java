@@ -58,42 +58,54 @@ public class ExpandedFeaturesIntegrationTest {
     }
 
     @Test
-    public void testAutomatedTradeRouteSimulationLoop() {
+    public void testAutomatedTradeRouteSimulationLoop() throws Exception {
         SpaceConquestEngine engine = SpaceConquestEngine.fromSolScenario();
+        var physical = new OrbitalRendezvousTest().world();
 
         CommercialHub originHub = new CommercialHub(
-                "hub_earth", "earth", 0.05, 500000.0, 6000.0, 15.0,
+                "hub_earth", "owner-yard", 0.05, 500000.0, 6000.0, 15.0,
                 Map.of("refined_iron", new MarketOrder("refined_iron", 5000.0, 2000.0, 10.0, 0.0))
         );
 
         CommercialHub destHub = new CommercialHub(
-                "hub_mars", "mars", 0.05, 500000.0, 200.0, 15.0,
-                Map.of("refined_iron", new MarketOrder("refined_iron", 200.0, 4000.0, 10.0, 0.8))
+                "hub_mars", "enemy-yard", 0.05, 500000.0, 200.0, 15.0,
+                Map.of("refined_iron", new MarketOrder("refined_iron", 200.0, 4000.0, 50.0, 0.8),
+                        "hydrogen_gas", new MarketOrder("hydrogen_gas", 100000, 0, .01, 0),
+                        "refined_uranium", new MarketOrder("refined_uranium", 100, 0, 1, 0))
         );
 
         Empire terran = new Empire(
-                "terran_confederation", "Terran Confederation", "human", "Individualist",
-                1_000_000_000.0, 0.10, List.of("sol"), List.of(), Map.of(), List.of(), List.of()
+                "owner", "Carrier", "human", "Individualist",
+                1_000_000_000.0, 0.10, List.of("sol"), List.of(), Map.of(), physical.empires().getFirst().unlockedTechIds(), List.of()
         );
 
         TradeRoute route = new TradeRoute(
-                "route_01", "Sol Earth-Mars Iron", "terran_confederation",
+                "route_01", "Earth orbital iron", "owner",
                 "hub_earth", "hub_mars", "refined_iron",
                 1500.0, 1000.0, 20000.0, List.of("freighter_01"), 0.0, true
         );
 
-        ShipDesign design = new ShipDesign("route_cargo", "Route cargo",
-                "terran_confederation", ShipRole.CARGO_TRANSPORT, "steel", List.of(),
-                "steel", 0, 1_000, 2_000, 0, 1, 0, 0, true, false);
+        var blueprint = com.spaceconquest.engine.ship.ShipBlueprintFactory.evaluate(physical,
+                new com.spaceconquest.engine.ship.ShipDesignSpecification("route_cargo", "Route cargo", "owner",
+                        ShipRole.CARGO_TRANSPORT, "steel", physical.shipDesigns().getFirst().equippedModuleIds(), "steel", .5));
+        assertTrue(blueprint.valid(), blueprint.errors().toString());
+        ShipDesign design = blueprint.design();
+        var template = physical.fleets().getFirst().ships().getFirst();
         Fleet freighter = new Fleet("route_fleet", "Route freighter",
-                "terran_confederation", "sol", "", 0, 0, 0, false, "PASSIVE",
+                "owner", "sol", "", 0, 0, 0, false, "PASSIVE",
                 List.of(new ShipInstance("freighter_01", design.id(),
-                        "terran_confederation", 100, 0, 100, Map.of())),
-                FleetLocation.at(FleetLocation.Site.surface("earth")));
+                        "owner", 100, 0, template.currentFuelKg(), template.storedCargoKg()).withPowerState(template.powerState())),
+                FleetLocation.at(FleetLocation.Site.docked("owner-yard")));
 
         GameState initialState = GameState.builder()
                 .status("RUNNING")
-                .solarSystems(engine.getGameState().solarSystems())
+                .solarSystems(physical.solarSystems())
+                .orbitalStations(physical.orbitalStations().stream().map(station -> new com.spaceconquest.engine.macrostructure.OrbitalStation(
+                        station.id(), station.name(), station.systemId(), station.planetOrbitId(), station.ownerEntityId(), station.ownershipType(),
+                        station.totalSlots(), List.of(new com.spaceconquest.engine.macrostructure.StationModule(station.id() + "-control", "Control",
+                        com.spaceconquest.engine.macrostructure.StationModule.TYPE_CONTROL, 1, 1000, 0, 0, Map.of(), "technician", 0, true)),
+                        Map.of(), 0, 0, 0, 0, 100, 100, "steel", 0, true).withParkingAltitudeKm(
+                        station.id().equals("owner-yard") ? 500.0 : 1000.0)).toList())
                 .empires(List.of(terran))
                 .commercialHubs(List.of(originHub, destHub))
                 .marketAccounts(List.of(new MarketAccount(originHub.id(), 0),
@@ -101,8 +113,6 @@ public class ExpandedFeaturesIntegrationTest {
                 .tradeRoutes(List.of(route))
                 .shipDesigns(List.of(design))
                 .fleets(List.of(freighter))
-                .spaceElevators(List.of(new SpaceElevator("earth_lift", "earth",
-                        terran.id(), 10_000.0, 0.95, 100.0, true)))
                 .powerGrids(List.of(new PowerGridState("earth", 100.0, 0.0,
                         100.0, 0.0, 0.0, false)))
                 .build();
@@ -113,6 +123,7 @@ public class ExpandedFeaturesIntegrationTest {
         GameState stateAfterTurn = engine.getGameState();
         assertEquals(1, stateAfterTurn.tradeRoutes().size());
         TradeRoute updatedRoute = stateAfterTurn.tradeRoutes().getFirst();
+        assertTrue(updatedRoute.onboardKg() > 0, updatedRoute.status());
         assertEquals(0.0, updatedRoute.totalVolumeMovedKg(), 0.001);
         // The market tick derives 160 kg/day demand from the buyer's current stockpile deficit.
         assertEquals(160.0, stateAfterTurn.fleets().getFirst().ships().getFirst()
@@ -127,13 +138,14 @@ public class ExpandedFeaturesIntegrationTest {
         assertEquals(200.0, updatedDest.activeOrders().get("refined_iron").supplyKg(), 0.001);
 
         Empire updatedEmpire = stateAfterTurn.empires().stream()
-                .filter(e -> e.id().equals("terran_confederation")).findFirst().orElseThrow();
+                .filter(e -> e.id().equals("owner")).findFirst().orElseThrow();
         assertTrue(updatedEmpire.treasuryCredits() < 1_000_000_000.0);
-        engine.stepTurn();
-        engine.stepTurn();
-        engine.stepTurn();
+        engine.applyGameState(stateAfterTurn.withTradeRoutes(List.of(updatedRoute.withActive(false))));
+        for (int day = 0; day < 30 && engine.getGameState().tradeRoutes().getFirst().totalVolumeMovedKg() == 0; day++)
+            engine.stepTurn();
         GameState delivered = engine.getGameState();
-        assertEquals(160.0, delivered.tradeRoutes().getFirst().totalVolumeMovedKg(), 0.001);
+        assertEquals(160.0, delivered.tradeRoutes().getFirst().totalVolumeMovedKg(), 0.001,
+                delivered.tradeRoutes().getFirst().status() + " / " + delivered.fleets().getFirst().location());
         assertEquals(360.0, delivered.commercialHubs().stream()
                 .filter(hub -> "hub_mars".equals(hub.id())).findFirst().orElseThrow()
                 .activeOrders().get("refined_iron").supplyKg(), 0.001);

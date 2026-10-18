@@ -174,7 +174,7 @@ class OrbitalSupplyChainIntegrationTest {
                 1.989e30, 1_392_700, "yellow", List.of(world), List.of(belt));
         Empire empire = new Empire("empire", "Empire", "human", "Individualist",
                 10_000_000, 0.1, List.of("sol"), List.of(), Map.of(),
-                List.of("industrial_production"), List.of());
+                List.of("industrial_production", "water_ice_mining", "ice_water_treatment"), List.of());
         StationModule habitation = new StationModule("hab", "Habitation",
                 StationModule.TYPE_HABITATION, 6, 12_000, 30, 0, Map.of(),
                 "technician", 3, true);
@@ -184,8 +184,12 @@ class OrbitalSupplyChainIntegrationTest {
                 "steel", 1, true, List.of(new Population("human", Map.of(25, 200L))));
         CommercialHub stationHub = new CommercialHub("station_market", station.id(), 0,
                 100_000, 1_000, 10, Map.of(
+                "water_ice", new MarketOrder("water_ice", 0, 1000, 2, 1),
                 "food_matrix", new MarketOrder("food_matrix", 500, 0, 4, 0),
                 "consumer_goods", new MarketOrder("consumer_goods", 100, 0, 12, 0)));
+        CommercialHub sourceHub = new CommercialHub("hub_belt", "belt", 0, 100_000, 0, 10,
+                Map.of("water_ice", new MarketOrder("water_ice", 0, 1000, 1, 1)),
+                Map.of("water_ice", new com.spaceconquest.engine.market.HubStockTarget(800, 1000)));
         IndustrialFacility mine = new IndustrialFacility("asteroid_mine", "belt",
                 "water_ice_mining", empire.id(), IndustrialFacility.PUBLIC_STATE,
                 1, 100, "industrial_worker", false, 0);
@@ -204,9 +208,10 @@ class OrbitalSupplyChainIntegrationTest {
                 "hub_belt", stationHub.id(), "water_ice", 500, 0, 50_000,
                 List.of(ship.id()), 0, true);
         return GameState.builder().solarSystems(List.of(system)).empires(List.of(empire))
-                .orbitalStations(List.of(station)).commercialHubs(List.of(stationHub))
-                .industrialFacilities(List.of(mine, refinery))
-                .industryAccounts(List.of(IndustryAccount.empty("asteroid_mine"),
+                .orbitalStations(List.of(station)).commercialHubs(List.of(stationHub, sourceHub))
+                .industrialFacilities(List.of(com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(mine),
+                        com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(refinery)))
+                .industryAccounts(List.of(IndustryAccount.empty("asteroid_mine").withOperatingCash(1_000_000),
                         IndustryAccount.empty("orbital_refinery").withOperatingCash(1_000_000)))
                 .geologicalDeposits(List.of(new GeologicalDeposit("ice_vein", "belt", "water_ice",
                         1_000_000, 1_000_000, 1.0, true, empire.id())))

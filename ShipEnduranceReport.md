@@ -14,7 +14,7 @@ The default output is `control/target/ship-endurance-report.md`. Add `-Denduranc
 
 All blueprints pass the normal catalog builder with unoptimized steel hulls, a 500 kWh fully charged battery, a 15,000 kg full propulsion tank and the workbench cargo vault. Fueled sources use a full dedicated compartment except the explicitly under-supplied row. Food loads start at 1,000 kg except the 30,000 kg full-hold row; empty holds use standby draw. Stasis rows use one occupied 100-seat pod and a tier 3 manufacturing fixture. Solar stasis requires two panels to pass the builder's 1 AU static power check. Passenger counts are fixed electrical load probes; nutritional consumption, casualties and ticket economics are excluded. No simulation runs on the UI thread.
 
-Local planet-to-moon transfers use deterministic geometry and loaded acceleration, coasting and braking. Stationary departures conserve fuel within the earliest funded arrival day while protecting the default 5% main-tank contingency target. Atmospheric landing retains its one-day abstract phase. Stellar strength uses the existing mass-to-luminosity relation. Crossings marked synthetic span 5 billion metres, far shorter than actual star separation. All cases exceeding 180 days remain bounded analytic plan-only probes; no arrival or daily endurance is asserted for them.
+Local transfers use physical Earth parking orbits at 500 and 1,000 km with funded departure and capture. Atmospheric landing retains its one-day abstract phase. The recovery diagnostic separately forces a straight powered-flight plan to test electrical interruption and resupply. Stellar strength uses the existing mass-to-luminosity relation. Crossings marked synthetic span 5 billion metres, far shorter than actual star separation. All cases exceeding 180 days remain bounded analytic plan-only probes; no arrival or daily endurance is asserted for them.
 
 Rejected short scenarios are deliberately forced through engine tick processing to diagnose depletion. Normal commands still reject them. Readiness includes a separate 48-hour essential and cargo reserve. Known local arrivals use destination sunlight with an initial eclipse; interstellar and unknown arrivals assume darkness. Forecast fuel use describes the journey alone; checking the reserve consumes no actual stock.
 
@@ -22,26 +22,26 @@ Rejected short scenarios are deliberately forced through engine tick processing 
 
 | Scenario | Planned days | Sunlit solar kW | Essential / cargo / drive kW | Command ready | Actual outcome |
 | --- | ---: | ---: | --- | --- | --- |
-| RP-1/LOX | 11.00 | 0.00 | 2.0 / 3.9 / 20.0 | true | Arrived + reserve |
-| Methane/LOX | 10.00 | 0.00 | 2.0 / 3.9 / 22.0 | true | Arrived + reserve |
-| Hydrogen/LOX | 8.00 | 0.00 | 2.0 / 3.9 / 25.0 | true | Arrived + reserve |
-| Chemical under-supplied | 8.00 | 0.00 | 2.0 / 3.9 / 20.0 | false | Power interruption |
-| Solar at 0.5 AU | 7.00 | 480.00 | 2.0 / 3.9 / 20.0 | true | Arrived + reserve |
-| Solar at 1.0 AU | 7.00 | 120.00 | 2.0 / 3.9 / 20.0 | true | Arrived + reserve |
-| Solar at 2.0 AU | 7.00 | 30.00 | 2.0 / 3.9 / 20.0 | true | Arrived + reserve |
-| Solar at 5.0 AU | 7.00 | 4.80 | 2.0 / 3.9 / 20.0 | true | Arrived + reserve |
-| Solar at 2 AU, empty hold | 7.00 | 30.00 | 2.0 / 3.0 / 20.0 | true | Arrived + reserve |
-| Solar at 2 AU, full food hold | 13.00 | 30.00 | 2.0 / 30.0 / 20.0 | false | Power interruption |
-| Solar around 0.5 solar masses | 7.00 | 10.61 | 2.0 / 3.9 / 20.0 | true | Arrived + reserve |
-| Solar around 2 solar masses at 5 AU | 7.00 | 54.31 | 2.0 / 3.9 / 20.0 | true | Arrived + reserve |
+| RP-1/LOX | 1.00 | 0.00 | 2.0 / 3.9 / 20.0 | true | Arrived + reserve |
+| Methane/LOX | 1.00 | 0.00 | 2.0 / 3.9 / 22.0 | true | Arrived + reserve |
+| Hydrogen/LOX | 1.00 | 0.00 | 2.0 / 3.9 / 25.0 | true | Arrived + reserve |
+| Chemical under-supplied | 1.00 | 0.00 | 2.0 / 3.9 / 20.0 | true | Arrived + reserve |
+| Solar at 0.5 AU | 1.00 | 480.00 | 2.0 / 3.9 / 20.0 | true | Arrived + reserve |
+| Solar at 1.0 AU | 1.00 | 120.00 | 2.0 / 3.9 / 20.0 | true | Arrived + reserve |
+| Solar at 2.0 AU | 1.00 | 30.00 | 2.0 / 3.9 / 20.0 | true | Arrived + reserve |
+| Solar at 5.0 AU | 1.00 | 4.80 | 2.0 / 3.9 / 20.0 | true | Arrived + reserve |
+| Solar at 2 AU, empty hold | 1.00 | 30.00 | 2.0 / 3.0 / 20.0 | true | Arrived + reserve |
+| Solar at 2 AU, full food hold | 1.00 | 30.00 | 2.0 / 30.0 / 20.0 | false | Unfinished |
+| Solar around 0.5 solar masses | 1.00 | 10.61 | 2.0 / 3.9 / 20.0 | true | Arrived + reserve |
+| Solar around 2 solar masses at 5 AU | 1.00 | 54.31 | 2.0 / 3.9 / 20.0 | true | Arrived + reserve |
 | Solar during atmospheric landing | 1.00 | 0.00 | 2.0 / 3.9 / 20.0 | false | Power interruption |
-| Solar with 100 conscious passengers | 9.00 | 120.00 | 102.0 / 3.9 / 20.0 | false | Power interruption |
-| Two solar arrays with 100 stasis passengers at 0.5 AU | 9.00 | 960.00 | 82.0 / 3.9 / 20.0 | true | Arrived + reserve |
-| Two solar arrays with 100 stasis passengers at 1 AU | 9.00 | 240.00 | 82.0 / 3.9 / 20.0 | true | Arrived + reserve |
-| Chemical with 100 conscious passengers | 12.00 | 0.00 | 102.0 / 3.9 / 20.0 | false | Power interruption |
-| Chemical with 100 stasis passengers | 13.00 | 0.00 | 82.0 / 3.9 / 20.0 | false | Power interruption |
-| Chemical with 10 conscious passengers | 11.00 | 0.00 | 12.0 / 3.9 / 20.0 | true | Arrived + reserve |
-| Chemical with 10 stasis passengers | 11.00 | 0.00 | 11.8 / 3.9 / 20.0 | true | Arrived + reserve |
+| Solar with 100 conscious passengers | 1.00 | 120.00 | 102.0 / 3.9 / 20.0 | false | Unfinished |
+| Two solar arrays with 100 stasis passengers at 0.5 AU | 1.00 | 960.00 | 82.0 / 3.9 / 20.0 | true | Arrived + reserve |
+| Two solar arrays with 100 stasis passengers at 1 AU | 1.00 | 240.00 | 82.0 / 3.9 / 20.0 | true | Arrived + reserve |
+| Chemical with 100 conscious passengers | 1.00 | 0.00 | 102.0 / 3.9 / 20.0 | true | Arrived + reserve |
+| Chemical with 100 stasis passengers | 1.00 | 0.00 | 82.0 / 3.9 / 20.0 | true | Arrived + reserve |
+| Chemical with 10 conscious passengers | 1.00 | 0.00 | 12.0 / 3.9 / 20.0 | true | Arrived + reserve |
+| Chemical with 10 stasis passengers | 1.00 | 0.00 | 11.8 / 3.9 / 20.0 | true | Arrived + reserve |
 | Fission synthetic crossing | 36.00 | 0.00 | 2.0 / 3.9 / 100.0 | true | Arrived + reserve |
 | Chemical synthetic crossing | 133.00 | 0.00 | 2.0 / 3.9 / 20.0 | false | Power interruption |
 | Fission at 1 light-year | 67557724.00 | 0.00 | 2.0 / 3.9 / 100.0 | false | Plan only |
@@ -53,26 +53,26 @@ Fuel columns separate main propellant from electrical generator mixtures or refi
 
 | Scenario | Main fuel used kg | Electrical fuel used kg | Arrival/end battery kWh | Battery delta kWh | Food lost kg |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| RP-1/LOX | 13471.604 | 1545.711476 | 500.000 | +0.000 | 0.000 |
-| Methane/LOX | 13643.528 | 1533.074162 | 500.000 | +0.000 | 0.000 |
-| Hydrogen/LOX | 14154.433 | 666.805346 | 500.000 | +0.000 | 0.000 |
-| Chemical under-supplied | 7320.750 | 20.000000 | 0.000 | -500.000 | 156.943 |
-| Solar at 0.5 AU | 13852.274 | 0.000000 | 487.938 | -12.062 | 0.000 |
-| Solar at 1.0 AU | 13852.274 | 0.000000 | 487.938 | -12.062 | 0.000 |
-| Solar at 2.0 AU | 13852.274 | 0.000000 | 487.938 | -12.062 | 0.000 |
-| Solar at 5.0 AU | 13852.274 | 0.000000 | 180.276 | -319.724 | 0.000 |
-| Solar at 2 AU, empty hold | 13537.430 | 0.000000 | 489.744 | -10.256 | 0.000 |
-| Solar at 2 AU, full food hold | 7064.779 | 0.000000 | 0.000 | -500.000 | 1689.302 |
-| Solar around 0.5 solar masses | 13852.274 | 0.000000 | 487.938 | -12.062 | 0.000 |
-| Solar around 2 solar masses at 5 AU | 13852.274 | 0.000000 | 487.938 | -12.062 | 0.000 |
+| RP-1/LOX | 5061.250 | 140.637601 | 500.000 | +0.000 | 0.000 |
+| Methane/LOX | 4681.283 | 153.435106 | 500.000 | +0.000 | 0.000 |
+| Hydrogen/LOX | 3924.294 | 83.406867 | 500.000 | +0.000 | 0.000 |
+| Chemical under-supplied | 3857.754 | 20.000000 | 378.436 | -121.564 | 0.000 |
+| Solar at 0.5 AU | 3534.976 | 0.000000 | 488.200 | -11.800 | 0.000 |
+| Solar at 1.0 AU | 3534.976 | 0.000000 | 488.200 | -11.800 | 0.000 |
+| Solar at 2.0 AU | 3534.976 | 0.000000 | 488.200 | -11.800 | 0.000 |
+| Solar at 5.0 AU | 3534.976 | 0.000000 | 454.286 | -45.714 | 0.000 |
+| Solar at 2 AU, empty hold | 3454.635 | 0.000000 | 490.000 | -10.000 | 0.000 |
+| Solar at 2 AU, full food hold | 0.000 | 0.000000 | 332.000 | -168.000 | 0.000 |
+| Solar around 0.5 solar masses | 3534.976 | 0.000000 | 488.200 | -11.800 | 0.000 |
+| Solar around 2 solar masses at 5 AU | 3534.976 | 0.000000 | 488.200 | -11.800 | 0.000 |
 | Solar during atmospheric landing | 0.000 | 0.000000 | 0.000 | -500.000 | 0.000 |
-| Solar with 100 conscious passengers | 7109.965 | 0.000000 | 0.000 | -500.000 | 0.000 |
-| Two solar arrays with 100 stasis passengers at 0.5 AU | 14190.464 | 0.000000 | 327.942 | -172.058 | 0.000 |
-| Two solar arrays with 100 stasis passengers at 1 AU | 14190.464 | 0.000000 | 327.942 | -172.058 | 0.000 |
-| Chemical with 100 conscious passengers | 7412.915 | 15000.000000 | 0.000 | -500.000 | 220.417 |
-| Chemical with 100 stasis passengers | 6987.354 | 15000.000000 | 0.000 | -500.000 | 202.995 |
-| Chemical with 10 conscious passengers | 13642.679 | 4164.765106 | 500.000 | +0.000 | 0.000 |
-| Chemical with 10 stasis passengers | 13899.292 | 4112.393171 | 500.000 | +0.000 | 0.000 |
+| Solar with 100 conscious passengers | 0.000 | 0.000000 | 203.300 | -296.700 | 0.000 |
+| Two solar arrays with 100 stasis passengers at 0.5 AU | 4474.958 | 0.000000 | 328.200 | -171.800 | 0.000 |
+| Two solar arrays with 100 stasis passengers at 1 AU | 4474.958 | 0.000000 | 328.200 | -171.800 | 0.000 |
+| Chemical with 100 conscious passengers | 5700.881 | 2521.610479 | 500.000 | +0.000 | 0.000 |
+| Chemical with 100 stasis passengers | 5797.908 | 2045.423077 | 500.000 | +0.000 | 0.000 |
+| Chemical with 10 conscious passengers | 5125.213 | 378.734889 | 500.000 | +0.000 | 0.000 |
+| Chemical with 10 stasis passengers | 5221.628 | 373.976059 | 500.000 | +0.000 | 0.000 |
 | Fission synthetic crossing | 14250.000 | 0.000850 | 500.000 | +0.000 | 0.000 |
 | Chemical synthetic crossing | 7125.000 | 15000.000000 | 0.000 | -500.000 | 671.299 |
 | Fission at 1 light-year | — | — | — | — | — |
@@ -84,34 +84,34 @@ Only completed, uninterrupted journeys compare final battery and journey fuel us
 
 | Scenario | Forecast journey kWh | Forecast reserve kWh | Battery error kWh | Electrical fuel error kg |
 | --- | ---: | ---: | ---: | ---: |
-| RP-1/LOX | 1558.08 | 283.20 | 0.000000 | -0.000000 |
-| Methane/LOX | 1416.56 | 283.20 | 0.000000 | -0.000000 |
-| Hydrogen/LOX | 1133.57 | 283.20 | 0.000000 | 0.000000 |
-| Chemical under-supplied | 1133.30 | 283.20 | — | — |
-| Solar at 0.5 AU | 991.72 | 283.20 | 0.000000 | 0.000000 |
-| Solar at 1.0 AU | 991.72 | 283.20 | 0.000000 | 0.000000 |
-| Solar at 2.0 AU | 991.72 | 283.20 | 0.000000 | 0.000000 |
-| Solar at 5.0 AU | 991.72 | 283.20 | 0.000000 | 0.000000 |
-| Solar at 2 AU, empty hold | 840.51 | 240.00 | 0.000000 | 0.000000 |
-| Solar at 2 AU, full food hold | 9984.47 | 1536.00 | — | — |
-| Solar around 0.5 solar masses | 991.72 | 283.20 | 0.000000 | 0.000000 |
-| Solar around 2 solar masses at 5 AU | 991.72 | 283.20 | 0.000000 | 0.000000 |
+| RP-1/LOX | 141.76 | 283.20 | 0.000000 | 0.000000 |
+| Methane/LOX | 141.77 | 283.20 | 0.000000 | 0.000000 |
+| Hydrogen/LOX | 141.79 | 283.20 | 0.000000 | 0.000000 |
+| Chemical under-supplied | 141.72 | 283.20 | 0.000000 | 0.000000 |
+| Solar at 0.5 AU | 141.71 | 283.20 | 0.000000 | 0.000000 |
+| Solar at 1.0 AU | 141.71 | 283.20 | 0.000000 | 0.000000 |
+| Solar at 2.0 AU | 141.71 | 283.20 | 0.000000 | 0.000000 |
+| Solar at 5.0 AU | 141.71 | 283.20 | 0.000000 | 0.000000 |
+| Solar at 2 AU, empty hold | 120.11 | 240.00 | 0.000000 | 0.000000 |
+| Solar at 2 AU, full food hold | 768.19 | 1536.00 | — | — |
+| Solar around 0.5 solar masses | 141.71 | 283.20 | 0.000000 | 0.000000 |
+| Solar around 2 solar masses at 5 AU | 141.71 | 283.20 | 0.000000 | 0.000000 |
 | Solar during atmospheric landing | 621.60 | 283.20 | — | — |
-| Solar with 100 conscious passengers | 22874.88 | 5083.20 | — | — |
-| Two solar arrays with 100 stasis passengers at 0.5 AU | 18554.92 | 4123.20 | -0.000000 | 0.000000 |
-| Two solar arrays with 100 stasis passengers at 1 AU | 18554.92 | 4123.20 | -0.000000 | 0.000000 |
-| Chemical with 100 conscious passengers | 30499.69 | 5083.20 | — | — |
-| Chemical with 100 stasis passengers | 26801.26 | 4123.20 | — | — |
-| Chemical with 10 conscious passengers | 4198.08 | 763.20 | 0.000000 | 0.000000 |
-| Chemical with 10 stasis passengers | 4145.29 | 753.60 | 0.000000 | -0.000000 |
+| Solar with 100 conscious passengers | 2541.73 | 5083.20 | — | — |
+| Two solar arrays with 100 stasis passengers at 0.5 AU | 2061.74 | 4123.20 | 0.000000 | 0.000000 |
+| Two solar arrays with 100 stasis passengers at 1 AU | 2061.74 | 4123.20 | 0.000000 | 0.000000 |
+| Chemical with 100 conscious passengers | 2541.78 | 5083.20 | 0.000000 | 0.000000 |
+| Chemical with 100 stasis passengers | 2061.79 | 4123.20 | 0.000000 | 0.000000 |
+| Chemical with 10 conscious passengers | 381.76 | 763.20 | 0.000000 | 0.000000 |
+| Chemical with 10 stasis passengers | 376.97 | 753.60 | 0.000000 | 0.000000 |
 | Fission synthetic crossing | 5102.59 | 283.20 | 0.000000 | 0.000000 |
-| Chemical synthetic crossing | 18833.31 | 283.20 | — | — |
-| Fission at 1 light-year | 9566173723.39 | 283.20 | — | — |
-| Chemical at 1 light-year | 35567818231.71 | 283.20 | — | — |
+| Chemical synthetic crossing | 18797.86 | 283.20 | — | — |
+| Fission at 1 light-year | 9566173720.41 | 283.20 | — | — |
+| Chemical at 1 light-year | 35567818151.75 | 283.20 | — | — |
 
 ## Emergency resupply and recovery
 
-Three unpowered days spoil 97.5 kg from 1,000 kg of food. A stationary donor transfers 4,000 kg of RP-1/LOX from cargo, then a new physical local recovery completes in 9 scheduled days. Arrival retains 902.5 kg of food, 2754.00 kg of generator supplies and 750.00 kg of main propellant. Main propellant is consumed during the actual recovery burns.
+Three unpowered days spoil 97.5 kg from 1,000 kg of food. A stationary donor transfers 4,000 kg of RP-1/LOX from cargo, then a new physical local recovery completes in 1 scheduled days. Arrival retains 902.5 kg of food, 3861.09 kg of generator supplies and 750.00 kg of main propellant. Main propellant is consumed during the actual recovery burns.
 
 ## Tuning candidates
 

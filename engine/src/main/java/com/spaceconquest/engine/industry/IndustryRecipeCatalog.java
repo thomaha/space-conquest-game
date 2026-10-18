@@ -94,6 +94,16 @@ public final class IndustryRecipeCatalog {
     public static Collection<Recipe> all() {
         return RECIPES.values();
     }
+    /** Complete definition inventory for audits; legacy planners use one default recipe per application. */
+    public static List<Recipe> allDefinedRecipes() {
+        var recipes = new java.util.ArrayList<>(all());
+        try {
+            for (var technology : DataModelLoader.loadTechnologies()) for (var app : technology.applications())
+                if (app.development() != null) for (var generation : app.development().generations())
+                    if (generation.recipe() != null && !recipes.contains(generation.recipe())) recipes.add(generation.recipe());
+        } catch (java.io.IOException e) { throw new java.io.UncheckedIOException(e); }
+        return List.copyOf(recipes);
+    }
 
     public static String applicationName(String id) {
         try {
@@ -103,7 +113,11 @@ public final class IndustryRecipeCatalog {
     }
     public static Recipe forFacility(com.spaceconquest.engine.GameState state, IndustrialFacility facility) {
         var plan = RefineryProcess.plan(state, facility, RefineryProcess.inventory(state, facility.id()));
-        return plan == null ? find(facility.applicationId()) : plan.recipe();
+        return plan == null ? DevelopedFactory.recipe(facility) : plan.recipe();
+    }
+    public static boolean isUnlocked(com.spaceconquest.engine.GameState state, IndustrialFacility facility, Empire empire) {
+        return com.spaceconquest.engine.technology.DevelopmentKnowledge.definition(facility.applicationId()) == null
+                ? isUnlocked(find(facility.applicationId()), empire) : DevelopedFactory.canOperate(state, facility);
     }
 
     private static Map<String, Recipe> createRecipes() {
@@ -114,6 +128,7 @@ public final class IndustryRecipeCatalog {
 
     private static void addApplicationRecipes(Map<String, Recipe> recipes) {
         try {
+            com.spaceconquest.engine.technology.DevelopmentCatalogValidation.validate(DataModelLoader.loadTechnologies(), DataModelLoader.loadMaterials());
             for (var technology : DataModelLoader.loadTechnologies()) for (var application : technology.applications()) {
                 var recipe = application.productionRecipe();
                 if (recipe == null) continue;

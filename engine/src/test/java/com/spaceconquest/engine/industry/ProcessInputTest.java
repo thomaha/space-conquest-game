@@ -46,8 +46,8 @@ class ProcessInputTest {
         assertEquals(25, ice.hubs().getFirst().activeOrders().get("water_ice").supplyKg(), 1e-8);
         assertEquals(75, ice.productionEnergyKwh().get("body"), 1e-8);
         var gas = execute(world(false, List.of(facility("work", "water_electrolysis")), Map.of("purified_water", 500.0)), 3050);
-        assertEquals(55.55, gas.industryAccounts().getFirst().producedKg().get("hydrogen_gas"), 1e-8);
-        assertEquals(444.45, gas.industryAccounts().getFirst().producedKg().get("oxygen_gas"), 1e-8);
+        assertEquals(IndustryRecipeCatalog.find("water_electrolysis").outputsKg().get("hydrogen_gas") * .5, gas.industryAccounts().getFirst().producedKg().get("hydrogen_gas"), 1e-8);
+        assertEquals(IndustryRecipeCatalog.find("water_electrolysis").outputsKg().get("oxygen_gas") * .5, gas.industryAccounts().getFirst().producedKg().get("oxygen_gas"), 1e-8);
         assertEquals(3050, gas.productionEnergyKwh().get("body"), 1e-8);
     }
 
@@ -64,7 +64,7 @@ class ProcessInputTest {
         var equipment = new ProductionEquipment("parallel", "ALLOYING", 1e9, 10, "industrial_worker", 0, 1, 2);
         assertEquals(.5, equipment.staffedFraction(10)); assertEquals(1, equipment.staffedFraction(20));
         var fast = new ProductionEquipment("parallel", "ALLOYING", 1e9, 10, "industrial_worker", 1, 1, 2);
-        var factory = new IndustrialFacility("work", "body", "alloy_steel", "corp", IndustrialFacility.PRIVATE_CORPORATE, 1, 0, "industrial_worker", false, 0, fast);
+        var factory = com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(new IndustrialFacility("work", "body", "alloy_steel", "corp", IndustrialFacility.PRIVATE_CORPORATE, 1, 0, "industrial_worker", false, 0, fast));
         assertEquals(40, ProductionWork.quote(world(true, List.of(factory), Map.of()), factory, 0).batchesPerDay(), 1e-8);
         var mapper = new ObjectMapper(); assertEquals(fast, mapper.readValue(mapper.writeValueAsBytes(fast), ProductionEquipment.class));
         var base = ProductionWork.initialEquipment("rare_earth_refining");
@@ -78,8 +78,8 @@ class ProcessInputTest {
     }
     private IndustrialFacility facility(String id, String application) {
         var equipment = ProductionWork.initialEquipment(application);
-        return new IndustrialFacility(id, "body", application, "corp", IndustrialFacility.PRIVATE_CORPORATE, 1,
-                equipment.referenceOperators(), equipment.operatorProfession(), false, 0);
+        return com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(new IndustrialFacility(id, "body", application, "corp", IndustrialFacility.PRIVATE_CORPORATE, 1,
+                equipment.referenceOperators(), equipment.operatorProfession(), false, 0));
     }
     private IndustryMarketProcessor.TurnResult execute(GameState state, double energy) {
         var workers = new HashMap<String, Integer>(); var budgets = new HashMap<String, ProductionWork.EnergyBudget>();

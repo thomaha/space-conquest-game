@@ -195,6 +195,8 @@ public class PassengerCommandTest {
                 .build();
         state = new LoadPassengersCommand("fleet_sol_transport", "transport_alpha",
                 "human", 10, null, "new_world").apply(state);
+        assertEquals(10, state.passengerManifests().getFirst().headcount());
+        state = state.withFleets(List.of(state.fleets().getFirst().withLocation(FleetLocation.at(FleetLocation.Site.deepSpace()))));
         MoveFleetCommand cross = new MoveFleetCommand("fleet_sol_transport", "alpha");
         ShipInstance withoutSupplies = new ShipInstance("transport_alpha", "design_troop",
                 "terran_confederation", 500, 200, 100, Map.of(), 10, "human",

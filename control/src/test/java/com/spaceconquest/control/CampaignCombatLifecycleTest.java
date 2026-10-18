@@ -8,6 +8,7 @@ import com.spaceconquest.engine.*;
 import com.spaceconquest.engine.combat.*;
 import com.spaceconquest.engine.industry.PowerGridState;
 import com.spaceconquest.engine.industry.IndustrialFacility;
+import com.spaceconquest.engine.industry.IndustryAccount;
 import com.spaceconquest.engine.economy.*;
 import com.spaceconquest.engine.macrostructure.*;
 import com.spaceconquest.engine.ship.*;
@@ -77,7 +78,9 @@ class CampaignCombatLifecycleTest {
         var foes = enemy(state).ships().stream().map(ship -> new ShipInstance(ship.id(), ship.designId(), ship.ownerEntityId(),
                 ShipConstructionProcessor.COMMISSIONED_HULL_HEALTH, 0, ship.currentFuelKg(), ship.storedCargoKg()).withPowerState(ship.powerState())).toList();
         return state.withShipDesigns(designs).withFleets(List.of(own(state).withShips(ships), enemy(state).withShips(foes).withLocation(own(state).location())))
-                .toBuilder().orbitalStations(stations).householdAccounts(List.of(workers))
+                .toBuilder().orbitalStations(stations).householdAccounts(List.of(workers,
+                        new HouseholdAccount("earth", "sol", "owner", "human", "technician", 50, 10000, 0, 0, 0, 0,
+                                Map.of(), 1, 1, 0, 0, HouseholdWellbeing.healthy(), new HouseholdEmployment(50, 0, 0, 0))))
                 .commercialHubs(List.of(new CommercialHub("repair", "owner-yard", 0, 1000000,
                                 stock.values().stream().mapToDouble(MarketOrder::supplyKg).sum(), 10, stock),
                         new CommercialHub("ammunition", "earth", 0, 1000000, 20100, 10, Map.of(
@@ -85,7 +88,10 @@ class CampaignCombatLifecycleTest {
                                 "rp1_kerosene", new MarketOrder("rp1_kerosene", 10000, 0, 2, 0),
                                 "liquid_oxygen", new MarketOrder("liquid_oxygen", 10000, 0, 2, 0)))))
                 .industrialFacilities(List.of(new IndustrialFacility("terminal", "earth", "cargo_terminal", "owner",
-                        IndustrialFacility.PUBLIC_STATE, 1, 0, "technician", false, 0)))
+                        IndustrialFacility.PUBLIC_STATE, 1, 50, "technician", false, 0)))
+                .industryAccounts(List.of(IndustryAccount.empty("terminal").withOperatingCash(50000)))
+                .systemEconomies(List.of(new SystemEconomy("sol", "owner", .2, .2, .2, .2, .2, 100000, 0,
+                        1, 1, 1, 1, 1, 50, 30, 15, 10, 20, 30, 25, 100, .1)))
                 .powerGrids(List.of(new PowerGridState("owner-yard", 100, 0, 100, 10000, 10000, false))).build();
     }
     private GameState checkpoint(GameState state, String name) throws Exception {
@@ -173,7 +179,7 @@ class CampaignCombatLifecycleTest {
         spent.forEach((id, kg) -> assertEquals(fought.commercialHubs().getFirst().activeOrders().get(id).supplyKg() - kg,
                 restored.commercialHubs().getFirst().activeOrders().get(id).supplyKg(), 1e-6, id));
         assertTrue(restored.orbitalStations().getFirst().modules().stream().filter(module -> module.type().equals(StationModule.TYPE_REPAIR_WORKSHOP))
-                .allMatch(module -> module.paidWorkers() == 2 && module.dailyWageCostsCredits() > 0));
+                .allMatch(module -> module.paidWorkers() == 2 && module.dailyWageCostsCredits() > 0), restored.orbitalStations().toString());
     }
     @Test void normalCampaignKeepsTheSavedGuardSuspendedWhenAmmunitionStockIsMissing() throws Exception {
         var initial = opening(10);

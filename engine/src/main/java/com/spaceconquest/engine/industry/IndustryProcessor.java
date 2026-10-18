@@ -68,12 +68,17 @@ public class IndustryProcessor {
                                                  Map<String, Integer> paidWorkersByFacility) {
         GameState current = state;
         List<FacilityExpansionProject> remaining = new ArrayList<>();
-        Map<String, Integer> completedUpgrades = new HashMap<>();
+        Map<String, FacilityExpansionProject> completedUpgrades = new HashMap<>();
         for (FacilityExpansionProject proj : state.expansionProjects()) {
             IndustrialFacility facility = state.industrialFacilities().stream()
                     .filter(item -> proj.facilityId().equals(item.id())).findFirst().orElse(null);
             if (facility == null) continue;
             var definition = FactoryDefinition.find(facility.applicationId());
+            if (proj.targetEquipment() != null) {
+                var recipe = com.spaceconquest.engine.technology.DevelopmentKnowledge.definition(facility.applicationId())
+                        .generation(proj.targetEquipment().installation().sophistication()).recipe();
+                definition = recipe == null ? null : recipe.infrastructure();
+            }
             var service = com.spaceconquest.engine.logistics.InfrastructureService.find(facility.applicationId());
             if (definition == null && service != null) definition = service.capability().infrastructure();
             ConstructionProgress.Step step = ConstructionProgress.advance(current,
@@ -82,12 +87,12 @@ public class IndustryProcessor {
                     proj.accumulatedWorkHours(), proj.requiredWorkHours(), definition == null ? 100.0 : definition.constructionWorkPerDay());
             current = step.state();
             if (step.complete()) {
-                completedUpgrades.put(proj.facilityId(), proj.targetTier());
+                completedUpgrades.put(proj.facilityId(), proj);
             } else {
                 remaining.add(new FacilityExpansionProject(
                         proj.projectId(), proj.facilityId(), proj.targetTier(),
                         step.workHours(), proj.requiredWorkHours(), proj.costCredits(),
-                        proj.requiredMaterialsKg(), step.consumedKg()
+                        proj.requiredMaterialsKg(), step.consumedKg(), proj.targetEquipment()
                 ));
             }
         }
@@ -99,7 +104,7 @@ public class IndustryProcessor {
 
     private List<IndustrialFacility> applyCompletedUpgrades(
             List<IndustrialFacility> facilities,
-            Map<String, Integer> completedUpgrades,
+            Map<String, FacilityExpansionProject> completedUpgrades,
             List<FacilityExpansionProject> remainingProjects
     ) {
         if (completedUpgrades.isEmpty() && remainingProjects.isEmpty()) {
@@ -111,11 +116,13 @@ public class IndustryProcessor {
         }
         return facilities.stream().map(fac -> {
             if (completedUpgrades.containsKey(fac.id())) {
-                int newTier = completedUpgrades.get(fac.id());
+                var project = completedUpgrades.get(fac.id());
+                int newTier = project.targetTier();
                 return new IndustrialFacility(
                         fac.id(), fac.planetId(), fac.applicationId(), fac.ownerEntityId(),
-                        fac.ownershipType(), newTier, fac.allocatedWorkers(),
-                        fac.workerProfessionId(), false, 0.0, fac.productionEquipment()
+                        fac.ownershipType(), newTier, project.targetEquipment() == null ? fac.allocatedWorkers()
+                                : Math.toIntExact(project.targetEquipment().referenceCrew()),
+                        fac.workerProfessionId(), false, 0.0, project.targetEquipment() == null ? fac.productionEquipment() : project.targetEquipment()
                 );
             }
             FacilityExpansionProject project = pending.get(fac.id());

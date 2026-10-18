@@ -40,8 +40,24 @@ public record TechnicalApplication(
     com.spaceconquest.engine.ship.HullTechnology hullTechnology,
     com.spaceconquest.engine.ship.ShipModule miningModule,
     com.spaceconquest.engine.logistics.InfrastructureService infrastructureService,
-    com.spaceconquest.engine.industry.SurveyCapability surveyCapability
+    com.spaceconquest.engine.industry.SurveyCapability surveyCapability,
+    com.spaceconquest.engine.technology.DevelopmentDefinition development
 ) {
+    public TechnicalApplication(String id, String name, String description, List<String> requiredTechnologies,
+            List<String> affectedFactors, double costToBuildPerUnit, List<String> requiredMaterials, int complexity,
+            com.spaceconquest.engine.ship.ShipModule combatModule, List<String> effectStats,
+            com.spaceconquest.engine.industry.IndustryRecipeCatalog.Recipe productionRecipe,
+            com.spaceconquest.engine.combat.AuxiliaryHardware auxiliaryHardware, Double researchPoints, Double refinementResearchPoints,
+            com.spaceconquest.engine.industry.PowerPlantCatalog.Plant powerPlant,
+            com.spaceconquest.engine.industry.OperatingReservePolicy operatingReserve,
+            com.spaceconquest.engine.ship.ShipyardTechnology shipyardTechnology,
+            com.spaceconquest.engine.ship.HullTechnology hullTechnology, com.spaceconquest.engine.ship.ShipModule miningModule,
+            com.spaceconquest.engine.logistics.InfrastructureService infrastructureService,
+            com.spaceconquest.engine.industry.SurveyCapability surveyCapability) {
+        this(id, name, description, requiredTechnologies, affectedFactors, costToBuildPerUnit, requiredMaterials, complexity,
+                combatModule, effectStats, productionRecipe, auxiliaryHardware, researchPoints, refinementResearchPoints,
+                powerPlant, operatingReserve, shipyardTechnology, hullTechnology, miningModule, infrastructureService, surveyCapability, null);
+    }
     public TechnicalApplication(String id, String name, String description, List<String> requiredTechnologies,
             List<String> affectedFactors, double costToBuildPerUnit, List<String> requiredMaterials, int complexity,
             com.spaceconquest.engine.ship.ShipModule combatModule, List<String> effectStats,
@@ -82,6 +98,12 @@ public record TechnicalApplication(
                 operatingReserve, shipyardTechnology, hullTechnology, null);
     }
     public TechnicalApplication {
+        if (development != null && powerPlant != null && (development.generation(1) == null
+                || !powerPlant.equals(development.generation(1).powerPlant())))
+            throw new IllegalArgumentException("Default generator must match generation one: " + id);
+        if (development != null && productionRecipe != null && (development.generation(1) == null
+                || !productionRecipe.equals(development.generation(1).recipe())))
+            throw new IllegalArgumentException("Default factory recipe must match generation one: " + id);
         requiredTechnologies = requiredTechnologies == null ? List.of() : List.copyOf(requiredTechnologies);
         affectedFactors = affectedFactors == null ? List.of() : List.copyOf(affectedFactors);
         requiredMaterials = requiredMaterials == null ? List.of() : List.copyOf(requiredMaterials);

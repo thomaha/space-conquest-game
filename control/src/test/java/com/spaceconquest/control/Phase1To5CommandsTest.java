@@ -49,7 +49,8 @@ class Phase1To5CommandsTest {
                                 "refined_aluminum", new MarketOrder("refined_aluminum", 100_000.0, 0, 1, 0),
                                 "refined_copper", new MarketOrder("refined_copper", 100_000.0, 0, 1, 0),
                                 "steel", new MarketOrder("steel", 50_000.0, 0, 1, 0),
-                                "silicon", new MarketOrder("silicon", 50_000.0, 0, 1, 0)))))
+                                "silicon", new MarketOrder("silicon", 50_000.0, 0, 1, 0),
+                                "metalworking_tools_l0", new MarketOrder("metalworking_tools_l0", 2000, 0, 1, 0)))))
                 .fleets(List.of(new Fleet("fleet_const", "Builders", "terran_confederation",
                         "sol", "", 0, 0, 0, false, "PASSIVE", List.of(
                         new ShipInstance("const_ship_1", "transport_design", "terran_confederation",
@@ -187,7 +188,7 @@ class Phase1To5CommandsTest {
         assertEquals(stateWithFac, recipeCmd.apply(stateWithFac));
 
         var compatible = new SetFacilityRecipeCommand(facId, "pyro_iron_smelting");
-        assertTrue(compatible.validate(stateWithFac));
+        assertFalse(compatible.validate(stateWithFac));
         GameState updated = compatible.apply(stateWithFac);
         assertEquals("pyro_iron_smelting", updated.industrialFacilities().getFirst().applicationId());
         assertEquals(stateWithFac.industrialFacilities().getFirst().productionEquipment(), updated.industrialFacilities().getFirst().productionEquipment());

@@ -101,31 +101,8 @@ public class StartingEconomySeeder {
                 facility(prefix + "consumer", home, "consumer_goods_mfg", manufacturingId, IndustrialFacility.PRIVATE_CORPORATE, tier, jobs.get("consumer"), "industrial_worker"),
                 facility(prefix + "luxury", home, "luxury_goods_mfg", manufacturingId, IndustrialFacility.PRIVATE_CORPORATE, tier, jobs.get("luxury"), "industrial_worker")
         ));
-        if (scenario != GameStartScenario.PRE_SPACE_FLIGHT) {
-            facilities.add(facility(prefix + "methalox", home, "methane_liquefaction",
-                    manufacturingId, IndustrialFacility.PRIVATE_CORPORATE, tier,
-                    workers / 2, "industrial_worker"));
-        }
-        if (scenario == GameStartScenario.BASIC_WARP) {
-            facilities.add(facility(prefix + "hydrolox", home, "hydrogen_liquefaction",
-                    manufacturingId, IndustrialFacility.PRIVATE_CORPORATE, tier,
-                    workers / 2, "industrial_worker"));
-        }
-        facilities = openingProcessLines(facilities);
-        double demandKw = facilities.stream().mapToDouble(facility -> {
-            var recipe = com.spaceconquest.engine.industry.IndustryRecipeCatalog.find(facility.applicationId());
-            double research = recipe != null && com.spaceconquest.engine.industry.ProductionWork.definition(facility.applicationId()) != null
-                    ? recipe.technologyMultiplier(empire) : 1;
-            return PowerProcessor.requestedIndustryKw(facility, facility.allocatedWorkers()) * research;
-        }).sum()
-                + PowerBillingProcessor.householdDemandKwh(empire, population) / 24.0;
-        double openingGenerationKw = tier * (6000.0 + 2 * 10000.0 + 4500.0);
-        int extraFissionPlants = (int) Math.ceil(Math.max(0.0,
-                demandKw * 1.10 - openingGenerationKw) / (10000.0 * tier));
-        if (extraFissionPlants > 0) {
-            facilities.add(com.spaceconquest.engine.industry.GenerationCapacity.pool(facility(prefix + "fission_extra_0", home, "nuclear_power_app",
-                    empire.id(), IndustrialFacility.PUBLIC_STATE, tier, workers, "engineer"), extraFissionPlants));
-        }
+        addOpeningPropellantFactories(facilities, home, scenario, prefix, manufacturingId, tier, workers);
+        facilities = commissionOpeningIndustry(facilities, empire, home, tier, prefix);
 
         if (empire.societyStructure() != null && empire.societyStructure().toLowerCase().contains("hive")) {
             List<IndustrialFacility> gridFacilities = facilities.stream()
@@ -166,6 +143,45 @@ public class StartingEconomySeeder {
             corporations = List.copyOf(updated);
         }
         return new HomeAssets(corporations, facilities);
+    }
+
+    private void addOpeningPropellantFactories(List<IndustrialFacility> facilities, Planet home, GameStartScenario scenario,
+                                               String prefix, String manufacturingId, int tier, int workers) {
+        if (scenario != GameStartScenario.PRE_SPACE_FLIGHT) {
+            facilities.add(facility(prefix + "methalox", home, "methane_liquefaction",
+                    manufacturingId, IndustrialFacility.PRIVATE_CORPORATE, tier,
+                    workers / 2, "industrial_worker"));
+        }
+        if (scenario == GameStartScenario.BASIC_WARP) {
+            facilities.add(facility(prefix + "hydrolox", home, "hydrogen_liquefaction",
+                    manufacturingId, IndustrialFacility.PRIVATE_CORPORATE, tier,
+                    workers / 2, "industrial_worker"));
+        }
+    }
+
+    private List<IndustrialFacility> commissionOpeningIndustry(List<IndustrialFacility> planned, Empire empire, Planet home, int tier, String prefix) {
+        var facilities = openingProcessLines(planned);
+        double demandKw = facilities.stream().mapToDouble(facility -> {
+            var recipe = com.spaceconquest.engine.industry.IndustryRecipeCatalog.find(facility.applicationId());
+            double research = recipe != null && com.spaceconquest.engine.industry.ProductionWork.definition(facility.applicationId()) != null
+                    ? recipe.technologyMultiplier(empire) : 1;
+            return PowerProcessor.requestedIndustryKw(facility, facility.allocatedWorkers()) * research;
+        }).sum()
+                + PowerBillingProcessor.householdDemandKwh(empire, home.populations().stream().mapToLong(Population::totalCount).sum()) / 24.0;
+        double openingGenerationKw = facilities.stream().mapToDouble(f -> {
+            var plant = com.spaceconquest.engine.industry.PowerPlantCatalog.forFacility(f);
+            return plant == null ? 0 : plant.kwPerTier() * com.spaceconquest.engine.industry.GenerationCapacity.scale(f, plant, f.allocatedWorkers());
+        }).sum();
+        var supplementalPlant = com.spaceconquest.engine.industry.PowerPlantCatalog.find("nuclear_power_app");
+        double supplementalKw = supplementalPlant.kwPerTier() * com.spaceconquest.engine.industry.FactorySizing.multiplier(tier);
+        int extraFissionPlants = (int) Math.ceil(Math.max(0.0,
+                demandKw * 1.10 - openingGenerationKw) / supplementalKw);
+        if (extraFissionPlants > 0) {
+            facilities.add(ScenarioFactoryAssets.commission(com.spaceconquest.engine.industry.GenerationCapacity.pool(facility(prefix + "fission_extra_0", home, "nuclear_power_app",
+                    empire.id(), IndustrialFacility.PUBLIC_STATE, tier, supplementalPlant.requiredWorkers(), supplementalPlant.workerProfessionId()), extraFissionPlants)));
+        }
+
+        return facilities;
     }
 
     private Map<String, Integer> planJobs(Planet home, GameStartScenario scenario, int tier) {
@@ -240,14 +256,14 @@ public class StartingEconomySeeder {
         for (var facility : planned) {
             var equipment = facility.productionEquipment();
             if (equipment == null || equipment.referenceOperators() <= 0 || facility.allocatedWorkers() <= equipment.referenceOperators()) {
-                result.add(facility); continue;
+                result.add(ScenarioFactoryAssets.commission(facility)); continue;
             }
             int lines = Math.max(equipment.parallelLines(), Math.ceilDiv(facility.allocatedWorkers(), equipment.referenceOperators()));
             var installed = new com.spaceconquest.engine.industry.ProductionEquipment(equipment.id(), equipment.processType(),
                     equipment.workUnitsPerDay(), equipment.referenceOperators(), equipment.operatorProfession(),
                     equipment.autonomousFraction(), equipment.operatorSkill(), lines);
-            result.add(new IndustrialFacility(facility.id(), facility.planetId(), facility.applicationId(), facility.ownerEntityId(),
-                    facility.ownershipType(), facility.tier(), facility.allocatedWorkers(), installed.operatorProfession(), false, 0, installed));
+            result.add(ScenarioFactoryAssets.commission(new IndustrialFacility(facility.id(), facility.planetId(), facility.applicationId(), facility.ownerEntityId(),
+                    facility.ownershipType(), facility.tier(), facility.allocatedWorkers(), installed.operatorProfession(), false, 0, installed)));
         }
         return result;
     }

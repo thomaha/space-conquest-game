@@ -55,7 +55,7 @@ class ProductionConstraintsTest {
     }
     private IndustrialFacility facility(String id, String application) {
         var recipe = IndustryRecipeCatalog.find(application);
-        return new IndustrialFacility(id, "site", application, "producer-owner", IndustrialFacility.PRIVATE_CORPORATE, 1,
-                recipe.work().equipment().referenceOperators(), recipe.work().equipment().operatorProfession(), false, 0);
+        return com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(new IndustrialFacility(id, "site", application, "producer-owner", IndustrialFacility.PRIVATE_CORPORATE, 1,
+                recipe.work().equipment().referenceOperators(), recipe.work().equipment().operatorProfession(), false, 0));
     }
 }

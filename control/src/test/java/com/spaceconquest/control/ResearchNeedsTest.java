@@ -27,7 +27,7 @@ class ResearchNeedsTest {
         assertEquals("water_electrolysis", choice(state).targetTechOrAppId()); assertTrue(choice(state).validate(state));
     }
     @Test void localBrownoutCanRequestPaidRefinementAndChoosePerformanceOnlyWhenItFits() throws Exception {
-        var state = new ResearchLifecycleTest().world().withIndustrialFacilities(List.of(new IndustrialFacility("solar", "research-world", "solar_power", "research",
+        var state = knowledge(new ResearchLifecycleTest().world(), "industrial_production").withIndustrialFacilities(List.of(new IndustrialFacility("solar", "research-world", "solar_power", "research",
                 IndustrialFacility.PUBLIC_STATE, 2, 100, "technician", false, 0)))
                 .withPowerGrids(List.of(new PowerGridState("research-world", 6000, 7000, -1000, 0, 0, true)));
         assertEquals("solar_power", choice(state).targetTechOrAppId());
@@ -59,5 +59,19 @@ class ResearchNeedsTest {
         var ship = new ShipInstance("ship", "gun", "research", 1000, 0, 0, Map.of());
         state = state.withShipDesigns(List.of(design)).withFleets(List.of(new Fleet("fleet", "Fleet", "research", "sol", "", 0, 0, 0, false, "PASSIVE", List.of(ship))));
         assertEquals("cannon_ammunition_mfg", choice(state).targetTechOrAppId());
+    }
+
+    @Test void powerResearchSelectsMissingSupportingFoundationBeforeAnIneligibleApplication() {
+        var state = new ResearchLifecycleTest().world()
+                .withPowerGrids(List.of(new PowerGridState("research-world", 0, 1000, -1000, 0, 0, true)));
+        var owner = state.empires().getFirst();
+        state = state.withEmpires(List.of(new Empire(owner.id(), owner.name(), owner.raceId(), owner.societyStructure(),
+                owner.treasuryCredits(), owner.corporateTaxRate(), owner.controlledSystemIds(), owner.ministries(),
+                owner.systemGovernorAssignments(), owner.unlockedTechIds().stream().filter(id -> !id.equals("industrial_production")).toList(),
+                owner.activeShipDesignIds())));
+        var first = choice(state);
+        assertEquals("industrial_production", first.targetTechOrAppId()); assertFalse(first.isApplication()); assertTrue(first.validate(state));
+        var supported = knowledge(state, "industrial_production"); var next = choice(supported);
+        assertNotNull(PowerPlantCatalog.find(next.targetTechOrAppId())); assertTrue(next.isApplication()); assertTrue(next.validate(supported));
     }
 }

@@ -126,13 +126,16 @@ class PropulsionDamageTest {
     }
 
     @Test void engineTargetingDamagesOnlyDriveMountsAndGeneralHitsIncludeDrives() {
+        var power = new ShipPowerProfile(0, 0, 1000, 0, 0, 0, 0, 0, 2, 0, 0, .65,
+                Map.of("uranium", new ShipPowerProfile.Fuel("refined_uranium", null, 1, 6_000_000)));
         var attacker = new ShipDesign("gun", "Gun", "owner", ShipRole.COMBAT_SHIP, "steel", List.of(CombatModuleCatalog.GUN),
-                "steel", 0, 1000, 0, 1000, 100, 10, 0, 2000, false, false);
+                "steel", 0, 1000, 0, 1000, 100, 10, 0, 2000, false, false, ShipManufacturingProfile.baseline(), power);
         var target = new ShipDesign("target", "Target", "enemy", ShipRole.COMBAT_SHIP, "steel",
                 List.of("mod_fusion_drive", CombatModuleCatalog.GUN, SensorModuleCatalog.BASIC, ShipRepairModuleCatalog.WORKSHOP),
                 "steel", 0, 1000, 0, 1000, 100, 10, 0, 2000, false, false);
         var first = new Fleet("a", "A", "owner", "a", "", 0, 0, 0, false, "PASSIVE",
-                List.of(new ShipInstance("gun", "gun", "owner", 10000, 0, 1000, Map.of())));
+                List.of(new ShipInstance("gun", "gun", "owner", 10000, 0, 1000, Map.of("cannon_round", 1000.0))
+                        .withPowerState(new ShipPowerState(Map.of("refined_uranium", 1.0), "rp1", "uranium", 0, false, 1, 1, 0, 0, 0, 0, 0))));
         var last = new Fleet("d", "D", "enemy", "a", "", 0, 0, 0, false, TacticalCombatProcessor.STANCE_EVASIVE_RETREAT,
                 List.of(new ShipInstance("target", "target", "enemy", 10000, 0, 1000, Map.of())));
         var result = new TacticalCombatProcessor(new Random(42)).resolveFleetEngagementWithCarrierWings(first, last,

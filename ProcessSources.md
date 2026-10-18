@@ -1,5 +1,9 @@
 # Generic process inputs and water production
 
+The four core water-chain applications now use generation 1 machinery bills and shared factory sizes. Water-isotope separation subsequently adopted the same size model with its own machinery requirements. See [Water factory development](WaterFactoryDevelopment.md) and [Nuclear fuel factory development](NuclearFuelDevelopment.md) for construction quantities, size scaling and source limits.
+
+Boron-nitride, graphite, graphene, nanotube and RP-1 processing now retain their process remainders through application-defined refinery recovery. See [Retained production residue](ProcessResidue.md).
+
 Rare-earth separation now defines construction, scaling, investment, site constraints and byproduct classification on its researchable application. Surface water treatment, ice water treatment, electrolysis and water isotope separation now also define their complete recipes, equipment, work and factory metadata in [technologies.json](engine/src/main/resources/technologies.json). Their former Java recipe definitions and named water-source checks have been removed.
 
 ## Declared input sources
@@ -26,8 +30,8 @@ Corporate planning discovers eligible applications by output and declared busine
 | --- | --- | --- | ---: |
 | Surface treatment | 1,000 kg surface-water equivalent | 1,000 kg purified water | 0.4 kWh |
 | Ice treatment | 1,000 kg purchased ice | 950 kg purified water and 50 kg unprocessed ice | 150 kWh |
-| Electrolysis | 1,000 kg purchased purified water | 888.9 kg oxygen and 111.1 kg hydrogen | 6,100 kWh |
-| Isotope separation | 1,000 kg purchased purified water | 888.9 kg oxygen, 110.95 kg hydrogen and 0.15 kg deuterium | 192,000 kWh |
+| Electrolysis | 1,000 kg purchased purified water | 890 kg oxygen and 110 kg hydrogen | 6,100 kWh |
+| Isotope separation | 1,000 kg purchased purified water | 890 kg oxygen, 109.85 kg hydrogen and 0.15 kg deuterium | 192,000 kWh |
 
 Ice treatment's remaining ice is an explicit recoverable output rather than vanished mass. Saleable output enters factory inventory and follows ordinary funded market settlement. Unsold products remain factory stock. Partial batches scale all inputs, products, source consumption and process energy together.
 

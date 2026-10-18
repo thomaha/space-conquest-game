@@ -30,16 +30,17 @@ class ActiveBackhaulRecoveryAuditTest {
         release(run, "moon-market", 2500);
         waitWithoutPurchases(run, "Lunar return margin is zero", 3);
         double cash = sequesterBuyerCash(run, "low-market");
-        run.state = fixture.withAluminumPrice(run.state, "depot-market", 1.25);
+        run.state = fixture.withAluminumPrice(run.state, "depot-market", 2.5);
         until(run, state -> at(state, "trader", "depot-port") && hub(state, "depot-market").activeOrders().get(ALUMINUM).supplyKg() == 2500, 15);
         waitWithoutPurchases(run, "Final Earth buyer has no cash", 3);
         run.state = fixture.withAluminumPrice(run.state, "low-market", 1);
         restoreBuyerCash(run, "low-market", cash);
         waitWithoutPurchases(run, "Final Earth price cannot cover handling", 3);
-        run.state = fixture.withAluminumPrice(run.state, "low-market", 3);
+        run.state = fixture.withAluminumPrice(run.state, "low-market", 5);
         until(run, state -> TradeRoute.REPOSITIONING.equals(route(state, "handling").phase()), 5);
         run.state = fixture.reload(run.state, "handler-climbing");
         run.state = fixture.withAluminumPrice(run.state, "low-market", 1);
+        run.state = fixture.withAluminumPrice(run.state, "depot-market", 1.25);
         until(run, state -> at(state, "supplier", "depot-port") && TradeRoute.LOADING.equals(route(state, "handling").phase()), 5);
         assertEquals(0, hub(run.state, "depot-market").activeOrders().get(ALUMINUM).supplyKg());
         assertEquals(2500, hub(run.state, "low-market").activeOrders().get(ALUMINUM).supplyKg());
@@ -58,7 +59,7 @@ class ActiveBackhaulRecoveryAuditTest {
     }
 
     private Run opening() throws Exception {
-        var state = fixture.backhaulWorld(2500, 3);
+        var state = fixture.backhaulWorld(2500, 5);
         state = state.withTradeRoutes(state.tradeRoutes().stream().filter(item -> !item.id().equals("backhaul"))
                 .map(item -> item.id().equals("depot-supply")
                         ? new TradeRoute(item.id(), item.name(), item.ownerEntityId(), item.originEntityId(), item.destinationEntityId(),
@@ -117,7 +118,7 @@ class ActiveBackhaulRecoveryAuditTest {
         activeIfStarted(run);
     }
 
-    private void until(Run run, Predicate<GameState> condition, int limit) {
+    private void until(Run run, Predicate<GameState> condition, int limit) throws Exception {
         int days = 0;
         while (!condition.test(run.state) && days++ < limit) {
             fixture.day(run);
@@ -194,12 +195,13 @@ class ActiveBackhaulRecoveryAuditTest {
         return "# Active backhaul recovery audit\n\nBoth return and handling routes are activated once and remain active through all subsequent ticks. "
                 + "A separate paid RP-1 restocker supplies goods and fuel without taking the handler's ship. "
                 + "Private lunar inventory releases conserve a tracked reserve hub; buyer cash shocks transfer money to and from the port operator. "
+                + "Positive price shocks cover current return costs and business reserves; both Earth bids fall before the final idle check. "
                 + "These are explicit market events, not a production or private-warehouse transport model. No cargo or money is created.\n\n"
                 + "| Day | Event | Final Earth aluminum kg | Trader phase | Handler phase |\n|---|---|---:|---|---|\n"
                 + String.join("\n", events) + "\n\nOne paid outward goods shipment and two autonomous aluminum legs deliver 2,500 kg to final Earth. "
                 + "Protected fuel lets the lunar trader perform the final leg itself while the handler stages. The final buyer takes the committed load after its price falls. "
                 + "Waiting preserves market stock, accounts, owner cash, cargo and main fuel. State reloads during waits, funded supply flights and the handler's empty climb. "
                 + "All ticks retain funded electricity, cargo preservation and successful maneuvers. Fuel materials, total aluminum and total money reconcile. "
-                + "Source production, surface lift, capital, overhead and autonomous upstream procurement remain excluded.\n";
+                + "Source production, surface lift and autonomous upstream procurement remain excluded; business reserves constrain selection without being spent.\n";
     }
 }

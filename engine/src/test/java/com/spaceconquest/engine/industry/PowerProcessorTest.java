@@ -79,7 +79,7 @@ public class PowerProcessorTest {
                 "empire", IndustrialFacility.PUBLIC_STATE, 1, 100, "farmer", false, 0.0);
         IndustrialFacility smelter = new IndustrialFacility("smelter", "earth", "pyro_iron_smelting",
                 "empire", IndustrialFacility.PUBLIC_STATE, 1, 100, "industrial_worker", false, 0.0);
-        GameState state = GameState.builder().industrialFacilities(List.of(farm, smelter))
+        GameState state = GameState.builder().industrialFacilities(List.of(farm, smelter).stream().map(com.spaceconquest.engine.scenario.ScenarioFactoryAssets::commission).toList())
                 .solarSystems(com.spaceconquest.engine.DataModelLoader.loadSolarSystems())
                 .empires(List.of(new com.spaceconquest.engine.Empire("empire", "Empire", "human", "Individualist", 10000, 0,
                         List.of("sol"), List.of(), Map.of(), List.of("industrial_production", "industrial_soil_cultivation", "pyro_iron_smelting"), List.of())))

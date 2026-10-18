@@ -26,7 +26,7 @@ public final class LaunchServiceWork {
         double scale = facility.tier() * (facility.isUndergoingExpansion() ? service.infrastructure().expansionCapacityFraction() : 1);
         double work = equipment.ratedWorkPerDay() * scale * equipment.staffedFraction(operators)
                 * com.spaceconquest.engine.technology.ApplicationProduction.modifiersForOwner(state, facility.ownerEntityId(), facility.applicationId()).effectMultiplier();
-        double capacity = Math.min(service.capacityKgPerTier() * facility.tier() * equipment.parallelLines(), work / service.work().unitsPerKg());
+        double capacity = Math.min(service.capacityKgPerTier() * facility.tier() * equipment.effectiveLines(), work / service.work().unitsPerKg());
         if (service.mode() == LaunchService.Mode.SPACE_ELEVATOR) {
             var elevator = state.spaceElevators().stream().filter(e -> e.id().equals(facility.id()) && e.isOperational()
                     && e.structuralIntegrityPercent() > 0).findFirst().orElse(null);

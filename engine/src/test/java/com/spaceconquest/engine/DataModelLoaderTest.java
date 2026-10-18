@@ -291,7 +291,7 @@ public class DataModelLoaderTest {
 
         Material radSemiconductors = materials.stream().filter(m -> m.id().equals("radiation_hardened_semiconductors")).findFirst().orElseThrow();
         assertFalse(radSemiconductors.foundInNature());
-        assertEquals(50.0, radSemiconductors.composition().get("Si"));
+        assertEquals(49.0, radSemiconductors.composition().get("Si"));
 
         Material boronOre = materials.stream().filter(m -> m.id().equals("boron_ore")).findFirst().orElseThrow();
         assertTrue(boronOre.foundInNature());
@@ -346,7 +346,7 @@ public class DataModelLoaderTest {
     public void testLoadTechnologies() throws IOException {
         List<Technology> technologies = DataModelLoader.loadTechnologies();
         assertNotNull(technologies);
-        assertEquals(30, technologies.size());
+        assertEquals(31, technologies.size());
         assertTrue(technologies.stream().anyMatch(tech -> tech.id().equals("cryogenic_stasis")
                 && tech.applications().stream().anyMatch(application ->
                 application.id().equals("cryogenic_stasis_pod"))));

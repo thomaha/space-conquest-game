@@ -2,6 +2,29 @@
 
 The research system handles scientific progression through a non-deterministic, application-driven model. Rather than utilizing a static, linear tech tree where outcomes are completely predictable, completing a research cycle unlocks localized possibilities for practical application. Evolving a technology requires balancing structural complexity constraints against a stochastically weighted breakthrough loop.
 
+#### Development levels and supporting capabilities (Draft)
+
+Most technologies and technical applications should support discrete development levels. A range from 1 to 10 is a working possibility, not a decided maximum or a requirement that every field has ten levels. Discovery opens a field or application; further development represents more advanced engineering generations. Application definitions should declare the minimum supporting technology or application levels required by each generation.
+
+Electronics is a major supporting capability for most constructed equipment. Different applications can require different minimum electronics levels, such as electronics level 4 or level 6. A laser level 4 could require electronics level 4 and a laser level 6 could require electronics level 6. These examples illustrate level-dependent requirements; they do not establish a universal one-to-one relationship between application and electronics levels. Simple mechanical products can have different requirements.
+
+Electronics has two distinct uses: enabling the construction or expansion of a factory with the necessary controls and enabling the manufacture of products that themselves require electronics. Meeting the factory's electronics requirement does not automatically satisfy every product's electronics requirement. The relevant application and generation must define each threshold.
+
+Machine tools are a separate supporting technology for constructing and expanding factories. A target factory level L requires machine tools of at least level L - 1: factory level 2 requires machine tools level 1 and factory level 8 requires machine tools level 7. Upgrading sophistication checks the resulting level; increasing size checks construction requirements at the retained level. This construction prerequisite does not itself gate ordinary production or impose a machine-tool requirement on every product. Level 0 tools can be built without research and enable construction of the first level 1 machine-tool factory. Higher tool generations require research, with nanotechnology supporting advanced generations. See [Factory construction prerequisites](FactoryApplications.md#factory-construction-prerequisites-draft) and the proposed [machine-tool progression](Technologies.md#machine-tool-progression-draft).
+
+Machine tools are specialized production equipment installed in a factory or incorporated into its machines. Construction, size expansion and sophistication upgrades require application-defined equipment types, minimum capability levels and quantities. The L - 1 construction rule applies to the relevant types rather than a generic tool-level score. Consumed equipment leaves available inventory and becomes an installed asset; consumption does not mean physical destruction. Unrelated equipment cannot substitute solely because it has a higher level. Importing qualified equipment can satisfy the physical requirement without local equipment production, while each application's research prerequisites remain separate. See [Specialized equipment supply](FactoryApplications.md#specialized-equipment-supply-draft).
+
+Keep the following concepts separate:
+
+- Technology and application development levels describe engineering generations and their supporting prerequisites.
+- Refinement improves the performance, size or cost of a particular generation. Repeated refinement must not substitute for higher supporting technology levels or silently unlock another generation.
+- Production complexity describes the manufacturing capability needed to produce a particular design. Lower complexity from miniaturization does not erase its electronics or other generation prerequisites.
+- Factory development level describes manufacturing sophistication. Size, installed parallel lines and physical production capacity are separate. A factory can be constructed directly at any supported sophistication level without building earlier levels first, including off world using transported equipment and components. Mapping these properties to current facility tiers remains implementation work.
+
+Requirements should be application data rather than named Java branches. Research progression, construction eligibility and product manufacturing need distinct checks where their requirements differ. New designs should capture their generation and supporting requirements alongside their capabilities. Existing equipment retains its captured properties. Research costs and refinement limits should be reviewed by generation instead of assuming a flat price for every application or unlimited improvement.
+
+The first implementation now supports explicit generation definitions, minimum supporting levels and generation-specific research and refinement for machine-tool manufacturing. It separates factory sophistication, parallel size and typed installed equipment through construction and saves. Generations 0 to 2 are defined; other catalog entries retain their discovered-ID behavior and broader level migration remains Draft. See [Machine-tool development](MachineToolDevelopment.md). The [technology research review](TechnologyResearchReview.md#catalog-coherence-and-development-levels-review) records the earlier findings and proposed priorities.
+
 #### Current implementation
 
 Completed application research retains its rolled outcome until the owner makes a decision. Optimized success enables performance or miniaturization; other outcomes can be accepted or discarded. Accepted improvements accumulate output and cost multipliers and complexity shifts across research cycles, with application complexity floored at 1. Each outcome can be consumed once. Refining a researched application starts a project at its catalog refinement cost and requires actual available scientists. Pending decisions block another project for that application. Outcomes, accumulated modifiers and resolved cycle counts survive save/load.
@@ -65,11 +88,13 @@ Every primary science discipline (such as *Atomic Fission*, *Electricity* or *Na
 - **Id:** Unique string identifier (e.g., `nuclear_fission`, `gene_technology`).
 - **Name and description:** Definitive localization and narrative logs detailing the field.
 - **Discovery complexity:** An integer rating mapping how challenging the root area is to discover from an unresearched state.
-- **Required prerequisites:** A structural list of prerequisite foundational IDs that must be fully un-locked before this area can be actively analyzed.
+- **Development level (Draft):** The researched generation of the field, distinct from discovery complexity and application refinement. The maximum level remains undecided.
+- **Required prerequisites:** Required discoveries and, in the target level model, minimum supporting levels for the requested generation. Current prerequisite lists store IDs.
 
 ##### Technical application properties
-Once a foundational area is discovered, it grants immediate or researchable access to practical manufacturing blueprints (such as *Fission Engines*, *Solar Power* or *Bioreactor Tissue Printing*):
+Once a foundational area is discovered, it opens research into practical applications (such as *Fission Engines*, *Solar Power* or *Bioreactor Tissue Printing*). Application discovery and any generation-specific prerequisites remain separate requirements:
 - **Id and name:** Unique identifiers mapping the implementation blueprint.
+- **Development level (Draft):** The application generation whose capabilities and supporting requirements are captured by a design.
 - **Required technologies:** The precise level threshold of foundational areas required to execute manufacturing.
 - **Affected systemic factors:** A strict key-value list mapping the exact attributes modified by the application (e.g., `powerProduction`, `combatStrength`, `shipSubLightVelocity`).
 - **Base manufacturing unit cost:** Measured as a flat resource receipt from the **60-80 materials list** and a flat allocation of workforce hours per unit.
@@ -111,7 +136,7 @@ The engineering goal focus is streamlining the assembly line layout, optimizing 
 Every technical application carries a strict **Production Complexity** value that interfaces directly with your planetary and space station assets. To manufacture an item, the local space entity must possess a production facility or shipyard module whose complexity rating meets or exceeds the item's requirement:
 
 - **The tier limitations:** A newly researched *Warp Drive* or *Antimatter Power Facility* initializes at a massive **Complexity Level 9**. It can only be built inside a hyper-advanced, expensive capital mega-engineering slipway or automated foundry matrix.
-- **The miniaturization loop:** If an empire needs to field deep-space fleets from low-tech frontier colonies, they must dedicate research cycles to *Efficiency Down-Scaling*. By dragging the Warp Drive's complexity level down from a $9$ to a $3$ through iterative down-scaling upgrades, they turn it into a compact, easily fabricated module template, enabling simple shipyards to mass-produce warp-capable vessels.
+- **The miniaturization loop:** If an empire needs to field deep-space fleets from low-tech frontier colonies, they must dedicate research cycles to *Efficiency Down-Scaling*. By dragging the Warp Drive's complexity level down from a $9$ to a $3$ through iterative down-scaling upgrades, they turn it into a compact, easily fabricated module template, enabling simpler shipyards to produce warp-capable vessels when the design's supporting electronics and other generation-specific prerequisites are also met.
 - **The workforce factor:** The absolute baseline turnaround time for completing a research project is heavily modified by the allocation and average training efficiency of the local `scientist` profession, scaled directly by the *Intelligence* attributes of the resident species.
 
 ### Reverse engineering, salvage and technology exchange

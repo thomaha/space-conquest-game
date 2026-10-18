@@ -56,6 +56,8 @@ public final class FacilityManufacturingCapacity {
     }
 
     public static boolean canOperate(GameState state, IndustrialFacility facility) {
+        if (DevelopedFactory.installation(facility) != null) return DevelopedFactory.canOperate(state, facility);
+        if (com.spaceconquest.engine.technology.DevelopmentKnowledge.definition(facility.applicationId()) != null) return false;
         return available(facility.applicationId(), facility.tier())
                 >= required(state, facility.ownerEntityId(), facility.applicationId());
     }

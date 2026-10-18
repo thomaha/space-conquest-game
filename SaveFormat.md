@@ -1,5 +1,7 @@
 # Save format
 
+Current-format saves also retain researched development levels, research project generation targets, generation-specific refinement results, installed factory sophistication and size, active and replaced machinery and pending construction equipment quotes. Partial material purchases survive reload and do not grant installed machinery until completion. See [Machine-tool development](MachineToolDevelopment.md). Earlier development saves are not migrated.
+
 The save format starts again at **version 1**, reset on 13 October 2026. There are no earlier campaign saves to preserve. This baseline contains the complete current game state, including research, application development, industry, transport, ships, combat history and fleet service receipts.
 
 SaveGameManager requires an explicit integral JSON `version` equal to `SaveGame.CURRENT_VERSION`. Missing, non-integral, historical and unsupported future versions are rejected before their payload is deserialized. SaveGame also enforces the current version when constructed directly. Earlier development versions have no supported migration path.

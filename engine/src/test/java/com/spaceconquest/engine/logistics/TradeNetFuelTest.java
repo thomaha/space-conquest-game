@@ -11,6 +11,8 @@ class TradeNetFuelTest {
         var state = new ThresholdLunarSupplyAuditTest().opening(.8, false).state;
         var target = hub(state, "moon-market");
         var orders = new HashMap<>(target.activeOrders());
+        var hydrogen = orders.get("hydrogen_gas");
+        orders.put("hydrogen_gas", new MarketOrder("hydrogen_gas", hydrogen.supplyKg(), hydrogen.demandKg(), .2, 0));
         double removed = 0;
         for (var entry : Map.of("hydrogen_gas", 80000.0, "refined_uranium", 300.0).entrySet()) {
             var order = orders.get(entry.getKey());

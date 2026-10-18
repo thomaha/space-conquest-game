@@ -136,8 +136,8 @@ class BusinessEconomicsAuditTest {
         for (var entry : applications.entrySet()) {
             var recipe = IndustryRecipeCatalog.find(entry.getValue()); assertNotNull(recipe, entry.getValue());
             var equipment = ProductionWork.initialEquipment(entry.getValue());
-            facilities.add(new IndustrialFacility(entry.getKey(), "site", entry.getValue(), entry.getKey() + "-owner", IndustrialFacility.PRIVATE_CORPORATE, entry.getKey().equals("reactor-ore") ? 2 : 1,
-                    equipment == null ? recipe.workersPerBatch() : equipment.referenceOperators(), equipment == null ? "industrial_worker" : equipment.operatorProfession(), false, 0));
+            facilities.add(com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(new IndustrialFacility(entry.getKey(), "site", entry.getValue(), entry.getKey() + "-owner", IndustrialFacility.PRIVATE_CORPORATE, entry.getKey().equals("reactor-ore") ? 2 : 1,
+                    equipment == null ? recipe.workersPerBatch() : equipment.referenceOperators(), equipment == null ? "industrial_worker" : equipment.operatorProfession(), false, 0)));
             firms.add(new Corporation(entry.getKey() + "-owner", entry.getKey(), "owner", "site", "AUDIT", 1e7, List.of(entry.getKey()), List.of(), List.of()));
             recipe.inputsKg().forEach((id, kg) -> orders.putIfAbsent(id, new MarketOrder(id, kg * 2, 0, MarketProcessor.basePricePerKg(id), 0)));
             recipe.outputsKg().keySet().forEach(id -> orders.putIfAbsent(id, new MarketOrder(id, 0, 0, MarketProcessor.basePricePerKg(id), 0)));

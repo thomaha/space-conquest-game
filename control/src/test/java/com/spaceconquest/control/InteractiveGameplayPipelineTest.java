@@ -64,6 +64,13 @@ public class InteractiveGameplayPipelineTest {
                 .empires(updatedEmpires)
                 .build());
         engine.stepTurn(); // Research assignments require actual settled scientist payroll.
+        var prepared = engine.getGameState();
+        engine.applyGameState(prepared.withCommercialHubs(prepared.commercialHubs().stream().map(hub -> {
+            if (!hub.entityId().equals("earth")) return hub;
+            var orders = new java.util.HashMap<>(hub.activeOrders());
+            orders.put("metalworking_tools_l0", new com.spaceconquest.engine.MarketOrder("metalworking_tools_l0", 200, 0, 1, 0));
+            return hub.withInventory(prepared.turn(), orders.values().stream().mapToDouble(com.spaceconquest.engine.MarketOrder::supplyKg).sum(), orders);
+        }).toList()));
 
         // 2. Step 1: Technology Research, Optimization & Reverse Engineering
         humanController.stageCommand(new StartResearchCommand(

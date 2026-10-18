@@ -42,7 +42,7 @@ public record RefineryProcess(List<String> feedstocks, String defaultFeedstock, 
         return selected;
     }
     public double storageCapacityKg(IndustrialFacility facility) {
-        return tailingsCapacityKg * facility.productionEquipment().parallelLines();
+        return tailingsCapacityKg * facility.productionEquipment().effectiveLines();
     }
     public record Plan(IndustryRecipeCatalog.Recipe recipe, Profile profile, RefineryState before,
                        RefineryLot intakePerBatch, RefineryLot residuePerBatch, double maximumBatches, String blocker) {

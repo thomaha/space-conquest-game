@@ -12,7 +12,7 @@ public record ResearchFunding(long capacity, long requested, double pointsPerSci
         var workforce = ResearchWorkforce.available(state, empire);
         long capacity = workforce.stream().mapToLong(ResearchWorkforce.Scientists::count).sum();
         long requested = state.researchProjects().stream().filter(project -> empire.id().equals(project.empireId())
-                        && !project.isComplete() && ApplicationProduction.canResearch(empire, project.targetTechOrAppId(), project.isApplication(), catalog))
+                        && !project.isComplete() && DevelopmentResearch.eligible(state, empire, project, catalog))
                 .mapToLong(project -> Math.max(0, project.assignedScientists())).sum();
         double output = workforce.stream().mapToDouble(group -> {
             Race race = races.stream().filter(value -> group.raceId().equalsIgnoreCase(value.id())).findFirst().orElse(null);
@@ -27,6 +27,7 @@ public record ResearchFunding(long capacity, long requested, double pointsPerSci
     public double basePoints(ResearchProject project) { return scientists(project) * pointsPerScientist; }
     public double points(ResearchProject project) { return earned(project, basePoints(project), routes); }
     public static double exchangeBonus(ResearchProject project, List<TechnologyExchangeRoute> routes) {
+        if (project.generation() != null) return 0;
         return routes.stream().filter(route -> route.receiverEmpireId().equals(project.empireId())
                 && route.technologyId().equals(project.targetTechOrAppId()))
                 .mapToDouble(TechnologyExchangeRoute::trainingSpeedBonus).max().orElse(0);

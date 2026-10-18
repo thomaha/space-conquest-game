@@ -20,7 +20,9 @@ class AISupplierLifecycleTest {
         var equipment = ProductionWork.initialEquipment(application);
         var supplier = new IndustrialFacility("supplier", hub.entityId(), application, "owner", IndustrialFacility.PUBLIC_STATE,
                 1, Math.toIntExact(equipment.referenceCrew()), equipment.operatorProfession(), false, 0);
+        supplier = com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(supplier);
         var plant = new IndustrialFacility("plant", hub.entityId(), "combustion_power", "owner", IndustrialFacility.PUBLIC_STATE, 1, 100, "technician", false, 0);
+        plant = com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(plant);
         return state.toBuilder().industrialFacilities(List.of(supplier, plant))
                 .industryAccounts(List.of(IndustryAccount.empty(supplier.id()).withOperatingCash(50000).withPaidWorkers(supplier.allocatedWorkers()),
                         IndustryAccount.empty(plant.id()).withOperatingCash(1000000).withPaidWorkers(100)))
@@ -33,13 +35,16 @@ class AISupplierLifecycleTest {
         var command = assertInstanceOf(RequestAISupplyExpansionCommand.class, SupplyChainInvestmentPlanner.plan(state, state.empires().getFirst()).getFirst());
         assertTrue(command.validate(state)); var built = command.apply(state);
         assertEquals(2, built.industrialFacilities().size()); assertFalse(command.validate(built));
-        assertEquals(ConstructionMaterialCatalog.facility(state, original, 1), built.expansionProjects().getFirst().requiredMaterialsKg());
+        assertEquals(250, built.expansionProjects().getFirst().requiredMaterialsKg().get("refined_iron"));
+        assertEquals(50, built.expansionProjects().getFirst().requiredMaterialsKg().get("metalworking_tools_l0"));
         var saves = new SaveGameManager(directory);
         state = saves.load(saves.save("supplier", built, 1, GameClock.START_TIME.toString()).toFile()).toGameState(built.turn(), built.status());
         for (int day = 0; day < 12 && !state.expansionProjects().isEmpty(); day++) state = new IndustryProcessor().processIndustrialProduction(state);
         assertTrue(state.expansionProjects().isEmpty());
-        var expanded = state.industrialFacilities().getFirst(); assertEquals(2, expanded.tier());
-        assertEquals(original.productionEquipment(), expanded.productionEquipment());
+        var expanded = state.industrialFacilities().getFirst(); assertEquals(2, DevelopedFactory.installation(expanded).size());
+        assertEquals(original.productionEquipment().operatorSkill(), expanded.productionEquipment().operatorSkill());
+        assertEquals(original.productionEquipment().autonomousFraction(), expanded.productionEquipment().autonomousFraction());
+        assertEquals(150, DevelopedFactory.installation(expanded).machinery().stream().mapToDouble(FactoryInstallation.Machine::kg).sum());
         assertTrue(ProductionWork.quote(state, expanded, expanded.allocatedWorkers()).batchesPerDay() > before);
         var engine = new SpaceConquestEngine(42); engine.applyGameState(state); engine.stepTurn();
         var account = engine.getGameState().industryAccounts().stream().filter(a -> a.facilityId().equals(original.id())).findFirst().orElseThrow();

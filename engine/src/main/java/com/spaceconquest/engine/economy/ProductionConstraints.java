@@ -19,7 +19,7 @@ public final class ProductionConstraints {
         var owner = EconomicOwnership.empireFor(state, facility.ownerEntityId());
         var recipe = IndustryRecipeCatalog.forFacility(state, facility);
         if (recipe == null) return generator(state, facility);
-        if (!IndustryRecipeCatalog.isUnlocked(recipe, owner)) result.add(new Constraint("Research", facility.applicationId(), 1, 0));
+        if (!IndustryRecipeCatalog.isUnlocked(state, facility, owner)) result.add(new Constraint("Research", facility.applicationId(), 1, 0));
         if (!FacilityManufacturingCapacity.canOperate(state, facility) || facility.tier() < recipe.minTier())
             result.add(new Constraint("Manufacturing capacity", facility.applicationId(), recipe.minTier(), Math.max(0, facility.tier())));
         var hub = state.commercialHubs().stream().filter(h -> h.entityId().equals(facility.planetId())).findFirst().orElse(null);
@@ -65,7 +65,7 @@ public final class ProductionConstraints {
             result.add(new Constraint(kind, resource, required, Math.max(0, available)));
     }
     private static List<Constraint> generator(GameState state, IndustrialFacility facility) {
-        var plant = PowerPlantCatalog.find(facility.applicationId());
+        var plant = PowerPlantCatalog.forFacility(facility);
         if (plant == null) return List.of();
         var result = new ArrayList<Constraint>();
         var owner = EconomicOwnership.empireFor(state, facility.ownerEntityId());

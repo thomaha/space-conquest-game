@@ -18,8 +18,7 @@ public record SetHubStockTargetsCommand(String empireId, String hubId, Map<Strin
         String system = FleetPositioning.systemForHub(state, hub);
         if (system == null || state.empires().stream().noneMatch(empire -> empireId.equals(empire.id())
                 && empire.controlledSystemIds().contains(system))) return false;
-        if (targets.keySet().stream().anyMatch(id -> state.commercialHubs().stream()
-                .noneMatch(item -> item.activeOrders().containsKey(id)))) return false;
+        if (targets.keySet().stream().anyMatch(id -> !HubStockTargetMaterial.known(state, id))) return false;
         double retained = hub.stockTargets().entrySet().stream().filter(item -> !targets.containsKey(item.getKey()))
                 .mapToDouble(item -> item.getValue().targetStockKg()).sum();
         return retained + targets.values().stream().mapToDouble(HubStockTarget::targetStockKg).sum() <= hub.storageCapacityKg();

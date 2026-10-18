@@ -6,27 +6,27 @@ All research, installed equipment, site access, discovered declared deposits, po
 |---|---|---|---|---|
 | aerogel_fabrication | Factory | [] | [] | Conserved |
 | alloy_inconel | Factory | [] | [] | Conserved |
-| alloy_steel | Factory | [] | [] | Conserved |
+| alloy_steel (generation 1) | Factory | [] | [] | Conserved |
 | alloy_titanium_aluminide | Factory | [] | [] | Conserved |
-| aluminum_ore_mining | Factory | [] | [] | Conserved |
-| aluminum_refining | Factory | [] | [] | Conserved |
-| automated_biosphere_macro_farms | Cultivation | [] | [] | Conserved |
+| aluminum_ore_mining (generation 1) | Factory | [] | [] | Conserved |
+| aluminum_refining (generation 1) | Factory | [] | [] | Conserved |
+| automated_biosphere_macro_farms (generation 1) | Cultivation | [] | [] | Conserved |
 | beryllium_ore_extraction | Factory | [] | [] | Conserved |
 | beryllium_refining | Factory | [] | [] | Conserved |
-| biomass_processing | Factory | [] | [] | Conserved |
+| biomass_processing (generation 1) | Factory | [] | [] | Conserved |
 | boron_ore_extraction | Factory | [] | [] | Conserved |
 | cannon_ammunition_mfg | Factory | [] | [] | Conserved |
-| carbon_mining | Factory | [] | [] | Conserved |
+| carbon_mining (generation 1) | Factory | [] | [] | Conserved |
 | ceramic_synthesis | Factory | [] | [] | Conserved |
 | chromium_ore_mining | Factory | [] | [] | Conserved |
 | chromium_refining | Factory | [] | [] | Conserved |
 | cobalt_ore_extraction | Factory | [] | [] | Conserved |
 | cobalt_refining | Factory | [] | [] | Conserved |
-| consumer_goods_mfg | Factory | [] | [] | Conserved |
-| copper_ore_mining | Factory | [] | [] | Conserved |
-| copper_refining | Factory | [] | [] | Conserved |
+| consumer_goods_mfg (generation 1) | Factory | [] | [] | Conserved |
+| copper_ore_mining (generation 1) | Factory | [] | [] | Conserved |
+| copper_refining (generation 1) | Factory | [] | [] | Conserved |
 | cryogenic_insulator_fabrication | Factory | [] | [] | Conserved |
-| food_processing | Factory | [] | [] | Conserved |
+| food_processing (generation 1) | Factory | [] | [] | Conserved |
 | fuel_fusion_pellets | Factory | [] | [] | Conserved |
 | gallium_bearing_ore_extraction | Factory | [] | [] | Conserved |
 | gallium_refining | Factory | [] | [] | Conserved |
@@ -35,24 +35,27 @@ All research, installed equipment, site access, discovered declared deposits, po
 | graphite_purification | Factory | [] | [] | Conserved |
 | guided_missile_mfg | Factory | [] | [] | Conserved |
 | helium_3_extraction | Factory | [] | [] | Conserved |
-| hydrocarbons_mining | Factory | [] | [] | Conserved |
-| hydrogen_liquefaction | Factory | [] | [] | Conserved |
-| hydroponic_growth_arrays | Cultivation | [] | [] | Conserved |
-| ice_water_treatment | Factory | [] | [] | Conserved |
-| industrial_biomass_cultivation | Cultivation | [] | [] | Conserved |
-| industrial_soil_cultivation | Cultivation | [] | [] | Conserved |
+| hydrocarbons_mining (generation 1) | Factory | [] | [] | Conserved |
+| hydrogen_liquefaction (generation 1) | Factory | [] | [] | Conserved |
+| hydroponic_growth_arrays (generation 1) | Cultivation | [] | [] | Conserved |
+| ice_water_treatment (generation 1) | Factory | [] | [] | Conserved |
+| industrial_biomass_cultivation (generation 1) | Cultivation | [] | [] | Conserved |
+| industrial_soil_cultivation (generation 1) | Cultivation | [] | [] | Conserved |
 | kinetic_pd_ammunition_mfg | Factory | [] | [] | Conserved |
 | lead_ore_extraction | Factory | [] | [] | Conserved |
 | lead_refining | Factory | [] | [] | Conserved |
 | lithium_ore_mining | Factory | [] | [] | Conserved |
 | lithium_refining | Factory | [] | [] | Conserved |
-| luxury_goods_mfg | Factory | [] | [] | Conserved |
+| luxury_goods_mfg (generation 1) | Factory | [] | [] | Conserved |
+| machine_tool_manufacturing (generation 1) | Factory | [] | [] | Conserved |
+| machine_tool_manufacturing (generation 0) | Factory | [] | [] | Conserved |
+| machine_tool_manufacturing (generation 2) | Factory | [] | [] | Conserved |
 | magnesium_ore_extraction | Factory | [] | [] | Conserved |
 | magnesium_refining | Factory | [] | [] | Conserved |
 | mass_driver_ammunition_mfg | Factory | [] | [] | Conserved |
-| methane_ice_extraction | Factory | [] | [] | Conserved |
-| methane_liquefaction | Factory | [] | [] | Conserved |
-| mining_outpost | Factory | [] | [] | Conserved |
+| methane_ice_extraction (generation 1) | Factory | [] | [] | Conserved |
+| methane_liquefaction (generation 1) | Factory | [] | [] | Conserved |
+| mining_outpost (generation 1) | Factory | [] | [] | Conserved |
 | molybdenum_ore_mining | Factory | [] | [] | Conserved |
 | molybdenum_refining | Factory | [] | [] | Conserved |
 | nanotube_fabrication | Factory | [] | [] | Conserved |
@@ -60,45 +63,45 @@ All research, installed equipment, site access, discovered declared deposits, po
 | neodymium_separation | Factory | [] | [] | Conserved |
 | nickel_ore_mining | Factory | [] | [] | Conserved |
 | nickel_refining | Factory | [] | [] | Conserved |
-| nitrates_mining | Factory | [] | [] | Conserved |
+| nitrates_mining (generation 1) | Factory | [] | [] | Conserved |
 | nitrogen_gas_extraction | Factory | [] | [] | Conserved |
-| oxygen_liquefaction | Factory | [] | [] | Conserved |
-| phosphates_mining | Factory | [] | [] | Conserved |
+| oxygen_liquefaction (generation 1) | Factory | [] | [] | Conserved |
+| phosphates_mining (generation 1) | Factory | [] | [] | Conserved |
 | phosphorus_refining | Factory | [] | [] | Conserved |
 | plasmonic_alloy_synthesis | Factory | [] | [] | Conserved |
 | platinum_ore_mining | Factory | [] | [] | Conserved |
-| potash_mining | Factory | [] | [] | Conserved |
-| pyro_iron_smelting | Factory | [] | [] | Conserved |
+| potash_mining (generation 1) | Factory | [] | [] | Conserved |
+| pyro_iron_smelting (generation 1) | Factory | [] | [] | Conserved |
 | radiation_hardened_semiconductor_fabrication | Factory | [] | [] | Conserved |
-| rare_earth_fluorides_mining | Factory | [] | [] | Conserved |
-| rare_earth_refining | Factory | [] | [] | Conserved |
-| rp1_refining | Factory | [] | [] | Conserved |
-| silicates_mining | Factory | [] | [] | Conserved |
+| rare_earth_fluorides_mining (generation 1) | Factory | [] | [] | Conserved |
+| rare_earth_refining (generation 1) | Factory | [] | [] | Conserved |
+| rp1_refining (generation 1) | Factory | [] | [] | Conserved |
+| silicates_mining (generation 1) | Factory | [] | [] | Conserved |
 | silicon_carbide_synthesis | Factory | [] | [] | Conserved |
-| silicon_refining | Factory | [] | [] | Conserved |
+| silicon_refining (generation 1) | Factory | [] | [] | Conserved |
 | silver_ore_mining | Factory | [] | [] | Conserved |
 | sodium_separation | Factory | [] | [] | Conserved |
 | superconducting_cuprates | Factory | [] | [] | Conserved |
-| surface_water_treatment | Factory | [] | [] | Conserved |
+| surface_water_treatment (generation 1) | Factory | [] | [] | Conserved |
 | synthesis_antimatter_cells | Factory | [] | [] | Conserved |
 | synthesis_boron_nitride | Factory | [] | [] | Conserved |
 | synthesis_metallic_hydrogen | Factory | [] | [] | Conserved |
 | synthesis_metamaterials | Factory | [] | [] | Conserved |
 | synthesis_monomolecular_wire | Factory | [] | [] | Conserved |
 | synthesis_quantum_spin_glass | Factory | [] | [] | Conserved |
-| thorium_ore_mining | Factory | [] | [] | Conserved |
-| thorium_refining | Factory | [] | [] | Conserved |
+| thorium_ore_mining (generation 1) | Factory | [] | [] | Conserved |
+| thorium_refining (generation 1) | Factory | [] | [] | Conserved |
 | tin_ore_extraction | Factory | [] | [] | Conserved |
 | tin_refining | Factory | [] | [] | Conserved |
 | titanium_ore_mining | Factory | [] | [] | Conserved |
 | titanium_refining | Factory | [] | [] | Conserved |
 | tungsten_ore_extraction | Factory | [] | [] | Conserved |
 | tungsten_refining | Factory | [] | [] | Conserved |
-| uranium_ore_mining | Factory | [] | [] | Conserved |
-| uranium_refining | Factory | [] | [] | Conserved |
-| water_electrolysis | Factory | [] | [] | Conserved |
-| water_ice_mining | Factory | [] | [] | Conserved |
-| water_isotope_separation | Factory | [] | [] | Conserved |
+| uranium_ore_mining (generation 1) | Factory | [] | [] | Conserved |
+| uranium_refining (generation 1) | Factory | [] | [] | Conserved |
+| water_electrolysis (generation 1) | Factory | [] | [] | Conserved |
+| water_ice_mining (generation 1) | Factory | [] | [] | Conserved |
+| water_isotope_separation (generation 1) | Factory | [] | [] | Conserved |
 | yttrium_ore_mining | Factory | [] | [] | Conserved |
 | yttrium_refining | Factory | [] | [] | Conserved |
 | zero_g_platinum | Factory | [] | [] | Conserved |
@@ -112,6 +115,7 @@ All research, installed equipment, site access, discovered declared deposits, po
 | ammonia_ice | true | [] |
 | carbon_dioxide_ice | true | [] |
 | carbon_monoxide_ice | true | [] |
+| contained_antimatter | false | [] |
 | fluoride_tailings | false | [] |
 | heavy_sands | true | [] |
 | helium_gas | true | [] |
@@ -163,15 +167,13 @@ All research, installed equipment, site access, discovered declared deposits, po
 - mind_uploading_digital_immortality
 - nanofabrication_matrices
 - orbital_drydocks
-- orbital_hyperspectral_mapping
 - orbital_rockets
 - plasma_weapons
 - quantum_computers
 - radiation_ablative_shielding
 - replicators_matter_synthesizers
-- seismic_crustal_sounding
 - singularity_reactors
 - slag_processing_molecular_reclaiming
 - warp_drive
 
-Fluoride-rich residue is retained as elemental refinery tailings, not credited as a sale of the fluoride_tailings bulk commodity. Hyperdense neutronium, tachyon condensate, programmable matter, polymorphic nanofluid and radioisotopic matrices still need defined production processes or feedstocks. An antimatter containment cell is empty hardware and does not create antimatter. Power, shipyards and launch services use separate application capabilities. The named opening scenario lineup remains a migration gap. No profitability assertion is made.
+Fluoride-rich residue is retained as elemental refinery tailings, not credited as a sale of the fluoride_tailings bulk commodity. Hyperdense neutronium, tachyon condensate, programmable matter, polymorphic nanofluid and radioisotopic matrices still need defined production processes or feedstocks. An antimatter containment cell is empty hardware and does not create antimatter. Generators and drives require separate contained_antimatter stock, which has no implemented acquisition or charging path. Power, shipyards and launch services use separate application capabilities. The named opening scenario lineup remains a migration gap. No profitability assertion is made.

@@ -7,9 +7,15 @@ public final class GenerationCapacity {
         return facility.productionEquipment() == null ? 1 : facility.productionEquipment().parallelLines();
     }
     public static long workers(IndustrialFacility facility, PowerPlantCatalog.Plant plant) {
-        return (long) plant.requiredWorkers() * units(facility);
+        return (long) Math.ceil(plant.requiredWorkers() * capacityUnits(facility));
+    }
+    public static double capacityUnits(IndustrialFacility facility) {
+        return DevelopedFactory.installation(facility) == null ? units(facility) : facility.productionEquipment().effectiveLines();
     }
     public static double scale(IndustrialFacility facility, PowerPlantCatalog.Plant plant, int paidWorkers) {
+        if (DevelopedFactory.installation(facility) != null) return facility.tier() <= 0 ? 0
+                : facility.productionEquipment().effectiveLines() * facility.productionEquipment().staffedFraction(paidWorkers)
+                * facility.getEffectiveThroughputMultiplier();
         return facility.tier() * Math.clamp((double) paidWorkers / workers(facility, plant), 0, 1)
                 * facility.getEffectiveThroughputMultiplier() / Math.pow(1.5, Math.max(0, facility.tier() - 1)) * units(facility);
     }

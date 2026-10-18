@@ -50,7 +50,7 @@ class MultiPhaseIntegrationSimulationTest {
                 empire.corporateTaxRate(), empire.controlledSystemIds(), empire.ministries(),
                 empire.systemGovernorAssignments(), java.util.stream.Stream.concat(
                         empire.unlockedTechIds().stream(), java.util.stream.Stream.of(
-                                "rocketry", "space_stations")).distinct().toList(),
+                                "rocketry", "space_stations", "superconductors", "surface_to_orbit_infrastructure", "space_elevators")).distinct().toList(),
                 empire.activeShipDesignIds())).toList();
         List<ShipDesign> designs = new java.util.ArrayList<>(opening.shipDesigns());
         designs.add(new ShipDesign("test_orbital_transport", "Test orbital transport",

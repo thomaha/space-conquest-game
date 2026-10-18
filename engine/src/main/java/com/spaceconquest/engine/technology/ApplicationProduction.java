@@ -41,10 +41,23 @@ public final class ApplicationProduction {
         boolean researched = state.empires().stream().anyMatch(empire -> empire.id().equals(empireId)
                 && empire.unlockedTechIds().contains(applicationId));
         if (!researched) return BASELINE;
+        int level = Math.max(1, state.developmentKnowledge().level(state, empireId, applicationId));
+        return modifiers(state, empireId, applicationId, level);
+    }
+
+    public static ResearchVarianceResult modifiers(GameState state, String empireId, String applicationId, int level) {
         return state.applicationOptimizations().stream()
                 .filter(selection -> empireId.equals(selection.empireId())
-                        && applicationId.equals(selection.applicationId()))
+                        && applicationId.equals(selection.applicationId()) && selection.generationLevel() == level)
                 .map(ApplicationOptimization::result).findFirst().orElse(BASELINE);
+    }
+
+    public static ResearchVarianceResult modifiersForFacility(GameState state, com.spaceconquest.engine.industry.IndustrialFacility facility) {
+        var equipment = facility.productionEquipment();
+        if (equipment == null || equipment.installation() == null) return modifiersForOwner(state, facility.ownerEntityId(), facility.applicationId());
+        String owner = state.corporations().stream().filter(c -> c.id().equals(facility.ownerEntityId()))
+                .map(com.spaceconquest.engine.Corporation::empireId).findFirst().orElse(facility.ownerEntityId());
+        return modifiers(state, owner, facility.applicationId(), equipment.installation().sophistication());
     }
 
     public static ResearchVarianceResult modifiersForOwner(GameState state, String ownerId, String applicationId) {

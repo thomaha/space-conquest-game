@@ -37,7 +37,7 @@ public record FarmingDefinition(double hectaresPerLine, int growingDays, double 
     }
 
     public double requiredHectares(IndustrialFacility facility) {
-        return hectaresPerLine * facility.productionEquipment().parallelLines()
+        return hectaresPerLine * facility.productionEquipment().effectiveLines()
                 * Math.pow(infrastructure.tierCapacityMultiplier(), Math.max(0, facility.tier() - 1));
     }
 

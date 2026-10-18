@@ -35,21 +35,25 @@ class ProductionWorkLifecycleTest {
         assertFalse(new BuildFacilityCommand("research-world", "alloy_steel", "owner", IndustrialFacility.PUBLIC_STATE, 10, "industrial_worker").validate(state));
         state = discover(state, "mining_outpost", research);
         state = discover(state, "alloy_steel", research);
+        assertFalse(build.validate(state), "Researched factories still require delivered machinery");
+        var stock = new HashMap<String, MarketOrder>();
+        for (var id : List.of("refined_iron", "refined_aluminum", "refined_copper", "silicon", "carbon", "metalworking_tools_l0"))
+            stock.put(id, new MarketOrder(id, 10000, 1e6, 1, 0));
+        state = state.toBuilder().commercialHubs(List.of(new CommercialHub("hub", "research-world", 0, 1e8, 60000, 10, stock)))
+                .marketAccounts(List.of(new MarketAccount("hub", 1e8))).build();
         queue.submit(new BuildFacilityCommand("research-world", "mining_outpost", "owner", IndustrialFacility.PUBLIC_STATE, 100, "miner"));
         queue.submit(build);
         queue.submit(new BuildFacilityCommand("research-world", "alloy_steel", "owner", IndustrialFacility.PUBLIC_STATE, 10, "industrial_worker"));
         state = queue.drainAndExecute(state);
         assertEquals(3, state.industrialFacilities().size());
-        var stock = new HashMap<String, MarketOrder>();
-        for (var id : List.of("refined_iron", "refined_aluminum", "refined_copper", "silicon", "carbon"))
-            stock.put(id, new MarketOrder(id, 10000, 1e6, 1, 0));
-        state = state.toBuilder().commercialHubs(List.of(new CommercialHub("hub", "research-world", 0, 1e8, 50000, 10, stock)))
-                .marketAccounts(List.of(new MarketAccount("hub", 1e8))).build();
         var construction = new IndustryProcessor();
         for (int day = 0; day < 20 && !state.expansionProjects().isEmpty(); day++) state = construction.processIndustrialProduction(state);
         assertTrue(state.expansionProjects().isEmpty());
         assertTrue(state.industrialFacilities().stream().allMatch(f -> f.productionEquipment() != null && f.tier() == 1));
         assertTrue(state.commercialHubs().getFirst().activeOrders().get("refined_aluminum").supplyKg() < 10000);
+        assertEquals(9500, state.commercialHubs().getFirst().activeOrders().get("metalworking_tools_l0").supplyKg());
+        assertTrue(state.industrialFacilities().stream().filter(f -> !f.applicationId().equals("mining_outpost"))
+                .allMatch(f -> DevelopedFactory.installation(f).sophistication() == 1));
         // Remove opening construction iron: every kg of steel must now come from the real ore chain.
         var orders = new HashMap<>(state.commercialHubs().getFirst().activeOrders());
         orders.put("refined_iron", new MarketOrder("refined_iron", 0, 1e6, 1, 0));
@@ -88,25 +92,29 @@ class ProductionWorkLifecycleTest {
 
     @Test void recipeChangesCannotReplacePaidMachineryAndExpansionRetainsCapturedSkillAndAutomation() throws Exception {
         var equipment = new ProductionEquipment("saved_furnace", "SMELTING", 2000, 50, "industrial_worker", .25, .75);
-        var smelter = new IndustrialFacility("smelter", "earth", "pyro_iron_smelting", "owner", IndustrialFacility.PUBLIC_STATE,
-                1, 100, "industrial_worker", false, 0, equipment);
+        var smelter = com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(new IndustrialFacility("smelter", "earth", "pyro_iron_smelting", "owner", IndustrialFacility.PUBLIC_STATE,
+                1, 100, "industrial_worker", false, 0, equipment));
         var empire = new Empire("owner", "Owner", "human", "Individualist", 1e6, 0,
-                List.of(), List.of(), Map.of(), List.of("industrial_production", "pyro_iron_smelting", "electricity", "solar_power"), List.of());
-        var state = GameState.builder().empires(List.of(empire)).industrialFacilities(List.of(smelter)).build();
+                List.of("sol"), List.of(), Map.of(), List.of("industrial_production", "pyro_iron_smelting", "electricity", "solar_power"), List.of());
+        var orders = new HashMap<String, MarketOrder>();
+        for (var id : List.of("refined_iron", "refined_aluminum", "refined_copper", "silicon", "metalworking_tools_l0"))
+            orders.put(id, new MarketOrder(id, 10000, 0, 1, 0));
+        var state = GameState.builder().empires(List.of(empire)).industrialFacilities(List.of(smelter))
+                .solarSystems(DataModelLoader.loadSolarSystems()).commercialHubs(List.of(new CommercialHub("hub", "earth", 0, 1e7, 50000, 10, orders))).build();
         assertFalse(new SetFacilityRecipeCommand("smelter", "alloy_steel").validate(state));
         assertFalse(new SetFacilityRecipeCommand("smelter", "solar_power").validate(state));
-        assertTrue(new SetFacilityRecipeCommand("smelter", "pyro_iron_smelting").validate(state));
-        assertEquals(equipment, new SetFacilityRecipeCommand("smelter", "pyro_iron_smelting").apply(state).industrialFacilities().getFirst().productionEquipment());
+        assertFalse(new SetFacilityRecipeCommand("smelter", "pyro_iron_smelting").validate(state));
         var expanding = new ExpandFacilityCommand("smelter", 2, 1, 0).apply(state);
-        assertEquals(FactoryDefinition.find("pyro_iron_smelting").expansionWorkPerTier(),
+        assertEquals(FactoryDefinition.find("pyro_iron_smelting").expansionWorkPerTier() * .5,
                 expanding.expansionProjects().getFirst().requiredWorkHours(), 1e-8);
-        assertEquals(equipment, expanding.industrialFacilities().getFirst().productionEquipment());
-        var bill = expanding.expansionProjects().getFirst().requiredMaterialsKg();
-        var orders = new HashMap<String, MarketOrder>(); bill.forEach((id, kg) -> orders.put(id, new MarketOrder(id, kg, 0, 1, 0)));
-        expanding = expanding.withCommercialHubs(List.of(new CommercialHub("hub", "earth", 0, 1e7, 10000, 10, orders)));
+        assertEquals(smelter.productionEquipment(), expanding.industrialFacilities().getFirst().productionEquipment());
         for (int tick = 0; tick < 3; tick++) expanding = new IndustryProcessor().processIndustrialProduction(expanding);
-        assertEquals(2, expanding.industrialFacilities().getFirst().tier());
-        assertEquals(equipment, expanding.industrialFacilities().getFirst().productionEquipment());
+        var result = expanding.industrialFacilities().getFirst().productionEquipment();
+        assertEquals(1, expanding.industrialFacilities().getFirst().tier());
+        assertEquals(2, result.installation().size());
+        assertEquals(equipment.operatorSkill(), result.operatorSkill());
+        assertEquals(equipment.autonomousFraction(), result.autonomousFraction());
+        assertEquals(equipment.workUnitsPerDay(), result.workUnitsPerDay());
         assertFalse(new BuildFacilityCommand("earth", "mining_outpost", "owner", IndustrialFacility.PUBLIC_STATE, 10, "farmer").validate(state));
     }
 }
