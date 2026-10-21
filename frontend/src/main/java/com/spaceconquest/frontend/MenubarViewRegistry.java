@@ -267,6 +267,7 @@ public class MenubarViewRegistry {
         if (empireWizardView != null) roots.add(empireWizardView.getRoot());
         if (audioSettingsView != null) roots.add(audioSettingsView.getRoot());
         if (screenSettingsView != null) roots.add(screenSettingsView.getRoot());
+        roots.forEach(AccessibleUi::apply);
         return roots;
     }
 

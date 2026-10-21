@@ -1,0 +1,20 @@
+{
+  "nutrientMaterials": ["food_matrix", "silicates", "limestone", "methane_ice", "refined_copper", "silicon", "silver", "hydrogen_gas", "helium_3"],
+  "waterMaterialId": "purified_water",
+  "qualityFoodEligibilityMaterial": "food_matrix",
+  "basicFood": {
+    "materialId": "fine_food",
+    "kgPerPersonDay": {"basic": 0.002, "comfortable": 0.005, "affluent": 0.01}
+  },
+  "luxuryFood": {
+    "materialId": "exclusive_food",
+    "kgPerPersonDay": {"basic": 0.0, "comfortable": 0.0, "affluent": 0.002}
+  },
+  "mortality": {
+    "severeCoverageThreshold": 0.5,
+    "foodGraceDays": 14,
+    "waterGraceDays": 2,
+    "foodDailyDeathFraction": 0.005,
+    "waterDailyDeathFraction": 0.05
+  }
+}

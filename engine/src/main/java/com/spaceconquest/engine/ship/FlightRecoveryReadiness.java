@@ -38,10 +38,10 @@ public final class FlightRecoveryReadiness {
                 continue;
             }
             if (ship.currentFuelKg() <= 0) blockers.add(ship.id() + ": main-drive propellant is empty.");
-            var reactor = PropulsionCatalog.availableReactorFuel(drive, ship);
-            if (!PropulsionCatalog.reactorFuels(drive.moduleId()).isEmpty() && reactor == null)
+            var reactor = PropulsionCatalog.availableReactorFuel(drive, ship, design);
+            if (!PropulsionCatalog.reactorFuels(drive.moduleId(), design).isEmpty() && reactor == null)
                 blockers.add(ship.id() + ": carry compatible drive reactor feed in cargo ("
-                        + PropulsionCatalog.reactorFuels(drive.moduleId()).stream().map(PropulsionCatalog.ReactorFuel::materialId)
+                        + PropulsionCatalog.reactorFuels(drive.moduleId(), design).stream().map(PropulsionCatalog.ReactorFuel::materialId)
                         .reduce((first, next) -> first + " or " + next).orElse("") + ").");
             double mass = design.totalDryMassKg() + ship.currentFuelKg() + ship.generatorFuelMassKg() + ship.supplyFuelMassKg()
                     + ship.passengerCount() * 80.0 + ship.storedCargoKg().values().stream().mapToDouble(Double::doubleValue).sum();

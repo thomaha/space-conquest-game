@@ -54,7 +54,7 @@ public final class FleetReturnFuel {
         current = transfer(current, receiverFleet, donorId, receiver.id(), source, ShipSupplyTransfer.Destination.PROPELLANT,
                 drive.moduleId(), Math.max(1e-6, Math.min(1, fraction)), donorReserve);
         var feedSource = source == ShipSupplyTransfer.Source.TANK ? ShipSupplyTransfer.Source.CARGO : source;
-        for (var feed : PropulsionCatalog.reactorFuels(drive.moduleId())) current = transfer(current, receiverFleet, donorId, receiver.id(),
+        for (var feed : PropulsionCatalog.reactorFuels(drive.moduleId(), design)) current = transfer(current, receiverFleet, donorId, receiver.id(),
                 feedSource, ShipSupplyTransfer.Destination.DRIVE_REACTOR, feed.materialId(), Math.max(1e-6, Math.min(1, fraction)), donorReserve);
         return current;
     }

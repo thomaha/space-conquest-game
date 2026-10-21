@@ -8,9 +8,10 @@ package com.spaceconquest.engine.industry;
  * @param materialId            mineral or ore material identifier
  * @param initialVolumeKg       total original deposit volume in kilograms
  * @param remainingVolumeKg     remaining extractable volume in kilograms
- * @param concentrationModifier purity and extraction speed modifier
+ * @param concentrationModifier extraction speed modifier, independent of elemental grade
  * @param isDiscovered          true if uncovered through geological prospecting
  * @param ownerEntityId         public state or private corporate leaseholder
+ * @param assay                 deposit-specific elemental assay; null selects the material template
  */
 public record GeologicalDeposit(
         String id,
@@ -20,8 +21,30 @@ public record GeologicalDeposit(
         double remainingVolumeKg,
         double concentrationModifier,
         boolean isDiscovered,
-        String ownerEntityId
+        String ownerEntityId,
+        OreAssay assay
 ) {
+    public GeologicalDeposit(String id, String planetId, String materialId, double initialVolumeKg,
+                             double remainingVolumeKg, double concentrationModifier, boolean isDiscovered,
+                             String ownerEntityId) {
+        this(id, planetId, materialId, initialVolumeKg, remainingVolumeKg, concentrationModifier,
+                isDiscovered, ownerEntityId, null);
+    }
+
+    public OreAssay effectiveAssay() { return assay == null ? OreAssay.standard(materialId) : assay; }
+
+    public GeologicalDeposit withRemainingVolumeKg(double remaining) {
+        if (!Double.isFinite(remaining) || remaining < 0 || remaining > remainingVolumeKg)
+            throw new IllegalArgumentException("Invalid deposit depletion");
+        return new GeologicalDeposit(id, planetId, materialId, initialVolumeKg, remaining, concentrationModifier,
+                isDiscovered, ownerEntityId, assay);
+    }
+
+    public GeologicalDeposit discoveredBy(String owner) {
+        return new GeologicalDeposit(id, planetId, materialId, initialVolumeKg, remainingVolumeKg,
+                concentrationModifier, true, owner, assay);
+    }
+
     public boolean isDepleted() {
         return remainingVolumeKg <= 0.0;
     }

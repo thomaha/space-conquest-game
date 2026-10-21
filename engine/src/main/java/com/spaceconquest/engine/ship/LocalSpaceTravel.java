@@ -140,7 +140,7 @@ public final class LocalSpaceTravel {
             cargo.put(feed.materialId(), Math.max(0, cargo.getOrDefault(feed.materialId(), 0.0) - feed.quantityKg()));
             return new ShipInstance(ship.id(), ship.designId(), ship.ownerEntityId(), ship.currentHullHealth(),
                     ship.currentShieldHealth(), ship.currentFuelKg(), cargo, ship.passengerCount(), ship.passengerRaceId(),
-                    ship.transitMode(), ship.powerState(), ship.supplyState(), ship.moduleDamage());
+                    ship.transitMode(), ship.powerState(), ship.supplyState(), ship.moduleDamage()).withOreInventory(ship.oreInventory().adjusted(ship.storedCargoKg(), cargo));
         }).toList();
         var prior = fleet.location();
         var vector = plan.vectorTrajectory() == null ? null : plan.vectorTrajectory().at(0);
@@ -163,7 +163,7 @@ public final class LocalSpaceTravel {
                 + ship.passengerCount() * 80.0 + ship.storedCargoKg().values().stream().mapToDouble(Double::doubleValue).sum();
         double thrust = ShipPowerProcessor.poweredThrust(design, ship, ShipSolarEnvironment.journey(state, fleet, destination));
         if (!Double.isFinite(mass) || mass <= ship.currentFuelKg() || !Double.isFinite(thrust) || thrust <= 0) return null;
-        var feeds = PropulsionCatalog.reactorFuels(drive.moduleId());
+        var feeds = PropulsionCatalog.reactorFuels(drive.moduleId(), design);
         double contingencyKg = fleet.fuelPolicy().reserveKg(state, fleet, ship);
         if (feeds.isEmpty()) return supported(ship, drive, null, mass, thrust, reserveKg, contingencyKg);
         Capability best = null;

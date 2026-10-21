@@ -131,8 +131,8 @@ public final class InterstellarTravel {
                 double available = ship.currentFuelKg() - protectedKg.getOrDefault(ship.id(), 0.0);
                 if (!Double.isFinite(available) || available <= 0.0 || mass <= available) return null;
                 PropulsionCatalog.ReactorFuel reactorFuel =
-                        PropulsionCatalog.availableReactorFuel(drive, ship);
-                if (!PropulsionCatalog.reactorFuels(drive.moduleId()).isEmpty()
+                        PropulsionCatalog.availableReactorFuel(drive, ship, design);
+                if (!PropulsionCatalog.reactorFuels(drive.moduleId(), design).isEmpty()
                         && reactorFuel == null) return null;
                 double exhaust = drive.exhaustVelocityMps()
                         * (reactorFuel == null ? 1.0 : reactorFuel.exhaustMultiplier());
@@ -164,7 +164,7 @@ public final class InterstellarTravel {
             return new ShipInstance(ship.id(), ship.designId(), ship.ownerEntityId(),
                     ship.currentHullHealth(), ship.currentShieldHealth(),
                     ship.currentFuelKg(), Map.copyOf(cargo), ship.passengerCount(),
-                    ship.passengerRaceId(), ship.transitMode(), ship.powerState(), ship.supplyState(), ship.moduleDamage());
+                    ship.passengerRaceId(), ship.transitMode(), ship.powerState(), ship.supplyState(), ship.moduleDamage()).withOreInventory(ship.oreInventory().adjusted(ship.storedCargoKg(), Map.copyOf(cargo)));
         }).toList());
     }
 

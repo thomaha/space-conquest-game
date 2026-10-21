@@ -58,7 +58,7 @@ public final class LocalFlightProcessor {
         var ships = fleet.ships().stream().map(ship -> new ShipInstance(ship.id(), ship.designId(), ship.ownerEntityId(),
                 ship.currentHullHealth(), ship.currentShieldHealth(),
                 Math.max(0, ship.currentFuelKg() - used(flight, ship.id(), fundedHours)), ship.storedCargoKg(),
-                ship.passengerCount(), ship.passengerRaceId(), ship.transitMode(), ship.powerState(), ship.supplyState(), ship.moduleDamage())).toList();
+                ship.passengerCount(), ship.passengerRaceId(), ship.transitMode(), ship.powerState(), ship.supplyState(), ship.moduleDamage()).withOreInventory(ship.oreInventory().adjusted(ship.storedCargoKg(), ship.storedCargoKg()))).toList();
         Fleet moved = fleet.withShips(ships);
         if (vector == null && flight.rendezvousTargetId() != null && motion.elapsedSeconds() + 1e-6 >= motion.trajectory().totalSeconds()) {
             var end = motion.trajectory().at(motion.trajectory().totalSeconds());

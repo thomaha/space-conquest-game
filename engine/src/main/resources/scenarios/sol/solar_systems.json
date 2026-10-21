@@ -57,7 +57,7 @@
         "atmosphere": "nitrogen_oxygen",
         "hasLiquidWater": true,
         "waterLevel": 0.71,
-        "resources": ["water_ice", "iron_ore", "nitrogen_gas", "oxygen_gas", "silicates"],
+        "resources": ["water_ice", "iron_ore", "nitrogen_gas", "oxygen_gas", "silicates", "dolomite", "magnesium_ore", "fluorite", "magnesium_brine", "copper_cobalt_ore", "titanium_ore", "argon_gas", "bulk_chromite_ore", "molybdenum_ore", "tungsten_ore", "lithium_ore", "lithium_salar_brine", "neodymium_ore", "yttrium_ore", "phosphate_rock_concentrate", "beryllium_ore", "boron_ore", "rock_salt", "uranium_ore", "uranium_bearing_groundwater", "thorium_ore", "gold_ore", "silver_ore", "platinum_ore"],
         "moons": [
           {
             "id": "moon",
@@ -366,7 +366,7 @@
         "id": "main", "distanceKm": 403914000,
         "name": "Main Asteroid Belt",
         "description": "Located between Mars and Jupiter.",
-        "resources": ["iron_ore", "nickel", "gold", "platinum_ore", "silicates", "copper_ore"],
+        "resources": ["iron_ore", "nickel", "gold_ore", "platinum_ore", "silicates", "copper_ore"],
         "populations": []
       },
       {
@@ -431,7 +431,7 @@
         "atmosphere": "nitrogen_oxygen",
         "hasLiquidWater": true,
         "waterLevel": 0.2,
-        "resources": ["copper_ore", "iridium", "silicates", "iron_ore", "gold", "tin_ore"],
+        "resources": ["copper_ore", "iridium", "silicates", "iron_ore", "gold_ore", "tin_ore"],
         "moons": [],
         "populations": [
           {

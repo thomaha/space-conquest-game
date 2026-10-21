@@ -97,7 +97,7 @@ final class TradeReturnFuel {
             var drive = PropulsionCatalog.mainDrive(design.equippedModuleIds());
             if (drive != null) {
                 fuels.addAll(drive.propellantMaterials(1).keySet());
-                PropulsionCatalog.reactorFuels(drive.moduleId()).forEach(fuel -> fuels.add(fuel.materialId()));
+                PropulsionCatalog.reactorFuels(drive.moduleId(), design).forEach(fuel -> fuels.add(fuel.materialId()));
             }
             if (design.powerProfile() != null) design.powerProfile().fuels().values().forEach(fuel -> fuels.addAll(fuel.materials(1).keySet()));
         }
@@ -228,7 +228,7 @@ final class TradeReturnFuel {
 
     private static ShipInstance copy(ShipInstance ship, double fuel, Map<String, Double> cargo) {
         return new ShipInstance(ship.id(), ship.designId(), ship.ownerEntityId(), ship.currentHullHealth(), ship.currentShieldHealth(),
-                fuel, cargo, ship.passengerCount(), ship.passengerRaceId(), ship.transitMode(), ship.powerState(), ship.supplyState(), ship.moduleDamage());
+                fuel, cargo, ship.passengerCount(), ship.passengerRaceId(), ship.transitMode(), ship.powerState(), ship.supplyState(), ship.moduleDamage()).withOreInventory(ship.oreInventory().adjusted(ship.storedCargoKg(), cargo));
     }
     private static Fleet fleet(GameState state, String id) {
         return state.fleets().stream().filter(item -> item.id().equals(id)).findFirst().orElseThrow();

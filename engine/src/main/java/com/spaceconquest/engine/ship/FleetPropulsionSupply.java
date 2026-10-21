@@ -258,7 +258,7 @@ public final class FleetPropulsionSupply {
             cargo.merge(order.fuelId(), order.quantityKg(), Double::sum);
             supplied = new ShipInstance(receiver.id(), receiver.designId(), receiver.ownerEntityId(), receiver.currentHullHealth(),
                     receiver.currentShieldHealth(), receiver.currentFuelKg(), cargo, receiver.passengerCount(), receiver.passengerRaceId(),
-                    receiver.transitMode(), receiver.powerState(), receiver.supplyState(), receiver.moduleDamage());
+                    receiver.transitMode(), receiver.powerState(), receiver.supplyState(), receiver.moduleDamage()).withOreInventory(receiver.oreInventory().adjusted(receiver.storedCargoKg(), cargo));
         }
         var depleted = ShipSupplyStorage.withdraw(supplier, FleetSupplySimulation.design(state, supplier), materials);
         if (depleted == null) return null;
@@ -290,7 +290,7 @@ public final class FleetPropulsionSupply {
     }
     static ShipInstance withFuel(ShipInstance ship, double fuel) {
         return new ShipInstance(ship.id(), ship.designId(), ship.ownerEntityId(), ship.currentHullHealth(), ship.currentShieldHealth(),
-                fuel, ship.storedCargoKg(), ship.passengerCount(), ship.passengerRaceId(), ship.transitMode(), ship.powerState(), ship.supplyState(), ship.moduleDamage());
+                fuel, ship.storedCargoKg(), ship.passengerCount(), ship.passengerRaceId(), ship.transitMode(), ship.powerState(), ship.supplyState(), ship.moduleDamage()).withOreInventory(ship.oreInventory().adjusted(ship.storedCargoKg(), ship.storedCargoKg()));
     }
     private static ShipInstance find(Fleet fleet, String id) { return fleet.ships().stream().filter(ship -> ship.id().equals(id)).findFirst().orElse(null); }
     private static Fleet replace(Fleet fleet, ShipInstance ship) { return fleet.withShips(fleet.ships().stream().map(item -> item.id().equals(ship.id()) ? ship : item).toList()); }

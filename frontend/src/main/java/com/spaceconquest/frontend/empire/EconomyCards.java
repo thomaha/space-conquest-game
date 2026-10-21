@@ -429,6 +429,26 @@ public class EconomyCards {
 
         if (system != null && system.planets() != null) {
             VBox list = new VBox(6);
+            var municipalSheets = parent.getPlanetaryBalanceSheets().stream()
+                    .filter(s -> s.systemId().equals(report.systemId())).toList();
+            double materialPurchases = municipalSheets.stream().mapToDouble(s -> s.municipalMaterials().purchaseCredits()).sum();
+            double scrapSales = municipalSheets.stream().mapToDouble(s -> s.municipalMaterials().recyclingSalesCredits()).sum();
+            double recoveredTonnes = municipalSheets.stream().flatMap(s -> s.municipalMaterials().recoveredKg().values().stream())
+                    .mapToDouble(Double::doubleValue).sum() / 1000;
+            Label materials = new Label(String.format("Public materials: %,.0f credits purchased | %,.2f t recovered | %,.0f credits recycling sales",
+                    materialPurchases, recoveredTonnes, scrapSales));
+            materials.setTextFill(Color.WHITE); materials.setWrapText(true); materials.setMaxWidth(Double.MAX_VALUE);
+            list.getChildren().add(materials);
+            var bodyNames = new java.util.HashMap<String, String>();
+            system.planets().forEach(p -> {
+                bodyNames.put(p.id(), p.name()); p.moons().forEach(m -> bodyNames.put(m.id(), m.name()));
+            });
+            for (var sheet : municipalSheets) {
+                Label coverage = new Label(PublicServiceStatusText.describe(
+                        bodyNames.getOrDefault(sheet.planetId(), sheet.planetId()), sheet.municipalMaterials()));
+                coverage.setWrapText(true); coverage.setMaxWidth(Double.MAX_VALUE); list.getChildren().add(coverage);
+            }
+            com.spaceconquest.frontend.AccessibleUi.apply(box);
             for (Planet p : system.planets()) {
                 long pPop = 0;
                 if (p.populations() != null) {

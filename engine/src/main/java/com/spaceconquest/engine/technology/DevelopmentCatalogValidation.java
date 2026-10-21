@@ -12,8 +12,16 @@ public final class DevelopmentCatalogValidation {
         materials.forEach(m -> materialIds.add(m.id()));
         for (var technology : technologies) {
             ids.add(technology.id()); definitions.put(technology.id(), technology.development());
-            for (var app : technology.applications()) { ids.add(app.id()); definitions.put(app.id(), app.development()); }
+            for (var app : technology.applications()) {
+                ids.add(app.id()); definitions.put(app.id(), app.development());
+                if (app.productionRecipe() != null && app.productionRecipe().assayProcess() != null)
+                    app.productionRecipe().assayProcess().outputs(app.productionRecipe(),
+                            com.spaceconquest.engine.industry.OreAssay.standard(app.productionRecipe().assayProcess().feedstock()));
+                if (app.hullTechnology() != null && app.hullTechnology().retirementTechnology() != null)
+                    app.hullTechnology().retirementTechnology().validateMaterials(materials);
+            }
         }
+        com.spaceconquest.engine.industry.EquipmentRecoveryCatalog.validate(technologies, materials);
         definitions.forEach((id, definition) -> {
             if (definition == null) return;
             for (var generation : definition.generations()) {
@@ -26,6 +34,8 @@ public final class DevelopmentCatalogValidation {
                             throw new IllegalArgumentException("Unsupported generation prerequisite: " + support + " level " + minimum);
                     });
                 var recipe = generation.recipe();
+                if (recipe != null && recipe.assayProcess() != null)
+                    recipe.assayProcess().outputs(recipe, com.spaceconquest.engine.industry.OreAssay.standard(recipe.assayProcess().feedstock()));
                 if (recipe != null && recipe.outputsKg().isEmpty()) throw new IllegalArgumentException("Generation has no product: " + id);
                 if (recipe != null && (!id.equals(recipe.applicationId()) || !id.equals(recipe.work().applicationId()) || !recipe.requiredTechnologies().isEmpty()))
                     throw new IllegalArgumentException("Generation recipes must own their process and use explicit supporting groups: " + id);

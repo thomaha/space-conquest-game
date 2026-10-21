@@ -108,7 +108,7 @@ public final class ConstructionMaterials {
                     ships.set(shipIndex, new ShipInstance(ship.id(), ship.designId(),
                             ship.ownerEntityId(), ship.currentHullHealth(), ship.currentShieldHealth(),
                             ship.currentFuelKg(), Map.copyOf(cargo), ship.passengerCount(),
-                            ship.passengerRaceId(), ship.transitMode(), ship.powerState(), ship.supplyState(), ship.moduleDamage()));
+                            ship.passengerRaceId(), ship.transitMode(), ship.powerState(), ship.supplyState(), ship.moduleDamage()).withOreInventory(ship.oreInventory().adjusted(ship.storedCargoKg(), Map.copyOf(cargo))));
                     changed = true;
                 }
             }
@@ -184,7 +184,7 @@ public final class ConstructionMaterials {
             remainingKg -= quantity;
             orders.put(request.getKey(), new MarketOrder(order.resourceId(),
                     Math.max(0.0, order.supplyKg() - quantity), order.demandKg(),
-                    order.pricePerKg(), order.shortcomingScore()));
+                    order.pricePerKg(), order.shortcomingScore(), order == null ? null : order.withSupply(Math.max(0.0, order.supplyKg() - quantity)).oreInventory()));
         }
         if (acquired.isEmpty()) return new Purchase(state, Map.of());
         CommercialHub updatedHub = hub.withInventory(state.turn(), Math.max(0.0, hub.currentStoredWeightKg()

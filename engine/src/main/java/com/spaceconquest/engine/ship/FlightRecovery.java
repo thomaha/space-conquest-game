@@ -41,8 +41,8 @@ public final class FlightRecovery {
             acceleration = Math.min(acceleration, ShipPowerProcessor.poweredThrust(design, ship, ShipSolarEnvironment.DARK) / mass);
             var drive = PropulsionCatalog.mainDrive(design.equippedModuleIds());
             if (drive == null) return null; // Recovery must have an explicit physical propellant model.
-            var reactor = PropulsionCatalog.availableReactorFuel(drive, ship);
-            if (!PropulsionCatalog.reactorFuels(drive.moduleId()).isEmpty() && reactor == null) return null;
+            var reactor = PropulsionCatalog.availableReactorFuel(drive, ship, design);
+            if (!PropulsionCatalog.reactorFuels(drive.moduleId(), design).isEmpty() && reactor == null) return null;
             double exhaust = drive.exhaustVelocityMps() * (reactor == null ? 1 : reactor.exhaustMultiplier());
             double usable = ship.currentFuelKg() - fleet.fuelPolicy().reserveKg(state, fleet, ship);
             if (usable <= 0) return null;
@@ -169,7 +169,7 @@ public final class FlightRecovery {
         return fleet.ships().stream().map(ship -> new ShipInstance(ship.id(), ship.designId(), ship.ownerEntityId(),
                 ship.currentHullHealth(), ship.currentShieldHealth(), Math.max(0, ship.currentFuelKg()
                 - fleet.interstellarFuelBudgetKg().getOrDefault(ship.id(), 0.0) * fraction), ship.storedCargoKg(),
-                ship.passengerCount(), ship.passengerRaceId(), ship.transitMode(), ship.powerState(), ship.supplyState(), ship.moduleDamage())).toList();
+                ship.passengerCount(), ship.passengerRaceId(), ship.transitMode(), ship.powerState(), ship.supplyState(), ship.moduleDamage()).withOreInventory(ship.oreInventory().adjusted(ship.storedCargoKg(), ship.storedCargoKg()))).toList();
     }
 
     private static Fleet arrive(Fleet fleet) {

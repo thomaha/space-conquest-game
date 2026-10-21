@@ -38,7 +38,7 @@ public record DistributeConsumerGoodsCommand(
                             existing.demandKg(),
                             Math.max(1.0, existing.pricePerKg() * 0.90),
                             Math.max(0.0, existing.shortcomingScore() - 20.0)
-                    ));
+                    , existing == null ? null : existing.withSupply(existing.supplyKg() + consumerGoodsAmountKg).oreInventory()));
                 } else {
                     orders.put("consumer_goods", new MarketOrder(
                             "consumer_goods", consumerGoodsAmountKg, consumerGoodsAmountKg, 10.0, 0.0

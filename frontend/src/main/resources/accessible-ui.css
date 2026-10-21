@@ -1,0 +1,38 @@
+/* WCAG AA: ordinary text uses at least 4.5:1, including prompts and selection. */
+.accessible-ui { -fx-base: #243b53; -fx-background: #101b30; -fx-control-inner-background: #15233b; -fx-text-background-color: #f5f7fa; }
+.accessible-ui .label { -fx-text-fill: #f5f7fa !important; -fx-background-color: #101b30 !important; }
+.accessible-ui .button, .accessible-ui .toggle-button, .accessible-ui .combo-box-base, .accessible-ui .choice-box {
+    -fx-text-fill: #f5f7fa !important; -fx-background-color: #243b53 !important;
+}
+.accessible-ui .button:hover, .accessible-ui .toggle-button:hover { -fx-background-color: #335b7a !important; }
+.accessible-ui .button:pressed, .accessible-ui .toggle-button:selected { -fx-background-color: #245a81 !important; }
+.accessible-ui .button:current-page { -fx-background-color: #245a81 !important; }
+.accessible-ui .button:disabled, .accessible-ui .combo-box-base:disabled, .accessible-ui .text-input:disabled {
+    -fx-opacity: 1; -fx-text-fill: #c1cbd7 !important;
+}
+.accessible-ui .text-input { -fx-text-fill: #f5f7fa !important; -fx-prompt-text-fill: #b9c8d9 !important; -fx-control-inner-background: #101b30; -fx-background-color: #101b30 !important; }
+.accessible-ui .text-area .content { -fx-background-color: #101b30 !important; }
+.accessible-ui .list-view, .accessible-ui .tree-view, .accessible-ui .table-view { -fx-control-inner-background: #15233b; -fx-background-color: #15233b !important; }
+.accessible-ui .list-cell, .accessible-ui .tree-cell, .accessible-ui .table-row-cell, .accessible-ui .table-cell {
+    -fx-text-fill: #f5f7fa !important; -fx-background-color: #15233b !important;
+}
+.accessible-ui .table-row-cell:odd, .accessible-ui .table-row-cell:odd .table-cell { -fx-background-color: #1c2c43 !important; }
+.accessible-ui .list-cell:selected, .accessible-ui .tree-cell:selected, .accessible-ui .table-row-cell:selected, .accessible-ui .table-row-cell:selected .table-cell {
+    -fx-text-fill: #f5f7fa !important; -fx-background-color: #245a81 !important;
+}
+.accessible-ui .list-cell .label { -fx-background-color: transparent !important; }
+.accessible-ui .column-header-background, .accessible-ui .column-header, .accessible-ui .filler { -fx-background-color: #243b53 !important; }
+.accessible-ui .column-header .label { -fx-text-fill: #ffffff !important; -fx-background-color: #243b53 !important; -fx-wrap-text: true; }
+.accessible-ui .tab-header-background { -fx-background-color: #101b30 !important; }
+.accessible-ui .tab { -fx-background-color: #243b53 !important; }
+.accessible-ui .tab:selected { -fx-background-color: #245a81 !important; }
+.accessible-ui .tab .tab-label { -fx-text-fill: #f5f7fa !important; -fx-background-color: transparent !important; }
+.accessible-ui .titled-pane > .title { -fx-background-color: #243b53 !important; }
+.accessible-ui .titled-pane > .title > .text { -fx-fill: #f5f7fa !important; }
+.accessible-ui .titled-pane > .content { -fx-background-color: #101b30 !important; }
+.accessible-ui .check-box, .accessible-ui .radio-button, .accessible-ui .hyperlink { -fx-text-fill: #f5f7fa !important; }
+.accessible-ui .tooltip { -fx-text-fill: #f5f7fa !important; -fx-background-color: #101b30 !important; }
+.accessible-ui #planet-commodity-producers { -fx-background-color: #101b30 !important; }
+.accessible-ui .list-cell.facility-group-cell:selected { -fx-background-color: #15233b !important; }
+.accessible-ui .list-cell.facility-group-cell:selected .facility-item { -fx-background-color: #245a81 !important; }
+.accessible-ui .list-cell.facility-group-cell .facility-group-heading { -fx-font-weight: bold; -fx-padding: 6 4 4 4; -fx-background-color: #243b53 !important; }

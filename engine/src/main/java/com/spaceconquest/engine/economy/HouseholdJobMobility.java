@@ -21,6 +21,12 @@ public final class HouseholdJobMobility {
                                          Map<String, HouseholdAccount> previous,
                                          Map<String, Long> publicJobs,
                                          List<IndustrialFacility> facilities) {
+        return retrain(bodyId, populationCohorts(bodyId, systemId, populations, previous), publicJobs, facilities);
+    }
+
+    /** Current demographic shares without forecasting or applying job retraining. */
+    public List<CitizenCohort> populationCohorts(String bodyId, String systemId, List<Population> populations,
+                                               Map<String, HouseholdAccount> previous) {
         List<CitizenCohort> cohorts = new ArrayList<>();
         for (Population population : populations) {
             List<HouseholdAccount> prior = previous.values().stream()
@@ -47,7 +53,7 @@ public final class HouseholdJobMobility {
                 }
             }
         }
-        return retrain(bodyId, cohorts, publicJobs, facilities);
+        return List.copyOf(cohorts);
     }
 
     private List<CitizenCohort> retrain(String bodyId, List<CitizenCohort> cohorts,

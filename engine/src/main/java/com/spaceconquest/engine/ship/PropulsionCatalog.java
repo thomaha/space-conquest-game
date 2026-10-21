@@ -28,8 +28,7 @@ public final class PropulsionCatalog {
 
     private static final Map<String, List<ReactorFuel>> REACTOR_FUELS = Map.of(
             "mod_fission_thruster", List.of(
-                    new ReactorFuel("refined_uranium", 1.0, 0.001),
-                    new ReactorFuel("refined_thorium", 1.0, 0.0012)),
+                    new ReactorFuel("refined_uranium", 1.0, 0.001)),
             "mod_fusion_drive", List.of(
                     new ReactorFuel("hydrogen_gas", 0.15, 0.0),
                     new ReactorFuel("deuterium_gas", 0.60, 0.02),
@@ -65,9 +64,26 @@ public final class PropulsionCatalog {
                 .findFirst().orElse(null);
     }
 
+    public static List<ReactorFuel> reactorFuels(String moduleId, ShipDesign design) {
+        var result = new java.util.ArrayList<>(reactorFuels(moduleId));
+        if (design != null && design.powerProfile() != null) for (var capability : ShipFuelCapability.all()) {
+            var captured = design.powerProfile().fuels().get(capability.powerFuelId());
+            var feed = capability.driveFeeds().get(moduleId);
+            if (feed != null && capability.electricalFuel().equals(captured)) result.add(feed);
+        }
+        return List.copyOf(result);
+    }
+
+    public static ReactorFuel reactorFuel(String moduleId, String materialId, ShipDesign design) {
+        return reactorFuels(moduleId, design).stream().filter(f -> f.materialId().equals(materialId)).findFirst().orElse(null);
+    }
+
     /** Keeps an existing reactor feed when replenishing, otherwise uses the default. */
     public static ReactorFuel preferredReactorFuel(Drive drive, ShipInstance ship) {
-        List<ReactorFuel> fuels = reactorFuels(drive.moduleId());
+        return preferredReactorFuel(drive, ship, null);
+    }
+    public static ReactorFuel preferredReactorFuel(Drive drive, ShipInstance ship, ShipDesign design) {
+        List<ReactorFuel> fuels = reactorFuels(drive.moduleId(), design);
         return fuels.stream().filter(fuel -> ship.storedCargoKg()
                         .getOrDefault(fuel.materialId(), 0.0) > 0.000001)
                 .max(java.util.Comparator.comparingDouble(ReactorFuel::exhaustMultiplier))
@@ -76,7 +92,10 @@ public final class PropulsionCatalog {
 
     /** Selects the most efficient carried reactor fuel that can support a full tank. */
     public static ReactorFuel availableReactorFuel(Drive drive, ShipInstance ship) {
-        return reactorFuels(drive.moduleId()).stream()
+        return availableReactorFuel(drive, ship, null);
+    }
+    public static ReactorFuel availableReactorFuel(Drive drive, ShipInstance ship, ShipDesign design) {
+        return reactorFuels(drive.moduleId(), design).stream()
                 .filter(fuel -> fuel.kgPerPropellantKg() == 0.0
                         || ship.storedCargoKg().getOrDefault(fuel.materialId(), 0.0)
                         + 0.000001 >= ship.currentFuelKg() * fuel.kgPerPropellantKg())

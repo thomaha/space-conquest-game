@@ -20,10 +20,12 @@ public final class ProductionConstraints {
         var recipe = IndustryRecipeCatalog.forFacility(state, facility);
         if (recipe == null) return generator(state, facility);
         if (!IndustryRecipeCatalog.isUnlocked(state, facility, owner)) result.add(new Constraint("Research", facility.applicationId(), 1, 0));
-        if (!FacilityManufacturingCapacity.canOperate(state, facility) || facility.tier() < recipe.minTier())
+        if (facility.tier() < recipe.minTier())
             result.add(new Constraint("Manufacturing capacity", facility.applicationId(), recipe.minTier(), Math.max(0, facility.tier())));
+        else if (!FacilityManufacturingCapacity.canOperate(state, facility))
+            result.add(new Constraint("Manufacturing capacity", facility.applicationId(), 1, 0));
         var hub = state.commercialHubs().stream().filter(h -> h.entityId().equals(facility.planetId())).findFirst().orElse(null);
-        if (hub == null) return List.of(new Constraint("Local marketplace", facility.planetId(), 1, 0));
+        if (hub == null) { result.add(new Constraint("Local marketplace", facility.planetId(), 1, 0)); return List.copyOf(result); }
         double batches;
         double energy;
         if (ProductionWork.definition(facility.applicationId()) != null) {
@@ -55,7 +57,8 @@ public final class ProductionConstraints {
         double payroll = facility.allocatedWorkers() * Profession.getBaseWageForProfession(facility.workerProfessionId());
         double cost = inputs + payroll + FacilitySupplyPricing.declaredMaintenance(facility)
                 + energy * forecast.tariffs().getOrDefault(facility.planetId(), .02);
-        add(result, "Working capital", "credits", cost, FacilitySupplyPricing.cash(state, facility));
+        if (!IndustrialFacility.HIVE_GRID.equals(facility.ownershipType()))
+            add(result, "Working capital", "credits", cost, FacilitySupplyPricing.cash(state, facility));
         double output = recipe.outputsKg().values().stream().mapToDouble(Double::doubleValue).sum() * batches;
         add(result, "Market storage", "kg", output, Math.max(0, hub.storageCapacityKg() - hub.currentStoredWeightKg()));
         return List.copyOf(result);
@@ -72,6 +75,8 @@ public final class ProductionConstraints {
         if (owner == null || !owner.unlockedTechIds().contains("electricity") || !owner.unlockedTechIds().contains(plant.requiredTechnology())
                 || !com.spaceconquest.engine.technology.ApplicationProduction.isAvailable(owner, facility.applicationId()))
             result.add(new Constraint("Research", facility.applicationId(), 1, 0));
+        if (facility.tier() <= 0 || !FacilityManufacturingCapacity.canOperate(state, facility))
+            result.add(new Constraint("Manufacturing capacity", facility.applicationId(), 1, 0));
         double environment = PowerGenerationProcessor.environmentFactor(state.solarSystems(), facility);
         if (environment <= 0) result.add(new Constraint("Generator environment", facility.applicationId(), 1, 0));
         var hub = state.commercialHubs().stream().filter(h -> h.entityId().equals(facility.planetId())).findFirst().orElse(null);
@@ -81,7 +86,8 @@ public final class ProductionConstraints {
         if (plant.fuelMaterialId() != null) add(result, "Rated generator fuel", plant.fuelMaterialId(), fuelKg, fuel == null ? 0 : fuel.supplyKg());
         double cost = facility.allocatedWorkers() * Profession.getBaseWageForProfession(facility.workerProfessionId())
                 + FacilitySupplyPricing.declaredMaintenance(facility) + fuelKg * (fuel == null ? 0 : fuel.pricePerKg());
-        add(result, "Rated generator funding", "credits", cost, FacilitySupplyPricing.cash(state, facility));
+        if (!IndustrialFacility.HIVE_GRID.equals(facility.ownershipType()))
+            add(result, "Rated generator funding", "credits", cost, FacilitySupplyPricing.cash(state, facility));
         return List.copyOf(result);
     }
 }

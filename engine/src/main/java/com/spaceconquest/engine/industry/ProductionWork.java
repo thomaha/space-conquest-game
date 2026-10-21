@@ -9,13 +9,17 @@ import java.util.Map;
 public final class ProductionWork {
     public record Definition(String applicationId, String processType, double workPerBatch,
                              double energyKwhPerBatch, double minimumProcessingDays,
-                             ProductionEquipment equipment) {
+                             ProductionEquipment equipment, int residenceDays) {
+        public Definition(String applicationId, String processType, double workPerBatch,
+                          double energyKwhPerBatch, double minimumProcessingDays, ProductionEquipment equipment) {
+            this(applicationId, processType, workPerBatch, energyKwhPerBatch, minimumProcessingDays, equipment, 0);
+        }
         public Definition {
             if (applicationId == null || applicationId.isBlank() || processType == null || processType.isBlank()
                     || !Double.isFinite(workPerBatch) || workPerBatch <= 0
                     || !Double.isFinite(energyKwhPerBatch) || energyKwhPerBatch <= 0
                     || !Double.isFinite(minimumProcessingDays) || minimumProcessingDays < 0
-                    || equipment == null || !processType.equals(equipment.processType()))
+                    || residenceDays < 0 || equipment == null || !processType.equals(equipment.processType()))
                 throw new IllegalArgumentException("Invalid production work definition");
         }
     }
@@ -64,6 +68,10 @@ public final class ProductionWork {
         var equipment = facility.productionEquipment();
         if (definition == null) return new Quote("", 0, 0, 0, 0, "Legacy production model");
         if (!supports(facility, facility.applicationId())) return blocked(definition, "Incompatible installed equipment or profession");
+        var hub = state.commercialHubs().stream().filter(h -> h.entityId().equals(facility.planetId())).findFirst().orElse(null);
+        if (hub != null && !AssayProcess.accepts(recipe, hub)
+                || !ProcessInput.assaysSupported(recipe, facility.planetId(), state.geologicalDeposits()))
+            return blocked(definition, "Input composition requires a compatible application recovery process");
         if (recipe.farming() != null && facility.isUndergoingExpansion())
             return blocked(definition, "Cultivation waits for construction or expansion");
         if (recipe.farming() != null && !recipe.farming().permits(state, facility))

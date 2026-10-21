@@ -247,9 +247,13 @@ public class SystemEconomyProcessor {
             boolean isHiveMind = emp != null && ("Hive Mind".equalsIgnoreCase(emp.societyStructure()) || "Hive mind".equalsIgnoreCase(emp.societyStructure()));
 
             SystemEconomy updated = processSystemEconomy(economy, pop, isHiveMind);
+            if (!isHiveMind) updated = updated.withAccumulatedMilitiaInvestment(
+                    economy.accumulatedMilitiaInvestment() * MILITIA_INVESTMENT_DECAY
+                    + Math.max(0, updated.totalBudgetCredits() * updated.planetaryMilitiasAllocation())
+                    * PublicServiceDelivery.systemFactor(state, updated, "militia"));
             updatedEconomies.add(updated);
 
-            happinessBySystem.put(updated.systemId(), calculateHappinessModifier(updated));
+            happinessBySystem.put(updated.systemId(), calculateHappinessModifier(PublicServiceDelivery.forSystem(state, updated)));
         }
         return new SystemEconomyTurnResult(updatedEconomies, happinessBySystem, state.empires());
     }

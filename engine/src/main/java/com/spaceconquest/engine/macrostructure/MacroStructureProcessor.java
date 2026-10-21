@@ -311,7 +311,7 @@ public class MacroStructureProcessor {
             double supply = order.supplyKg() * 0.1;
             double demand = order.demandKg() * 0.1;
             orders.put(resource, new MarketOrder(resource, supply, demand,
-                    MarketProcessor.basePricePerKg(resource), order.shortcomingScore()));
+                    MarketProcessor.basePricePerKg(resource), order.shortcomingScore(), order == null ? null : order.withSupply(supply).oreInventory()));
         });
         double stored = orders.values().stream().mapToDouble(MarketOrder::supplyKg).sum();
         CommercialHub hub = new CommercialHub("hub_" + station.id(), station.id(),

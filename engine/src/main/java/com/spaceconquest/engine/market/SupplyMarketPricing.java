@@ -37,21 +37,31 @@ public final class SupplyMarketPricing {
                 double price = base.calculateSpotPrice(MarketProcessor.basePricePerKg(order.resourceId()), order.supplyKg(), order.demandKg());
                 // Floating-point dust below a filled buffer is not a new replenishment order.
                 if (wanted > buffer * 1e-9) {
-                    var ordered = offers.stream().filter(o -> o.materialId().equals(order.resourceId()))
-                            .sorted(Comparator.comparingDouble(SupplyOffer::retailPricePerKg).thenComparing(SupplyOffer::supplierId)).toList();
-                    double remaining = Math.min(order.demandKg(), wanted); double marginal = 0;
-                    for (var offer : ordered) {
-                        marginal = offer.retailPricePerKg(); remaining -= offer.quantityKg();
-                        if (remaining <= 0) break;
-                    }
-                    if (marginal > 0) price = Math.max(price, marginal);
+                    var local = offers.stream().filter(o -> o.materialId().equals(order.resourceId())).toList();
+                    price = Math.max(price, replacementFloor(local, Math.min(order.demandKg(), wanted)));
                 }
+                price *= OrePricing.stockFactor(order, hub);
                 orders.put(order.resourceId(), new MarketOrder(order.resourceId(), order.supplyKg(), order.demandKg(), price,
-                        base.calculateShortcomingScore(order.supplyKg(), order.demandKg(), price / MarketProcessor.basePricePerKg(order.resourceId()))));
+                        base.calculateShortcomingScore(order.supplyKg(), order.demandKg(), MarketProcessor.basePricePerKg(order.resourceId()) == 0 ? 0
+                                : price / MarketProcessor.basePricePerKg(order.resourceId())), order == null ? null : order.withSupply(order.supplyKg()).oreInventory()));
             }
             result.add(new CommercialHub(hub.id(), hub.entityId(), hub.transactionTariffRate(), hub.storageCapacityKg(),
                     hub.currentStoredWeightKg(), hub.logisticsRangeUnits(), orders, hub.stockTargets(), hub.stockHistory(), hub.reservedTradeFuel()));
         }
         return List.copyOf(result);
+    }
+
+    /** A complete quoted basket uses its marginal ask. An incomplete basket prices only its attainable mix. */
+    static double replacementFloor(List<SupplyOffer> offers, double requestedKg) {
+        if (!Double.isFinite(requestedKg) || requestedKg <= 0) return 0;
+        double remaining = requestedKg, acquired = 0, cost = 0, marginal = 0;
+        for (var offer : offers.stream().sorted(Comparator.comparingDouble(SupplyOffer::retailPricePerKg)
+                .thenComparing(SupplyOffer::supplierId)).toList()) {
+            double kg = Math.min(remaining, offer.quantityKg());
+            acquired += kg; cost += kg * offer.retailPricePerKg(); remaining -= kg;
+            marginal = offer.retailPricePerKg();
+            if (remaining <= requestedKg * 1e-9) return marginal;
+        }
+        return acquired <= 0 ? 0 : cost / acquired;
     }
 }

@@ -41,7 +41,7 @@ class RefineryProcessTest {
         assertTrue(improved.recipe().inputsKg().get("purified_water") > old.recipe().inputsKg().get("purified_water"));
         assertConserved(improved.complete(1, 1).latestReceipt());
     }
-    @Test void retainedGradesRatherThanTheOriginalOreDetermineReprocessingAndDepletedSelectionsStayBlocked() throws Exception {
+    @Test void retainedGradesDetermineReprocessingAndCompletedInputsReturnToAutomaticSelection() throws Exception {
         var state = world(true);
         var lot = new RefineryLot("graded", "assayed residue", Map.of("Ag", 2.0, "F", 998.0));
         state = inventory(state, new RefineryState(null, lot.id(), List.of(lot), null));
@@ -53,9 +53,9 @@ class RefineryProcessTest {
         assertTrue(completed.tailings().stream().noneMatch(l -> l.id().equals("graded")));
         assertEquals(.5, completed.tailings().getFirst().elementsKg().get("Ag"), 1e-9);
         assertConserved(completed.latestReceipt());
-        var depleted = plan(inventory(state, completed));
-        assertEquals(0, depleted.maximumBatches()); assertTrue(depleted.blocker().contains("depleted"));
-        assertThrows(IllegalArgumentException.class, () -> depleted.complete(1, 2));
+        var next = plan(inventory(state, completed));
+        assertNull(completed.selectedTailingsId());
+        assertTrue(next.maximumBatches() > 0); assertTrue(next.recipe().inputsKg().containsKey("rare_earth_fluorides"));
     }
     @Test void actualProductionBuysInputsPaysElectricityAndPlacesSeparateProductsInTheMarket() throws Exception {
         var state = world(false); double before = money(state);
@@ -101,14 +101,15 @@ class RefineryProcessTest {
         var old = state.empires().getFirst(); var knowledge = new ArrayList<>(old.unlockedTechIds()); knowledge.add("rare_earth_byproduct_recovery");
         state = state.withEmpires(List.of(new Empire(old.id(), old.name(), old.raceId(), old.societyStructure(), old.treasuryCredits(),
                 old.corporateTaxRate(), old.controlledSystemIds(), old.ministries(), old.systemGovernorAssignments(), knowledge, old.activeShipDesignIds())));
-        state = inventory(state, saved.select(null, saved.tailings().getFirst().id()));
-        double ore = state.commercialHubs().getFirst().activeOrders().get("rare_earth_fluorides").supplyKg();
+        var hub = state.commercialHubs().getFirst(); var orders = new HashMap<>(hub.activeOrders());
+        double ore = orders.remove("rare_earth_fluorides").supplyKg();
+        state = state.withCommercialHubs(List.of(hub.withInventory(state.turn(), hub.currentStoredWeightKg() - ore, orders)));
         var reprocessed = execute(state, 7500, 7500, 10);
-        assertEquals(ore, reprocessed.hubs().getFirst().activeOrders().get("rare_earth_fluorides").supplyKg());
+        assertFalse(reprocessed.hubs().getFirst().activeOrders().containsKey("rare_earth_fluorides"));
         assertEquals(1.125, account(reprocessed).producedKg().get("silver"), 1e-9);
         assertEquals(.063, account(reprocessed).producedKg().get("gold"), 1e-9);
         assertConserved(account(reprocessed).refineryState().latestReceipt());
-        assertEquals(0, plan(apply(state, reprocessed)).maximumBatches());
+        assertTrue(plan(apply(state, reprocessed)).maximumBatches() > 0);
         assertEquals(2, new HashSet<>(List.of(saved.tailings().getFirst().id(), account(reprocessed).refineryState().tailings().getFirst().id())).size());
     }
     @Test void unsoldProductsAndTailingsAreDifferentStocksAndLaterSalesDoNotRepeatRecovery() throws Exception {
@@ -128,6 +129,27 @@ class RefineryProcessTest {
         assertEquals(.5, account(later).soldKg().get("silver"), 1e-9);
         assertTrue(account(later).producedKg().isEmpty());
         assertEquals(account(first).refineryState(), account(later).refineryState());
+    }
+    @Test void automaticInputsRecoverFromStaleSelectionsAndRecoverableFullStorageWithoutPlayerOrders() throws Exception {
+        var state = world(true);
+        var stale = inventory(state, new RefineryState(null, "depleted-lot", List.of(), null));
+        var resumed = execute(stale, 7500, 7500, 10);
+        assertTrue(account(resumed).producedKg().get("refined_rare_earths") > 0);
+        assertNull(account(resumed).refineryState().selectedTailingsId());
+        var lot = new RefineryLot("recoverable-full", "assayed residue", Map.of("Ag", 90000.0, "F", 10000.0));
+        var full = inventory(state, new RefineryState(null, null, List.of(lot), null));
+        double ore = full.commercialHubs().getFirst().activeOrders().get("rare_earth_fluorides").supplyKg();
+        var recovered = execute(full, 7500, 7500, 10);
+        var receipt = account(recovered).refineryState();
+        assertTrue(account(recovered).producedKg().get("silver") > 0);
+        assertEquals(lot.id(), receipt.latestReceipt().intake().source());
+        assertTrue(receipt.storedKg() < lot.massKg()); assertNull(receipt.selectedTailingsId());
+        assertEquals(ore, recovered.hubs().getFirst().activeOrders().get("rare_earth_fluorides").supplyKg());
+        assertConserved(receipt.latestReceipt());
+        var continued = execute(apply(full, recovered).withTurn(1), 7500, 7500, 10);
+        assertTrue(account(continued).producedKg().get("refined_rare_earths") > 0);
+        assertTrue(continued.hubs().getFirst().activeOrders().get("rare_earth_fluorides").supplyKg() < ore);
+        assertConserved(account(continued).refineryState().latestReceipt());
     }
     @Test void combinedFundingAndGridBudgetsLimitEveryRecoveredProductAndItsResidueTogether() throws Exception {
         var state = world(false); var corp = state.corporations().getFirst();

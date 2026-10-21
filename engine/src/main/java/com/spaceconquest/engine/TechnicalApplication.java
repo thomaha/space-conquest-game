@@ -41,8 +41,25 @@ public record TechnicalApplication(
     com.spaceconquest.engine.ship.ShipModule miningModule,
     com.spaceconquest.engine.logistics.InfrastructureService infrastructureService,
     com.spaceconquest.engine.industry.SurveyCapability surveyCapability,
-    com.spaceconquest.engine.technology.DevelopmentDefinition development
+    com.spaceconquest.engine.technology.DevelopmentDefinition development,
+    com.spaceconquest.engine.ship.ShipFuelCapability shipFuelCapability
 ) {
+    public TechnicalApplication(String id, String name, String description, List<String> requiredTechnologies,
+            List<String> affectedFactors, double costToBuildPerUnit, List<String> requiredMaterials, int complexity,
+            com.spaceconquest.engine.ship.ShipModule combatModule, List<String> effectStats,
+            com.spaceconquest.engine.industry.IndustryRecipeCatalog.Recipe productionRecipe,
+            com.spaceconquest.engine.combat.AuxiliaryHardware auxiliaryHardware, Double researchPoints, Double refinementResearchPoints,
+            com.spaceconquest.engine.industry.PowerPlantCatalog.Plant powerPlant,
+            com.spaceconquest.engine.industry.OperatingReservePolicy operatingReserve,
+            com.spaceconquest.engine.ship.ShipyardTechnology shipyardTechnology,
+            com.spaceconquest.engine.ship.HullTechnology hullTechnology, com.spaceconquest.engine.ship.ShipModule miningModule,
+            com.spaceconquest.engine.logistics.InfrastructureService infrastructureService,
+            com.spaceconquest.engine.industry.SurveyCapability surveyCapability,
+            com.spaceconquest.engine.technology.DevelopmentDefinition development) {
+        this(id, name, description, requiredTechnologies, affectedFactors, costToBuildPerUnit, requiredMaterials, complexity,
+                combatModule, effectStats, productionRecipe, auxiliaryHardware, researchPoints, refinementResearchPoints,
+                powerPlant, operatingReserve, shipyardTechnology, hullTechnology, miningModule, infrastructureService, surveyCapability, development, null);
+    }
     public TechnicalApplication(String id, String name, String description, List<String> requiredTechnologies,
             List<String> affectedFactors, double costToBuildPerUnit, List<String> requiredMaterials, int complexity,
             com.spaceconquest.engine.ship.ShipModule combatModule, List<String> effectStats,

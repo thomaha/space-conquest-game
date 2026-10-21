@@ -39,11 +39,16 @@ final class DevelopedFactoryCard {
         if (applications.isEmpty()) { box.getChildren().add(line("No factory generation definitions available.")); return; }
         var app = new ComboBox<String>(); app.setId("factory-generation-application");
         applications.forEach(a -> app.getItems().add(a.id())); app.getSelectionModel().selectFirst();
+        app.setMaxWidth(360); app.setConverter(new javafx.util.StringConverter<>() {
+            @Override public String toString(String id) { return applications.stream().filter(a -> a.id().equals(id)).map(TechnicalApplication::name).findFirst().orElse(id); }
+            @Override public String fromString(String value) { return value; }
+        });
         var body = new ComboBox<String>(); body.setId("factory-generation-site");
         state.commercialHubs().stream().map(CommercialHub::entityId).distinct().sorted().forEach(body.getItems()::add);
         body.getSelectionModel().selectFirst();
         var target = new ComboBox<String>(); target.setId("factory-generation-target"); target.getItems().add("New facility");
-        state.industrialFacilities().stream().filter(f -> f.ownerEntityId().equals(owner) && DevelopedFactory.installation(f) != null)
+        state.industrialFacilities().stream().filter(f -> f.ownerEntityId().equals(owner) && DevelopedFactory.installation(f) != null
+                        && applications.stream().anyMatch(a -> a.id().equals(f.applicationId())))
                 .map(IndustrialFacility::id).forEach(target.getItems()::add); target.getSelectionModel().selectFirst();
         var level = new ComboBox<Integer>(); level.setId("factory-generation-level");
         var size = new ComboBox<Integer>(); size.setId("factory-generation-size");
@@ -108,17 +113,27 @@ final class DevelopedFactoryCard {
                     new ResearchGeneration(level.getValue(), false)));
             feedback.setText("Generation research requested for the next tick; prerequisites and funded scientists will be checked.");
         });
-        box.getChildren().addAll(line("Application and build site"), new HBox(8, app, body), line("New or existing factory"), target,
-                new HBox(8, line("Sophistication"), level, line("Size"), size), new HBox(8, procure, preview, build),
-                new HBox(8, line("Scientists"), scientists, research), feedback);
-        for (var facility : state.industrialFacilities()) {
-            var installed = DevelopedFactory.installation(facility);
-            if (installed == null || !facility.ownerEntityId().equals(owner)) continue;
-            box.getChildren().add(line(facility.id() + " | " + facility.planetId() + " | sophistication " + installed.sophistication()
-                    + " | size " + installed.size() + " | installed machinery " + mass(installed.machinery())
-                    + " kg | retained replaced machinery " + mass(installed.retiredMachinery()) + " kg"));
-        }
+        box.getChildren().addAll(line("Application and build site"), new FlowPane(8, 8, app, body), line("New or existing factory"), target,
+                new FlowPane(8, 8, line("Sophistication"), level, line("Size"), size), new FlowPane(8, 8, procure, preview, build),
+                new FlowPane(8, 8, line("Scientists"), scientists, research), feedback);
+        var specifications = new VBox(6); specifications.setId("factory-specification"); box.getChildren().add(specifications);
+        Runnable refresh = () -> refreshSpecifications(specifications, state, owner, current, applications, app.getValue(), body.getValue(),
+                level.getValue(), size.getValue(), target.getValue());
+        app.valueProperty().addListener((o, a, b) -> refresh.run()); body.valueProperty().addListener((o, a, b) -> refresh.run());
+        level.valueProperty().addListener((o, a, b) -> refresh.run()); size.valueProperty().addListener((o, a, b) -> refresh.run());
+        target.valueProperty().addListener((o, a, b) -> refresh.run()); refresh.run();
     }
-    private static double mass(List<FactoryInstallation.Machine> machinery) { return machinery.stream().mapToDouble(FactoryInstallation.Machine::kg).sum(); }
+    private static void refreshSpecifications(VBox box, GameState state, String owner, Supplier<GameState> current,
+                                               List<TechnicalApplication> applications, String app, String body, Integer level, Integer size, String target) {
+        var request = new Object(); box.setUserData(request); box.getChildren().setAll(line("Loading factory specification..."));
+        if (level == null || size == null || body == null) return;
+        var application = applications.stream().filter(a -> a.id().equals(app)).findFirst().orElseThrow();
+        CompletableFuture.supplyAsync(() -> FactorySpecificationCard.describe(state, owner, body, application, level, size, target))
+                .whenComplete((rows, failure) -> Platform.runLater(() -> {
+                    if (current.get() != state || box.getUserData() != request) return;
+                    if (failure != null) box.getChildren().setAll(line("Factory specification unavailable."));
+                    else box.getChildren().setAll(rows.stream().map(DevelopedFactoryCard::line).toList());
+                }));
+    }
     private static Label line(String text) { var label = new Label(text); label.setWrapText(true); label.setTextFill(javafx.scene.paint.Color.LIGHTCYAN); return label; }
 }

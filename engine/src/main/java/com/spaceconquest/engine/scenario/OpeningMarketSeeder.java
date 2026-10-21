@@ -50,7 +50,7 @@ public final class OpeningMarketSeeder {
             if (growingDays > 0) days = growingDays + 7;
             orders.put(entry.getKey(), new MarketOrder(entry.getKey(),
                     Math.max(0.0, old.demandKg() * days), old.demandKg(),
-                    MarketProcessor.basePricePerKg(entry.getKey()), old.shortcomingScore()));
+                    MarketProcessor.basePricePerKg(entry.getKey()), old.shortcomingScore(), old == null ? null : old.withSupply(Math.max(0.0, old.demandKg() * days)).oreInventory()));
         }
         double stored = orders.values().stream().mapToDouble(MarketOrder::supplyKg).sum();
         return new CommercialHub(hub.id(), hub.entityId(), hub.transactionTariffRate(),

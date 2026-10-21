@@ -68,6 +68,6 @@ public final class BusinessServices {
         for (String owner : owners) books.put(owner, books.getOrDefault(owner, BusinessAccount.empty())
                 .withTransportPayment(transport.getOrDefault(owner, 0.0)));
         return new Result(state.toBuilder().industryAccounts(List.copyOf(accounts.values())).businessLedger(new BusinessLedger(books, due,
-                clearing, state.businessLedger().contracts(), state.businessLedger().lastClosedTurn(), state.businessLedger().operatingDecisions())).build(), Map.copyOf(paidByOwner));
+                clearing, state.businessLedger().contracts(), state.businessLedger().lastClosedTurn(), state.businessLedger().operatingDecisions(), state.businessLedger().constructionTeams())).build(), Map.copyOf(paidByOwner));
     }
 }

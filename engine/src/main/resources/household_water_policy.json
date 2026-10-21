@@ -1,0 +1,10 @@
+{
+  "potableMaterialId": "purified_water",
+  "wastewaterMaterialId": "household_wastewater",
+  "nutrientKgPerPersonDay": { "ORGANIC": 0.2, "ROCK": 0.0, "GAS": 0.0, "ELECTRICITY": 0.0, "METAL": 0.0 },
+  "raceKgPerPersonDay": {},
+  "wastewaterFraction": 0.8,
+  "backlogBufferDays": 2.0,
+  "sanitationWellbeingPenalty": 0.1,
+  "sanitationHealthStress": 0.25
+}

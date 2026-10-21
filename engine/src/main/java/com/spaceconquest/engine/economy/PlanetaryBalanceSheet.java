@@ -48,8 +48,21 @@ public record PlanetaryBalanceSheet(
         @JsonProperty("centralSubsidyReceivedCredits") double centralSubsidyReceivedCredits,
         @JsonProperty("publicSectorFundingCredits") double publicSectorFundingCredits,
         @JsonProperty("empireTransferCredits") double empireTransferCredits,
-        @JsonProperty("outstandingDebtCredits") double outstandingDebtCredits
+        @JsonProperty("outstandingDebtCredits") double outstandingDebtCredits,
+        @JsonProperty("municipalMaterials") MunicipalMaterials municipalMaterials
 ) {
+    public PlanetaryBalanceSheet(String planetId, String systemId, String empireId, double grossPlanetaryProduct,
+            double incomeTaxRevenue, double corporateProfitTaxRevenue, double dockingFeeRevenue,
+            double totalRevenueCredits, double workforceSalaries, double facilityMaintenanceCosts,
+            double publicWelfareExpenditures, double infrastructureUpkeepCosts, double totalExpenditureCredits,
+            double netBalanceCredits, double uncollectedLocalCredits, double centralSubsidyReceivedCredits,
+            double publicSectorFundingCredits, double empireTransferCredits, double outstandingDebtCredits) {
+        this(planetId, systemId, empireId, grossPlanetaryProduct, incomeTaxRevenue, corporateProfitTaxRevenue,
+                dockingFeeRevenue, totalRevenueCredits, workforceSalaries, facilityMaintenanceCosts,
+                publicWelfareExpenditures, infrastructureUpkeepCosts, totalExpenditureCredits, netBalanceCredits,
+                uncollectedLocalCredits, centralSubsidyReceivedCredits, publicSectorFundingCredits,
+                empireTransferCredits, outstandingDebtCredits, MunicipalMaterials.empty());
+    }
     public PlanetaryBalanceSheet(
             String planetId, String systemId, String empireId, double grossPlanetaryProduct,
             double incomeTaxRevenue, double corporateProfitTaxRevenue, double dockingFeeRevenue,
@@ -84,6 +97,7 @@ public record PlanetaryBalanceSheet(
         Objects.requireNonNull(planetId, "planetId cannot be null");
         systemId = systemId != null ? systemId : "";
         empireId = empireId != null ? empireId : "";
+        municipalMaterials = municipalMaterials == null ? MunicipalMaterials.empty() : municipalMaterials;
         if (outstandingDebtCredits < 0.0) throw new IllegalArgumentException("Debt cannot be negative");
     }
 
@@ -107,7 +121,7 @@ public record PlanetaryBalanceSheet(
                 workforceSalaries, facilityMaintenanceCosts, publicWelfareExpenditures,
                 infrastructureUpkeepCosts, totalExpenditureCredits, netBalanceCredits,
                 uncollectedLocalCredits, centralSubsidyReceivedCredits, publicSectorFundingCredits,
-                empireTransferCredits, debtCredits);
+                empireTransferCredits, debtCredits, municipalMaterials);
     }
 
     public PlanetaryBalanceSheet withUncollectedLocalCredits(double credits) {
@@ -116,7 +130,23 @@ public record PlanetaryBalanceSheet(
                 workforceSalaries, facilityMaintenanceCosts, publicWelfareExpenditures,
                 infrastructureUpkeepCosts, totalExpenditureCredits, netBalanceCredits,
                 credits, centralSubsidyReceivedCredits, publicSectorFundingCredits,
-                empireTransferCredits, outstandingDebtCredits);
+                empireTransferCredits, outstandingDebtCredits, municipalMaterials);
+    }
+
+    public PlanetaryBalanceSheet withMunicipalMaterials(MunicipalMaterials materials, double salesCredits) {
+        return withMunicipalMaterials(materials, salesCredits, 0);
+    }
+
+    public PlanetaryBalanceSheet withMunicipalMaterials(MunicipalMaterials materials, double salesCredits, double unspentCredits) {
+        if (!Double.isFinite(unspentCredits) || unspentCredits < 0 || unspentCredits > publicSectorFundingCredits + 1e-6)
+            throw new IllegalArgumentException("Invalid unused municipal appropriation");
+        double position = uncollectedLocalCredits - outstandingDebtCredits + salesCredits + unspentCredits;
+        return new PlanetaryBalanceSheet(planetId, systemId, empireId, grossPlanetaryProduct,
+                incomeTaxRevenue, corporateProfitTaxRevenue, dockingFeeRevenue, totalRevenueCredits + salesCredits,
+                workforceSalaries, facilityMaintenanceCosts, publicWelfareExpenditures, infrastructureUpkeepCosts,
+                totalExpenditureCredits - unspentCredits, netBalanceCredits + salesCredits + unspentCredits, Math.max(0, position),
+                centralSubsidyReceivedCredits, publicSectorFundingCredits - unspentCredits, empireTransferCredits,
+                Math.max(0, -position), materials);
     }
 
     /**

@@ -5,7 +5,7 @@ import com.spaceconquest.engine.industry.*;
 import com.spaceconquest.engine.market.*;
 import java.util.*;
 
-/** Bounded commercial staffing forecasts. Allocated equipment and worker settings remain unchanged. */
+/** Commercial staffing forecasts and ownership-neutral capacity reports. Allocated settings remain unchanged. */
 public final class BusinessOperatingPlan {
     public record Decision(int requestedWorkers, boolean operate, String reason, double expectedReceipts, double requiredReceipts,
                            List<ProductionConstraints.Constraint> constraints) {
@@ -22,8 +22,15 @@ public final class BusinessOperatingPlan {
     private BusinessOperatingPlan() {}
     public static GameState prepare(GameState state) {
         var forecast = GridSupplyPricing.forecast(state); var decisions = new HashMap<String, Decision>();
-        for (var facility : state.industrialFacilities()) {
-            if (!IndustrialFacility.PRIVATE_CORPORATE.equals(facility.ownershipType())) continue;
+        for (var assigned : state.industrialFacilities()) {
+            var facility = FactoryStaffing.forAvailableWork(state, assigned, forecast.productionEnergyKwh().getOrDefault(assigned.id(), 0.0));
+            if (!IndustrialFacility.PRIVATE_CORPORATE.equals(facility.ownershipType())) {
+                if (facility.tier() > 0 && (DevelopedFactory.recipe(facility) != null || PowerPlantCatalog.forFacility(facility) != null))
+                    decisions.put(facility.id(), new Decision(Math.max(0, facility.allocatedWorkers()), true,
+                            facility.allocatedWorkers() > 0 ? "Assigned attainable production capacity" : "No attainable replenishment work",
+                            0, 0, ProductionConstraints.inspect(state, assigned, forecast)));
+                continue;
+            }
             if (PowerPlantCatalog.find(facility.applicationId()) != null) {
                 boolean active = forecast.tariffs().containsKey(facility.planetId()) && PowerGenerationProcessor.environmentFactor(state.solarSystems(), facility) > 0;
                 decisions.put(facility.id(), new Decision(active ? facility.allocatedWorkers() : 0, active,
@@ -70,7 +77,7 @@ public final class BusinessOperatingPlan {
                 if (required > 0) decision = new Decision(0, false, "Expected receipts do not cover costs, tax and replacement", expected, required);
             }
             if (!decision.operate() && committedWork != null) decision = committedWork;
-            var constraints = new ArrayList<>(ProductionConstraints.inspect(state, facility, forecast));
+            var constraints = new ArrayList<>(ProductionConstraints.inspect(state, assigned, forecast));
             if (!decision.operate() && decision.requiredReceipts() > decision.expectedReceipts())
                 constraints.add(new ProductionConstraints.Constraint("Funded demand", "credits/day", decision.requiredReceipts(), decision.expectedReceipts()));
             decisions.put(facility.id(), new Decision(decision.requestedWorkers(), decision.operate(), decision.reason(),

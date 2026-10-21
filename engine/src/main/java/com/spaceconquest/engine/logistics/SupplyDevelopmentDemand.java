@@ -27,7 +27,7 @@ public final class SupplyDevelopmentDemand {
                 var old = orders.get(id);
                 double local = Math.max(0, (old == null ? 0 : old.demandKg()) - requests(previous, h.id()).getOrDefault(id, 0.0));
                 orders.put(id, new MarketOrder(id, old == null ? 0 : old.supplyKg(), local + kg,
-                        old == null ? com.spaceconquest.engine.market.MarketProcessor.basePricePerKg(id) : old.pricePerKg(), old == null ? 1 : old.shortcomingScore()));
+                        old == null ? com.spaceconquest.engine.market.MarketProcessor.basePricePerKg(id) : old.pricePerKg(), old == null ? 1 : old.shortcomingScore(), old == null ? null : old.withSupply(old == null ? 0 : old.supplyKg()).oreInventory()));
             });
             return new CommercialHub(h.id(), h.entityId(), h.transactionTariffRate(), h.storageCapacityKg(), h.currentStoredWeightKg(), h.logisticsRangeUnits(),
                     orders, h.stockTargets(), h.stockHistory(), h.reservedTradeFuel());

@@ -1,0 +1,128 @@
+{
+    "nitrates":  {
+                     "multiplier":  1,
+                     "requiredTechnologies":  [
+
+                                              ]
+                 },
+    "phosphates":  {
+                       "multiplier":  1,
+                       "requiredTechnologies":  [
+
+                                                ]
+                   },
+    "potash":  {
+                   "multiplier":  1,
+                   "requiredTechnologies":  [
+
+                                            ]
+               },
+    "purified_water":  {
+                           "multiplier":  3,
+                           "requiredTechnologies":  [
+
+                                                    ]
+                       },
+    "water_ice":  {
+                      "multiplier":  1,
+                      "requiredTechnologies":  [
+
+                                               ]
+                  },
+    "iron_ore":  {
+                     "multiplier":  1,
+                     "requiredTechnologies":  [
+
+                                              ]
+                 },
+    "carbon":  {
+                   "multiplier":  1,
+                   "requiredTechnologies":  [
+
+                                            ]
+               },
+    "refined_iron":  {
+                         "multiplier":  1,
+                         "requiredTechnologies":  [
+
+                                                  ]
+                     },
+    "steel":  {
+                  "multiplier":  1,
+                  "requiredTechnologies":  [
+
+                                           ]
+              },
+    "refined_aluminum":  {
+                             "multiplier":  1,
+                             "requiredTechnologies":  [
+
+                                                      ]
+                         },
+    "refined_copper":  {
+                           "multiplier":  1,
+                           "requiredTechnologies":  [
+
+                                                    ]
+                       },
+    "silicon":  {
+                    "multiplier":  1,
+                    "requiredTechnologies":  [
+
+                                             ]
+                },
+    "uranium_ore":  {
+                        "multiplier":  1,
+                        "requiredTechnologies":  [
+
+                                                 ]
+                    },
+    "thorium_ore":  {
+                        "multiplier":  1,
+                        "requiredTechnologies":  [
+
+                                                 ]
+                    },
+    "refined_uranium":  {
+                            "multiplier":  0.1,
+                            "requiredTechnologies":  [
+                                                         "nuclear_fission"
+                                                     ]
+                        },
+    "hydrogen_gas":  {
+                         "multiplier":  1,
+                         "requiredTechnologies":  [
+
+                                                  ]
+                     },
+    "deuterium_gas":  {
+                          "multiplier":  0.001,
+                          "requiredTechnologies":  [
+                                                       "nuclear_fusion"
+                                                   ]
+                      },
+    "fusion_fuel_pellets":  {
+                                "multiplier":  1,
+                                "requiredTechnologies":  [
+                                                             "nuclear_fusion"
+                                                         ]
+                            },
+    "hydrocarbons":  {
+                         "multiplier":  1,
+                         "requiredTechnologies":  [
+
+                                                  ]
+                     },
+    "rp1_kerosene":  {
+                         "multiplier":  1,
+                         "requiredTechnologies":  [
+
+                                                  ]
+                     },
+    "liquid_oxygen":  {
+                          "multiplier":  1,
+                          "requiredTechnologies":  [
+
+                                                   ]
+                      }
+}

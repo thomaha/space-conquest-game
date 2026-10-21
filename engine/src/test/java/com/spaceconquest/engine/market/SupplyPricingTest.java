@@ -8,6 +8,33 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class SupplyPricingTest {
+    @Test void incompleteSupplyBasketUsesOnlyTheVolumeWeightedCostOfAttainableOffers() {
+        var cheap = new SupplyOffer("cheap", "purified_water", 90, 2, 1, 0, 0, 0);
+        var expensive = new SupplyOffer("expensive", "purified_water", 10, 100, 1, 0, 0, 0);
+        assertEquals(11.8, SupplyMarketPricing.replacementFloor(List.of(expensive, cheap), 1000), 1e-12);
+        assertEquals(100, SupplyMarketPricing.replacementFloor(List.of(expensive, cheap), 95));
+        assertEquals(2, SupplyMarketPricing.replacementFloor(List.of(expensive, cheap), 80));
+        assertEquals(0, SupplyMarketPricing.replacementFloor(List.of(), 100));
+        assertEquals(0, SupplyMarketPricing.replacementFloor(List.of(cheap), 0));
+    }
+
+    @Test void spotInflationDoesNotRevalueInstalledCapitalButActualOperatingInputsStillCostMore() throws Exception {
+        var state = world(); var hub = state.commercialHubs().getFirst(); var facility = state.industrialFacilities().getFirst();
+        double capital = FacilitySupplyPricing.capital(state, hub, facility);
+        double receipts = totalReceipts(FacilitySupplyPricing.offers(state, hub, .5));
+        var orders = new HashMap<>(hub.activeOrders());
+        for (String id : List.of("steel", "refined_aluminum", "metalworking_tools_l0"))
+            orders.put(id, new MarketOrder(id, 1e9, 1e9, 1e9, 0));
+        var inflated = hub.withInventory(0, orders.values().stream().mapToDouble(MarketOrder::supplyKg).sum(), orders);
+        var changed = state.withCommercialHubs(List.of(inflated));
+        assertEquals(capital, FacilitySupplyPricing.capital(changed, inflated, facility), 1e-8);
+        assertEquals(receipts, totalReceipts(FacilitySupplyPricing.offers(changed, inflated, .5)), 1e-7);
+        var co2 = orders.get("carbon_dioxide_gas");
+        orders.put(co2.resourceId(), new MarketOrder(co2.resourceId(), co2.supplyKg(), co2.demandKg(), co2.pricePerKg() + 1, 0));
+        var dearer = inflated.withInventory(0, inflated.currentStoredWeightKg(), orders);
+        assertTrue(totalReceipts(FacilitySupplyPricing.offers(changed.withCommercialHubs(List.of(dearer)), dearer, .5)) > receipts);
+        assertEquals(state.industryAccounts(), changed.industryAccounts());
+    }
     @Test void computationalDustDoesNotSetAFullMarketReplacementPrice() throws Exception {
         var state = world(); var hub = state.commercialHubs().getFirst(); var orders = new HashMap<>(hub.activeOrders());
         var nitrate = orders.get("nitrates"); orders.put("nitrates", new MarketOrder("nitrates", 1e-20, nitrate.demandKg(), nitrate.pricePerKg(), 0));

@@ -40,7 +40,7 @@ public final class EscortFlightContinuation {
                 var burn = burns.get(ship.id()); var cargo = new HashMap<>(ship.storedCargoKg());
                 if (burn.reactorMaterialId() != null) cargo.merge(burn.reactorMaterialId(), -burn.propellantKg() * burn.reactorKgPerPropellantKg(), Double::sum);
                 return new ShipInstance(ship.id(), ship.designId(), ship.ownerEntityId(), ship.currentHullHealth(), ship.currentShieldHealth(),
-                        ship.currentFuelKg() - burn.propellantKg(), cargo, ship.passengerCount(), ship.passengerRaceId(), ship.transitMode(), ship.powerState(), ship.supplyState(), ship.moduleDamage());
+                        ship.currentFuelKg() - burn.propellantKg(), cargo, ship.passengerCount(), ship.passengerRaceId(), ship.transitMode(), ship.powerState(), ship.supplyState(), ship.moduleDamage()).withOreInventory(ship.oreInventory().adjusted(ship.storedCargoKg(), cargo));
             }).toList());
         }
         var own = new OrbitalFlight.Itinerary(itinerary.sourceBodyId(), itinerary.targetBodyId(), itinerary.sourceAltitudeKm(), itinerary.targetAltitudeKm(),
@@ -83,7 +83,7 @@ public final class EscortFlightContinuation {
             budgets.put(ship.id(), remaining == 0 ? 0 : kg / fraction);
             drives.put(ship.id(), JourneyPropulsion.capture(ship, capability.drive(), feed, kg).withProtectedPropellant(escort.fuelPolicy().reserveKg(state, escort, ship)));
             ships.add(new ShipInstance(ship.id(), ship.designId(), ship.ownerEntityId(), ship.currentHullHealth(), ship.currentShieldHealth(), ship.currentFuelKg(),
-                    cargo, ship.passengerCount(), ship.passengerRaceId(), ship.transitMode(), ship.powerState(), ship.supplyState(), ship.moduleDamage()));
+                    cargo, ship.passengerCount(), ship.passengerRaceId(), ship.transitMode(), ship.powerState(), ship.supplyState(), ship.moduleDamage()).withOreInventory(ship.oreInventory().adjusted(ship.storedCargoKg(), cargo)));
         }
         var own = new LocalFlight(flight.geometry(), flight.motion(), budgets, drives, flight.interrupted(), flight.advancedInPowerTick(), flight.rendezvousTargetId(), flight.vectorFlight());
         var aligned = escort.withShips(ships).withLocation(convoy.location().withFlight(own));

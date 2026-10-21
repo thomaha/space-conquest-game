@@ -67,6 +67,14 @@ public record SystemEconomy(
                 employedTechnicians, employedSoldiers, recruitableSoldiers, taxRate, empireContributionRate);
     }
 
+    public SystemEconomy withServiceLevels(double education, double law, double health, double infrastructure, double militia) {
+        return new SystemEconomy(systemId, empireId, educationAllocation, lawAndOrderAllocation, healthAndWelfareAllocation,
+                infrastructureAllocation, planetaryMilitiasAllocation, totalBudgetCredits, accumulatedMilitiaInvestment,
+                education, law, health, infrastructure, militia, employedTeachers, employedScientists, employedPolice,
+                employedMedics, employedEngineers, employedTechnicians, employedSoldiers, recruitableSoldiers,
+                taxRate, empireContributionRate);
+    }
+
     public static SystemEconomy createDefault(String systemId, String empireId, long population) {
         double defaultBudget = Math.max(1000.0, population * 0.002);
         return new SystemEconomy(

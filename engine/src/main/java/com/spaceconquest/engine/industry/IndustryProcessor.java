@@ -66,7 +66,8 @@ public class IndustryProcessor {
     /** Advances construction using workers actually hired and paid during the current payroll. */
     public GameState processIndustrialProduction(GameState state,
                                                  Map<String, Integer> paidWorkersByFacility) {
-        GameState current = state;
+        var construction = FactoryConstruction.allocate(state, paidWorkersByFacility == null ? Map.of() : paidWorkersByFacility);
+        GameState current = construction.state();
         List<FacilityExpansionProject> remaining = new ArrayList<>();
         Map<String, FacilityExpansionProject> completedUpgrades = new HashMap<>();
         for (FacilityExpansionProject proj : state.expansionProjects()) {
@@ -84,7 +85,8 @@ public class IndustryProcessor {
             ConstructionProgress.Step step = ConstructionProgress.advance(current,
                     facility.planetId(), facility.ownerEntityId(),
                     proj.requiredMaterialsKg(), proj.consumedMaterialsKg(),
-                    proj.accumulatedWorkHours(), proj.requiredWorkHours(), definition == null ? 100.0 : definition.constructionWorkPerDay());
+                    proj.accumulatedWorkHours(), proj.requiredWorkHours(), FactoryConstruction.applies(state, facility)
+                            ? construction.work().getOrDefault(proj.projectId(), 0.0) : definition == null ? 100.0 : definition.constructionWorkPerDay());
             current = step.state();
             if (step.complete()) {
                 completedUpgrades.put(proj.facilityId(), proj);
@@ -99,7 +101,8 @@ public class IndustryProcessor {
         GameState completed = current.toBuilder().expansionProjects(remaining)
                 .industrialFacilities(applyCompletedUpgrades(current.industrialFacilities(),
                         completedUpgrades, remaining)).build();
-        return new ShipConstructionProcessor().process(completed, paidWorkersByFacility);
+        GameState ships = new ShipConstructionProcessor().process(completed, paidWorkersByFacility);
+        return FactoryEquipmentRecovery.settleRetiredMachinery(ships);
     }
 
     private List<IndustrialFacility> applyCompletedUpgrades(

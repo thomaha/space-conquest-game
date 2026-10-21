@@ -25,7 +25,7 @@ final class TradeReturnFuelSizing {
             var drive = PropulsionCatalog.mainDrive(design.equippedModuleIds());
             if (drive != null) {
                 drive.propellantMaterials(1).keySet().forEach(id -> offer(orders, id, available));
-                PropulsionCatalog.reactorFuels(drive.moduleId()).forEach(fuel -> offer(orders, fuel.materialId(), available));
+                PropulsionCatalog.reactorFuels(drive.moduleId(), design).forEach(fuel -> offer(orders, fuel.materialId(), available));
             }
             if (design.powerProfile() != null) design.powerProfile().fuels().values().forEach(fuel ->
                     fuel.materials(1).keySet().forEach(id -> offer(orders, id, available)));
@@ -74,7 +74,7 @@ final class TradeReturnFuelSizing {
             ships.add(new ShipInstance(ship.id(), ship.designId(), ship.ownerEntityId(), ship.currentHullHealth(), ship.currentShieldHealth(),
                     ship.currentFuelKg() + Math.max(0, supplied.currentFuelKg() - ship.currentFuelKg()) * main,
                     materials(ship.storedCargoKg(), supplied.storedCargoKg(), main), ship.passengerCount(),
-                    ship.passengerRaceId(), ship.transitMode(), electrical, ship.supplyState(), ship.moduleDamage()));
+                    ship.passengerRaceId(), ship.transitMode(), electrical, ship.supplyState(), ship.moduleDamage()).withOreInventory(ship.oreInventory().adjusted(ship.storedCargoKg(), materials(ship.storedCargoKg(), supplied.storedCargoKg(), main))));
         }
         return base.withShips(ships);
     }

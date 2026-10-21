@@ -12,16 +12,16 @@ public record SellShipCargoCommand(String ownerId, String shipId, String hubId, 
                 || state.tradeRoutes().stream().anyMatch(route -> route.carrierCommitted() && route.assignedFreighterIds().contains(shipId))) return false;
         var ship = fleet.ships().stream().filter(item -> shipId.equals(item.id())).findFirst().orElseThrow();
         return ownerId.equals(ship.ownerEntityId()) && ship.storedCargoKg().getOrDefault(materialId, 0.0) >= quantityKg
-                && ShipRetirementSalvage.quote(state, hub.entityId(), Map.of(materialId, quantityKg)).ready();
+                && ShipRetirementSalvage.quote(state, hub.entityId(), Map.of(materialId, quantityKg), ship.oreInventory().take(materialId, quantityKg, ship.storedCargoKg().get(materialId))).ready();
     }
     @Override public GameState apply(GameState state) {
         if (!validate(state)) return state;
         var fleet = ShipMiningProcessor.fleet(state, shipId); var ship = fleet.ships().stream().filter(item -> shipId.equals(item.id())).findFirst().orElseThrow();
         var hub = state.commercialHubs().stream().filter(item -> hubId.equals(item.id())).findFirst().orElseThrow();
-        var settled = ShipRetirementSalvage.settle(state, ownerId, ShipRetirementSalvage.quote(state, hub.entityId(), Map.of(materialId, quantityKg)));
+        var settled = ShipRetirementSalvage.settle(state, ownerId, ShipRetirementSalvage.quote(state, hub.entityId(), Map.of(materialId, quantityKg), ship.oreInventory().take(materialId, quantityKg, ship.storedCargoKg().get(materialId))));
         var cargo = new HashMap<>(ship.storedCargoKg()); cargo.compute(materialId, (id, kg) -> kg - quantityKg); cargo.values().removeIf(kg -> kg <= 0);
         var unloaded = new ShipInstance(ship.id(), ship.designId(), ship.ownerEntityId(), ship.currentHullHealth(), ship.currentShieldHealth(), ship.currentFuelKg(), cargo,
-                ship.passengerCount(), ship.passengerRaceId(), ship.transitMode(), ship.powerState(), ship.supplyState(), ship.moduleDamage());
+                ship.passengerCount(), ship.passengerRaceId(), ship.transitMode(), ship.powerState(), ship.supplyState(), ship.moduleDamage()).withOreInventory(ship.oreInventory().adjusted(ship.storedCargoKg(), cargo));
         return FleetReturnTravel.replace(settled, fleet.withShips(fleet.ships().stream().map(item -> shipId.equals(item.id()) ? unloaded : item).toList()));
     }
 }

@@ -72,7 +72,7 @@ final class ShipSupplyTransferCard {
         var drive = PropulsionCatalog.mainDrive(design.equippedModuleIds());
         if (drive != null) {
             result.add(new Supply(ShipSupplyTransfer.Destination.PROPELLANT, drive.moduleId(), "Propellant: " + drive.propellantLabel()));
-            PropulsionCatalog.reactorFuels(drive.moduleId()).stream().filter(fuel -> fuel.kgPerPropellantKg() > 0)
+            PropulsionCatalog.reactorFuels(drive.moduleId(), design).stream().filter(fuel -> fuel.kgPerPropellantKg() > 0)
                     .forEach(fuel -> result.add(new Supply(ShipSupplyTransfer.Destination.DRIVE_REACTOR,
                             fuel.materialId(), "Drive reactor: " + fuel.materialId())));
         }

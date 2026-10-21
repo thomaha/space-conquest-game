@@ -1,0 +1,29 @@
+{
+  "profiles": {
+    "oxygen": {
+      "gasesKgPerThousandDay": {"oxygen_gas": 50},
+      "compatibleAtmospheres": ["nitrogen_oxygen", "breathable"],
+      "nativeAtmosphere": "nitrogen_oxygen"
+    },
+    "nitrogen": {
+      "gasesKgPerThousandDay": {"nitrogen_gas": 50},
+      "compatibleAtmospheres": ["nitrogen", "nitrogen_rich", "nitrogen_methane"],
+      "nativeAtmosphere": "nitrogen_methane"
+    },
+    "none": {
+      "gasesKgPerThousandDay": {},
+      "compatibleAtmospheres": [],
+      "nativeAtmosphere": "none"
+    }
+  },
+  "breathingProfiles": {
+    "oxygen based": "oxygen",
+    "oxygen": "oxygen",
+    "nitrogen_oxygen": "oxygen",
+    "nitrogen based": "nitrogen",
+    "nitrogen": "nitrogen",
+    "vacuum compatible": "none",
+    "vacuum": "none",
+    "none": "none"
+  }
+}

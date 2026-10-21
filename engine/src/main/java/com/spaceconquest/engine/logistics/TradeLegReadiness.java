@@ -74,7 +74,7 @@ public final class TradeLegReadiness {
         arrival = arrival.withShips(arrival.ships().stream().map(ship -> new ShipInstance(ship.id(), ship.designId(),
                 ship.ownerEntityId(), ship.currentHullHealth(), ship.currentShieldHealth(),
                 Math.max(0, ship.currentFuelKg() - plan.fuelBudgetKg().getOrDefault(ship.id(), 0.0)), ship.storedCargoKg(),
-                ship.passengerCount(), ship.passengerRaceId(), ship.transitMode(), ship.powerState(), ship.supplyState(), ship.moduleDamage())).toList());
+                ship.passengerCount(), ship.passengerRaceId(), ship.transitMode(), ship.powerState(), ship.supplyState(), ship.moduleDamage()).withOreInventory(ship.oreInventory().adjusted(ship.storedCargoKg(), ship.storedCargoKg()))).toList());
         if (Fleet.MODE_SUBLIGHT.equals(plan.mode()) && crossingFleet.ships().stream().allMatch(ship -> {
             var design = FleetSupplySimulation.design(state, ship);
             return design.powerProfile() != null && PropulsionCatalog.mainDrive(design.equippedModuleIds()) != null;

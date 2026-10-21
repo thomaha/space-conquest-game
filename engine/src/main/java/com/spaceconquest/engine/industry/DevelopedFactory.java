@@ -100,7 +100,8 @@ public final class DevelopedFactory {
                     double take = Math.min(remaining, Math.max(0, (order == null ? 0 : order.supplyKg()) - bill.getOrDefault(material.id(), 0.0)));
                     if (take > 0) {
                         bill.merge(material.id(), take, Double::sum);
-                        acquired.add(new FactoryInstallation.Machine(material.id(), need.type(), material.equipment().level(), take));
+                        acquired.add(new FactoryInstallation.Machine(material.id(), need.type(), material.equipment().level(), take,
+                                EquipmentRecoveryCatalog.outputsKgPerInputKg(material.id())));
                         remaining -= take;
                     }
                 }

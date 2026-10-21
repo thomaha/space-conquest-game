@@ -60,14 +60,14 @@ public record AIShipLifecycleQuote(Action action, String fleetId, String shipId,
                 + (base == null || !base.blockers().isEmpty() || estimate.baseCredits() == null ? 0 : base.sharedPoints());
         if (daily <= 0) return null;
         double days = points / daily, credits = estimate.onboardCovered() && status.fundedOnboardPoints() > 0 ? 0 : estimate.baseCredits();
-        var healthy = new ShipInstance(ship.id(), source.id(), ship.ownerEntityId(), ShipConstructionProcessor.COMMISSIONED_HULL_HEALTH, 0, 0, Map.of());
+        var healthy = new ShipInstance(ship.id(), source.id(), ship.ownerEntityId(), ShipConstructionProcessor.COMMISSIONED_HULL_HEALTH, 0, 0, Map.of()).withOreInventory(ship.oreInventory().adjusted(ship.storedCargoKg(), Map.of()));
         double gain = gain(baseline, utility(source, source, healthy, policy), policy);
         return acceptable(state, ship.ownerEntityId(), credits, days, gain, policy)
                 ? choice(Action.REPAIR, fleet, ship, source, credits, days, gain, policy, "Funded workshop recovery costs less than the alternatives") : null;
     }
     private static AIShipLifecycleQuote replacement(GameState state, Fleet fleet, ShipInstance ship, ShipDesign source, ShipDesign target, double baseline, ShipLifecyclePolicy policy) {
         if (state.shipConstructionOrders().stream().anyMatch(order -> ship.ownerEntityId().equals(order.ownerEntityId()))) return null;
-        var healthy = new ShipInstance(ship.id(), target.id(), ship.ownerEntityId(), ShipConstructionProcessor.COMMISSIONED_HULL_HEALTH, 0, 0, Map.of());
+        var healthy = new ShipInstance(ship.id(), target.id(), ship.ownerEntityId(), ShipConstructionProcessor.COMMISSIONED_HULL_HEALTH, 0, 0, Map.of()).withOreInventory(ship.oreInventory().adjusted(ship.storedCargoKg(), Map.of()));
         double gain = gain(baseline, utility(source, target, healthy, policy), policy);
         if (gain < policy.minimumGainFraction()) return null;
         var build = new QueueShipBuildCommand(ship.ownerEntityId(), target.id(), fleet.currentSystemId());

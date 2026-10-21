@@ -26,7 +26,9 @@ class BusinessFinanceCardTest {
         var hub = new CommercialHub("hub", "earth", 0, 10000, 0, 10, Map.of("food_matrix", new MarketOrder("food_matrix", 0, 100, 4, 0)));
         var ledger = BusinessLedger.empty().withAccount("owner", BusinessAccount.empty().withReserve(100)).withDecisions(Map.of("factory",
                 new BusinessOperatingPlan.Decision(0, false, "Inputs unavailable", 0, 0,
-                        List.of(new ProductionConstraints.Constraint("Material", "harvested_crops", 100, 0)))));
+                        List.of(new ProductionConstraints.Constraint("Material", "harvested_crops", 100, 0)))))
+                .withContracts(List.of(new com.spaceconquest.engine.market.SupplyContract("auto-contract", "factory", "owner", "hub",
+                        "food_matrix", 10, 0, 2, 20, 0, 10, "OPEN")));
         var state = GameState.builder().empires(List.of(owner)).industrialFacilities(List.of(facility)).businessLedger(ledger).commercialHubs(List.of(hub))
                 .solarSystems(List.of(new SolarSystem("sol", "Sol", "", 0, 0, 0, 1, 1, "Yellow", List.of(planet), List.of()))).build();
         var queue = new CommandQueue();
@@ -34,7 +36,12 @@ class BusinessFinanceCardTest {
             var card = new BusinessFinanceCard(state, facility, "owner", new HumanController(queue), () -> state);
             new javafx.scene.Scene(card); card.applyCss(); card.layout();
             assertTrue(((Label) card.lookup("#business-reserve")).getText().contains("100.00"));
-            assertNotNull(card.lookup("#supply-contract-create"));
+            for (var field : List.of("create", "material", "quantity", "price", "days"))
+                assertNull(card.lookup("#supply-contract-" + field));
+            assertTrue(card.getChildren().stream().filter(Label.class::isInstance).map(Label.class::cast)
+                    .anyMatch(label -> label.getText().startsWith("Contract:")));
+            assertEquals(List.of("Release replacement reserve to cash"), card.getChildren().stream()
+                    .filter(Button.class::isInstance).map(Button.class::cast).map(Button::getText).toList());
             assertTrue(card.getChildren().stream().filter(Label.class::isInstance).map(Label.class::cast)
                     .anyMatch(label -> label.getText().contains("harvested crops; available 0.00 / required 100.00")));
             ((Button) card.lookup("#business-release-reserve")).fire();

@@ -20,6 +20,6 @@ public final class MainTankThermalLoss {
         if (lost <= 0) return ship;
         return new ShipInstance(ship.id(), ship.designId(), ship.ownerEntityId(), ship.currentHullHealth(), ship.currentShieldHealth(),
                 Math.max(0, ship.currentFuelKg() - lost), ship.storedCargoKg(), ship.passengerCount(), ship.passengerRaceId(),
-                ship.transitMode(), ship.powerState(), ship.supplyState(), ship.moduleDamage());
+                ship.transitMode(), ship.powerState(), ship.supplyState(), ship.moduleDamage()).withOreInventory(ship.oreInventory().adjusted(ship.storedCargoKg(), ship.storedCargoKg()));
     }
 }

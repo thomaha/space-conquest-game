@@ -19,7 +19,7 @@ public final class SupplyProcurement {
                 || IndustrialFacility.HIVE_GRID.equals(facility.ownershipType())) return state;
         var quoteOrders = new HashMap<>(hub.activeOrders()); var order = quoteOrders.get(material);
         quoteOrders.put(material, new MarketOrder(material, order == null ? 0 : order.supplyKg(), Math.max(order == null ? 0 : order.demandKg(),
-                quantity / (deadline - state.turn() + 1)), order == null ? MarketProcessor.basePricePerKg(material) : order.pricePerKg(), 0));
+                quantity / (deadline - state.turn() + 1)), order == null ? MarketProcessor.basePricePerKg(material) : order.pricePerKg(), 0, order == null ? null : order.withSupply(order == null ? 0 : order.supplyKg()).oreInventory()));
         var quoteHub = hub.withInventory(state.turn(), hub.currentStoredWeightKg(), quoteOrders);
         var forecast = GridSupplyPricing.forecast(state);
         var offer = FacilitySupplyPricing.offers(state, quoteHub, forecast.tariffs().getOrDefault(hub.entityId(), .02),
@@ -79,7 +79,8 @@ public final class SupplyProcurement {
                     inputMaterials.addAll(recipe.inputsKg().keySet());
             }
             var offers = candidates(state, hub, forecast, inputMaterials)
-                    .stream().sorted(Comparator.comparingDouble(SupplyOffer::retailPricePerKg).thenComparing(SupplyOffer::supplierId)).toList();
+                    .stream().sorted(Comparator.comparingDouble((SupplyOffer o) -> coverageDays(hub, o))
+                            .thenComparingDouble(SupplyOffer::retailPricePerKg).thenComparing(SupplyOffer::supplierId)).toList();
             int accepted = 0;
             for (var offer : offers) {
                 var target = hub.stockTargets().get(offer.materialId()); var order = hub.activeOrders().get(offer.materialId());
@@ -104,6 +105,10 @@ public final class SupplyProcurement {
             }
         }
         return state;
+    }
+    private static double coverageDays(CommercialHub hub, SupplyOffer offer) {
+        var order = hub.activeOrders().get(offer.materialId());
+        return order == null || order.demandKg() <= 0 ? Double.POSITIVE_INFINITY : order.supplyKg() / order.demandKg();
     }
     private static List<SupplyOffer> candidates(GameState state, CommercialHub hub, GridSupplyPricing.Forecast forecast, Set<String> inputs) {
         double price = forecast.tariffs().getOrDefault(hub.entityId(), .02);

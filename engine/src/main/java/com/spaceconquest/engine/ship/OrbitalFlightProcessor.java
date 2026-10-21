@@ -85,7 +85,7 @@ public final class OrbitalFlightProcessor {
             }
             return new ShipInstance(ship.id(), ship.designId(), ship.ownerEntityId(), ship.currentHullHealth(), ship.currentShieldHealth(),
                     Math.max(0, ship.currentFuelKg() - plan.propellantKg().getOrDefault(ship.id(), 0.0)), cargo,
-                    ship.passengerCount(), ship.passengerRaceId(), ship.transitMode(), ship.powerState(), ship.supplyState(), ship.moduleDamage());
+                    ship.passengerCount(), ship.passengerRaceId(), ship.transitMode(), ship.powerState(), ship.supplyState(), ship.moduleDamage()).withOreInventory(ship.oreInventory().adjusted(ship.storedCargoKg(), cargo));
         }).toList()).withLocation(FleetLocation.at(destination));
     }
 

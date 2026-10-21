@@ -42,12 +42,12 @@ public record ShipRetirementPlan(String shipId, String sourceDesignId, ShipRetir
         if ((fleet.location().current().kind() != FleetLocation.Kind.DOCKED && fleet.location().current().kind() != FleetLocation.Kind.SURFACE)
                 || !ShipyardAccess.permitted(state, order.ownerEntityId(), ShipyardAccess.provider(order), order.systemId())) return "Retirement yard access unavailable";
         if (replacementShipId != null && !ShipReplacementPlan.operational(state, shipId, replacementShipId, minimumReplacementCondition)) return "Operational replacement unavailable";
-        var sale = ShipRetirementSalvage.quote(state, order.yardBodyId(), ShipRetirementSalvage.materials(design, ship, rules));
+        var sale = ShipRetirementSalvage.quote(state, order.yardBodyId(), ShipRetirementSalvage.materials(design, ship, rules), ship.oreInventory());
         return sale.ready() ? null : sale.blockers().getFirst();
     }
     public GameState complete(GameState state, ShipConstructionOrder order, ShipDesign design) {
         var original = fleet(state, shipId); var ship = original.ships().stream().filter(item -> shipId.equals(item.id())).findFirst().orElseThrow();
-        var sale = ShipRetirementSalvage.quote(state, order.yardBodyId(), ShipRetirementSalvage.materials(design, ship, rules));
+        var sale = ShipRetirementSalvage.quote(state, order.yardBodyId(), ShipRetirementSalvage.materials(design, ship, rules), ship.oreInventory());
         var current = ShipRetirementSalvage.settle(state, order.ownerEntityId(), sale);
         current = ShipyardAccounting.record(current, order, 0, 0, true, "Retired " + shipId + "; recovered materials kg " + new TreeMap<>(sale.materialsKg())
                 + "; buyer paid " + sale.buyerPaymentCredits() + "; owner proceeds " + sale.credits() + "; tariff " + sale.tariffCredits());

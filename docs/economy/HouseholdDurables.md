@@ -1,0 +1,67 @@
+# Household durables and finite recycling
+
+Ordinary and luxury purchases now become private physical assets. They retain the actual elemental assays withdrawn from local market stock rather than disappearing after shopping. Ownership, collected discarded goods, unrecovered elemental waste and daily recycling receipts persist inside the immutable household account snapshot.
+
+## Ownership and replacement demand
+
+The stratum quantities in `household_demand_policy.json` define ownership references. Each commodity declares a base service life, acquisition period, collection fraction and discarded-material identity. Affluent households retain those base lifetimes; comfortable and basic strata use goods for two and three times as long respectively. See [Household requirement groups](HouseholdNeeds.md) for the current rates and purchase priority.
+
+| Commodity | Service life | Acquisition period | Collected retirement fraction |
+| --- | ---: | ---: | ---: |
+| Consumer goods | 730 days | 365 days | 80% |
+| Luxury goods | 1,095 days | 365 days | 85% |
+
+Target ownership equals the stratum's daily reference quantity multiplied by service life. For example, an affluent group of 1,000 people targets 7,300 kg of ordinary goods and 3,285 kg of luxuries. A basic group has no luxury ownership requirement. These quantities are provisional aggregate game assumptions rather than inventories of individual appliances or jewelry.
+
+Each processed day retires `1 / (serviceLifeDays * durableUseMultiplier)` of existing assets. Purchase demand replaces that retirement and gradually fills any remaining target shortfall over the acquisition period multiplied by the same use factor. Purchases are capped at the actual ownership gap. At full ownership, demand equals wear replacement. Population growth or a higher consumption standard adds acquisition demand; surplus ownership after population decline suppresses new purchases until there is a gap. Existing possessions are never destroyed merely to resize a population group.
+
+Owned usable goods are measured against the ownership target, not just today's purchases. Households retain utility from existing goods during a temporary shopping shortage. Overall basic and luxury fulfillment now also include their respective quality-food coverage, shown separately from ownership in the People panel. A household with no luxury target receives full luxury coverage without shopping. Subsistence and essential services precede these comfort purchases.
+
+New purchases join assets after retirement and cannot produce collected goods immediately. A saved turn marker prevents the retirement step from replaying on the same state day. Market forecasts preview the next retirement and acquisition requirement without modifying state. They still include separate stockpile, industry and other demand where applicable.
+
+## Startup and demographic custody
+
+Scenario households begin with existing ordinary possessions and strata-appropriate luxuries. `starting_household_endowment.json` currently sets ownership to 100% of each normal target. These finite assayed lots represent goods acquired before the campaign, not purchases charged against opening savings or withdrawals from market stock. Basic strata receive no unnecessary luxuries. Initial ownership fulfillment matches those possessions.
+
+Opening market demand and buffers preview wear against the same endowed household accounts. At normal ownership the first day's shopping therefore covers replacement, without an artificial acquisition backlog. Prebuilt assembly still uses steady replacement demand. Existing possessions wear normally, retain their elements through collection and waste and persist through saves. Ongoing purchases remain paid and local; population growth receives no repeated startup endowment.
+
+The current ownership fractions are a shared default. Future scenario selection must vary appropriate ownership with starting area, planet geology, race and reproducible randomness as described in [Starting conditions](../world/StartingConditions.md). This change does not implement that generator variation or grant food, emergency gases, cash or additional manufacturing knowledge.
+
+The Contemporary Terran profile now separately selects a funded fraction of replacement production and sizes its actual supplier chain. This does not reduce household ownership targets or ordinary and luxury requirements. See [Household replacement supply at startup](HouseholdSupplyStartup.md) for capacity, treasury support and remaining buffer dependence.
+
+When local profession groups change, custody follows only the transferred headcount within the same body and race. Retained groups keep their proportional holdings and growing groups receive the corresponding existing assets. Surplus custody after a net population decline stays with its original group. Empty groups with property remain as estate accounts so assets, scrap and waste cannot vanish when the last citizen leaves.
+
+Boarding and deployment preserve goods at their existing body. Passenger or troop movement does not teleport household possessions into ship cargo or onto the destination. Explicit baggage/property transport and individual inheritance are future work. Classification by profession remains an aggregate approximation; this pass does not implement personal wealth strata.
+
+## Collection and paid local sale
+
+Retired goods split into collected discarded goods and unrecovered waste. Collected consumer and luxury streams remain distinct. Every collected lot retains the retired lot's actual elemental composition. Uncollected elements remain in the household waste ledger, including gold or silver that is not collected. Population totals alone never create scrap.
+
+Households automatically offer collected goods to local commercial hubs. A sale requires real market-account cash and free hub storage. It uses the existing wholesale bid and assay valuation, transfers the actual lot and credits private savings. Unsold material stays in household custody. Receipts may fund normal shopping but are not wages, welfare or a public treasury grant. No manual household supply contracts are introduced.
+
+## Researchable refurbishment
+
+Two new technological applications define ordinary and luxury refurbishment. They require electricity and the corresponding original manufacturing application. Construction bills, installed machinery, work, size scaling and process quantities belong to their application definitions.
+
+| Application | Finite input | Finished output | Retained sorting residue | Electricity |
+| --- | ---: | ---: | ---: | ---: |
+| Ordinary goods refurbishment | 1,000 kg discarded consumer goods | 900 kg consumer goods | 100 kg | 5,000 kWh |
+| Luxury goods refurbishment | 1,000 kg discarded luxury goods | 900 kg luxury goods | 100 kg | 8,000 kWh |
+
+The routes preserve embedded materials by refurbishing suitable aggregate goods. They do not directly extract pure precious metals from mixed household waste. Reference compositions of discarded goods and sorting residue match the corresponding goods, while actual lots retain their assays. Shared fixed-recipe compatibility checks reject incompatible feed rather than manufacturing absent polymers, gold or other elements.
+
+Both processes require purchased local input, staffed equipment and real energy. With the configured collection and refurbishment yields, at most 72% of retired ordinary mass or 76.5% of retired luxury mass returns as finished goods per pass. The rest remains as household waste or physical factory residue. Residue has no invented funded buyer; any further treatment needs its own application and real resources.
+
+## Display and persistence
+
+The selected body's People panel reports ordinary and luxury ownership coverage, owned kilograms, collected goods awaiting sale and daily recycling receipts from the immutable snapshot. Wrapping labels use the shared accessible stylesheet, whose normal label colors provide approximately 16:1 contrast. There are no manual retirement, collection or household production orders.
+
+Current-format save/load retains owned lots, collection, waste, retirement markers, receipts and matching replacement forecasts. Electricity settlement, annual wellbeing resets, troop boarding and deployment copies preserve the durable state. Older development saves do not require migration.
+
+## Focused verification and remaining work
+
+Forty-eight focused checks pass across household lifecycle, stratum demand, production recipes, payroll, startup, research reachability, passenger commands and invasion commands. Six lifecycle checks cover owned purchases, actual assay conservation, finite retirement, repeated-turn protection, replacement and growth, profession transfer, extinct-group custody, cash-limited local sale and current-format save/load. Production checks execute both refurbishment applications with paid finite input, verify conservation and reject missing or incompatible discarded feed.
+
+Engine, control and frontend compile. No full repository suite or long simulation was run. This does not establish long-term prices, household affordability, a calibrated initial ownership profile or steady campaign balance.
+
+Collection fractions currently aggregate collection and sorting rather than modeling trucks, labor, fees or capacity. Detailed disposal, paid collection services, repair quality, separate household product families and metallurgical recovery from mixed goods remain future work. Starting ownership should eventually follow the [starting-condition design](../world/StartingConditions.md), including chosen era and area, seeded variation, geology and race type. Drinking water and sanitation remain the next independent demand gap.

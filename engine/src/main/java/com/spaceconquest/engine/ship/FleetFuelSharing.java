@@ -158,7 +158,7 @@ public final class FleetFuelSharing {
         if (after.currentFuelKg() < floor) return false;
         var drive = PropulsionCatalog.mainDrive(design.equippedModuleIds());
         if (drive == null) return false;
-        var feed = PropulsionCatalog.preferredReactorFuel(drive, before);
+        var feed = PropulsionCatalog.preferredReactorFuel(drive, before, design);
         if (feed != null && feed.kgPerPropellantKg() > 0) {
             double protectedKg = Math.min(before.storedCargoKg().getOrDefault(feed.materialId(), 0.0),
                     after.currentFuelKg() * feed.kgPerPropellantKg());
@@ -197,7 +197,7 @@ public final class FleetFuelSharing {
                         : profile.chemicalKw() > 0 ? profile.generatorTankKg() : 0) * request.targetFraction();
             }
             case DRIVE_REACTOR -> {
-                var feed = drive == null ? null : PropulsionCatalog.reactorFuel(drive.moduleId(), request.fuelId());
+                var feed = drive == null ? null : PropulsionCatalog.reactorFuel(drive.moduleId(), request.fuelId(), design);
                 yield feed == null ? 0 : design.fuelCapacityKg() * feed.kgPerPropellantKg() * request.targetFraction();
             }
         };

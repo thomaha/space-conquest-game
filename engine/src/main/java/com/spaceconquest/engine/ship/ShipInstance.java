@@ -29,7 +29,8 @@ public record ShipInstance(
         String transitMode,
         ShipPowerState powerState,
         ShipSupplyState supplyState,
-        ShipModuleDamage moduleDamage
+        ShipModuleDamage moduleDamage,
+        com.spaceconquest.engine.industry.OreInventory oreInventory
 ) {
     public static final String MODE_CONSCIOUS = "CONSCIOUS";
     public static final String MODE_CRYOGENIC_STASIS = "CRYOGENIC_STASIS";
@@ -40,6 +41,21 @@ public record ShipInstance(
         if (passengerRaceId == null) passengerRaceId = "";
         if (supplyState == null) supplyState = ShipSupplyState.empty();
         if (moduleDamage == null) moduleDamage = ShipModuleDamage.empty();
+        oreInventory = oreInventory == null ? com.spaceconquest.engine.industry.OreInventory.empty() : oreInventory.aligned(storedCargoKg);
+    }
+
+    public ShipInstance(String id, String designId, String ownerEntityId, double currentHullHealth,
+                        double currentShieldHealth, double currentFuelKg, Map<String, Double> storedCargoKg,
+                        int passengerCount, String passengerRaceId, String transitMode, ShipPowerState powerState,
+                        ShipSupplyState supplyState, ShipModuleDamage moduleDamage) {
+        this(id, designId, ownerEntityId, currentHullHealth, currentShieldHealth, currentFuelKg, storedCargoKg,
+                passengerCount, passengerRaceId, transitMode, powerState, supplyState, moduleDamage, null);
+    }
+
+    public ShipInstance withOreInventory(com.spaceconquest.engine.industry.OreInventory inventory) {
+        return new ShipInstance(id, designId, ownerEntityId, currentHullHealth, currentShieldHealth,
+                currentFuelKg, storedCargoKg, passengerCount, passengerRaceId, transitMode, powerState,
+                supplyState, moduleDamage, inventory);
     }
 
     public ShipInstance(String id, String designId, String ownerEntityId, double currentHullHealth,
@@ -66,17 +82,17 @@ public record ShipInstance(
 
     public ShipInstance withPowerState(ShipPowerState power) {
         return new ShipInstance(id, designId, ownerEntityId, currentHullHealth, currentShieldHealth,
-                currentFuelKg, storedCargoKg, passengerCount, passengerRaceId, transitMode, power, supplyState, moduleDamage);
+                currentFuelKg, storedCargoKg, passengerCount, passengerRaceId, transitMode, power, supplyState, moduleDamage, oreInventory);
     }
 
     public ShipInstance withSupplyState(ShipSupplyState supply) {
         return new ShipInstance(id, designId, ownerEntityId, currentHullHealth, currentShieldHealth,
-                currentFuelKg, storedCargoKg, passengerCount, passengerRaceId, transitMode, powerState, supply, moduleDamage);
+                currentFuelKg, storedCargoKg, passengerCount, passengerRaceId, transitMode, powerState, supply, moduleDamage, oreInventory);
     }
 
     public ShipInstance withModuleDamage(ShipModuleDamage damage) {
         return new ShipInstance(id, designId, ownerEntityId, currentHullHealth, currentShieldHealth,
-                currentFuelKg, storedCargoKg, passengerCount, passengerRaceId, transitMode, powerState, supplyState, damage);
+                currentFuelKg, storedCargoKg, passengerCount, passengerRaceId, transitMode, powerState, supplyState, damage, oreInventory);
     }
 
     public double supplyFuelMassKg() { return supplyState.massKg(); }

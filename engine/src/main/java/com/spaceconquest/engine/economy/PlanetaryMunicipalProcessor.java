@@ -127,7 +127,7 @@ public class PlanetaryMunicipalProcessor {
                                 * sysEconomy.infrastructureAllocation()
                                 - infrastructureWagesBySystem.getOrDefault(sys.id(), 0.0)));
                 subsidizePublicIndustry(sys, systemEmpire.id(), state.industrialFacilities(),
-                        industryAccounts, available);
+                        industryAccounts, available, state);
             }
             double systemSubsidy = isHiveMind || totalSystemPopulation <= 0 ? 0.0
                     : reserveSystemSubsidy(systemEmpire, sysEconomy, treasuryDeltas);
@@ -164,7 +164,7 @@ public class PlanetaryMunicipalProcessor {
         Set<String> processedBodies = new HashSet<>();
         for (PlanetaryBalanceSheet sheet : balanceSheets) processedBodies.add(sheet.planetId());
         for (PlanetaryBalanceSheet previous : state.planetaryBalanceSheets()) {
-            if ((previous.outstandingDebtCredits() > 0 || previous.uncollectedLocalCredits() > 0)
+            if ((previous.outstandingDebtCredits() > 0 || previous.uncollectedLocalCredits() > 0 || previous.municipalMaterials().hasAssets())
                     && !processedBodies.contains(previous.planetId())) {
                 balanceSheets.add(previous);
             }
@@ -182,7 +182,7 @@ public class PlanetaryMunicipalProcessor {
 
     private void subsidizePublicIndustry(SolarSystem system, String empireId,
                                          List<IndustrialFacility> facilities,
-                                         Map<String, IndustryAccount> accounts, double available) {
+                                         Map<String, IndustryAccount> accounts, double available, GameState state) {
         if (available <= 0.0) return;
         Set<String> bodyIds = new HashSet<>();
         for (Planet planet : system.planets()) {
@@ -199,6 +199,7 @@ public class PlanetaryMunicipalProcessor {
                     * Profession.getBaseWageForProfession(facility.workerProfessionId());
             double request = Math.max(Math.max(0.0, -account.realizedResultCredits()),
                     Math.max(0.0, nextPayroll - account.operatingCashCredits()));
+            request = Math.max(request, PublicIndustryFunding.request(state, facility, account));
             if (request > 0.0) requests.put(facility.id(), request);
         }
         double requested = requests.values().stream().mapToDouble(Double::doubleValue).sum();
@@ -233,7 +234,7 @@ public class PlanetaryMunicipalProcessor {
             PlanetaryBalanceSheet previous = previousSheetMap.get(bodyId);
             double debt = previous != null ? previous.outstandingDebtCredits() : 0.0;
             balanceSheets.add(PlanetaryBalanceSheet.createEmpty(bodyId, systemId, empire.id())
-                    .withOutstandingDebt(debt));
+                    .withOutstandingDebt(debt).withMunicipalMaterials(previous == null ? MunicipalMaterials.empty() : previous.municipalMaterials(), 0));
             return;
         }
 
@@ -289,7 +290,7 @@ public class PlanetaryMunicipalProcessor {
                 stateSalaries, facilityMaintenance, welfareExpenses, infraUpkeep, totalExpenditures,
                 netBalance, uncollected, centralSubsidy, publicFunding,
                 empireTransfer - centralSubsidy, outstandingDebt
-        ));
+        ).withMunicipalMaterials(prev == null ? MunicipalMaterials.empty() : prev.municipalMaterials(), 0));
     }
 
     private double publicWagesForSystem(SolarSystem system, Map<String, Double> wagesByBody) {

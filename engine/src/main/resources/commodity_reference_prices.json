@@ -1,0 +1,8 @@
+{
+  "copper_process_water": 0.01,
+  "copper_ore": 0.05,
+  "household_wastewater": 0.0,
+  "contained_domestic_effluent": 0.0,
+  "fine_food": 8.0,
+  "exclusive_food": 24.0
+}

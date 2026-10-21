@@ -26,6 +26,38 @@ import static org.junit.jupiter.api.Assertions.*;
 
 public class LogisticsProcessorTest {
 
+    @Test void assayedOreRouteMovesPhysicalCompositionAndPaysForTheIncomingGrade() throws Exception {
+        var assay = new com.spaceconquest.engine.industry.OreAssay(Map.of("Cu", 25.0, "Fe", 25.0, "O", 50.0));
+        var inventory = new com.spaceconquest.engine.industry.OreInventory(List.of(
+                new com.spaceconquest.engine.industry.OreLot("copper_ore", "vein", 1000, assay)));
+        var sourceStation = station("source_station"); var destinationStation = station("destination_station");
+        var source = new CommercialHub("source", sourceStation.id(), 0, 100000, 1000, 10,
+                Map.of("copper_ore", new MarketOrder("copper_ore", 1000, 0, 50, 0, inventory)));
+        var destination = new CommercialHub("target", destinationStation.id(), 0, 100000, 0, 10,
+                Map.of("copper_ore", new MarketOrder("copper_ore", 0, 1000, 4, 0)));
+        var owner = new Empire("emp", "Empire", "human", "Individualist", 100000, 0,
+                List.of("sol"), List.of(), Map.of(), List.of(), List.of());
+        var design = new ShipDesign("design", "Freighter", "emp", ShipRole.CARGO_TRANSPORT, "steel", List.of(),
+                "steel", 0, 1000, 100, 0, 1, 0, 0, true, false);
+        var ship = new ShipInstance("ship", design.id(), "emp", 100, 0, 100, Map.of());
+        var fleet = new Fleet("fleet", "Fleet", "emp", "sol", "", 0, 0, 0, false, "PASSIVE", List.of(ship),
+                FleetLocation.at(FleetLocation.Site.docked(sourceStation.id())));
+        var route = new TradeRoute("route", "Ore route", "emp", "source", "target", "copper_ore", 100, 0, 1000, List.of("ship"), 0, true);
+        var state = GameState.builder().orbitalStations(List.of(sourceStation, destinationStation)).commercialHubs(List.of(source, destination))
+                .empires(List.of(owner)).fleets(List.of(fleet)).shipDesigns(List.of(design)).tradeRoutes(List.of(route))
+                .marketAccounts(List.of(new MarketAccount("source", 0), new MarketAccount("target", 100000))).build();
+        var processor = new LogisticsProcessor(); var loaded = processor.processTradeRoutes(state).state();
+        var carrying = loaded.fleets().getFirst().ships().getFirst();
+        assertEquals(100, carrying.storedCargoKg().get("copper_ore"), 1e-8);
+        assertEquals(25, carrying.oreInventory().elementsKg("copper_ore", 100).get("Cu"), 1e-8);
+        var arrived = loaded.withFleets(List.of(loaded.fleets().getFirst().withLocation(FleetLocation.at(FleetLocation.Site.docked(destinationStation.id())))));
+        var delivered = processor.processTradeRoutes(arrived).state();
+        var stock = delivered.commercialHubs().stream().filter(h -> h.id().equals("target")).findFirst().orElseThrow().activeOrders().get("copper_ore");
+        assertEquals(100, stock.supplyKg(), 1e-8);
+        assertEquals(25, stock.oreInventory().elementsKg("copper_ore", 100).get("Cu"), 1e-8);
+        assertEquals(92000, cash(delivered, "target"), 1e-8);
+    }
+
     @Test
     void routeBuysLocalPropellantAndRecordsItsOperatingCost() {
         OrbitalStation sourceStation = station("station_a");

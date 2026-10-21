@@ -44,7 +44,12 @@ public record ProcessInput(Source source, String materialId, double kgPerBatch) 
     }
 
     public static void consumeDeposits(Map<String, GeologicalDeposit> deposits, String body, List<ProcessInput> inputs, double batches) {
+        extractDeposits(deposits, body, inputs, batches);
+    }
+
+    public static OreInventory extractDeposits(Map<String, GeologicalDeposit> deposits, String body, List<ProcessInput> inputs, double batches) {
         if (!Double.isFinite(batches) || batches < 0) throw new IllegalArgumentException("Invalid process quantity");
+        var lots = new ArrayList<OreLot>();
         var needs = depositNeeds(inputs);
         for (var need : needs.entrySet()) {
             double required = need.getValue() * batches;
@@ -58,20 +63,28 @@ public record ProcessInput(Source source, String materialId, double kgPerBatch) 
             for (var deposit : deposits.values().stream().filter(d -> eligible(d, body, need.getKey()))
                     .sorted(Comparator.comparing(GeologicalDeposit::id)).toList()) {
                 double taken = Math.min(remaining, Math.max(0, deposit.remainingVolumeKg()));
-                deposits.put(deposit.id(), new GeologicalDeposit(deposit.id(), deposit.planetId(), deposit.materialId(),
-                        deposit.initialVolumeKg(), deposit.remainingVolumeKg() - taken, deposit.concentrationModifier(),
-                        deposit.isDiscovered(), deposit.ownerEntityId()));
+                if (taken > 0) lots.add(new OreLot(deposit.materialId(), deposit.id(), taken, deposit.effectiveAssay()));
+                deposits.put(deposit.id(), deposit.withRemainingVolumeKg(deposit.remainingVolumeKg() - taken));
                 remaining -= taken;
                 if (remaining <= 1e-8) break;
             }
             if (remaining > 1e-6) throw new IllegalStateException("Process exceeded its quoted deposit input");
         }
+        return new OreInventory(lots);
     }
 
     private static Map<String, Double> depositNeeds(List<ProcessInput> inputs) {
         var result = new TreeMap<String, Double>();
         inputs.stream().filter(i -> i.source == Source.DEPOSIT).forEach(i -> result.merge(i.materialId, i.kgPerBatch, Double::sum));
         return result;
+    }
+    public static boolean assaysSupported(IndustryRecipeCatalog.Recipe recipe, String body, Collection<GeologicalDeposit> deposits) {
+        for (var need : depositNeeds(recipe.inputSources()).entrySet()) {
+            if (Math.abs(recipe.outputsKg().getOrDefault(need.getKey(), 0.0) - need.getValue()) < 1e-6) continue;
+            if (deposits.stream().anyMatch(d -> eligible(d, body, need.getKey()) && d.remainingVolumeKg() > 0
+                    && !d.effectiveAssay().sameComposition(OreAssay.standard(need.getKey())))) return false;
+        }
+        return true;
     }
     private static boolean eligible(GeologicalDeposit deposit, String body, String material) {
         return deposit.planetId().equals(body) && deposit.materialId().equals(material) && deposit.isDiscovered();

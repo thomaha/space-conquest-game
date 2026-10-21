@@ -192,6 +192,7 @@ public class GalaxyGenerator {
                 .build();
         initial = com.spaceconquest.engine.industry.GeologicalSurveySeeder.seed(initial);
         initial = new OpeningMarketSeeder().align(initial, races);
+        initial = com.spaceconquest.engine.scenario.OpeningIndustrySeeder.apply(initial, activeScenario);
         if (activeScenario != GameStartScenario.PRE_SPACE_FLIGHT) {
             CorporateInvestmentProcessor investments = new CorporateInvestmentProcessor();
             for (Corporation corporation : allCorporations) {
@@ -295,7 +296,7 @@ public class GalaxyGenerator {
 
         if (homePlanet != null) {
             CommercialHub openingHub = economySeeder.createOpeningHub("hub_" + homePlanet.id(),
-                    homePlanet.id(), homePlanet.atmosphere(), homePlanet.populations(), 15.0);
+                    homePlanet.id(), homePlanet.atmosphere(), homePlanet.populations(), 15.0, empire.unlockedTechIds());
             if (empire.societyStructure() != null
                     && empire.societyStructure().toLowerCase().contains("hive")) {
                 openingHub = new CommercialHub(openingHub.id(), openingHub.entityId(),
@@ -325,7 +326,7 @@ public class GalaxyGenerator {
         if (scenario == GameStartScenario.ADVANCED_ROCKETRY || scenario == GameStartScenario.BASIC_WARP) {
             for (Planet p : homeSystem.planets()) {
                 if (homePlanet != null && !p.id().equals(homePlanet.id()) && !p.populations().isEmpty()) {
-                    hubs.add(economySeeder.createOpeningHub("hub_" + p.id(), p.id(), p.atmosphere(), p.populations(), 10.0));
+                    hubs.add(economySeeder.createOpeningHub("hub_" + p.id(), p.id(), p.atmosphere(), p.populations(), 10.0, empire.unlockedTechIds()));
                     addIceDeposit(p, empire, deposits);
                 }
             }
@@ -336,7 +337,7 @@ public class GalaxyGenerator {
                 if (!sys.id().equals(homeSystem.id()) && empire.controlledSystemIds().contains(sys.id())) {
                     for (Planet p : sys.planets()) {
                         if (!p.populations().isEmpty()) {
-                            hubs.add(economySeeder.createOpeningHub("hub_" + p.id(), p.id(), p.atmosphere(), p.populations(), 25.0));
+                            hubs.add(economySeeder.createOpeningHub("hub_" + p.id(), p.id(), p.atmosphere(), p.populations(), 25.0, empire.unlockedTechIds()));
                             addIceDeposit(p, empire, deposits);
                             break;
                         }
@@ -732,7 +733,7 @@ public class GalaxyGenerator {
         planets.set(0, new Planet(
                 first.id(), first.name(), "The cradle world of civilization.",
                 5.97e24, 9.81, first.distance(), first.inclination(), 12742.0,
-                "terrestrial", "nitrogen_oxygen", true, 0.71,
+                "terrestrial", RespirationPolicy.load().forRace(primaryRace).nativeAtmosphere(), true, 0.71,
                 first.resources(), first.moons(),
                 List.of(generateColonyPopulation(primaryRace, 7_800_000_000L))
         ));
@@ -741,8 +742,7 @@ public class GalaxyGenerator {
 
     private Planet configurePlanetForScenario(Planet p, boolean isHomePlanet, Race primaryRace, GameStartScenario scenario, int configuredPlanetCount) {
         if (isHomePlanet) {
-            String atmosphere = "Oxygen based".equalsIgnoreCase(primaryRace.breathingAtmosphere())
-                    ? "nitrogen_oxygen" : p.atmosphere();
+            String atmosphere = RespirationPolicy.load().forRace(primaryRace).nativeAtmosphere();
             return new Planet(
                     p.id(), p.name(), p.description(), p.mass(), p.gravity(), p.distance(),
                     p.inclination(), p.diameter(), p.type(), atmosphere, p.hasLiquidWater(),
@@ -885,7 +885,7 @@ public class GalaxyGenerator {
                 0.0,
                 12742.0,
                 "terrestrial",
-                "nitrogen_oxygen",
+                RespirationPolicy.load().forRace(race).nativeAtmosphere(),
                 true,
                 0.71,
                 List.of("iron_ore", "silicon", "liquid_water"),

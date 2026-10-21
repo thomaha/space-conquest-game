@@ -60,7 +60,7 @@ public final class ShipSupplyTransfer {
             }
             case DRIVE_REACTOR -> {
                 var drive = PropulsionCatalog.mainDrive(receiverDesign.equippedModuleIds());
-                if (drive == null || PropulsionCatalog.reactorFuel(drive.moduleId(), fuelId) == null
+                if (drive == null || PropulsionCatalog.reactorFuel(drive.moduleId(), fuelId, receiverDesign) == null
                         || source == Source.TANK || !validStock(receiver.storedCargoKg())
                         || mass(receiver.storedCargoKg()) + kg > receiverDesign.maxCargoMassKg()) return state;
                 materials = Map.of(fuelId, kg);
@@ -176,7 +176,7 @@ public final class ShipSupplyTransfer {
     private static ShipInstance copy(ShipInstance ship, double fuel, Map<String, Double> cargo) {
         return new ShipInstance(ship.id(), ship.designId(), ship.ownerEntityId(), ship.currentHullHealth(),
                 ship.currentShieldHealth(), fuel, cargo, ship.passengerCount(), ship.passengerRaceId(),
-                ship.transitMode(), ship.powerState(), ship.supplyState(), ship.moduleDamage());
+                ship.transitMode(), ship.powerState(), ship.supplyState(), ship.moduleDamage()).withOreInventory(ship.oreInventory().adjusted(ship.storedCargoKg(), cargo));
     }
     private static Fleet fleet(GameState state, String shipId) {
         return state.fleets().stream().filter(fleet -> fleet.ships().stream().anyMatch(ship -> shipId.equals(ship.id())))

@@ -27,7 +27,7 @@ public final class FleetDeploymentArrival {
             if (!budget.ready()) return null;
             var arrived = budget.ship();
             ships.add(new ShipInstance(arrived.id(), arrived.designId(), arrived.ownerEntityId(), arrived.currentHullHealth(), arrived.currentShieldHealth(),
-                    Math.max(0, fuel), arrived.storedCargoKg(), arrived.passengerCount(), arrived.passengerRaceId(), arrived.transitMode(), arrived.powerState(), arrived.supplyState(), arrived.moduleDamage()));
+                    Math.max(0, fuel), arrived.storedCargoKg(), arrived.passengerCount(), arrived.passengerRaceId(), arrived.transitMode(), arrived.powerState(), arrived.supplyState(), arrived.moduleDamage()).withOreInventory(arrived.oreInventory().adjusted(arrived.storedCargoKg(), arrived.storedCargoKg())));
         }
         var arrival = new Fleet(source.id(), source.name(), source.ownerEntityId(), system, "", 0, 0, 0, false, source.fleetStance(), ships, FleetLocation.at(deep))
                 .withFuelPolicy(source.fuelPolicy()).withShieldPolicy(source.shieldPolicy());

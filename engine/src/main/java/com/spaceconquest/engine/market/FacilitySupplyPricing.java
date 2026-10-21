@@ -21,8 +21,9 @@ public final class FacilitySupplyPricing {
     public static List<SupplyOffer> offers(GameState state, CommercialHub hub, double electricityPrice,
                                            Map<String, Double> energyBudgets, String onlyFacilityId, String requestedMaterial) {
         var offers = new ArrayList<SupplyOffer>();
-        for (var facility : state.industrialFacilities()) {
-            if (onlyFacilityId != null && !onlyFacilityId.equals(facility.id())) continue;
+        for (var assigned : state.industrialFacilities()) {
+            if (onlyFacilityId != null && !onlyFacilityId.equals(assigned.id())) continue;
+            var facility = FactoryStaffing.forAvailableWork(state, assigned, energyBudgets.getOrDefault(assigned.id(), 0.0), requestedMaterial);
             if (!facility.planetId().equals(hub.entityId()) || facility.tier() <= 0 || facility.isUndergoingExpansion()
                     || IndustrialFacility.HIVE_GRID.equals(facility.ownershipType())) continue;
             var recipe = IndustryRecipeCatalog.forFacility(state, facility);
@@ -39,6 +40,8 @@ public final class FacilitySupplyPricing {
             double energyPerBatch = typed ? ProductionWork.definition(state, facility).energyKwhPerBatch()
                     : PowerProcessor.requestedIndustryKw(facility, facility.allocatedWorkers()) * 24 / rated;
             double batches = Math.min(rated, ProcessInput.maximumBatches(state, facility.planetId(), recipe.inputSources(), state.geologicalDeposits()));
+            batches = Math.min(batches, FactoryOutputStorage.maximumBatches(state, facility, recipe));
+            batches = Math.min(batches, FactoryStaffing.replenishmentBatches(state, facility, recipe, hub, requestedMaterial));
             if (energyPerBatch > 0) batches = Math.min(batches, energyBudgets.getOrDefault(facility.id(), 0.0) / energyPerBatch);
             double materials = 0;
             for (var input : recipe.inputsKg().entrySet()) {
@@ -67,8 +70,9 @@ public final class FacilitySupplyPricing {
         if (!Double.isFinite(receipts)) return;
         var primary = recipe.outputsKg().entrySet().stream().filter(e -> recipe.infrastructure() == null || !recipe.infrastructure().byproductMaterialIds().contains(e.getKey())
                         || e.getKey().equals(requestedMaterial) || committedDemand(state, facility, e.getKey()) > 0)
-                .filter(e -> demand(state, hub, facility, e.getKey()) > 0).toList();
-        double weight = primary.stream().mapToDouble(e -> Math.min(e.getValue() * batches, demand(state, hub, facility, e.getKey()))
+                .filter(e -> FactoryStaffing.replenishmentKg(state, facility, recipe, hub, e.getKey(), requestedMaterial) > 0).toList();
+        double weight = primary.stream().mapToDouble(e -> Math.min(e.getValue() * batches,
+                        FactoryStaffing.replenishmentKg(state, facility, recipe, hub, e.getKey(), requestedMaterial))
                 * MarketProcessor.basePricePerKg(e.getKey())).sum();
         if (weight <= 0) return;
         double delay = recipe.farming() == null ? recipe.work() == null ? 1 : Math.max(1, recipe.work().minimumProcessingDays()) : recipe.farming().growingDays();
@@ -79,7 +83,8 @@ public final class FacilitySupplyPricing {
         }
         // Allocate the complete bill once across demanded primary products. Unsold byproducts earn no forecast credit.
         for (var output : primary) {
-            double quantity = Math.min(output.getValue() * batches, demand(state, hub, facility, output.getKey()));
+            double quantity = Math.min(output.getValue() * batches,
+                    FactoryStaffing.replenishmentKg(state, facility, recipe, hub, output.getKey(), requestedMaterial));
             double allocation = quantity * MarketProcessor.basePricePerKg(output.getKey()) / weight;
             double price = receipts * allocation / quantity / IndustryMarketProcessor.WHOLESALE_SHARE;
             if (Double.isFinite(price) && price > 0) offers.add(new SupplyOffer(facility.id(), output.getKey(), quantity, price, delay, costs * allocation, capital * allocation, tax));
@@ -105,6 +110,7 @@ public final class FacilitySupplyPricing {
         return policy == null ? OperatingReservePolicy.maintenance(facility) : policy.maintenanceCreditsPerTier() * facility.tier()
                 * (PowerPlantCatalog.forFacility(facility) == null ? 1 : GenerationCapacity.capacityUnits(facility));
     }
+    /** Stable engineering replacement basis, not today's purchase quote or a revaluation of paid inputs. */
     public static double capital(GameState state, CommercialHub hub, IndustrialFacility facility) {
         var installed = DevelopedFactory.installation(facility);
         if (installed != null) {
@@ -113,16 +119,14 @@ public final class FacilitySupplyPricing {
             var bill = new HashMap<>(size.materialsKg());
             bill.replaceAll((id, kg) -> kg * DevelopedFactory.equipmentPools(facility));
             installed.machinery().forEach(m -> bill.merge(m.materialId(), m.kg(), Double::sum));
-            return bill.entrySet().stream().mapToDouble(e -> e.getValue() * (hub != null && hub.activeOrders().containsKey(e.getKey())
-                    ? hub.activeOrders().get(e.getKey()).pricePerKg() : MarketProcessor.basePricePerKg(e.getKey()))).sum();
+            return bill.entrySet().stream().mapToDouble(e -> e.getValue() * MarketProcessor.basePricePerKg(e.getKey())).sum();
         }
         var definition = FactoryDefinition.find(facility.applicationId());
         var service = com.spaceconquest.engine.logistics.InfrastructureService.find(facility.applicationId());
         if (definition == null && service != null) definition = service.capability().infrastructure();
         var plant = PowerPlantCatalog.forFacility(facility);
         var materials = definition == null ? plant == null ? ConstructionMaterialCatalog.facility(facility.applicationId(), 1) : plant.constructionMaterialsKg() : definition.constructionMaterialsKg();
-        double cost = materials.entrySet().stream().mapToDouble(e -> e.getValue() * (hub != null && hub.activeOrders().containsKey(e.getKey())
-                ? hub.activeOrders().get(e.getKey()).pricePerKg() : MarketProcessor.basePricePerKg(e.getKey()))).sum();
+        double cost = materials.entrySet().stream().mapToDouble(e -> e.getValue() * MarketProcessor.basePricePerKg(e.getKey())).sum();
         double lines = facility.productionEquipment() == null ? 1 : facility.productionEquipment().effectiveLines();
         return (cost + (definition == null ? 0 : definition.investmentCredits())) * facility.tier() * lines;
     }

@@ -119,17 +119,6 @@ public class CrimeProcessor {
             }
         }
 
-        Map<String, String> planetToSystemMap = new HashMap<>();
-        if (state.solarSystems() != null) {
-            for (com.spaceconquest.engine.SolarSystem sys : state.solarSystems()) {
-                if (sys.planets() != null) {
-                    for (com.spaceconquest.engine.Planet p : sys.planets()) {
-                        planetToSystemMap.put(p.id(), sys.id());
-                    }
-                }
-            }
-        }
-
         Map<String, Double> dailyTradingByBody = dailyTradingByBody(state);
         Map<String, Integer> hubsByBody = new HashMap<>();
         for (CommercialHub hub : state.commercialHubs())
@@ -139,7 +128,7 @@ public class CrimeProcessor {
 
         for (CommercialHub hub : state.commercialHubs()) {
             // Find empire associated with hub
-            Empire empire = findEmpireForHub(hub, state.empires());
+            Empire empire = findEmpireForHub(hub, state);
             if (empire == null) continue;
 
             boolean isHiveMind = "Hive Mind".equalsIgnoreCase(empire.societyStructure())
@@ -150,10 +139,11 @@ public class CrimeProcessor {
                 continue;
             }
 
-            String sysId = planetToSystemMap.get(hub.entityId());
+            String sysId = com.spaceconquest.engine.industry.ConstructionMaterials.systemForBody(state, hub.entityId());
             SystemGovernor governor = governorMap.get(sysId);
             double governorBonus = governor == null ? 0.0 : governor.crimeReductionBonus();
             double systemLawLevel = sysId != null ? systemLawMap.getOrDefault(sysId, 1.0) : 1.0;
+            systemLawLevel *= com.spaceconquest.engine.economy.PublicServiceDelivery.factor(state, empire.id(), hub.entityId(), "law");
 
             double policeEfficiency = 0.10; // baseline police
             double crimeMetric = calculateCrimeMetric(hub, isHiveMind, policeEfficiency, governorBonus, systemLawLevel);
@@ -210,10 +200,11 @@ public class CrimeProcessor {
         return trading;
     }
 
-    private Empire findEmpireForHub(CommercialHub hub, List<Empire> empires) {
-        if (empires.isEmpty()) return null;
-        // Default to first matching or first empire
-        return empires.getFirst();
+    private Empire findEmpireForHub(CommercialHub hub, GameState state) {
+        String system = com.spaceconquest.engine.industry.ConstructionMaterials.systemForBody(state, hub.entityId());
+        if (system != null) return state.empires().stream().filter(e -> e.controlledSystemIds().contains(system)).findFirst().orElse(null);
+        // A context-free single-empire quote is unambiguous; never assign an unknown multi-empire hub arbitrarily.
+        return state.empires().size() == 1 ? state.empires().getFirst() : null;
     }
 
     public record CrimeResult(

@@ -47,7 +47,7 @@ public final class FleetSupplyReplanning {
             double kg = masses.get(ship.id()) * -Math.expm1(-velocity / saved.exhaustVelocityMps());
             if (!Double.isFinite(kg) || kg + saved.protectedPropellantKg() > ship.currentFuelKg() + 1e-6) return null;
             fuel.put(ship.id(), Math.min(kg, ship.currentFuelKg()));
-            var feed = saved.reactorFeedId() == null ? null : PropulsionCatalog.reactorFuel(saved.driveModuleId(), saved.reactorFeedId());
+            var feed = saved.reactorFeedId() == null ? null : PropulsionCatalog.reactorFuel(saved.driveModuleId(), saved.reactorFeedId(), FleetSupplySimulation.design(state, ship));
             if (!PropulsionCatalog.reactorFuels(saved.driveModuleId()).isEmpty() && feed == null) return null;
             double needed = feed == null ? 0 : kg * feed.kgPerPropellantKg();
             double extra = Math.max(0, needed - saved.committedReactorKg() * (1 - oldFraction));

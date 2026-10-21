@@ -1,0 +1,44 @@
+package com.spaceconquest.engine.economy;
+
+import com.spaceconquest.engine.*;
+import com.spaceconquest.engine.industry.*;
+import com.spaceconquest.engine.market.MarketProcessor;
+import java.util.*;
+
+/** Reserves a declared share of existing infrastructure appropriations before public administration hires. */
+public final class PublicIndustryFunding {
+    private PublicIndustryFunding() {}
+    public static double reserved(GameState state, SystemEconomy economy) {
+        if (economy == null) return 0;
+        var bodies = new HashSet<String>();
+        state.solarSystems().stream().filter(s -> s.id().equals(economy.systemId())).forEach(s -> s.planets().forEach(p -> {
+            bodies.add(p.id()); p.moons().forEach(m -> bodies.add(m.id()));
+        }));
+        var shares = new HashMap<String, Double>();
+        for (var facility : state.industrialFacilities()) {
+            if (!bodies.contains(facility.planetId()) || !economy.empireId().equals(facility.ownerEntityId())
+                    || !IndustrialFacility.PUBLIC_STATE.equals(facility.ownershipType())) continue;
+            var account = state.industryAccounts().stream().filter(a -> a.facilityId().equals(facility.id())).findFirst().orElse(null);
+            if (account == null || !account.publicSubsidyEnabled()) continue;
+            var policy = OperatingReservePolicy.forApplication(facility.applicationId());
+            if (policy == null || policy.infrastructureFundingShare() <= 0) continue;
+            shares.put(facility.applicationId(), policy.infrastructureFundingShare());
+        }
+        return Math.max(0, economy.totalBudgetCredits() * economy.infrastructureAllocation())
+                * Math.min(1, shares.values().stream().mapToDouble(Double::doubleValue).sum());
+    }
+    static double request(GameState state, IndustrialFacility facility, IndustryAccount account) {
+        var policy = OperatingReservePolicy.forApplication(facility.applicationId());
+        if (policy == null || policy.infrastructureFundingShare() <= 0) return 0;
+        var recipe = IndustryRecipeCatalog.forFacility(state, facility); if (recipe == null) return 0;
+        double batches = Math.min(ProductionWork.quote(state, facility, facility.allocatedWorkers()).batchesPerDay(),
+                FactoryOutputStorage.maximumBatches(state, facility, recipe));
+        var hub = state.commercialHubs().stream().filter(h -> h.entityId().equals(facility.planetId())).findFirst().orElse(null);
+        double inputs = recipe.inputsKg().entrySet().stream().mapToDouble(e -> e.getValue() * (hub == null
+                || hub.activeOrders().get(e.getKey()) == null ? MarketProcessor.basePricePerKg(e.getKey()) : hub.activeOrders().get(e.getKey()).pricePerKg())).sum() * batches;
+        double power = Math.max(account.powerCostsCredits(), recipe.work().energyKwhPerBatch() * batches * PowerBillingProcessor.PRICE_PER_KWH);
+        double daily = inputs + power + facility.allocatedWorkers() * Profession.getBaseWageForProfession(facility.workerProfessionId())
+                + OperatingReservePolicy.maintenance(facility);
+        return Math.max(0, Math.min(policy.maximumCashCredits(), daily * policy.targetDays()) - account.operatingCashCredits());
+    }
+}

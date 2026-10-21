@@ -36,7 +36,7 @@ public record ShipRetirementQuote(String shipId, String sourceDesignId, String y
         if (!owner.equals(provider) && days > ShipyardAccessPolicy.current().maximumQueuedWorkDays()) reasons.add("Service queue is too long.");
         double fee = owner.equals(provider) ? 0 : work * ShipyardAccessPolicy.current().feeCreditsPerWorkUnit();
         if (EconomicOwnership.cash(state, owner) < fee) reasons.add("Current funds cannot cover dismantling fees; future salvage proceeds are not advance funding.");
-        var sale = ShipRetirementSalvage.quote(state, yard, ShipRetirementSalvage.materials(design, ship, rules)); reasons.addAll(sale.blockers());
+        var sale = ShipRetirementSalvage.quote(state, yard, ShipRetirementSalvage.materials(design, ship, rules), ship.oreInventory()); reasons.addAll(sale.blockers());
         return new ShipRetirementQuote(shipId, design.id(), yard, provider, rules, sale, work, days, fee, reasons);
     }
     private static ShipRetirementQuote blocked(String ship, String reason) {

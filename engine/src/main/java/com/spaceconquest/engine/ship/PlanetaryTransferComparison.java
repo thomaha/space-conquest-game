@@ -86,7 +86,7 @@ public final class PlanetaryTransferComparison {
         positive(mass);
         double reserve = fleet.fuelPolicy().reserveKg(state, fleet, ship);
         double usable = Math.max(0, ship.currentFuelKg() - reserve);
-        var feeds = PropulsionCatalog.reactorFuels(drive.moduleId());
+        var feeds = PropulsionCatalog.reactorFuels(drive.moduleId(), design);
         var feed = feeds.stream().filter(item -> ship.storedCargoKg().getOrDefault(item.materialId(), 0.0) > 0)
                 .max(java.util.Comparator.comparingDouble(PropulsionCatalog.ReactorFuel::exhaustMultiplier)).orElse(null);
         double exhaust = drive.exhaustVelocityMps() * (feed == null ? 1 : feed.exhaustMultiplier());

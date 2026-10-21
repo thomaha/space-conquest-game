@@ -17,7 +17,7 @@ final class TradeFuelEconomy {
             if (drive == null) return false;
             double refill = Math.max(0, design.fuelCapacityKg() - ship.currentFuelKg());
             drive.propellantMaterials(refill).forEach((id, kg) -> required.merge(id, kg, Double::sum));
-            var feed = PropulsionCatalog.preferredReactorFuel(drive, ship);
+            var feed = PropulsionCatalog.preferredReactorFuel(drive, ship, design);
             if (feed != null) required.merge(feed.materialId(), refill * feed.kgPerPropellantKg(), Double::sum);
             var power = design.powerProfile();
             if (power == null) continue;

@@ -121,7 +121,7 @@ public final class OrbitalTravel {
                 var budget = PlanetaryTransferComparison.budget(state, fleet, ship, orbit);
                 if (!budget.propellantFits() || !budget.reactorFeedFits() || !budget.impulseFits())
                     throw new IllegalArgumentException(budget.explanation());
-                var feed = PropulsionCatalog.availableReactorFuel(drive, ship);
+                var feed = PropulsionCatalog.availableReactorFuel(drive, ship, design);
                 double exhaust = drive.exhaustVelocityMps() * (feed == null ? 1 : feed.exhaustMultiplier());
                 double loaded = mass.getOrDefault(ship.id(), budget.wetMassKg());
                 double kg = loaded * -Math.expm1(-impulses[phase] / exhaust);

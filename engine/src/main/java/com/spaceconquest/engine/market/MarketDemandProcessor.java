@@ -54,9 +54,13 @@ public class MarketDemandProcessor {
                             : populationProcessor.calculateDailyMarketRequirements(
                                     population.totalCount(), race, local.atmosphere());
                     basics.forEach((resource, kg) -> demand.merge(resource, kg, Double::sum));
-                    demand.merge("consumer_goods", population.totalCount() * 0.005, Double::sum);
-                    demand.merge("luxury_goods", population.totalCount() * 0.001, Double::sum);
                 }
+                com.spaceconquest.engine.economy.HouseholdDemandPolicy.load()
+                        .residents(hub.entityId(), "", local.populations(), state.householdAccounts()).materialsKg()
+                        .forEach((resource, kg) -> demand.merge(resource, kg, Double::sum));
+                com.spaceconquest.engine.economy.HouseholdNeedsPolicy.load()
+                        .residentFood(hub.entityId(), local.populations(), state.householdAccounts(), raceById)
+                        .forEach((resource, kg) -> demand.merge(resource, kg, Double::sum));
             }
             for (IndustrialFacility facility : state.industrialFacilities()) {
                 if (!hub.entityId().equals(facility.planetId())) continue;
@@ -92,7 +96,7 @@ public class MarketDemandProcessor {
                         * recipe.technologyMultiplier(owner) / recipe.workersPerBatch();
                 if (com.spaceconquest.engine.industry.ProductionWork.definition(facility.applicationId()) != null)
                     batches = com.spaceconquest.engine.industry.ProductionWork.quote(state, facility, facility.allocatedWorkers()).batchesPerDay();
-                double requestedBatches = batches;
+                double requestedBatches = Math.min(batches, com.spaceconquest.engine.industry.FactoryOutputStorage.maximumBatches(state, facility, recipe));
                 recipe.inputsKg().forEach((resource, kg) ->
                         demand.merge(resource, requestedBatches * kg, Double::sum));
             }
@@ -112,8 +116,8 @@ public class MarketDemandProcessor {
                 double desired = Math.max(0.0, demand.getOrDefault(resource, 0.0));
                 if (old == null && desired <= 0.0) continue;
                 orders.put(resource, new MarketOrder(resource, old == null ? 0.0 : old.supplyKg(),
-                        desired, old == null ? 2.0 : old.pricePerKg(),
-                        old == null ? 0.0 : old.shortcomingScore()));
+                        desired, old == null ? MarketProcessor.basePricePerKg(resource) : old.pricePerKg(),
+                        old == null ? 0.0 : old.shortcomingScore(), old == null ? null : old.withSupply(old == null ? 0.0 : old.supplyKg()).oreInventory()));
             }
             return new CommercialHub(hub.id(), hub.entityId(), hub.transactionTariffRate(),
                     hub.storageCapacityKg(), hub.currentStoredWeightKg(), hub.logisticsRangeUnits(),
@@ -249,7 +253,7 @@ public class MarketDemandProcessor {
                     drive.propellantMaterials(missingPropellant / 30.0).forEach(
                             (material, quantity) -> demand.merge(material, quantity, Double::sum));
                 PropulsionCatalog.ReactorFuel reactor =
-                        PropulsionCatalog.preferredReactorFuel(drive, ship);
+                        PropulsionCatalog.preferredReactorFuel(drive, ship, design);
                 if (reactor == null || reactor.kgPerPropellantKg() <= 0.0) continue;
                 double missingReactor = Math.max(0.0,
                         design.fuelCapacityKg() * reactor.kgPerPropellantKg()

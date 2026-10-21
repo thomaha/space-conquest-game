@@ -52,7 +52,7 @@ public final class BaseRepairProcessor {
         current = hull.state(); remaining -= hull.points();
         var repaired = new ShipInstance(ship.id(), ship.designId(), ship.ownerEntityId(), ship.currentHullHealth() + hull.points(),
                 ship.currentShieldHealth(), ship.currentFuelKg(), ship.storedCargoKg(), ship.passengerCount(), ship.passengerRaceId(),
-                ship.transitMode(), ship.powerState(), ship.supplyState(), damage);
+                ship.transitMode(), ship.powerState(), ship.supplyState(), damage).withOreInventory(ship.oreInventory().adjusted(ship.storedCargoKg(), ship.storedCargoKg()));
         return new Repair(current, repaired, capacity - remaining);
     }
 }

@@ -166,6 +166,7 @@ public class Menubar {
     public void build(Main mainApp) {
         this.mainApp = mainApp;
         root = new VBox(8);
+        AccessibleUi.apply(root);
 
         shadowSyndicateAIController = new ShadowSyndicateAIController("shadow_syndicate_sol", humanController.getCommandQueue());
 

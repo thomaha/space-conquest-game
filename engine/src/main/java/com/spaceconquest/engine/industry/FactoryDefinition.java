@@ -10,11 +10,23 @@ public record FactoryDefinition(double constructionWorkPerTier, double expansion
                                 double tierCapacityMultiplier, double expansionCapacityFraction,
                                 int complexityOffset, int complexityPerTier, boolean shedDuringBrownout,
                                 String environment, double minimumGravityMs2, double maximumGravityMs2,
-                                List<String> byproductMaterialIds, List<String> marketOrientations) {
+                                List<String> byproductMaterialIds, List<String> marketOrientations,
+                                Double retainedOutputCapacityKg) {
+    public FactoryDefinition(double constructionWorkPerTier, double expansionWorkPerTier, double investmentCredits,
+            double constructionWorkPerDay, Map<String, Double> constructionMaterialsKg, double tierCapacityMultiplier,
+            double expansionCapacityFraction, int complexityOffset, int complexityPerTier, boolean shedDuringBrownout,
+            String environment, double minimumGravityMs2, double maximumGravityMs2,
+            List<String> byproductMaterialIds, List<String> marketOrientations) {
+        this(constructionWorkPerTier, expansionWorkPerTier, investmentCredits, constructionWorkPerDay, constructionMaterialsKg,
+                tierCapacityMultiplier, expansionCapacityFraction, complexityOffset, complexityPerTier, shedDuringBrownout,
+                environment, minimumGravityMs2, maximumGravityMs2, byproductMaterialIds, marketOrientations, null);
+    }
     public FactoryDefinition {
         constructionMaterialsKg = Map.copyOf(constructionMaterialsKg);
         byproductMaterialIds = List.copyOf(byproductMaterialIds);
         marketOrientations = List.copyOf(marketOrientations);
+        if (retainedOutputCapacityKg != null && (!Double.isFinite(retainedOutputCapacityKg) || retainedOutputCapacityKg <= 0))
+            throw new IllegalArgumentException("Invalid retained output capacity");
         for (double value : new double[]{constructionWorkPerTier, expansionWorkPerTier, investmentCredits, constructionWorkPerDay,
                 tierCapacityMultiplier, maximumGravityMs2})
             if (!Double.isFinite(value) || value <= 0) throw new IllegalArgumentException("Invalid factory capacity");
@@ -55,7 +67,10 @@ public record FactoryDefinition(double constructionWorkPerTier, double expansion
         var work = recipe.work() != null ? recipe.work() : recipe.refineryProcess().profiles().getFirst().work();
         var products = new java.util.HashMap<>(recipe.outputsKg());
         var byproducts = new java.util.HashMap<String, Double>();
-        for (String id : byproductMaterialIds) byproducts.put(id, products.remove(id));
+        for (String id : byproductMaterialIds) {
+            Double kg = products.remove(id);
+            if (kg != null) byproducts.put(id, kg);
+        }
         return new RefinementRecipe(recipe.applicationId(), name, work.processType(), environment,
                 minimumGravityMs2, maximumGravityMs2, recipe.inputsKg(), work.energyKwhPerBatch() / 24,
                 products, byproducts, recipe.minTier(), work.equipment().operatorProfession());

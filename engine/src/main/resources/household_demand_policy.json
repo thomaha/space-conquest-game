@@ -1,0 +1,51 @@
+{
+    "defaultStratum":  "basic",
+    "strata":  {
+                   "basic":  {
+                                 "consumerKgPerPersonDay":  0.005,
+                                 "luxuryKgPerPersonDay":  0.0,
+                                 "durableUseMultiplier": 3.0
+                             },
+                   "comfortable":  {
+                                       "consumerKgPerPersonDay":  0.0075,
+                                       "luxuryKgPerPersonDay":  0.001,
+                                       "durableUseMultiplier": 2.0
+                                   },
+                   "affluent":  {
+                                    "consumerKgPerPersonDay":  0.01,
+                                    "luxuryKgPerPersonDay":  0.003,
+                                    "durableUseMultiplier": 1.0
+                                }
+               },
+    "professionStrata":  {
+                             "laborer":  "basic",
+                             "miner":  "basic",
+                             "farmer":  "basic",
+                             "technician":  "comfortable",
+                             "police":  "comfortable",
+                             "teacher":  "comfortable",
+                             "industrial_worker":  "comfortable",
+                             "soldier":  "comfortable",
+                             "ship_crew":  "comfortable",
+                             "engineer":  "affluent",
+                             "medic":  "affluent",
+                             "bureaucrat":  "affluent",
+                             "scientist":  "affluent",
+                             "ship_captain":  "affluent",
+                             "executive":  "affluent"
+                         },
+    "durables":  {
+                     "consumer_goods":  {
+                                            "serviceLifeDays":  730,
+                                            "acquisitionDays":  365,
+                                            "collectionFraction":  0.8,
+                                            "discardedMaterialId":  "discarded_consumer_goods"
+                                        },
+                     "luxury_goods":  {
+                                          "serviceLifeDays":  1095,
+                                          "acquisitionDays":  365,
+                                          "collectionFraction":  0.85,
+                                          "discardedMaterialId":  "discarded_luxury_goods"
+                                      }
+                 }
+}

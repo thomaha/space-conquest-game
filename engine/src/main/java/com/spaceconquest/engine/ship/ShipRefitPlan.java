@@ -27,7 +27,7 @@ public record ShipRefitPlan(String shipId, String sourceDesignId, Map<String, St
             var source = FleetSupplySimulation.design(state, ship);
             return new ShipInstance(ship.id(), target.id(), ship.ownerEntityId(), ship.currentHullHealth(), ship.currentShieldHealth(),
                     ship.currentFuelKg(), ship.storedCargoKg(), ship.passengerCount(), ship.passengerRaceId(), ship.transitMode(),
-                    ship.powerState(), ship.supplyState(), ship.moduleDamage().remap(source, target, retainedIdentities));
+                    ship.powerState(), ship.supplyState(), ship.moduleDamage().remap(source, target, retainedIdentities)).withOreInventory(ship.oreInventory().adjusted(ship.storedCargoKg(), ship.storedCargoKg()));
         }).toList());
     }
     public static boolean reserved(GameState state, String shipId) {

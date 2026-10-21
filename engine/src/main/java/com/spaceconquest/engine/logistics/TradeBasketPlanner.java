@@ -62,7 +62,7 @@ final class TradeBasketPlanner {
         for (var seller : sellers) {
             var buyer = target.activeOrders().get(seller.resourceId());
             double allocated = requested.getOrDefault(seller.resourceId(), 0.0);
-            double bid = buyer.pricePerKg() * IndustryMarketProcessor.WHOLESALE_SHARE;
+            double bid = com.spaceconquest.engine.market.OrePricing.incomingBid(target, seller) * IndustryMarketProcessor.WHOLESALE_SHARE;
             double mass = Math.min(room, Math.min(buyerCash / bid, Math.min(HubReplenishment.requestedKg(state, target, seller.resourceId(), route.id()) - allocated,
                     Math.min(Math.max(0, seller.supplyKg() - route.minSourceInventoryThresholdKg() - allocated),
                             Math.min(route.maxDestinationCapacityKg() - buyer.supplyKg() - allocated,
@@ -111,7 +111,7 @@ final class TradeBasketPlanner {
         var buyer = target.activeOrders().get(seller.resourceId());
         if (buyer == null || !Double.isFinite(seller.pricePerKg()) || seller.pricePerKg() < 0
                 || !Double.isFinite(buyer.pricePerKg())) return -1;
-        return buyer.pricePerKg() * IndustryMarketProcessor.WHOLESALE_SHARE - seller.pricePerKg();
+        return com.spaceconquest.engine.market.OrePricing.incomingBid(target, seller) * IndustryMarketProcessor.WHOLESALE_SHARE - seller.pricePerKg();
     }
 
     private static TradeShipmentSizing.Selection evaluate(GameState state, TradeRoute route, Map<String, Double> requested, double scale) {

@@ -95,11 +95,12 @@ public final class ShipMiningProcessor {
                 if (extracted > 0) {
                     var cargo = new HashMap<>(ship.storedCargoKg()); cargo.merge(deposit.materialId(), extracted, Double::sum);
                     var loaded = new ShipInstance(ship.id(), ship.designId(), ship.ownerEntityId(), ship.currentHullHealth(), ship.currentShieldHealth(), ship.currentFuelKg(), cargo,
-                            ship.passengerCount(), ship.passengerRaceId(), ship.transitMode(), ship.powerState(), ship.supplyState(), ship.moduleDamage());
+                            ship.passengerCount(), ship.passengerRaceId(), ship.transitMode(), ship.powerState(), ship.supplyState(), ship.moduleDamage()).withOreInventory(ship.oreInventory().plus(
+                                    new OreInventory(List.of(new OreLot(deposit.materialId(), deposit.id(), extracted, deposit.effectiveAssay())))));
                     current = FleetReturnTravel.replace(current, fleet.withShips(fleet.ships().stream().map(item -> ship.id().equals(item.id()) ? loaded : item).toList()));
                     double remaining = deposit.remainingVolumeKg() - extracted;
                     current = current.toBuilder().geologicalDeposits(current.geologicalDeposits().stream().map(item -> deposit.id().equals(item.id())
-                            ? new GeologicalDeposit(item.id(), item.planetId(), item.materialId(), item.initialVolumeKg(), remaining, item.concentrationModifier(), item.isDiscovered(), item.ownerEntityId()) : item).toList()).build();
+                            ? item.withRemainingVolumeKg(remaining) : item).toList()).build();
                 }
                 problem = extracted > 0 ? "Extracting" : "Waiting for electrical power";
             }

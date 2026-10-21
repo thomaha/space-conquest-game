@@ -71,8 +71,16 @@ public record ShipPowerProfile(double solarKw, double chemicalKw, double fission
                 "rp1", new Fuel("rp1_kerosene", "liquid_oxygen", .28, 1.008),
                 "methalox", new Fuel("liquid_methane", "liquid_oxygen", .22, .924),
                 "hydrolox", new Fuel("liquid_hydrogen", "liquid_oxygen", .17, 1.7),
-                "uranium", new Fuel("refined_uranium", null, 1, 6_000_000),
-                "thorium", new Fuel("refined_thorium", null, 1, 5_000_000)), ShipServicePower.capture(modules));
+                "uranium", new Fuel("refined_uranium", null, 1, 6_000_000)), ShipServicePower.capture(modules));
+    }
+
+    public static ShipPowerProfile capture(List<ShipModule> modules, com.spaceconquest.engine.Empire owner) {
+        var base = capture(modules);
+        var fuels = new java.util.HashMap<>(base.fuels());
+        ShipFuelCapability.capture(modules, owner).forEach(capability -> fuels.put(capability.powerFuelId(), capability.electricalFuel()));
+        return new ShipPowerProfile(base.solarKw(), base.chemicalKw(), base.fissionKw(), base.batteryKwh(),
+                base.chargeKw(), base.dischargeKw(), base.generatorTankKg(), base.reactorTankKg(), base.hotelKw(),
+                base.driveKw(), base.cargoKw(), base.electricDriveEfficiency(), fuels, base.serviceLoadsKw());
     }
 
     public double essentialKw(ShipInstance ship, ShipDesign design) {

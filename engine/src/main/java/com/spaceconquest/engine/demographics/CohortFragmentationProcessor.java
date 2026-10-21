@@ -252,6 +252,13 @@ public class CohortFragmentationProcessor {
         );
     }
 
+    /** Snapshot-aware query for local service delivery; the legacy pure funding quote remains available. */
+    public BureaucratAllocationResult calculateAdministrativeBureaucratAllocation(
+            com.spaceconquest.engine.GameState state, ColonyDemographics demographics, SystemEconomy economy) {
+        return calculateAdministrativeBureaucratAllocation(demographics, demographics == null ? economy
+                : com.spaceconquest.engine.economy.PublicServiceDelivery.forBody(state, economy, demographics.colonyId()));
+    }
+
     /**
      * Executes upward social mobility retraining pass on cohort fragments.
      * Retrains working-age low-complexity strata into higher-complexity professions.

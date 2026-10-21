@@ -1,0 +1,71 @@
+package com.spaceconquest.engine.industry;
+
+import com.spaceconquest.engine.*;
+import com.spaceconquest.engine.technology.DevelopmentKnowledge;
+import java.util.*;
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.*;
+
+class MiningIndustrialScaleTest {
+    @Test void minesScaleToTheMetalChainAndConsumeOnlyFiniteDiscoveredLocalDeposits() throws Exception {
+        var owner = new Empire("owner", "Owner", "human", "Individualist", 1e12, 0,
+                List.of("sol"), List.of(), Map.of(), List.of("industrial_production", "mining_outpost", "carbon_mining"), List.of());
+        var hub = new CommercialHub("hub", "earth", 0, 1e12, 1e12, 10,
+                Map.of("metalworking_tools_l0", new MarketOrder("metalworking_tools_l0", 1e12, 0, 1, 0)));
+        var state = GameState.builder().empires(List.of(owner)).solarSystems(DataModelLoader.loadSolarSystems())
+                .commercialHubs(List.of(hub)).build();
+        for (String app : List.of("mining_outpost", "carbon_mining")) {
+            boolean iron = app.equals("mining_outpost");
+            String material = iron ? "iron_ore" : "carbon";
+            double dailyOutput = iron ? 1370000 : 177500;
+            double machinery = iron ? 10000000 : 5000000;
+            double energy = iron ? 140000 : 17750;
+            var generation = DevelopmentKnowledge.definition(app).generation(1);
+            var recipe = generation.recipe();
+            if (iron) assertEquals(IndustryRecipeCatalog.find("pyro_iron_smelting").inputsKg().get(material), dailyOutput);
+            else {
+                assertFalse(IndustryRecipeCatalog.find("pyro_iron_smelting").inputsKg().containsKey("carbon"));
+                assertFalse(IndustryRecipeCatalog.find("alloy_steel").inputsKg().containsKey("carbon"));
+            }
+            assertEquals(recipe, IndustryRecipeCatalog.find(app));
+            assertEquals(List.of(new ProcessInput(ProcessInput.Source.DEPOSIT, material, dailyOutput)), recipe.inputSources());
+            assertTrue(recipe.inputsKg().isEmpty(), "Deposit extraction must not become a market purchase");
+            for (int size = 1; size <= 10; size++) {
+                double scale = Math.pow(1.9, size - 1);
+                var quote = DevelopedFactory.quote(state, "owner", "earth", app, 1, size, null);
+                assertTrue(quote.valid(), quote.blocker());
+                assertEquals((long) Math.ceil(1000 * scale), quote.equipment().referenceCrew());
+                assertEquals(machinery * scale, quote.materialsKg().get("metalworking_tools_l0"), 1e-4);
+                generation.size(1).materialsKg().forEach((id, kg) -> assertEquals(kg * scale, quote.materialsKg().get(id), 1e-4));
+                assertEquals(generation.size(1).constructionWork() * scale, quote.work(), 1e-4);
+                var facility = new IndustrialFacility("mine", "earth", app, "owner", IndustrialFacility.PUBLIC_STATE,
+                        1, (int) quote.equipment().referenceCrew(), "miner", false, 0, quote.equipment());
+                var production = ProductionWork.quote(state, facility, facility.allocatedWorkers());
+                assertEquals(dailyOutput * scale, recipe.outputsKg().get(material) * production.batchesPerDay(), 1e-4, production.blocker());
+                assertEquals(energy * scale, production.energyKwh(), 1e-4);
+                assertEquals(0, ProductionWork.quote(state, facility, 0).batchesPerDay());
+                if (size < 10) {
+                    var expansion = DevelopedFactory.quote(state, "owner", "earth", app, 1, size + 1, facility);
+                    assertTrue(expansion.valid(), expansion.blocker());
+                    double extra = FactorySizing.multiplier(size + 1) - scale;
+                    assertEquals(machinery * extra, expansion.materialsKg().get("metalworking_tools_l0"), 1e-4);
+                    generation.size(1).materialsKg().forEach((id, kg) -> assertEquals(kg * extra, expansion.materialsKg().get(id), 1e-4));
+                    assertEquals(generation.size(1).expansionWork() * extra, expansion.work(), 1e-4);
+                }
+            }
+            var deposits = new HashMap<String, GeologicalDeposit>();
+            deposits.put("local", new GeologicalDeposit("local", "earth", material, dailyOutput * 1.25, dailyOutput * 1.25, 1, true, "owner"));
+            deposits.put("hidden", new GeologicalDeposit("hidden", "earth", material, dailyOutput, dailyOutput, 1, false, "owner"));
+            deposits.put("offworld", new GeologicalDeposit("offworld", "mars", material, dailyOutput, dailyOutput, 1, true, "owner"));
+            deposits.put("unrelated", new GeologicalDeposit("unrelated", "earth", "silicates", dailyOutput, dailyOutput, 1, true, "owner"));
+            assertEquals(1.25, ProcessInput.maximumBatches(state, "earth", recipe.inputSources(), deposits.values()));
+            ProcessInput.consumeDeposits(deposits, "earth", recipe.inputSources(), 1);
+            assertEquals(dailyOutput * .25, deposits.get("local").remainingVolumeKg(), 1e-8);
+            ProcessInput.consumeDeposits(deposits, "earth", recipe.inputSources(), .25);
+            assertEquals(0, ProcessInput.maximumBatches(state, "earth", recipe.inputSources(), deposits.values()));
+            assertThrows(IllegalStateException.class, () -> ProcessInput.consumeDeposits(deposits, "earth", recipe.inputSources(), 1));
+            for (String id : List.of("hidden", "offworld", "unrelated"))
+                assertEquals(dailyOutput, deposits.get(id).remainingVolumeKg());
+        }
+    }
+}

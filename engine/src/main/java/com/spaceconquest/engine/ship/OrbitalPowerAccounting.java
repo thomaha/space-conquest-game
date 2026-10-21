@@ -77,7 +77,7 @@ final class OrbitalPowerAccounting {
         if (feed != null) cargo.put(feed.materialId(), Math.max(0, cargo.getOrDefault(feed.materialId(), 0.0) - feed.quantityKg()));
         actual = new ShipInstance(actual.id(), actual.designId(), actual.ownerEntityId(), actual.currentHullHealth(), actual.currentShieldHealth(),
                 Math.max(0, actual.currentFuelKg() - physical.propellantKg().getOrDefault(ship.id(), 0.0)), cargo,
-                actual.passengerCount(), actual.passengerRaceId(), actual.transitMode(), actual.powerState(), actual.supplyState(), actual.moduleDamage());
+                actual.passengerCount(), actual.passengerRaceId(), actual.transitMode(), actual.powerState(), actual.supplyState(), actual.moduleDamage()).withOreInventory(actual.oreInventory().adjusted(actual.storedCargoKg(), cargo));
         return new Projection(actual, nativePart.ready() && powered.ready() && funded, nativePart.journeyKwh() + powered.journeyKwh());
     }
 

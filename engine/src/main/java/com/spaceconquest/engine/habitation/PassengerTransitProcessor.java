@@ -64,7 +64,7 @@ public final class PassengerTransitProcessor {
                 !shipId.equals(ship.id()) ? ship : new ShipInstance(ship.id(), ship.designId(),
                         ship.ownerEntityId(), ship.currentHullHealth(), ship.currentShieldHealth(),
                         ship.currentFuelKg(), ship.storedCargoKg(), count, raceId, transitMode,
-                        ship.powerState() == null ? null : ship.powerState().resetPassengerOutage(), ship.supplyState(), ship.moduleDamage()))
+                        ship.powerState() == null ? null : ship.powerState().resetPassengerOutage(), ship.supplyState(), ship.moduleDamage()).withOreInventory(ship.oreInventory().adjusted(ship.storedCargoKg(), ship.storedCargoKg())))
                 .toList())).toList();
         GameState reduced = changePopulation(state, source, raceId, booked, -1);
         return reduced.toBuilder().fleets(fleets).passengerManifests(manifests).build();
@@ -115,7 +115,7 @@ public final class PassengerTransitProcessor {
                 : item.withShips(item.ships().stream().map(ship -> !shipId.equals(ship.id()) ? ship
                 : new ShipInstance(ship.id(), ship.designId(), ship.ownerEntityId(), ship.currentHullHealth(),
                 ship.currentShieldHealth(), ship.currentFuelKg(), ship.storedCargoKg(), count, raceId,
-                ship.transitMode(), ship.powerState(), ship.supplyState(), ship.moduleDamage())).toList())).toList();
+                ship.transitMode(), ship.powerState(), ship.supplyState(), ship.moduleDamage()).withOreInventory(ship.oreInventory().adjusted(ship.storedCargoKg(), ship.storedCargoKg()))).toList())).toList();
         List<HouseholdAccount> accounts = state.householdAccounts().stream().map(current -> {
             if (!current.key().equals(account.key())) return current;
             HouseholdEmployment employment = current.employment();
@@ -127,7 +127,7 @@ public final class PassengerTransitProcessor {
                     current.electricitySpendingCredits(), current.unmetBasicElectricityKwh(),
                     current.wellbeing(), new HouseholdEmployment(employment.workingAge() - count,
                     employment.publicWorkers() - count, employment.industryWorkers(),
-                    employment.unemploymentPressure()));
+                    employment.unemploymentPressure()), current.durables(), current.water());
         }).toList();
         GameState reduced = changePopulation(state, sourceBodyId, raceId, ages, -1);
         return reduced.toBuilder().fleets(fleets).passengerManifests(manifests)
@@ -159,7 +159,7 @@ public final class PassengerTransitProcessor {
                                             : new ShipInstance(ship.id(), ship.designId(),
                                             ship.ownerEntityId(), ship.currentHullHealth(),
                                             ship.currentShieldHealth(), ship.currentFuelKg(),
-                                            ship.storedCargoKg(), 0, "", ship.transitMode(), ship.powerState(), ship.supplyState(), ship.moduleDamage()))
+                                            ship.storedCargoKg(), 0, "", ship.transitMode(), ship.powerState(), ship.supplyState(), ship.moduleDamage()).withOreInventory(ship.oreInventory().adjusted(ship.storedCargoKg(), ship.storedCargoKg())))
                                     .toList())).toList();
             current = current.withFleets(fleets);
         }
@@ -212,7 +212,7 @@ public final class PassengerTransitProcessor {
                 updatedShips.add(new ShipInstance(ship.id(), ship.designId(), ship.ownerEntityId(),
                         ship.currentHullHealth(), ship.currentShieldHealth(), ship.currentFuelKg(),
                         Map.copyOf(cargo), (int) remaining.headcount(),
-                        remaining.headcount() > 0 ? ship.passengerRaceId() : "", ship.transitMode(), ship.powerState(), ship.supplyState(), ship.moduleDamage()));
+                        remaining.headcount() > 0 ? ship.passengerRaceId() : "", ship.transitMode(), ship.powerState(), ship.supplyState(), ship.moduleDamage()).withOreInventory(ship.oreInventory().adjusted(ship.storedCargoKg(), Map.copyOf(cargo))));
             }
             updatedFleets.add(fleet.withShips(updatedShips));
         }

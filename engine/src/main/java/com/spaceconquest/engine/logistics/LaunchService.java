@@ -186,7 +186,7 @@ public final class LaunchService {
                 MarketOrder old = orders.get(material);
                 orders.put(material, new MarketOrder(material,
                         Math.max(0.0, old.supplyKg() - kg), old.demandKg(),
-                        old.pricePerKg(), old.shortcomingScore()));
+                        old.pricePerKg(), old.shortcomingScore(), old == null ? null : old.withSupply(Math.max(0.0, old.supplyKg() - kg)).oreInventory()));
             });
             hubs.set(index, hub.withInventory(state.turn(), Math.max(0.0, hub.currentStoredWeightKg() - plan.fuelKg()), orders));
             break;

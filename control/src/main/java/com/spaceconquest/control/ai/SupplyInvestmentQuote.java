@@ -74,7 +74,7 @@ public record SupplyInvestmentQuote(BuildFacilityCommand command, double operati
         inputs.forEach((id, kg) -> {
             var old = orders.get(id);
             orders.put(id, new MarketOrder(id, Math.max(kg, old == null ? 0 : old.supplyKg()),
-                    old == null ? 0 : old.demandKg(), price(hub, id), old == null ? 0 : old.shortcomingScore()));
+                    old == null ? 0 : old.demandKg(), price(hub, id), old == null ? 0 : old.shortcomingScore(), old == null ? null : old.withSupply(Math.max(kg, old == null ? 0 : old.supplyKg())).oreInventory()));
         });
         var forecastHub = new CommercialHub(hub.id(), hub.entityId(), hub.transactionTariffRate(), hub.storageCapacityKg(),
                 orders.values().stream().mapToDouble(MarketOrder::supplyKg).sum(), hub.logisticsRangeUnits(), orders, hub.stockTargets());

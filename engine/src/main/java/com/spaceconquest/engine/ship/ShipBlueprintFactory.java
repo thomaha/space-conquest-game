@@ -95,7 +95,7 @@ public final class ShipBlueprintFactory {
                 physics.structuralIntegrity(), environment.surface() ? physics.minLaunchThrustRequiredN() : 0,
                 physics.totalThrustN(), environment.surface() && physics.isLaunchCapable(), corporate,
                 ShipBlueprintAssembly.manufacturingProfile(state, ownerId, modules, physics.totalDryMassKg(), frame),
-                ShipPowerProfile.capture(modules), ShipSensorProfile.capture(modules), CombatModuleCatalog.capture(modules), frame,
+                ShipPowerProfile.capture(modules, owner), ShipSensorProfile.capture(modules), CombatModuleCatalog.capture(modules), frame,
                 ShipBlueprintAssembly.capture(state, specification, frame, physics.totalDryMassKg(), modules));
         return new Evaluation(design, physics, errors);
     }

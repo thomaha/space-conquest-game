@@ -46,13 +46,13 @@ public final class ShipRepairProcessor {
                 ships.set(target, new ShipInstance(ship.id(), ship.designId(), ship.ownerEntityId(),
                         ship.currentHullHealth() + hullPoints, ship.currentShieldHealth(), ship.currentFuelKg(),
                         ship.storedCargoKg(), ship.passengerCount(), ship.passengerRaceId(), ship.transitMode(),
-                        ship.powerState(), ship.supplyState(), damage));
+                        ship.powerState(), ship.supplyState(), damage).withOreInventory(ship.oreInventory().adjusted(ship.storedCargoKg(), ship.storedCargoKg())));
                 if (remaining <= 1e-9) break;
             }
             var host = ships.get(provider);
             ships.set(provider, new ShipInstance(host.id(), host.designId(), host.ownerEntityId(), host.currentHullHealth(),
                     host.currentShieldHealth(), host.currentFuelKg(), materials, host.passengerCount(), host.passengerRaceId(),
-                    host.transitMode(), host.powerState(), host.supplyState(), host.moduleDamage()));
+                    host.transitMode(), host.powerState(), host.supplyState(), host.moduleDamage()).withOreInventory(host.oreInventory().adjusted(host.storedCargoKg(), materials)));
         }
         return fleet.withShips(ships);
     }

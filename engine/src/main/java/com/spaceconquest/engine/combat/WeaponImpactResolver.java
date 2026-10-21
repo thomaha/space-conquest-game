@@ -102,7 +102,7 @@ public final class WeaponImpactResolver {
         shields = Math.min(shields, damage.capability(design, "shieldCapacity"));
         var result = new ShipInstance(ship.id(), ship.designId(), ship.ownerEntityId(),
                 Math.max(0, ship.currentHullHealth() - hullDamage), shields, ship.currentFuelKg(), ship.storedCargoKg(),
-                ship.passengerCount(), ship.passengerRaceId(), ship.transitMode(), ship.powerState(), ship.supplyState(), damage);
+                ship.passengerCount(), ship.passengerRaceId(), ship.transitMode(), ship.powerState(), ship.supplyState(), damage).withOreInventory(ship.oreInventory().adjusted(ship.storedCargoKg(), ship.storedCargoKg()));
         return new Impact(ShipElectricalDamage.clampCharge(design, result), absorbed, bypass,
                 Math.max(0, physical - hullDamage), Math.min(ship.currentHullHealth(), hullDamage), electronicsApplied, disabled);
     }

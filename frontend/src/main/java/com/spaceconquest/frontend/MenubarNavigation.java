@@ -74,6 +74,7 @@ public class MenubarNavigation {
         activeButton = button;
         for (Button btn : navButtons) {
             boolean isActive = (btn == activeButton);
+            btn.pseudoClassStateChanged(javafx.css.PseudoClass.getPseudoClass("current-page"), isActive);
             String text = btn.getText();
             if (text.equals("Tutorial")) {
                 btn.setStyle(isActive ? STYLE_TUTORIAL_SELECTED : STYLE_TUTORIAL_NORMAL);

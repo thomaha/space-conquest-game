@@ -1,0 +1,355 @@
+diff --git a/engine/src/main/java/com/spaceconquest/engine/logistics/HubFuelStockSuggestions.java b/engine/src/main/java/com/spaceconquest/engine/logistics/HubFuelStockSuggestions.java
+index 63b1a56..1a0fb76 100644
+--- a/engine/src/main/java/com/spaceconquest/engine/logistics/HubFuelStockSuggestions.java
++++ b/engine/src/main/java/com/spaceconquest/engine/logistics/HubFuelStockSuggestions.java
+@@ -115,7 +115,7 @@ public final class HubFuelStockSuggestions {
+         var drive = PropulsionCatalog.mainDrive(design.equippedModuleIds());
+         if (drive != null) {
+             drive.propellantMaterials(design.fuelCapacityKg()).forEach((id, kg) -> quantities.merge(id, kg, Double::sum));
+-            var feed = PropulsionCatalog.preferredReactorFuel(drive, ship);
++            var feed = PropulsionCatalog.preferredReactorFuel(drive, ship, design);
+             if (feed != null && feed.kgPerPropellantKg() > 0)
+                 quantities.merge(feed.materialId(), design.fuelCapacityKg() * feed.kgPerPropellantKg(), Double::sum);
+         }
+diff --git a/engine/src/main/java/com/spaceconquest/engine/logistics/TradeFuelEconomy.java b/engine/src/main/java/com/spaceconquest/engine/logistics/TradeFuelEconomy.java
+index f5dd268..ac304fa 100644
+--- a/engine/src/main/java/com/spaceconquest/engine/logistics/TradeFuelEconomy.java
++++ b/engine/src/main/java/com/spaceconquest/engine/logistics/TradeFuelEconomy.java
+@@ -17,7 +17,7 @@ final class TradeFuelEconomy {
+             if (drive == null) return false;
+             double refill = Math.max(0, design.fuelCapacityKg() - ship.currentFuelKg());
+             drive.propellantMaterials(refill).forEach((id, kg) -> required.merge(id, kg, Double::sum));
+-            var feed = PropulsionCatalog.preferredReactorFuel(drive, ship);
++            var feed = PropulsionCatalog.preferredReactorFuel(drive, ship, design);
+             if (feed != null) required.merge(feed.materialId(), refill * feed.kgPerPropellantKg(), Double::sum);
+             var power = design.powerProfile();
+             if (power == null) continue;
+diff --git a/engine/src/main/java/com/spaceconquest/engine/logistics/TradeReturnFuel.java b/engine/src/main/java/com/spaceconquest/engine/logistics/TradeReturnFuel.java
+index 104d91e..f241235 100644
+--- a/engine/src/main/java/com/spaceconquest/engine/logistics/TradeReturnFuel.java
++++ b/engine/src/main/java/com/spaceconquest/engine/logistics/TradeReturnFuel.java
+@@ -97,7 +97,7 @@ final class TradeReturnFuel {
+             var drive = PropulsionCatalog.mainDrive(design.equippedModuleIds());
+             if (drive != null) {
+                 fuels.addAll(drive.propellantMaterials(1).keySet());
+-                PropulsionCatalog.reactorFuels(drive.moduleId()).forEach(fuel -> fuels.add(fuel.materialId()));
++                PropulsionCatalog.reactorFuels(drive.moduleId(), design).forEach(fuel -> fuels.add(fuel.materialId()));
+             }
+             if (design.powerProfile() != null) design.powerProfile().fuels().values().forEach(fuel -> fuels.addAll(fuel.materials(1).keySet()));
+         }
+diff --git a/engine/src/main/java/com/spaceconquest/engine/logistics/TradeReturnFuelSizing.java b/engine/src/main/java/com/spaceconquest/engine/logistics/TradeReturnFuelSizing.java
+index a736771..86c69c4 100644
+--- a/engine/src/main/java/com/spaceconquest/engine/logistics/TradeReturnFuelSizing.java
++++ b/engine/src/main/java/com/spaceconquest/engine/logistics/TradeReturnFuelSizing.java
+@@ -25,7 +25,7 @@ final class TradeReturnFuelSizing {
+             var drive = PropulsionCatalog.mainDrive(design.equippedModuleIds());
+             if (drive != null) {
+                 drive.propellantMaterials(1).keySet().forEach(id -> offer(orders, id, available));
+-                PropulsionCatalog.reactorFuels(drive.moduleId()).forEach(fuel -> offer(orders, fuel.materialId(), available));
++                PropulsionCatalog.reactorFuels(drive.moduleId(), design).forEach(fuel -> offer(orders, fuel.materialId(), available));
+             }
+             if (design.powerProfile() != null) design.powerProfile().fuels().values().forEach(fuel ->
+                     fuel.materials(1).keySet().forEach(id -> offer(orders, id, available)));
+diff --git a/engine/src/main/java/com/spaceconquest/engine/market/MarketDemandProcessor.java b/engine/src/main/java/com/spaceconquest/engine/market/MarketDemandProcessor.java
+index 41bad51..b489010 100644
+--- a/engine/src/main/java/com/spaceconquest/engine/market/MarketDemandProcessor.java
++++ b/engine/src/main/java/com/spaceconquest/engine/market/MarketDemandProcessor.java
+@@ -249,7 +249,7 @@ public class MarketDemandProcessor {
+                     drive.propellantMaterials(missingPropellant / 30.0).forEach(
+                             (material, quantity) -> demand.merge(material, quantity, Double::sum));
+                 PropulsionCatalog.ReactorFuel reactor =
+-                        PropulsionCatalog.preferredReactorFuel(drive, ship);
++                        PropulsionCatalog.preferredReactorFuel(drive, ship, design);
+                 if (reactor == null || reactor.kgPerPropellantKg() <= 0.0) continue;
+                 double missingReactor = Math.max(0.0,
+                         design.fuelCapacityKg() * reactor.kgPerPropellantKg()
+diff --git a/engine/src/main/java/com/spaceconquest/engine/ship/FleetFuelSharing.java b/engine/src/main/java/com/spaceconquest/engine/ship/FleetFuelSharing.java
+index 69ac142..60782d1 100644
+--- a/engine/src/main/java/com/spaceconquest/engine/ship/FleetFuelSharing.java
++++ b/engine/src/main/java/com/spaceconquest/engine/ship/FleetFuelSharing.java
+@@ -158,7 +158,7 @@ public final class FleetFuelSharing {
+         if (after.currentFuelKg() < floor) return false;
+         var drive = PropulsionCatalog.mainDrive(design.equippedModuleIds());
+         if (drive == null) return false;
+-        var feed = PropulsionCatalog.preferredReactorFuel(drive, before);
++        var feed = PropulsionCatalog.preferredReactorFuel(drive, before, design);
+         if (feed != null && feed.kgPerPropellantKg() > 0) {
+             double protectedKg = Math.min(before.storedCargoKg().getOrDefault(feed.materialId(), 0.0),
+                     after.currentFuelKg() * feed.kgPerPropellantKg());
+@@ -197,7 +197,7 @@ public final class FleetFuelSharing {
+                         : profile.chemicalKw() > 0 ? profile.generatorTankKg() : 0) * request.targetFraction();
+             }
+             case DRIVE_REACTOR -> {
+-                var feed = drive == null ? null : PropulsionCatalog.reactorFuel(drive.moduleId(), request.fuelId());
++                var feed = drive == null ? null : PropulsionCatalog.reactorFuel(drive.moduleId(), request.fuelId(), design);
+                 yield feed == null ? 0 : design.fuelCapacityKg() * feed.kgPerPropellantKg() * request.targetFraction();
+             }
+         };
+diff --git a/engine/src/main/java/com/spaceconquest/engine/ship/FleetPortReadiness.java b/engine/src/main/java/com/spaceconquest/engine/ship/FleetPortReadiness.java
+index 0b7021a..b79decc 100644
+--- a/engine/src/main/java/com/spaceconquest/engine/ship/FleetPortReadiness.java
++++ b/engine/src/main/java/com/spaceconquest/engine/ship/FleetPortReadiness.java
+@@ -27,7 +27,7 @@ public final class FleetPortReadiness {
+                 // At least one kilogram probes feed availability even when current tanks are full.
+                 double refill = Math.max(1, design.fuelCapacityKg() - ship.currentFuelKg());
+                 add(request, drive.propellantMaterials(refill));
+-                var feed = PropulsionCatalog.preferredReactorFuel(drive, ship);
++                var feed = PropulsionCatalog.preferredReactorFuel(drive, ship, design);
+                 if (feed != null && feed.kgPerPropellantKg() > 0) request.merge(feed.materialId(),
+                         Math.max(feed.kgPerPropellantKg(), design.fuelCapacityKg() * feed.kgPerPropellantKg()
+                         - ship.storedCargoKg().getOrDefault(feed.materialId(), 0.0)), Double::sum);
+diff --git a/engine/src/main/java/com/spaceconquest/engine/ship/FleetReturnFuel.java b/engine/src/main/java/com/spaceconquest/engine/ship/FleetReturnFuel.java
+index daf6851..740f697 100644
+--- a/engine/src/main/java/com/spaceconquest/engine/ship/FleetReturnFuel.java
++++ b/engine/src/main/java/com/spaceconquest/engine/ship/FleetReturnFuel.java
+@@ -54,7 +54,7 @@ public final class FleetReturnFuel {
+         current = transfer(current, receiverFleet, donorId, receiver.id(), source, ShipSupplyTransfer.Destination.PROPELLANT,
+                 drive.moduleId(), Math.max(1e-6, Math.min(1, fraction)), donorReserve);
+         var feedSource = source == ShipSupplyTransfer.Source.TANK ? ShipSupplyTransfer.Source.CARGO : source;
+-        for (var feed : PropulsionCatalog.reactorFuels(drive.moduleId())) current = transfer(current, receiverFleet, donorId, receiver.id(),
++        for (var feed : PropulsionCatalog.reactorFuels(drive.moduleId(), design)) current = transfer(current, receiverFleet, donorId, receiver.id(),
+                 feedSource, ShipSupplyTransfer.Destination.DRIVE_REACTOR, feed.materialId(), Math.max(1e-6, Math.min(1, fraction)), donorReserve);
+         return current;
+     }
+diff --git a/engine/src/main/java/com/spaceconquest/engine/ship/FleetSupplyReplanning.java b/engine/src/main/java/com/spaceconquest/engine/ship/FleetSupplyReplanning.java
+index c257d5c..e5acb58 100644
+--- a/engine/src/main/java/com/spaceconquest/engine/ship/FleetSupplyReplanning.java
++++ b/engine/src/main/java/com/spaceconquest/engine/ship/FleetSupplyReplanning.java
+@@ -47,7 +47,7 @@ public final class FleetSupplyReplanning {
+             double kg = masses.get(ship.id()) * -Math.expm1(-velocity / saved.exhaustVelocityMps());
+             if (!Double.isFinite(kg) || kg + saved.protectedPropellantKg() > ship.currentFuelKg() + 1e-6) return null;
+             fuel.put(ship.id(), Math.min(kg, ship.currentFuelKg()));
+-            var feed = saved.reactorFeedId() == null ? null : PropulsionCatalog.reactorFuel(saved.driveModuleId(), saved.reactorFeedId());
++            var feed = saved.reactorFeedId() == null ? null : PropulsionCatalog.reactorFuel(saved.driveModuleId(), saved.reactorFeedId(), FleetSupplySimulation.design(state, ship));
+             if (!PropulsionCatalog.reactorFuels(saved.driveModuleId()).isEmpty() && feed == null) return null;
+             double needed = feed == null ? 0 : kg * feed.kgPerPropellantKg();
+             double extra = Math.max(0, needed - saved.committedReactorKg() * (1 - oldFraction));
+diff --git a/engine/src/main/java/com/spaceconquest/engine/ship/FleetSupplySimulation.java b/engine/src/main/java/com/spaceconquest/engine/ship/FleetSupplySimulation.java
+index dde28d1..6b60548 100644
+--- a/engine/src/main/java/com/spaceconquest/engine/ship/FleetSupplySimulation.java
++++ b/engine/src/main/java/com/spaceconquest/engine/ship/FleetSupplySimulation.java
+@@ -22,8 +22,8 @@ public final class FleetSupplySimulation {
+         return switch (destination) {
+             case PROPELLANT -> drive != null && drive.moduleId().equals(id) && kg <= design.fuelCapacityKg()
+                     ? drive.propellantMaterials(kg) : null;
+-            case DRIVE_REACTOR -> drive != null && PropulsionCatalog.reactorFuel(drive.moduleId(), id) != null
+-                    && PropulsionCatalog.reactorFuel(drive.moduleId(), id).kgPerPropellantKg() > 0 && kg <= design.maxCargoMassKg()
++            case DRIVE_REACTOR -> drive != null && PropulsionCatalog.reactorFuel(drive.moduleId(), id, design) != null
++                    && PropulsionCatalog.reactorFuel(drive.moduleId(), id, design).kgPerPropellantKg() > 0 && kg <= design.maxCargoMassKg()
+                     ? Map.of(id, kg) : null;
+             case ELECTRICAL_FUEL -> {
+                 var p = design.powerProfile(); var fuel = p.fuels().get(id);
+diff --git a/engine/src/main/java/com/spaceconquest/engine/ship/FlightRecovery.java b/engine/src/main/java/com/spaceconquest/engine/ship/FlightRecovery.java
+index fa803fd..d8edf9c 100644
+--- a/engine/src/main/java/com/spaceconquest/engine/ship/FlightRecovery.java
++++ b/engine/src/main/java/com/spaceconquest/engine/ship/FlightRecovery.java
+@@ -41,8 +41,8 @@ public final class FlightRecovery {
+             acceleration = Math.min(acceleration, ShipPowerProcessor.poweredThrust(design, ship, ShipSolarEnvironment.DARK) / mass);
+             var drive = PropulsionCatalog.mainDrive(design.equippedModuleIds());
+             if (drive == null) return null; // Recovery must have an explicit physical propellant model.
+-            var reactor = PropulsionCatalog.availableReactorFuel(drive, ship);
+-            if (!PropulsionCatalog.reactorFuels(drive.moduleId()).isEmpty() && reactor == null) return null;
++            var reactor = PropulsionCatalog.availableReactorFuel(drive, ship, design);
++            if (!PropulsionCatalog.reactorFuels(drive.moduleId(), design).isEmpty() && reactor == null) return null;
+             double exhaust = drive.exhaustVelocityMps() * (reactor == null ? 1 : reactor.exhaustMultiplier());
+             double usable = ship.currentFuelKg() - fleet.fuelPolicy().reserveKg(state, fleet, ship);
+             if (usable <= 0) return null;
+diff --git a/engine/src/main/java/com/spaceconquest/engine/ship/FlightRecoveryReadiness.java b/engine/src/main/java/com/spaceconquest/engine/ship/FlightRecoveryReadiness.java
+index 7530554..ec9affe 100644
+--- a/engine/src/main/java/com/spaceconquest/engine/ship/FlightRecoveryReadiness.java
++++ b/engine/src/main/java/com/spaceconquest/engine/ship/FlightRecoveryReadiness.java
+@@ -38,10 +38,10 @@ public final class FlightRecoveryReadiness {
+                 continue;
+             }
+             if (ship.currentFuelKg() <= 0) blockers.add(ship.id() + ": main-drive propellant is empty.");
+-            var reactor = PropulsionCatalog.availableReactorFuel(drive, ship);
+-            if (!PropulsionCatalog.reactorFuels(drive.moduleId()).isEmpty() && reactor == null)
++            var reactor = PropulsionCatalog.availableReactorFuel(drive, ship, design);
++            if (!PropulsionCatalog.reactorFuels(drive.moduleId(), design).isEmpty() && reactor == null)
+                 blockers.add(ship.id() + ": carry compatible drive reactor feed in cargo ("
+-                        + PropulsionCatalog.reactorFuels(drive.moduleId()).stream().map(PropulsionCatalog.ReactorFuel::materialId)
++                        + PropulsionCatalog.reactorFuels(drive.moduleId(), design).stream().map(PropulsionCatalog.ReactorFuel::materialId)
+                         .reduce((first, next) -> first + " or " + next).orElse("") + ").");
+             double mass = design.totalDryMassKg() + ship.currentFuelKg() + ship.generatorFuelMassKg() + ship.supplyFuelMassKg()
+                     + ship.passengerCount() * 80.0 + ship.storedCargoKg().values().stream().mapToDouble(Double::doubleValue).sum();
+diff --git a/engine/src/main/java/com/spaceconquest/engine/ship/InterstellarTravel.java b/engine/src/main/java/com/spaceconquest/engine/ship/InterstellarTravel.java
+index 5684bb5..8aa470e 100644
+--- a/engine/src/main/java/com/spaceconquest/engine/ship/InterstellarTravel.java
++++ b/engine/src/main/java/com/spaceconquest/engine/ship/InterstellarTravel.java
+@@ -131,8 +131,8 @@ public final class InterstellarTravel {
+                 double available = ship.currentFuelKg() - protectedKg.getOrDefault(ship.id(), 0.0);
+                 if (!Double.isFinite(available) || available <= 0.0 || mass <= available) return null;
+                 PropulsionCatalog.ReactorFuel reactorFuel =
+-                        PropulsionCatalog.availableReactorFuel(drive, ship);
+-                if (!PropulsionCatalog.reactorFuels(drive.moduleId()).isEmpty()
++                        PropulsionCatalog.availableReactorFuel(drive, ship, design);
++                if (!PropulsionCatalog.reactorFuels(drive.moduleId(), design).isEmpty()
+                         && reactorFuel == null) return null;
+                 double exhaust = drive.exhaustVelocityMps()
+                         * (reactorFuel == null ? 1.0 : reactorFuel.exhaustMultiplier());
+diff --git a/engine/src/main/java/com/spaceconquest/engine/ship/LocalSpaceTravel.java b/engine/src/main/java/com/spaceconquest/engine/ship/LocalSpaceTravel.java
+index 027bf30..f5fb845 100644
+--- a/engine/src/main/java/com/spaceconquest/engine/ship/LocalSpaceTravel.java
++++ b/engine/src/main/java/com/spaceconquest/engine/ship/LocalSpaceTravel.java
+@@ -163,7 +163,7 @@ public final class LocalSpaceTravel {
+                 + ship.passengerCount() * 80.0 + ship.storedCargoKg().values().stream().mapToDouble(Double::doubleValue).sum();
+         double thrust = ShipPowerProcessor.poweredThrust(design, ship, ShipSolarEnvironment.journey(state, fleet, destination));
+         if (!Double.isFinite(mass) || mass <= ship.currentFuelKg() || !Double.isFinite(thrust) || thrust <= 0) return null;
+-        var feeds = PropulsionCatalog.reactorFuels(drive.moduleId());
++        var feeds = PropulsionCatalog.reactorFuels(drive.moduleId(), design);
+         double contingencyKg = fleet.fuelPolicy().reserveKg(state, fleet, ship);
+         if (feeds.isEmpty()) return supported(ship, drive, null, mass, thrust, reserveKg, contingencyKg);
+         Capability best = null;
+diff --git a/engine/src/main/java/com/spaceconquest/engine/ship/LocalTravel.java b/engine/src/main/java/com/spaceconquest/engine/ship/LocalTravel.java
+index 9f9bdbf..44813cf 100644
+--- a/engine/src/main/java/com/spaceconquest/engine/ship/LocalTravel.java
++++ b/engine/src/main/java/com/spaceconquest/engine/ship/LocalTravel.java
+@@ -73,8 +73,8 @@ public final class LocalTravel {
+                 return null;
+             PropulsionCatalog.Drive drive = PropulsionCatalog.mainDrive(design.equippedModuleIds());
+             if (drive == null || deltaV == 0.0) continue;
+-            PropulsionCatalog.ReactorFuel fuel = PropulsionCatalog.availableReactorFuel(drive, ship);
+-            if (!PropulsionCatalog.reactorFuels(drive.moduleId()).isEmpty() && fuel == null)
++            PropulsionCatalog.ReactorFuel fuel = PropulsionCatalog.availableReactorFuel(drive, ship, design);
++            if (!PropulsionCatalog.reactorFuels(drive.moduleId(), design).isEmpty() && fuel == null)
+                 return null;
+             double exhaust = drive.exhaustVelocityMps()
+                     * (fuel == null ? 1.0 : fuel.exhaustMultiplier());
+@@ -108,9 +108,9 @@ public final class LocalTravel {
+                                               FleetLocation.Site destination) {
+         PropulsionCatalog.Drive drive = PropulsionCatalog.mainDrive(design.equippedModuleIds());
+         if (drive == null) return 0.0;
+-        PropulsionCatalog.ReactorFuel fuel = PropulsionCatalog.availableReactorFuel(drive, ship);
+-        if (fuel == null && !PropulsionCatalog.reactorFuels(drive.moduleId()).isEmpty())
+-            fuel = PropulsionCatalog.reactorFuels(drive.moduleId()).getFirst();
++        PropulsionCatalog.ReactorFuel fuel = PropulsionCatalog.availableReactorFuel(drive, ship, design);
++        if (fuel == null && !PropulsionCatalog.reactorFuels(drive.moduleId(), design).isEmpty())
++            fuel = PropulsionCatalog.reactorFuels(drive.moduleId(), design).getFirst();
+         double exhaust = drive.exhaustVelocityMps()
+                 * (fuel == null ? 1.0 : fuel.exhaustMultiplier());
+         return wetMass(design, ship) * -Math.expm1(-deltaV(origin, destination) / exhaust);
+diff --git a/engine/src/main/java/com/spaceconquest/engine/ship/OrbitalTravel.java b/engine/src/main/java/com/spaceconquest/engine/ship/OrbitalTravel.java
+index f27bd44..77607a3 100644
+--- a/engine/src/main/java/com/spaceconquest/engine/ship/OrbitalTravel.java
++++ b/engine/src/main/java/com/spaceconquest/engine/ship/OrbitalTravel.java
+@@ -121,7 +121,7 @@ public final class OrbitalTravel {
+                 var budget = PlanetaryTransferComparison.budget(state, fleet, ship, orbit);
+                 if (!budget.propellantFits() || !budget.reactorFeedFits() || !budget.impulseFits())
+                     throw new IllegalArgumentException(budget.explanation());
+-                var feed = PropulsionCatalog.availableReactorFuel(drive, ship);
++                var feed = PropulsionCatalog.availableReactorFuel(drive, ship, design);
+                 double exhaust = drive.exhaustVelocityMps() * (feed == null ? 1 : feed.exhaustMultiplier());
+                 double loaded = mass.getOrDefault(ship.id(), budget.wetMassKg());
+                 double kg = loaded * -Math.expm1(-impulses[phase] / exhaust);
+diff --git a/engine/src/main/java/com/spaceconquest/engine/ship/ParkingOrbitTravel.java b/engine/src/main/java/com/spaceconquest/engine/ship/ParkingOrbitTravel.java
+index 3985bce..ad658f7 100644
+--- a/engine/src/main/java/com/spaceconquest/engine/ship/ParkingOrbitTravel.java
++++ b/engine/src/main/java/com/spaceconquest/engine/ship/ParkingOrbitTravel.java
+@@ -63,7 +63,7 @@ public final class ParkingOrbitTravel {
+                 var budget = PlanetaryTransferComparison.budget(state, fleet, ship, benchmark);
+                 if (!budget.propellantFits() || !budget.reactorFeedFits() || !budget.impulseFits())
+                     throw new IllegalArgumentException(budget.explanation());
+-                var feed = PropulsionCatalog.availableReactorFuel(drive, ship);
++                var feed = PropulsionCatalog.availableReactorFuel(drive, ship, design);
+                 double exhaust = drive.exhaustVelocityMps() * (feed == null ? 1 : feed.exhaustMultiplier());
+                 double loaded = mass.getOrDefault(ship.id(), budget.wetMassKg());
+                 double kg = loaded * -Math.expm1(-impulses[index] / exhaust);
+diff --git a/engine/src/main/java/com/spaceconquest/engine/ship/PlanetaryTransferComparison.java b/engine/src/main/java/com/spaceconquest/engine/ship/PlanetaryTransferComparison.java
+index 301c3d3..65394fe 100644
+--- a/engine/src/main/java/com/spaceconquest/engine/ship/PlanetaryTransferComparison.java
++++ b/engine/src/main/java/com/spaceconquest/engine/ship/PlanetaryTransferComparison.java
+@@ -86,7 +86,7 @@ public final class PlanetaryTransferComparison {
+         positive(mass);
+         double reserve = fleet.fuelPolicy().reserveKg(state, fleet, ship);
+         double usable = Math.max(0, ship.currentFuelKg() - reserve);
+-        var feeds = PropulsionCatalog.reactorFuels(drive.moduleId());
++        var feeds = PropulsionCatalog.reactorFuels(drive.moduleId(), design);
+         var feed = feeds.stream().filter(item -> ship.storedCargoKg().getOrDefault(item.materialId(), 0.0) > 0)
+                 .max(java.util.Comparator.comparingDouble(PropulsionCatalog.ReactorFuel::exhaustMultiplier)).orElse(null);
+         double exhaust = drive.exhaustVelocityMps() * (feed == null ? 1 : feed.exhaustMultiplier());
+diff --git a/engine/src/main/java/com/spaceconquest/engine/ship/RescueRendezvous.java b/engine/src/main/java/com/spaceconquest/engine/ship/RescueRendezvous.java
+index 9f9c12f..9779970 100644
+--- a/engine/src/main/java/com/spaceconquest/engine/ship/RescueRendezvous.java
++++ b/engine/src/main/java/com/spaceconquest/engine/ship/RescueRendezvous.java
+@@ -64,8 +64,8 @@ public final class RescueRendezvous {
+             if (!Double.isFinite(mass) || design.totalDryMassKg() <= 0 || mass <= available.currentFuelKg()) return null;
+             var drive = PropulsionCatalog.mainDrive(design.equippedModuleIds());
+             if (drive == null) return null;
+-            var reactor = PropulsionCatalog.availableReactorFuel(drive, available);
+-            if (!PropulsionCatalog.reactorFuels(drive.moduleId()).isEmpty() && reactor == null) return null;
++            var reactor = PropulsionCatalog.availableReactorFuel(drive, available, design);
++            if (!PropulsionCatalog.reactorFuels(drive.moduleId(), design).isEmpty() && reactor == null) return null;
+             double exhaust = drive.exhaustVelocityMps() * (reactor == null ? 1 : reactor.exhaustMultiplier());
+             var powered = new ShipInstance(available.id(), available.designId(), available.ownerEntityId(),
+                     available.currentHullHealth(), available.currentShieldHealth(), available.currentFuelKg(),
+diff --git a/engine/src/main/java/com/spaceconquest/engine/ship/ShipFueling.java b/engine/src/main/java/com/spaceconquest/engine/ship/ShipFueling.java
+index 38b840b..d42a87b 100644
+--- a/engine/src/main/java/com/spaceconquest/engine/ship/ShipFueling.java
++++ b/engine/src/main/java/com/spaceconquest/engine/ship/ShipFueling.java
+@@ -54,8 +54,8 @@ public final class ShipFueling {
+                 || ship.currentFuelKg() + quantityKg > design.fuelCapacityKg() + 0.000001)
+             return state;
+         PropulsionCatalog.ReactorFuel reactorFuel = reactorFuelId == null
+-                ? PropulsionCatalog.preferredReactorFuel(drive, ship)
+-                : PropulsionCatalog.reactorFuel(drive.moduleId(), reactorFuelId);
++                ? PropulsionCatalog.preferredReactorFuel(drive, ship, design)
++                : PropulsionCatalog.reactorFuel(drive.moduleId(), reactorFuelId, design);
+         if (reactorFuelId != null && reactorFuel == null) return state;
+         double reactorKg = reactorFuel == null ? 0.0 : Math.max(0.0,
+                 (ship.currentFuelKg() + quantityKg) * reactorFuel.kgPerPropellantKg()
+diff --git a/engine/src/main/java/com/spaceconquest/engine/ship/ShipSupplyTransfer.java b/engine/src/main/java/com/spaceconquest/engine/ship/ShipSupplyTransfer.java
+index 717439c..da0a965 100644
+--- a/engine/src/main/java/com/spaceconquest/engine/ship/ShipSupplyTransfer.java
++++ b/engine/src/main/java/com/spaceconquest/engine/ship/ShipSupplyTransfer.java
+@@ -60,7 +60,7 @@ public final class ShipSupplyTransfer {
+             }
+             case DRIVE_REACTOR -> {
+                 var drive = PropulsionCatalog.mainDrive(receiverDesign.equippedModuleIds());
+-                if (drive == null || PropulsionCatalog.reactorFuel(drive.moduleId(), fuelId) == null
++                if (drive == null || PropulsionCatalog.reactorFuel(drive.moduleId(), fuelId, receiverDesign) == null
+                         || source == Source.TANK || !validStock(receiver.storedCargoKg())
+                         || mass(receiver.storedCargoKg()) + kg > receiverDesign.maxCargoMassKg()) return state;
+                 materials = Map.of(fuelId, kg);
+diff --git a/frontend/src/main/java/com/spaceconquest/frontend/FleetManagementView.java b/frontend/src/main/java/com/spaceconquest/frontend/FleetManagementView.java
+index 85c17dd..8e492b0 100644
+--- a/frontend/src/main/java/com/spaceconquest/frontend/FleetManagementView.java
++++ b/frontend/src/main/java/com/spaceconquest/frontend/FleetManagementView.java
+@@ -538,10 +538,12 @@ public class FleetManagementView {
+                 .filter(ship -> shipId.equals(ship.id())).findFirst()
+                 .flatMap(ship -> snapshot.shipDesigns().stream()
+                         .filter(design -> design.id().equals(ship.designId())).findFirst())
+-                .map(design -> PropulsionCatalog.mainDrive(design.equippedModuleIds()))
+-                .ifPresent(drive -> PropulsionCatalog.reactorFuels(drive.moduleId()).stream()
+-                        .map(PropulsionCatalog.ReactorFuel::materialId)
+-                        .forEach(choices.getItems()::add));
++                .ifPresent(design -> {
++                    var drive = PropulsionCatalog.mainDrive(design.equippedModuleIds());
++                    if (drive != null) PropulsionCatalog.reactorFuels(drive.moduleId(), design).stream()
++                            .map(PropulsionCatalog.ReactorFuel::materialId)
++                            .forEach(choices.getItems()::add);
++                });
+         if (!choices.getItems().isEmpty()) choices.setValue(choices.getItems().getFirst());
+     }
+ 
+@@ -667,7 +669,7 @@ public class FleetManagementView {
+                 fuelDetail.setTextFill(Color.LIGHTCYAN);
+                 shipList.getChildren().add(fuelDetail);
+                 for (PropulsionCatalog.ReactorFuel reactorFuel :
+-                        PropulsionCatalog.reactorFuels(drive.moduleId())) {
++                        PropulsionCatalog.reactorFuels(drive.moduleId(), design)) {
+                     if (reactorFuel.kgPerPropellantKg() <= 0.0) continue;
+                     double stocked = ship.storedCargoKg().getOrDefault(
+                             reactorFuel.materialId(), 0.0);
+diff --git a/frontend/src/main/java/com/spaceconquest/frontend/ShipSupplyTransferCard.java b/frontend/src/main/java/com/spaceconquest/frontend/ShipSupplyTransferCard.java
+index 1077354..580caad 100644
+--- a/frontend/src/main/java/com/spaceconquest/frontend/ShipSupplyTransferCard.java
++++ b/frontend/src/main/java/com/spaceconquest/frontend/ShipSupplyTransferCard.java
+@@ -72,7 +72,7 @@ final class ShipSupplyTransferCard {
+         var drive = PropulsionCatalog.mainDrive(design.equippedModuleIds());
+         if (drive != null) {
+             result.add(new Supply(ShipSupplyTransfer.Destination.PROPELLANT, drive.moduleId(), "Propellant: " + drive.propellantLabel()));
+-            PropulsionCatalog.reactorFuels(drive.moduleId()).stream().filter(fuel -> fuel.kgPerPropellantKg() > 0)
++            PropulsionCatalog.reactorFuels(drive.moduleId(), design).stream().filter(fuel -> fuel.kgPerPropellantKg() > 0)
+                     .forEach(fuel -> result.add(new Supply(ShipSupplyTransfer.Destination.DRIVE_REACTOR,
+                             fuel.materialId(), "Drive reactor: " + fuel.materialId())));
+         }

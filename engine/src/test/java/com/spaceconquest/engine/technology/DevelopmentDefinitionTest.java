@@ -81,18 +81,18 @@ class DevelopmentDefinitionTest {
         var firstQuote = DevelopedFactory.quote(state, "owner", "earth", APP, 1, 3, null, declared, materials);
         var secondQuote = DevelopedFactory.quote(state, "owner", "earth", APP, 2, 2, null, declared, materials);
         assertTrue(firstQuote.valid(), firstQuote.blocker()); assertTrue(secondQuote.valid(), secondQuote.blocker());
-        assertEquals(Map.of("steel", 562.5, "radiation_hardened_semiconductors", 27.0, "metalworking_tools_l2", 38.25), firstQuote.materialsKg());
-        assertEquals(Map.of("steel", 750.0, "radiation_hardened_semiconductors", 10.5, "metalworking_tools_l2", 34.5), secondQuote.materialsKg());
+        assertBill(Map.of("steel", 902.5, "radiation_hardened_semiconductors", 43.32, "metalworking_tools_l2", 61.37), firstQuote.materialsKg());
+        assertBill(Map.of("steel", 950.0, "radiation_hardened_semiconductors", 13.3, "metalworking_tools_l2", 43.7), secondQuote.materialsKg());
         assertFalse(DevelopedFactory.quote(state, "owner", "earth", APP, 1, 11, null, declared, materials).valid());
         var initial = DevelopedFactory.quote(state, "owner", "earth", APP, 1, 1, null, declared, materials);
         var existing = new IndustrialFacility("factory", "earth", APP, "owner", IndustrialFacility.PUBLIC_STATE,
                 1, 0, "industrial_worker", false, 0, initial.equipment());
         var expansion = DevelopedFactory.quote(state, "owner", "earth", APP, 1, 3, existing, declared, materials);
         assertTrue(expansion.valid(), expansion.blocker());
-        assertEquals(Map.of("steel", 312.5, "radiation_hardened_semiconductors", 15.0, "metalworking_tools_l2", 21.25), expansion.materialsKg());
-        assertEquals(125, expansion.work());
-        assertEquals(38.25, expansion.equipment().installation().machinery().stream().mapToDouble(FactoryInstallation.Machine::kg).sum());
-        assertEquals(100.0, first.recipe().outputsKg().get("metalworking_tools_l1"), "The producing recipe still has its own independent batch size");
+        assertBill(Map.of("steel", 652.5, "radiation_hardened_semiconductors", 31.32, "metalworking_tools_l2", 44.37), expansion.materialsKg());
+        assertEquals(261, expansion.work(), 1e-8);
+        assertEquals(61.37, expansion.equipment().installation().machinery().stream().mapToDouble(FactoryInstallation.Machine::kg).sum(), 1e-8);
+        assertEquals(20000.0, first.recipe().outputsKg().get("metalworking_tools_l1"), "Producer batch size remains independent of installed machinery");
     }
 
     private DevelopmentDefinition.SizeDefinition sizeBill(int minimumLevel, double tools, double steel, double components, double work) {
@@ -103,9 +103,19 @@ class DevelopmentDefinitionTest {
     @Test void allTenSizesScalePhysicalRequirementsProductionPowerAndCrewTogether() throws Exception {
         var state = world(); var generation = DevelopmentKnowledge.definition(APP).generation(1);
         for (int size = 1; size <= 10; size++) {
-            double scale = Math.pow(1.5, size - 1);
-            assertEquals(100 * scale, generation.size(size).materialsKg().get("steel"), 1e-8);
-            assertEquals(100 * scale, generation.size(size).equipment().getFirst().quantityKg(), 1e-8);
+            double scale = Math.pow(1.9, size - 1);
+            assertEquals(10000000 * scale, generation.size(size).materialsKg().get("steel"), 1e-5);
+            assertEquals(5000000 * scale, generation.size(size).equipment().getFirst().quantityKg(), 1e-5);
+            var industrial = DevelopedFactory.quote(state, "owner", "earth", APP, 1, size, null);
+            assertTrue(industrial.valid(), industrial.blocker());
+            int industrialCrew = (int) industrial.equipment().referenceCrew();
+            assertEquals((int) Math.ceil(1000 * scale), industrialCrew);
+            var plant = new IndustrialFacility("plant", "earth", APP, "owner", IndustrialFacility.PUBLIC_STATE,
+                    1, industrialCrew, "industrial_worker", false, 0, industrial.equipment());
+            var industrialProduction = ProductionWork.quote(state, plant, industrialCrew);
+            assertEquals(20000 * scale, industrialProduction.batchesPerDay()
+                    * generation.recipe().outputsKg().get("metalworking_tools_l1"), 1e-5, industrialProduction.blocker());
+            assertEquals(240000 * scale, industrialProduction.energyKwh(), 1e-5);
             var quote = DevelopedFactory.quote(state, "owner", "earth", APP, 0, size, null);
             assertTrue(quote.valid(), quote.blocker());
             assertEquals(200 * scale, quote.work(), 1e-8);
@@ -122,6 +132,51 @@ class DevelopmentDefinitionTest {
         assertThrows(IllegalArgumentException.class, () -> FactorySizing.multiplier(11));
     }
 
+    @Test void controlledMachineToolFactoriesQuoteTheirOwnSizeScaledMachineryAndElectronics() throws Exception {
+        var state = world().toBuilder().developmentKnowledge(DevelopmentKnowledge.empty()
+                .learn("owner", APP, 2).learn("owner", "electronic_computers", 1))
+                .commercialHubs(List.of(new CommercialHub("hub", "earth", 0, 1e6, 100, 10,
+                        Map.of("metalworking_tools_l1", new MarketOrder("metalworking_tools_l1", 1e12, 0, 1, 0)))))
+                .build();
+        var definition = DevelopmentKnowledge.definition(APP);
+        var generation = definition.generation(2);
+        var materials = DataModelLoader.loadMaterials();
+        for (int size = 1; size <= 10; size++) {
+            double scale = FactorySizing.multiplier(size);
+            var quote = DevelopedFactory.quote(state, "owner", "earth", APP, 2, size, null, definition, materials);
+            assertTrue(quote.valid(), quote.blocker());
+            assertBill(Map.of("steel", 15000000 * scale, "refined_copper", 400000 * scale,
+                    "radiation_hardened_semiconductors", 1000 * scale, "metalworking_tools_l1", 8000000 * scale),
+                    quote.materialsKg());
+            assertEquals(100 * scale, quote.equipment().ratedWorkPerDay(), 1e-8);
+            assertEquals(2000000 * scale, quote.work(), 1e-5);
+            assertEquals(8000000 * scale, quote.equipment().installation().machinery().getFirst().kg(), 1e-5);
+            assertEquals(1, generation.size(size).equipment().getFirst().minimumLevel());
+            assertEquals((long) Math.ceil(1000 * scale), quote.equipment().referenceCrew());
+            var facility = new IndustrialFacility("plant", "earth", APP, "owner", IndustrialFacility.PUBLIC_STATE,
+                    1, (int) quote.equipment().referenceCrew(), "industrial_worker", false, 0, quote.equipment());
+            var production = ProductionWork.quote(state, facility, facility.allocatedWorkers());
+            assertEquals(scale, production.batchesPerDay(), 1e-8, production.blocker());
+            assertEquals(30000 * scale, production.batchesPerDay() * generation.recipe().outputsKg().get("metalworking_tools_l2"), 1e-5);
+            assertEquals(360000 * scale, production.energyKwh(), 1e-5);
+        }
+        var initial = DevelopedFactory.quote(state, "owner", "earth", APP, 2, 2, null, definition, materials);
+        var existing = new IndustrialFacility("factory", "earth", APP, "owner", IndustrialFacility.PUBLIC_STATE,
+                1, 0, "industrial_worker", false, 0, initial.equipment());
+        var expansion = DevelopedFactory.quote(state, "owner", "earth", APP, 2, 3, existing, definition, materials);
+        assertTrue(expansion.valid(), expansion.blocker());
+        assertBill(Map.of("steel", 25650000.0, "refined_copper", 684000.0,
+                "radiation_hardened_semiconductors", 1710.0, "metalworking_tools_l1", 13680000.0), expansion.materialsKg());
+        assertEquals(1710000, expansion.work(), 1e-5);
+        assertEquals(322688, DevelopedFactory.quote(state, "owner", "earth", APP, 2, 10, null, definition, materials).equipment().referenceCrew());
+        assertTrue(definition.generation(0).equipment().isEmpty(), "Bootstrap must remain possible without prior tools");
+    }
+
+    private void assertBill(Map<String, Double> expected, Map<String, Double> actual) {
+        assertEquals(expected.keySet(), actual.keySet());
+        expected.forEach((id, kg) -> assertEquals(kg, actual.get(id), 1e-5, id));
+    }
+
     private IndustryRecipeCatalog.Recipe withConstructionBill(IndustryRecipeCatalog.Recipe recipe, Map<String, Double> bill) throws Exception {
         var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
         com.fasterxml.jackson.databind.node.ObjectNode data = mapper.valueToTree(recipe);
@@ -132,7 +187,7 @@ class DevelopmentDefinitionTest {
     private GameState world() throws Exception {
         var owner = new Empire("owner", "Owner", "human", "Individualist", 1e6, 0, List.of("sol"), List.of(), Map.of(), List.of("industrial_production", APP), List.of());
         var hub = new CommercialHub("hub", "earth", 0, 1e6, 100, 10,
-                Map.of("metalworking_tools_l2", new MarketOrder("metalworking_tools_l2", 100, 0, 1, 0)));
+                Map.of("metalworking_tools_l2", new MarketOrder("metalworking_tools_l2", 1e12, 0, 1, 0)));
         return GameState.builder().empires(List.of(owner)).solarSystems(DataModelLoader.loadSolarSystems()).commercialHubs(List.of(hub)).build();
     }
 }

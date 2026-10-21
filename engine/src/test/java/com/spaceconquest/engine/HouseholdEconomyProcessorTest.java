@@ -351,8 +351,8 @@ class HouseholdEconomyProcessorTest {
 
         assertEquals(0.0, result.incomeTaxByBody().get("earth"), 0.001);
         assertTrue(result.householdAccounts().stream().allMatch(account -> account.wageIncomeCredits() == 0.0));
-        assertEquals(100.0, result.welfareByBody().get("earth"), 0.001);
-        assertEquals(100.0, result.householdAccounts().stream()
+        assertEquals(300.0, result.welfareByBody().get("earth"), 0.001);
+        assertEquals(300.0, result.householdAccounts().stream()
                 .mapToDouble(HouseholdAccount::marketSpendingCredits).sum(), 0.001);
         assertTrue(result.householdAccounts().stream()
                 .allMatch(account -> account.unmetBasicKg().isEmpty()));
@@ -364,7 +364,7 @@ class HouseholdEconomyProcessorTest {
         GameState initial = state(10);
         HouseholdAccount group = processor.process(initial, List.of(human())).householdAccounts().getFirst();
         HouseholdAccount saved = new HouseholdAccount("earth", "sol", "empire", "human", group.professionId(),
-                group.headcount(), 200.0, 0.0, 0.0, 0.0, 0.0, Map.of(), 1.0, 1.0,
+                group.headcount(), 400.0, 0.0, 0.0, 0.0, 0.0, Map.of(), 1.0, 1.0,
                 0.0, 0.0, HouseholdWellbeing.healthy(), HouseholdEmployment.none());
 
         var result = processor.process(initial.withHouseholdAccounts(List.of(saved)), List.of(human()));
@@ -372,7 +372,7 @@ class HouseholdEconomyProcessorTest {
                 .filter(account -> group.key().equals(account.key())).findFirst().orElseThrow();
         assertEquals(0.0, supported.welfareIncomeCredits(), 0.001);
         assertTrue(supported.unmetBasicKg().isEmpty());
-        assertTrue(supported.savingsCredits() < 200.0);
+        assertTrue(supported.savingsCredits() < 400.0);
     }
 
     @Test
@@ -467,7 +467,7 @@ class HouseholdEconomyProcessorTest {
         double savings = result.householdAccounts().stream()
                 .mapToDouble(HouseholdAccount::savingsCredits).sum();
 
-        assertEquals(100.0, welfare, 0.001);
+        assertEquals(300.0, welfare, 0.001);
         assertEquals(0.0, result.incomeTaxByBody().get("earth"), 0.001);
         assertEquals(welfare, spending + savings, 0.001);
         PlanetaryBalanceSheet sheet = new PlanetaryMunicipalProcessor()
@@ -514,8 +514,9 @@ class HouseholdEconomyProcessorTest {
                 "AGRICULTURE", 1_000.0, List.of("farm"), List.of(), List.of());
         IndustrialFacility farm = new IndustrialFacility("farm", "earth", "farming", "corp",
                 IndustrialFacility.PRIVATE_CORPORATE, 1, 10, "farmer", false, 0.0);
-        CommercialHub hub = new CommercialHub("market", "earth", 0, 1_000, 200, 10,
-                Map.of("food_matrix", new MarketOrder("food_matrix", 100, 0, 1, 0),
+        CommercialHub hub = new CommercialHub("market", "earth", 0, 1_000, 400, 10,
+                Map.of("purified_water", new MarketOrder("purified_water", 200, 0, 1, 0),
+                        "food_matrix", new MarketOrder("food_matrix", 100, 0, 1, 0),
                         "oxygen_gas", new MarketOrder("oxygen_gas", 50, 0, 1, 0),
                         "consumer_goods", new MarketOrder("consumer_goods", 5, 0, 2, 0),
                         "luxury_goods", new MarketOrder("luxury_goods", 1, 0, 5, 0)));

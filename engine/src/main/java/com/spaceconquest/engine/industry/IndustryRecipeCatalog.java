@@ -21,7 +21,15 @@ public final class IndustryRecipeCatalog {
                          double powerDrawKw,
                          boolean extractsDeposit, RefineryProcess refineryProcess,
                          ProductionWork.Definition work, FactoryDefinition factory, List<ProcessInput> inputSources,
-                         FarmingDefinition farming) {
+                         FarmingDefinition farming, AssayProcess assayProcess) {
+        public Recipe(String applicationId, List<String> requiredTechnologies, Map<String, Double> improvements,
+                      Map<String, Double> inputsKg, Map<String, Double> outputsKg, int workersPerBatch,
+                      int minTier, double powerDrawKw, boolean extractsDeposit, RefineryProcess refineryProcess,
+                      ProductionWork.Definition work, FactoryDefinition factory, List<ProcessInput> inputSources,
+                      FarmingDefinition farming) {
+            this(applicationId, requiredTechnologies, improvements, inputsKg, outputsKg, workersPerBatch,
+                    minTier, powerDrawKw, extractsDeposit, refineryProcess, work, factory, inputSources, farming, null);
+        }
         public Recipe(String applicationId, List<String> requiredTechnologies, Map<String, Double> improvements,
                       Map<String, Double> inputsKg, Map<String, Double> outputsKg, int workersPerBatch,
                       int minTier, double powerDrawKw, boolean extractsDeposit, RefineryProcess refineryProcess,
@@ -70,6 +78,15 @@ public final class IndustryRecipeCatalog {
         /** Construction and equipment constraints shared by farms and material processors. */
         public FactoryDefinition infrastructure() { return farming == null ? factory : farming.infrastructure(); }
 
+        public Recipe withOutputs(Map<String, Double> outputs) {
+            return new Recipe(applicationId, requiredTechnologies, improvements, inputsKg, outputs, workersPerBatch,
+                    minTier, powerDrawKw, extractsDeposit, refineryProcess, work, factory, inputSources, farming, assayProcess);
+        }
+        public Recipe withFlows(Map<String, Double> inputs, Map<String, Double> outputs, List<ProcessInput> sources) {
+            return new Recipe(applicationId, requiredTechnologies, improvements, inputs, outputs, workersPerBatch,
+                    minTier, powerDrawKw, extractsDeposit, refineryProcess, work, factory, sources, farming, assayProcess);
+        }
+
         public double technologyMultiplier(Empire empire) {
             double multiplier = 1.0;
             for (var improvement : improvements.entrySet()) {
@@ -113,7 +130,10 @@ public final class IndustryRecipeCatalog {
     }
     public static Recipe forFacility(com.spaceconquest.engine.GameState state, IndustrialFacility facility) {
         var plan = RefineryProcess.plan(state, facility, RefineryProcess.inventory(state, facility.id()));
-        return plan == null ? DevelopedFactory.recipe(facility) : plan.recipe();
+        var recipe = plan == null ? DevelopedFactory.recipe(facility) : plan.recipe();
+        var hub = state.commercialHubs().stream().filter(h -> h.entityId().equals(facility.planetId())).findFirst().orElse(null);
+        var assayed = AssayProcess.plan(recipe, hub);
+        return assayed == null ? recipe : assayed.recipe();
     }
     public static boolean isUnlocked(com.spaceconquest.engine.GameState state, IndustrialFacility facility, Empire empire) {
         return com.spaceconquest.engine.technology.DevelopmentKnowledge.definition(facility.applicationId()) == null
@@ -142,8 +162,10 @@ public final class IndustryRecipeCatalog {
                 if (recipe.farming() != null && recipe.inputSources().stream().anyMatch(i -> i.source() == ProcessInput.Source.DEPOSIT))
                     throw new IllegalArgumentException("Cultivation cannot extract geological deposits: " + application.id());
                 if (recipe.farming() != null && recipe.farming().controlled() != null) recipe.farming().controlled().validateRecipe(recipe);
+                var outputIds = new java.util.HashSet<>(recipe.outputsKg().keySet());
+                if (recipe.assayProcess() != null) outputIds.add(recipe.assayProcess().residue());
                 if (recipe.infrastructure() != null && (recipe.work() == null && recipe.refineryProcess() == null
-                        || !recipe.outputsKg().keySet().containsAll(recipe.infrastructure().byproductMaterialIds())))
+                        || !outputIds.containsAll(recipe.infrastructure().byproductMaterialIds())))
                     throw new IllegalArgumentException("Incomplete factory definition: " + application.id());
                 for (var amounts : List.of(recipe.inputsKg(), recipe.outputsKg())) for (double amount : amounts.values())
                     if (!Double.isFinite(amount) || amount <= 0) throw new IllegalArgumentException("Invalid recipe mass: " + application.id());

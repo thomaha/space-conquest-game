@@ -14,5 +14,21 @@ public record MarketOrder(
         double supplyKg,
         double demandKg,
         double pricePerKg,
-        double shortcomingScore
-) {}
+        double shortcomingScore,
+        com.spaceconquest.engine.industry.OreInventory oreInventory
+) {
+    public MarketOrder {
+        oreInventory = oreInventory == null ? com.spaceconquest.engine.industry.OreInventory.empty() : oreInventory;
+        oreInventory = oreInventory.aligned(java.util.Map.of(resourceId, Math.max(0, supplyKg)));
+    }
+    public MarketOrder(String resourceId, double supplyKg, double demandKg, double pricePerKg, double shortcomingScore) {
+        this(resourceId, supplyKg, demandKg, pricePerKg, shortcomingScore, null);
+    }
+    public MarketOrder withSupply(double kg) {
+        return new MarketOrder(resourceId, kg, demandKg, pricePerKg, shortcomingScore,
+                oreInventory.remove(resourceId, Math.max(0, supplyKg - kg), supplyKg));
+    }
+    public MarketOrder withInventory(com.spaceconquest.engine.industry.OreInventory inventory) {
+        return new MarketOrder(resourceId, supplyKg, demandKg, pricePerKg, shortcomingScore, inventory);
+    }
+}

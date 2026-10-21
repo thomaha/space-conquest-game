@@ -116,7 +116,9 @@ class IndustryMarketProcessorTest {
     void waterElectrolysisProducesLifeSupportOxygenWithoutSmelting() {
         IndustrialFacility plant = facility("water_electrolysis");
         CommercialHub hub = new CommercialHub("hub", "earth", 0.0, 10_000.0, 1_000.0, 10.0,
-                Map.of("purified_water", order("purified_water", 1_000.0, 0.1)));
+                Map.of("purified_water", order("purified_water", 1_000.0, 0.1),
+                        "oxygen_gas", new MarketOrder("oxygen_gas", 0, 1000, 1, 0),
+                        "hydrogen_gas", new MarketOrder("hydrogen_gas", 0, 1000, 1, 0)));
         GameState state = state(plant, hub, 5_000.0, List.of(),
                 List.of("industrial_production", "electricity"));
 

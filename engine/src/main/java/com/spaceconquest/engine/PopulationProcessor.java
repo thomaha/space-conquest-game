@@ -110,13 +110,11 @@ public class PopulationProcessor {
         String chem = race.chemicalComposition() != null ? race.chemicalComposition().toLowerCase() : "";
 
         if ("ORGANIC".equals(nutrientType) || chem.contains("carbon")) {
-            required.put("oxygen_gas", 50.0 * popScale);
             required.put("food_matrix", 100.0 * popScale);
         } else if ("ROCK".equals(nutrientType) || chem.contains("silicon")) {
             required.put("silicates", 150.0 * popScale);
             required.put("limestone", 50.0 * popScale);
         } else if ("GAS".equals(nutrientType) || chem.contains("nitrogen")) {
-            required.put("nitrogen_gas", 50.0 * popScale);
             required.put("methane_ice", 100.0 * popScale);
         } else if ("ELECTRICITY".equals(nutrientType) || "synthetic_machine".equalsIgnoreCase(race.id())) {
             required.put("refined_copper", 10.0 * popScale);
@@ -127,6 +125,7 @@ public class PopulationProcessor {
             required.put("helium_3", 20.0 * popScale);
         }
 
+        RespirationPolicy.load().forRace(race).requiredKg(headcount).forEach((id, kg) -> required.merge(id, kg, Double::sum));
         return required;
     }
 
@@ -136,10 +135,16 @@ public class PopulationProcessor {
                 || "BREATHABLE".equalsIgnoreCase(atmosphere);
     }
 
-    /** Excludes free ambient oxygen from household market demand on breathable bodies. */
+    /** Excludes a species' free ambient breathing gases from surface household demand. */
     public Map<String, Double> calculateDailyMarketRequirements(long headcount, Race race, String atmosphere) {
-        Map<String, Double> required = calculateDailyNutrientRequirements(headcount, race);
-        if (hasAmbientBreathableOxygen(atmosphere)) required.remove("oxygen_gas");
+        if (race == null || headcount <= 0) return Map.of();
+        Map<String, Double> required = new java.util.HashMap<>(calculateDailyNutrientRequirements(headcount, race));
+        var water = com.spaceconquest.engine.economy.HouseholdWaterPolicy.load();
+        double kg = water.requiredKg(headcount, race);
+        if (kg > 0) required.merge(water.potableMaterialId(), kg, Double::sum);
+        var respiration = RespirationPolicy.load().forRace(race);
+        if (respiration.suppliedBy(atmosphere)) respiration.requiredKg(headcount).forEach((id, supplied) ->
+                required.computeIfPresent(id, (material, total) -> total > supplied ? total - supplied : null));
         return required;
     }
 

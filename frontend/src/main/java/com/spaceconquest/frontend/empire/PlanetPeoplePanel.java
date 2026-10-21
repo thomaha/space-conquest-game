@@ -17,6 +17,7 @@ import java.util.TreeMap;
 final class PlanetPeoplePanel {
     VBox build(PlanetaryBodyEntry body, GameState state) {
         VBox content = new VBox(12);
+        com.spaceconquest.frontend.AccessibleUi.apply(content);
         List<Population> populations = body.isMoon()
                 ? (body.moon() == null ? List.of() : body.moon().populations())
                 : (body.planet() == null ? List.of() : body.planet().populations());
@@ -66,8 +67,8 @@ final class PlanetPeoplePanel {
                     row(card, group, String.format("%,d people; %,d public jobs; %,d industry jobs; %,d unemployed",
                             account.headcount(), account.employment().publicWorkers(),
                             account.employment().industryWorkers(), account.employment().unemployedWorkers()));
-                    row(card, "  Wellbeing and basic goods met", percent(account.wellbeing().wellbeingIndex())
-                            + " / " + percent(account.wellbeing().materialCoverage()));
+                    row(card, "  Wellbeing and subsistence met", percent(account.wellbeing().wellbeingIndex())
+                            + " / " + percent(account.wellbeing().subsistence().coverage()));
                     row(card, "  Wages and savings", credits(account.wageIncomeCredits())
                             + " / " + credits(account.savingsCredits()));
                 });
@@ -86,10 +87,28 @@ final class PlanetPeoplePanel {
         long industryJobs = accounts.stream().mapToLong(a -> a.employment().industryWorkers()).sum();
         long unemployed = accounts.stream().mapToLong(a -> a.employment().unemployedWorkers()).sum();
         row(card, "Wellbeing", percent(weighted(accounts, Metric.WELLBEING, people)));
-        row(card, "Basic goods met", percent(weighted(accounts, Metric.MATERIAL, people)));
+        row(card, "Subsistence met", percent(weighted(accounts, Metric.SUBSISTENCE, people)));
+        row(card, "Essential supplies met", percent(weighted(accounts, Metric.MATERIAL, people)));
+        row(card, "Basic requirements met", percent(weighted(accounts, Metric.SECONDARY, people)));
+        row(card, "Luxury requirements met", percent(weighted(accounts, Metric.LUXURY, people)));
+        row(card, "Finer food met", percent(weighted(accounts, Metric.FINE_FOOD, people)));
+        row(card, "Exclusive food met", percent(weighted(accounts, Metric.EXCLUSIVE_FOOD, people)));
+        row(card, "Subsistence deaths last day", String.format("%,d", accounts.stream()
+                .mapToLong(a -> a.wellbeing().subsistence().deathsToday()).sum()));
         row(card, "Electricity met", percent(weighted(accounts, Metric.ELECTRICITY, people)));
-        row(card, "Secondary needs met", percent(weighted(accounts, Metric.SECONDARY, people)));
-        row(card, "Luxury needs met", percent(weighted(accounts, Metric.LUXURY, people)));
+        row(card, "Drinking water met", percent(weighted(accounts, Metric.WATER, people)));
+        row(card, "Sanitation coverage", percent(weighted(accounts, Metric.SANITATION, people)));
+        row(card, "Wastewater awaiting collection", String.format("%,.1f kg", accounts.stream()
+                .flatMap(a -> a.water().wastewater().lots().stream()).mapToDouble(l -> l.massKg()).sum()));
+        row(card, "Wastewater collection receipts last day", credits(accounts.stream().mapToDouble(a -> a.water().salesCredits()).sum()));
+        row(card, "Ordinary goods ownership met", percent(weighted(accounts, Metric.OWNED_ORDINARY, people)));
+        row(card, "Luxury goods ownership met", percent(weighted(accounts, Metric.OWNED_LUXURY, people)));
+        row(card, "Owned ordinary and luxury goods", String.format("%,.1f / %,.1f kg",
+                accounts.stream().mapToDouble(a -> a.durables().assets().massKg("consumer_goods")).sum(),
+                accounts.stream().mapToDouble(a -> a.durables().assets().massKg("luxury_goods")).sum()));
+        row(card, "Collected goods awaiting sale", String.format("%,.1f kg", accounts.stream()
+                .flatMap(a -> a.durables().collected().lots().stream()).mapToDouble(l -> l.massKg()).sum()));
+        row(card, "Recycling sales last day", credits(accounts.stream().mapToDouble(a -> a.durables().recyclingSalesCredits()).sum()));
         row(card, "Working age in household groups", String.format("%,d", working));
         row(card, "Public jobs", String.format("%,d", publicJobs));
         row(card, "Industry jobs", String.format("%,d", industryJobs));
@@ -111,7 +130,8 @@ final class PlanetPeoplePanel {
         return card;
     }
 
-    private enum Metric { WELLBEING, MATERIAL, ELECTRICITY, SECONDARY, LUXURY }
+    private enum Metric { WELLBEING, MATERIAL, ELECTRICITY, SECONDARY, LUXURY, WATER, SANITATION,
+        SUBSISTENCE, FINE_FOOD, EXCLUSIVE_FOOD, OWNED_ORDINARY, OWNED_LUXURY }
 
     private double weighted(List<HouseholdAccount> accounts, Metric metric, long total) {
         if (total == 0) return 0.0;
@@ -123,10 +143,26 @@ final class PlanetPeoplePanel {
                 case ELECTRICITY -> account.wellbeing().electricityCoverage();
                 case SECONDARY -> account.secondaryNeedsMetFraction();
                 case LUXURY -> account.luxuryNeedsMetFraction();
+                case WATER -> account.water().fulfillment();
+                case SANITATION -> account.water().sanitationCoverage();
+                case SUBSISTENCE -> account.wellbeing().subsistence().coverage();
+                case FINE_FOOD -> account.wellbeing().foodFulfillment().getOrDefault(
+                        com.spaceconquest.engine.economy.HouseholdNeedsPolicy.load().basicFood().materialId(), 1.0);
+                case EXCLUSIVE_FOOD -> account.wellbeing().foodFulfillment().getOrDefault(
+                        com.spaceconquest.engine.economy.HouseholdNeedsPolicy.load().luxuryFood().materialId(), 1.0);
+                case OWNED_ORDINARY -> owned(account, false);
+                case OWNED_LUXURY -> owned(account, true);
             };
             sum += value * account.headcount();
         }
         return sum / total;
+    }
+
+    private double owned(HouseholdAccount account, boolean luxury) {
+        var policy = com.spaceconquest.engine.economy.HouseholdDemandPolicy.load();
+        var reference = policy.needs(account.professionId(), account.headcount());
+        return policy.fulfillment(luxury ? "luxury_goods" : "consumer_goods",
+                luxury ? reference.luxuryKg() : reference.consumerKg(), account.durables());
     }
 
     private VBox card(String title) {

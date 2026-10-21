@@ -90,16 +90,7 @@ public class ProspectingProcessor {
 
             for (GeologicalDeposit dep : planetDeposits) {
                 if (!dep.isDiscovered() && !uncoveredExisting) {
-                    updatedPlanetDeposits.add(new GeologicalDeposit(
-                            dep.id(),
-                            dep.planetId(),
-                            dep.materialId(),
-                            dep.initialVolumeKg(),
-                            dep.remainingVolumeKg(),
-                            dep.concentrationModifier(),
-                            true,
-                            surveyorEntityId
-                    ));
+                    updatedPlanetDeposits.add(dep.discoveredBy(surveyorEntityId));
                     uncoveredExisting = true;
                 } else {
                     updatedPlanetDeposits.add(dep);

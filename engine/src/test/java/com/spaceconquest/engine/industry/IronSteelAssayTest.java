@@ -1,0 +1,113 @@
+package com.spaceconquest.engine.industry;
+
+import com.spaceconquest.engine.*;
+import com.spaceconquest.engine.economy.MarketAccount;
+import com.spaceconquest.engine.market.OrePricing;
+import com.spaceconquest.engine.scenario.ScenarioFactoryAssets;
+import com.spaceconquest.engine.technology.DevelopmentKnowledge;
+import java.util.*;
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.*;
+
+class IronSteelAssayTest {
+    private static final List<String> APPS = List.of("pyro_iron_smelting", "coal_direct_reduced_iron", "alloy_steel",
+            "electric_arc_steelmaking", "pig_iron_refining", "steel_casting_rolling");
+
+    @Test void declaredIronAndSteelRoutesConserveElementsGradesConsumablesAndPaidPartialExecution() throws Exception {
+        for (String app : APPS) {
+            var reference = recipe(app); var plan = plan(reference, Map.of());
+            assertEquals(reference.assayProcess(), DevelopmentKnowledge.definition(app).generation(1).recipe().assayProcess());
+            reference.inputsKg().forEach((id, kg) -> assertEquals(kg, plan.recipe().inputsKg().get(id), 1e-6, app + "/input/" + id));
+            reference.outputsKg().forEach((id, kg) -> assertEquals(kg, plan.recipe().outputsKg().get(id), 1e-5, app + "/output/" + id));
+            assertConserved(plan, hub(reference, Map.of()));
+        }
+        for (var ore : List.of(new OreAssay(Map.of("Fe", 45.0, "O", 30.0, "Si", 24.0, "Cu", 1.0)),
+                OreAssay.standard("iron_ore"), new OreAssay(Map.of("Fe", 85.0, "O", 10.0, "Si", 4.0, "Cu", 1.0)))) {
+            for (String first : List.of("pyro_iron_smelting", "coal_direct_reduced_iron")) {
+                var initial = recipe(first); var supplies = Map.of("iron_ore", ore); var smelted = plan(initial, supplies);
+                assertConserved(smelted, hub(initial, supplies));
+                String metal = first.equals("pyro_iron_smelting") ? "pig_iron" : "direct_reduced_iron";
+                String fuel = first.equals("pyro_iron_smelting") ? "metallurgical_coke" : "metallurgical_coal";
+                double factor = ore.fraction("Fe") / .7;
+                assertEquals(initial.outputsKg().get(metal) * factor, smelted.recipe().outputsKg().get(metal), 1e-5);
+                assertEquals(initial.inputsKg().get(fuel) * factor, smelted.recipe().inputsKg().get(fuel), 1e-6);
+                assertGrade(smelted, metal);
+                String steelmaking = first.equals("pyro_iron_smelting") ? "alloy_steel" : "electric_arc_steelmaking";
+                var nextRecipe = recipe(steelmaking); var nextAssays = Map.of(metal, outputAssay(smelted, metal),
+                        "steel_scrap", new OreAssay(Map.of("Fe", 90.0, "C", 1.0, "Cu", 4.0, "Si", 5.0)));
+                var steel = plan(nextRecipe, nextAssays); assertConserved(steel, hub(nextRecipe, nextAssays)); assertGrade(steel, "crude_steel");
+                assertTrue(steel.outputsPerBatch().elementsKg("iron_oxide_dust", steel.recipe().outputsKg().get("iron_oxide_dust")).get("Cu") > 0);
+                var finishRecipe = recipe("steel_casting_rolling");
+                var finished = plan(finishRecipe, Map.of("crude_steel", outputAssay(steel, "crude_steel")));
+                assertConserved(finished, hub(finishRecipe, Map.of("crude_steel", outputAssay(steel, "crude_steel"))));
+                assertGrade(finished, "steel"); assertGrade(finished, "steel_scrap");
+            }
+            assertEquals(ore.fraction("Fe") / .7, OrePricing.gradeFactor("iron_ore", ore, null), 1e-8);
+        }
+        var pig = new OreAssay(Map.of("Fe", 90.0, "C", 3.0, "Cu", 5.0, "Si", 2.0));
+        var pure = plan(recipe("pig_iron_refining"), Map.of("pig_iron", pig));
+        assertConserved(pure, hub(recipe("pig_iron_refining"), Map.of("pig_iron", pig))); assertGrade(pure, "refined_iron");
+        assertEquals(recipe("pig_iron_refining").inputsKg().get("oxygen_gas") * .75, pure.recipe().inputsKg().get("oxygen_gas"), 1e-6);
+        var dirty = new OreAssay(Map.of("Fe", 94.0, "C", 3.0, "Cu", 2.0, "Si", 1.0));
+        var finishing = plan(recipe("steel_casting_rolling"), Map.of("crude_steel", dirty));
+        assertConserved(finishing, hub(recipe("steel_casting_rolling"), Map.of("crude_steel", dirty)));
+        assertGrade(finishing, "steel"); assertGrade(finishing, "steel_scrap");
+        assertEquals(20000, finishing.outputsPerBatch().elementsKg("iron_process_residue", finishing.recipe().outputsKg().get("iron_process_residue")).get("Cu"), 1e-6);
+        paidPartialExecution(pig);
+        var copper = recipe("copper_flotation");
+        copper.outputsKg().forEach((id, kg) -> assertEquals(kg, plan(copper, Map.of()).recipe().outputsKg().get(id), 1e-5));
+    }
+
+    private void paidPartialExecution(OreAssay pig) throws Exception {
+        var template = recipe("alloy_steel");
+        var custom = Map.of("pig_iron", pig, "steel_scrap", new OreAssay(Map.of("Fe", 97.0, "C", 1.0, "Cu", 2.0)));
+        var quoted = plan(template, custom); var market = hub(template, custom); var orders = new TreeMap<>(market.activeOrders());
+        var oxygen = orders.get("oxygen_gas"); orders.put("oxygen_gas", oxygen.withSupply(quoted.recipe().inputsKg().get("oxygen_gas") * .25));
+        for (String id : quoted.recipe().outputsKg().keySet()) orders.putIfAbsent(id, new MarketOrder(id, 0, 0, 1, 0));
+        market = new CommercialHub("hub", "earth", 0, 1e14, orders.values().stream().mapToDouble(MarketOrder::supplyKg).sum(), 10, orders);
+        var facility = ScenarioFactoryAssets.commission(new IndustrialFacility("factory", "earth", "alloy_steel", "owner", IndustrialFacility.PUBLIC_STATE,
+                1, 1000, "industrial_worker", false, 0));
+        var owner = new Empire("owner", "Owner", "human", "Individualist", 1e12, 0, List.of("sol"), List.of(), Map.of(),
+                List.of("industrial_production", "electricity", "pyro_iron_smelting", "alloy_steel"), List.of());
+        var state = GameState.builder().solarSystems(DataModelLoader.loadSolarSystems()).empires(List.of(owner)).industrialFacilities(List.of(facility))
+                .commercialHubs(List.of(market)).marketAccounts(List.of(new MarketAccount("hub", 0)))
+                .industryAccounts(List.of(IndustryAccount.empty("factory").withOperatingCash(1e12))).build();
+        var preview = IndustryRecipeCatalog.forFacility(state, facility);
+        assertEquals(quoted.recipe().inputsKg(), preview.inputsKg());
+        assertEquals("", ProductionWork.quote(state, facility, 1000).blocker());
+        var result = new IndustryMarketProcessor().process(state, Map.of("factory", 1000), Map.of(), Map.of("factory", 1000),
+                Map.of("factory", new ProductionWork.EnergyBudget(template.work().energyKwhPerBatch(), 0)));
+        var account = result.industryAccounts().getFirst();
+        assertEquals(quoted.recipe().outputsKg().get("crude_steel") * .25, account.producedKg().get("crude_steel"), 1e-6);
+        assertEquals(quoted.recipe().inputsKg().values().stream().mapToDouble(Double::doubleValue).sum() * .25, account.inputCostsCredits(), 1e-6);
+        assertEquals(0, result.hubs().getFirst().activeOrders().get("oxygen_gas").supplyKg(), 1e-8);
+        assertTrue(account.oreInventory().assay("crude_steel", account.unsoldStockKg().get("crude_steel")).sameComposition(OreAssay.standard("crude_steel")));
+        assertEquals(template.work().energyKwhPerBatch() * .25, result.productionEnergyKwh().get("earth"), 1e-6);
+    }
+
+    private void assertConserved(AssayProcess.Plan plan, CommercialHub hub) {
+        var input = new TreeMap<String, Double>(); var output = new TreeMap<String, Double>();
+        for (var source : plan.recipe().inputSources()) {
+            var order = hub.activeOrders().get(source.materialId());
+            var assay = source.source() == ProcessInput.Source.MARKET && order != null
+                    ? order.oreInventory().assay(source.materialId(), order.supplyKg()) : OreAssay.standard(source.materialId());
+            assay.elementsKg(source.kgPerBatch()).forEach((e, kg) -> input.merge(e, kg, Double::sum));
+        }
+        for (var lot : plan.outputsPerBatch().lots()) lot.assay().elementsKg(lot.massKg()).forEach((e, kg) -> output.merge(e, kg, Double::sum));
+        var elements = new HashSet<>(input.keySet()); elements.addAll(output.keySet());
+        elements.forEach(e -> assertEquals(input.getOrDefault(e, 0.0), output.getOrDefault(e, 0.0), 1e-5, plan.recipe().applicationId() + "/" + e));
+    }
+    private AssayProcess.Plan plan(IndustryRecipeCatalog.Recipe recipe, Map<String, OreAssay> assays) { return AssayProcess.plan(recipe, hub(recipe, assays)); }
+    private IndustryRecipeCatalog.Recipe recipe(String id) { return IndustryRecipeCatalog.find(id); }
+    private OreAssay outputAssay(AssayProcess.Plan plan, String id) { return plan.outputsPerBatch().assay(id, plan.recipe().outputsKg().get(id)); }
+    private void assertGrade(AssayProcess.Plan plan, String id) { assertTrue(outputAssay(plan, id).sameComposition(OreAssay.standard(id)), id); }
+    private CommercialHub hub(IndustryRecipeCatalog.Recipe recipe, Map<String, OreAssay> assays) {
+        var orders = new TreeMap<String, MarketOrder>();
+        recipe.inputsKg().forEach((id, kg) -> {
+            double stock = kg * 10;
+            var inventory = assays.containsKey(id) ? new OreInventory(List.of(new OreLot(id, "feed", stock, assays.get(id)))) : OreInventory.empty();
+            orders.put(id, new MarketOrder(id, stock, 0, 1, 0, inventory));
+        });
+        return new CommercialHub("hub", "earth", 0, 1e14, orders.values().stream().mapToDouble(MarketOrder::supplyKg).sum(), 10, orders);
+    }
+}

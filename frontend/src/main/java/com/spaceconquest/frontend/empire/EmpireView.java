@@ -71,6 +71,7 @@ public class EmpireView {
     private Label feedbackLabel;
     private final Menubar menubar;
     private GameState latestGameState;
+    private final Map<String, com.spaceconquest.frontend.PlanetIndustryPanel.Selection> industrySelections = new java.util.HashMap<>();
 
     private Tab currentTab = Tab.ECONOMY;
     private EconomySubView currentEconomySubView = EconomySubView.IMPERIAL;
@@ -240,31 +241,9 @@ public class EmpireView {
     }
 
     public VBox createIndustrySection(PlanetaryBodyEntry body) {
-        VBox box = new VBox(8);
-        box.setPadding(new Insets(10));
-        box.setStyle("-fx-background-color: rgba(20, 35, 65, 0.6); -fx-background-radius: 6;");
-        List<IndustrialFacility> localFacilities = facilities.stream()
-                .filter(facility -> body.id().equals(facility.planetId()))
-                .toList();
-        Text title = new Text("Industries and facilities (" + localFacilities.size() + ")");
-        title.setFill(Color.AQUA);
-        title.setFont(Font.font("Verdana", FontWeight.BOLD, 12));
-        box.getChildren().add(title);
-
-        if (localFacilities.isEmpty()) {
-            Label empty = new Label("No industrial facilities on this body.");
-            empty.setTextFill(Color.LIGHTGRAY);
-            empty.setFont(Font.font("Verdana", 11));
-            box.getChildren().add(empty);
-            return box;
-        }
-
-        Label note = new Label("Recipe quantities are kilograms per batch. Input costs are credits actually paid last day, not a fixed per-unit production cost. Unsold goods remain with their facility.");
-        note.setTextFill(Color.LIGHTGRAY);
-        note.setWrapText(true);
-        box.getChildren().add(note);
-        localFacilities.forEach(facility -> box.getChildren().add(createIndustryCard(facility)));
-        return box;
+        return com.spaceconquest.frontend.PlanetIndustryPanel.create(latestGameState, playerEmpireId, body.id(), () -> latestGameState,
+                command -> { if (humanController != null) humanController.stageCommand(command); }, this::createIndustryCard,
+                industrySelections.computeIfAbsent(body.id(), id -> new com.spaceconquest.frontend.PlanetIndustryPanel.Selection()));
     }
 
     private VBox createIndustryCard(IndustrialFacility facility) {
@@ -583,6 +562,7 @@ public class EmpireView {
         for (Map.Entry<Tab, Button> entry : tabButtons.entrySet()) {
             Button btn = entry.getValue();
             boolean isSelected = (entry.getKey() == currentTab);
+            btn.pseudoClassStateChanged(javafx.css.PseudoClass.getPseudoClass("current-page"), isSelected);
             String bg = isSelected ? "#2980b9" : "rgba(25, 45, 80, 0.7)";
             String border = isSelected ? "#78aaff" : "rgba(120, 170, 255, 0.4)";
             String textFill = isSelected ? "white" : "#b0c4de";

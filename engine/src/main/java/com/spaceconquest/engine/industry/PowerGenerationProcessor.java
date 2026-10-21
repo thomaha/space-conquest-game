@@ -188,7 +188,7 @@ public class PowerGenerationProcessor {
             double cost = IndustrialFacility.HIVE_GRID.equals(facility.ownershipType()) ? 0.0 : kg * price;
             Map<String, MarketOrder> orders = new HashMap<>(hub.activeOrders());
             orders.put(material, new MarketOrder(material, Math.max(0.0, order.supplyKg() - kg),
-                    order.demandKg(), order.pricePerKg(), order.shortcomingScore()));
+                    order.demandKg(), order.pricePerKg(), order.shortcomingScore(), order == null ? null : order.withSupply(Math.max(0.0, order.supplyKg() - kg)).oreInventory()));
             hubs.put(hub.id(), hub.withInventory(hub.stockHistory().currentTurn(),
                     Math.max(0.0, hub.currentStoredWeightKg() - kg), orders));
             if (cost > 0.0) {

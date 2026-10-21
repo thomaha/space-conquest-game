@@ -55,7 +55,7 @@ public record LoadSurfaceCargoCommand(String shipId, String bodyId,
                 ships.set(shipIndex, new ShipInstance(ship.id(), ship.designId(),
                         ship.ownerEntityId(), ship.currentHullHealth(), ship.currentShieldHealth(),
                         ship.currentFuelKg(), Map.copyOf(cargo), ship.passengerCount(),
-                        ship.passengerRaceId(), ship.transitMode(), ship.powerState(), ship.supplyState(), ship.moduleDamage()));
+                        ship.passengerRaceId(), ship.transitMode(), ship.powerState(), ship.supplyState(), ship.moduleDamage()).withOreInventory(ship.oreInventory().plus(com.spaceconquest.engine.industry.OreTransfers.fromBody(state, bodyId, Map.of(materialId, quantityKg)))));
                 fleets.set(fleetIndex, fleet.withShips(ships));
                 return purchase.state().withFleets(fleets);
             }

@@ -628,18 +628,18 @@ public class SpaceConquestEngine implements GameEngine {
         marketAccounts = householdResult.marketAccounts();
         commercialHubs = householdResult.commercialHubs();
         corporations = householdResult.corporations();
-        industryAccounts = householdResult.industryAccounts();
+        industryAccounts = householdResult.industryAccounts(); businessLedger = householdResult.businessLedger();
         List<Empire> beforeIndustryPayroll = empires;
         empires = householdResult.empires();
         imperialFinance.recordTreasuryChanges(beforeIndustryPayroll, empires);
-
         updateIndustryAndPower(householdResult);
+        var survival = com.spaceconquest.engine.economy.SubsistenceMortality.apply(getGameState());
+        solarSystems = survival.solarSystems(); orbitalStations = survival.orbitalStations(); householdAccounts = survival.householdAccounts();
         var survey = com.spaceconquest.engine.industry.SurveyOperations.advance(getGameState(), householdResult.paidWorkersByFacility());
         fleets = survey.fleets(); industryAccounts = survey.industryAccounts(); surveyTeams = survey.surveyTeams(); geologicalDeposits = survey.geologicalDeposits(); commercialHubs = survey.commercialHubs(); marketAccounts = survey.marketAccounts(); empires = survey.empires();
-        var profitTax = com.spaceconquest.engine.economy.BusinessSettlement.closeDay(getGameState());
+        var beforeOperatingCapital = empires; var profitTax = com.spaceconquest.engine.economy.BusinessSettlement.closeDay(getGameState());
         corporations = profitTax.state().corporations(); corporateTaxAccounts = profitTax.state().corporateTaxAccounts();
-        empires = profitTax.state().empires(); industryAccounts = profitTax.state().industryAccounts(); businessLedger = profitTax.state().businessLedger();
-
+        empires = profitTax.state().empires(); industryAccounts = profitTax.state().industryAccounts(); businessLedger = profitTax.state().businessLedger(); imperialFinance.recordTreasuryChanges(beforeOperatingCapital, empires);
         PlanetaryMunicipalProcessor.MunicipalTurnResult municipalResult =
                 planetaryMunicipalProcessor.processMunicipalFinances(getGameState(), householdResult,
                         profitTax.collectedByBody());
@@ -649,14 +649,14 @@ public class SpaceConquestEngine implements GameEngine {
             courierShips.addAll(municipalResult.dispatchedCouriers());
         }
         empires = municipalResult.updatedEmpires();
+        var municipalMaterials = new com.spaceconquest.engine.economy.MunicipalMaterialProcessor().process(getGameState());
+        planetaryBalanceSheets = municipalMaterials.balanceSheets(); commercialHubs = municipalMaterials.commercialHubs(); marketAccounts = municipalMaterials.marketAccounts();
         imperialFinance.recordMunicipal(planetaryBalanceSheets, empires, municipalResult.newImperialDebtCredits());
-
         GameState currentState = getGameState();
         CrimeProcessor.CrimeResult crimeResult = crimeProcessor.processCrime(currentState);
         empires = crimeResult.empires();
         shadowSyndicates = crimeResult.shadowSyndicates();
     }
-
     private Planet updatePlanet(Planet p, String empireId) {
         return new Planet(
             p.id(), p.name(), p.description(), p.mass(), p.gravity(), p.distance(), 

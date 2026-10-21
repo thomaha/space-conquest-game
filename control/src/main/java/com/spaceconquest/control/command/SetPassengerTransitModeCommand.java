@@ -50,7 +50,7 @@ public record SetPassengerTransitModeCommand(
                         updatedShips.add(new ShipInstance(
                                 ship.id(), ship.designId(), ship.ownerEntityId(),
                                 ship.currentHullHealth(), ship.currentShieldHealth(), ship.currentFuelKg(),
-                                ship.storedCargoKg(), ship.passengerCount(), ship.passengerRaceId(), transitMode.toUpperCase(), ship.powerState(), ship.supplyState(), ship.moduleDamage()));
+                                ship.storedCargoKg(), ship.passengerCount(), ship.passengerRaceId(), transitMode.toUpperCase(), ship.powerState(), ship.supplyState(), ship.moduleDamage()).withOreInventory(ship.oreInventory().adjusted(ship.storedCargoKg(), ship.storedCargoKg())));
                     } else {
                         updatedShips.add(ship);
                     }

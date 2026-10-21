@@ -1,6 +1,7 @@
 package com.spaceconquest.engine.industry;
 
 import java.util.Map;
+import java.util.List;
 
 /** Persistent unsold stock, payroll staffing and the most recent day's facility transactions. */
 public record IndustryAccount(
@@ -20,7 +21,9 @@ public record IndustryAccount(
         double maintenanceCostsCredits,
         int paidWorkers,
         RefineryState refineryState,
-        FarmingState farmingState
+        FarmingState farmingState,
+        OreInventory oreInventory,
+        List<PendingProduction> pendingProduction
 ) {
     public IndustryAccount {
         unsoldStockKg = unsoldStockKg == null ? Map.of() : Map.copyOf(unsoldStockKg);
@@ -28,6 +31,44 @@ public record IndustryAccount(
         soldKg = soldKg == null ? Map.of() : Map.copyOf(soldKg);
         refineryState = refineryState == null ? RefineryState.empty() : refineryState;
         farmingState = farmingState == null ? FarmingState.empty() : farmingState;
+        oreInventory = oreInventory == null ? OreInventory.empty() : oreInventory.aligned(unsoldStockKg);
+        pendingProduction = pendingProduction == null ? List.of() : List.copyOf(pendingProduction);
+    }
+
+    public IndustryAccount(String facilityId, Map<String, Double> unsoldStockKg, Map<String, Double> producedKg,
+                           Map<String, Double> soldKg, double inputCostsCredits, double wageCostsCredits,
+                           double salesCredits, double tariffCredits, double generatedKwh, double powerCostsCredits,
+                           double operatingCashCredits, boolean publicSubsidyEnabled, double subsidyCredits,
+                           double maintenanceCostsCredits, int paidWorkers, RefineryState refineryState,
+                           FarmingState farmingState) {
+        this(facilityId, unsoldStockKg, producedKg, soldKg, inputCostsCredits, wageCostsCredits, salesCredits,
+                tariffCredits, generatedKwh, powerCostsCredits, operatingCashCredits, publicSubsidyEnabled,
+                subsidyCredits, maintenanceCostsCredits, paidWorkers, refineryState, farmingState, null);
+    }
+
+    public IndustryAccount(String facilityId, Map<String, Double> unsoldStockKg, Map<String, Double> producedKg,
+                           Map<String, Double> soldKg, double inputCostsCredits, double wageCostsCredits,
+                           double salesCredits, double tariffCredits, double generatedKwh, double powerCostsCredits,
+                           double operatingCashCredits, boolean publicSubsidyEnabled, double subsidyCredits,
+                           double maintenanceCostsCredits, int paidWorkers, RefineryState refineryState,
+                           FarmingState farmingState, OreInventory oreInventory) {
+        this(facilityId, unsoldStockKg, producedKg, soldKg, inputCostsCredits, wageCostsCredits, salesCredits,
+                tariffCredits, generatedKwh, powerCostsCredits, operatingCashCredits, publicSubsidyEnabled,
+                subsidyCredits, maintenanceCostsCredits, paidWorkers, refineryState, farmingState, oreInventory, List.of());
+    }
+
+    public IndustryAccount withPendingProduction(List<PendingProduction> pending) {
+        return new IndustryAccount(facilityId, unsoldStockKg, producedKg, soldKg, inputCostsCredits,
+                wageCostsCredits, salesCredits, tariffCredits, generatedKwh, powerCostsCredits,
+                operatingCashCredits, publicSubsidyEnabled, subsidyCredits, maintenanceCostsCredits,
+                paidWorkers, refineryState, farmingState, oreInventory, pending);
+    }
+
+    public IndustryAccount withOreInventory(OreInventory inventory) {
+        return new IndustryAccount(facilityId, unsoldStockKg, producedKg, soldKg, inputCostsCredits,
+                wageCostsCredits, salesCredits, tariffCredits, generatedKwh, powerCostsCredits,
+                operatingCashCredits, publicSubsidyEnabled, subsidyCredits, maintenanceCostsCredits,
+                paidWorkers, refineryState, farmingState, inventory, pendingProduction);
     }
 
     public IndustryAccount(String facilityId, Map<String, Double> unsoldStockKg, Map<String, Double> producedKg,
@@ -74,7 +115,7 @@ public record IndustryAccount(
         return new IndustryAccount(facilityId, unsoldStockKg, producedKg, soldKg, inputCostsCredits,
                 wageCostsCredits, salesCredits, tariffCredits, generatedKwh, powerCostsCredits,
                 operatingCashCredits, publicSubsidyEnabled, subsidyCredits, maintenanceCostsCredits,
-                paidWorkers, refineryState, farming);
+                paidWorkers, refineryState, farming, oreInventory, pendingProduction);
     }
     public static IndustryAccount empty(String facilityId) {
         return new IndustryAccount(facilityId, Map.of(), Map.of(), Map.of(),
@@ -85,35 +126,35 @@ public record IndustryAccount(
         return new IndustryAccount(facilityId, unsoldStockKg, producedKg, soldKg,
                 inputCostsCredits, wageCostsCredits, salesCredits, tariffCredits,
                 generatedKwh, powerCostsCredits, credits, publicSubsidyEnabled, subsidyCredits,
-                maintenanceCostsCredits, paidWorkers, refineryState, farmingState);
+                maintenanceCostsCredits, paidWorkers, refineryState, farmingState, oreInventory, pendingProduction);
     }
 
     public IndustryAccount withPublicSubsidy(boolean enabled) {
         return new IndustryAccount(facilityId, unsoldStockKg, producedKg, soldKg,
                 inputCostsCredits, wageCostsCredits, salesCredits, tariffCredits,
                 generatedKwh, powerCostsCredits, operatingCashCredits, enabled, subsidyCredits,
-                maintenanceCostsCredits, paidWorkers, refineryState, farmingState);
+                maintenanceCostsCredits, paidWorkers, refineryState, farmingState, oreInventory, pendingProduction);
     }
 
     public IndustryAccount withSubsidy(double credits) {
         return new IndustryAccount(facilityId, unsoldStockKg, producedKg, soldKg,
                 inputCostsCredits, wageCostsCredits, salesCredits, tariffCredits,
                 generatedKwh, powerCostsCredits, operatingCashCredits + credits, publicSubsidyEnabled,
-                credits, maintenanceCostsCredits, paidWorkers, refineryState, farmingState);
+                credits, maintenanceCostsCredits, paidWorkers, refineryState, farmingState, oreInventory, pendingProduction);
     }
 
     public IndustryAccount withDailyTransactions(IndustryAccount day) {
         return new IndustryAccount(facilityId, day.unsoldStockKg, day.producedKg, day.soldKg,
                 day.inputCostsCredits, day.wageCostsCredits, day.salesCredits, day.tariffCredits,
                 day.generatedKwh, day.powerCostsCredits, operatingCashCredits, publicSubsidyEnabled,
-                0.0, day.maintenanceCostsCredits, day.paidWorkers, day.refineryState, day.farmingState);
+                0.0, day.maintenanceCostsCredits, day.paidWorkers, day.refineryState, day.farmingState, day.oreInventory, day.pendingProduction);
     }
 
     public IndustryAccount withMaintenanceCost(double credits) {
         return new IndustryAccount(facilityId, unsoldStockKg, producedKg, soldKg,
                 inputCostsCredits, wageCostsCredits, salesCredits, tariffCredits,
                 generatedKwh, powerCostsCredits, operatingCashCredits, publicSubsidyEnabled,
-                subsidyCredits, maintenanceCostsCredits + credits, paidWorkers, refineryState, farmingState);
+                subsidyCredits, maintenanceCostsCredits + credits, paidWorkers, refineryState, farmingState, oreInventory, pendingProduction);
     }
 
     public double realizedResultCredits() {
@@ -125,26 +166,26 @@ public record IndustryAccount(
         return new IndustryAccount(facilityId, unsoldStockKg, producedKg, soldKg,
                 inputCostsCredits, wageCostsCredits, salesCredits + credits, tariffCredits,
                 generatedKwh, powerCostsCredits, operatingCashCredits, publicSubsidyEnabled,
-                subsidyCredits, maintenanceCostsCredits, paidWorkers, refineryState, farmingState);
+                subsidyCredits, maintenanceCostsCredits, paidWorkers, refineryState, farmingState, oreInventory, pendingProduction);
     }
 
     public IndustryAccount withPowerCost(double credits) {
         return new IndustryAccount(facilityId, unsoldStockKg, producedKg, soldKg,
                 inputCostsCredits, wageCostsCredits, salesCredits, tariffCredits,
                 generatedKwh, powerCostsCredits + credits, operatingCashCredits, publicSubsidyEnabled,
-                subsidyCredits, maintenanceCostsCredits, paidWorkers, refineryState, farmingState);
+                subsidyCredits, maintenanceCostsCredits, paidWorkers, refineryState, farmingState, oreInventory, pendingProduction);
     }
 
     public IndustryAccount withPaidWorkers(int workers) {
         return new IndustryAccount(facilityId, unsoldStockKg, producedKg, soldKg,
                 inputCostsCredits, wageCostsCredits, salesCredits, tariffCredits, generatedKwh,
                 powerCostsCredits, operatingCashCredits, publicSubsidyEnabled, subsidyCredits,
-                maintenanceCostsCredits, Math.max(0, workers), refineryState, farmingState);
+                maintenanceCostsCredits, Math.max(0, workers), refineryState, farmingState, oreInventory, pendingProduction);
     }
     public IndustryAccount withRefineryState(RefineryState refinery) {
         return new IndustryAccount(facilityId, unsoldStockKg, producedKg, soldKg, inputCostsCredits,
                 wageCostsCredits, salesCredits, tariffCredits, generatedKwh, powerCostsCredits,
                 operatingCashCredits, publicSubsidyEnabled, subsidyCredits, maintenanceCostsCredits,
-                paidWorkers, refinery, farmingState);
+                paidWorkers, refinery, farmingState, oreInventory, pendingProduction);
     }
 }

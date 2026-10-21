@@ -52,7 +52,7 @@ public final class BusinessSettlement {
             books.put(owner, books.get(owner).close(result, paidTax, service.paidByOwner().getOrDefault(owner, 0.0), reserve,
                     state.shipyardLedger().cumulativeProfit().getOrDefault(owner, 0.0), fundingTarget));
         }
-        return new Result(state.toBuilder().businessLedger(new BusinessLedger(books, state.businessLedger().unpaidExpenses(),
-                state.businessLedger().serviceClearingCredits(), state.businessLedger().contracts(), state.turn(), state.businessLedger().operatingDecisions())).build(), tax.collectedByBody());
+        return new Result(PublicOperatingCapital.prepare(state.toBuilder().businessLedger(new BusinessLedger(books, state.businessLedger().unpaidExpenses(),
+                state.businessLedger().serviceClearingCredits(), state.businessLedger().contracts(), state.turn(), state.businessLedger().operatingDecisions(), state.businessLedger().constructionTeams())).build()), tax.collectedByBody());
     }
 }

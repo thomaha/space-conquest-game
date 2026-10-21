@@ -31,6 +31,6 @@ public final class ShipShieldRecharge {
         double charge = Math.min(capacity(design, ship), Math.max(0, ship.currentShieldHealth()) + deliveredKwh / kwhPerPoint(design, ship));
         return new ShipInstance(ship.id(), ship.designId(), ship.ownerEntityId(), ship.currentHullHealth(), charge,
                 ship.currentFuelKg(), ship.storedCargoKg(), ship.passengerCount(), ship.passengerRaceId(), ship.transitMode(),
-                ship.powerState(), ship.supplyState(), ship.moduleDamage());
+                ship.powerState(), ship.supplyState(), ship.moduleDamage()).withOreInventory(ship.oreInventory().adjusted(ship.storedCargoKg(), ship.storedCargoKg()));
     }
 }

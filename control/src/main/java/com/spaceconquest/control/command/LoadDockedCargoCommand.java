@@ -25,7 +25,7 @@ public record LoadDockedCargoCommand(String shipId, String stationId, String mat
         var paid = ConstructionMaterials.buyUpTo(state, stationId, ship.ownerEntityId(), Map.of(materialId, quantityKg)).state();
         var cargo = new HashMap<>(ship.storedCargoKg()); cargo.merge(materialId, quantityKg, Double::sum);
         var loaded = new ShipInstance(ship.id(), ship.designId(), ship.ownerEntityId(), ship.currentHullHealth(), ship.currentShieldHealth(), ship.currentFuelKg(), cargo,
-                ship.passengerCount(), ship.passengerRaceId(), ship.transitMode(), ship.powerState(), ship.supplyState(), ship.moduleDamage());
+                ship.passengerCount(), ship.passengerRaceId(), ship.transitMode(), ship.powerState(), ship.supplyState(), ship.moduleDamage()).withOreInventory(ship.oreInventory().plus(com.spaceconquest.engine.industry.OreTransfers.fromBody(state, stationId, Map.of(materialId, quantityKg))));
         return FleetReturnTravel.replace(paid, fleet.withShips(fleet.ships().stream().map(item -> shipId.equals(item.id()) ? loaded : item).toList()));
     }
 }

@@ -5,7 +5,7 @@ import com.spaceconquest.engine.industry.*;
 import com.spaceconquest.engine.market.*;
 import com.spaceconquest.engine.ship.*;
 
-/** Replacement values use captured equipment and current construction inputs, never named factory tables. */
+/** Factory engineering values use captured bills at reference prices; carrier valuations retain current local input prices. */
 public final class BusinessAssets {
     private BusinessAssets() {}
     public static double facilityValue(GameState state, IndustrialFacility facility) {

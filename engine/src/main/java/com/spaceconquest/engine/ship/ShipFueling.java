@@ -54,8 +54,8 @@ public final class ShipFueling {
                 || ship.currentFuelKg() + quantityKg > design.fuelCapacityKg() + 0.000001)
             return state;
         PropulsionCatalog.ReactorFuel reactorFuel = reactorFuelId == null
-                ? PropulsionCatalog.preferredReactorFuel(drive, ship)
-                : PropulsionCatalog.reactorFuel(drive.moduleId(), reactorFuelId);
+                ? PropulsionCatalog.preferredReactorFuel(drive, ship, design)
+                : PropulsionCatalog.reactorFuel(drive.moduleId(), reactorFuelId, design);
         if (reactorFuelId != null && reactorFuel == null) return state;
         double reactorKg = reactorFuel == null ? 0.0 : Math.max(0.0,
                 (ship.currentFuelKg() + quantityKg) * reactorFuel.kgPerPropellantKg()
@@ -90,7 +90,7 @@ public final class ShipFueling {
         ships.set(ships.indexOf(ship), new ShipInstance(ship.id(), ship.designId(),
                 ship.ownerEntityId(), ship.currentHullHealth(), ship.currentShieldHealth(),
                 ship.currentFuelKg() + quantityKg, Map.copyOf(cargo),
-                ship.passengerCount(), ship.passengerRaceId(), ship.transitMode(), ship.powerState(), ship.supplyState(), ship.moduleDamage()));
+                ship.passengerCount(), ship.passengerRaceId(), ship.transitMode(), ship.powerState(), ship.supplyState(), ship.moduleDamage()).withOreInventory(ship.oreInventory().adjusted(ship.storedCargoKg(), Map.copyOf(cargo))));
         fleets.set(fleets.indexOf(fleet), fleet.withShips(ships));
         return paid.withFleets(fleets);
     }

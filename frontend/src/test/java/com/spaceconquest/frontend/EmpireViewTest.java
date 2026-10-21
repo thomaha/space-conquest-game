@@ -742,10 +742,12 @@ public class EmpireViewTest {
 
         PlanetaryBodyEntry earth = new PlanetaryBodyEntry("earth", "Earth", "sol", "Sol", false,
                 null, null, null, 0, false, false, 0, 0, 0, null);
-        String earthDetails = allText(view.createIndustrySection(earth));
+        var earthSection = view.createIndustrySection(earth);
+        String earthDetails = allText(earthSection);
         assertTrue(earthDetails.contains("Industries and facilities (2)"));
         assertTrue(earthDetails.contains("fac_goods"));
-        assertTrue(earthDetails.contains("fac_smelter"));
+        @SuppressWarnings("unchecked") var localList = (javafx.scene.control.ListView<IndustrialFacility>) findIndustryNode(earthSection, "planet-factory-list");
+        assertEquals(List.of("fac_goods", "fac_smelter"), localList.getItems().stream().map(IndustrialFacility::id).toList());
         assertFalse(earthDetails.contains("fac_mars"));
         assertTrue(earthDetails.contains("Generation 1; size 2; 1.50x effective throughput"));
         assertTrue(earthDetails.contains(goods.allocatedWorkers() + " assigned Industrial worker"));
@@ -765,12 +767,19 @@ public class EmpireViewTest {
     private static String allText(javafx.scene.Node node) {
         String ownText = node instanceof javafx.scene.control.Labeled label ? label.getText()
                 : node instanceof javafx.scene.text.Text text ? text.getText() : "";
-        if (node instanceof javafx.scene.Parent parent) {
-            for (javafx.scene.Node child : parent.getChildrenUnmodifiable()) {
-                ownText += " " + allText(child);
-            }
-        }
+        for (var child : industryChildren(node)) ownText += " " + allText(child);
         return ownText;
+    }
+    private static java.util.List<javafx.scene.Node> industryChildren(javafx.scene.Node node) {
+        if (node instanceof javafx.scene.control.TabPane tabs) return tabs.getTabs().stream().map(javafx.scene.control.Tab::getContent).filter(java.util.Objects::nonNull).toList();
+        if (node instanceof javafx.scene.control.SplitPane split) return split.getItems();
+        if (node instanceof javafx.scene.control.ScrollPane scroll) return scroll.getContent() == null ? List.of() : List.of(scroll.getContent());
+        return node instanceof javafx.scene.Parent parent ? parent.getChildrenUnmodifiable() : List.of();
+    }
+    private static javafx.scene.Node findIndustryNode(javafx.scene.Node node, String id) {
+        if (id.equals(node.getId())) return node;
+        for (var child : industryChildren(node)) { var found = findIndustryNode(child, id); if (found != null) return found; }
+        return null;
     }
 
     @Test

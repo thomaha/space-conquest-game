@@ -33,7 +33,22 @@ public record DevelopmentDefinition(List<Generation> generations) {
     }
     public record Generation(int level, double researchPoints, Map<String, Integer> researchRequirements,
                              Map<String, Integer> constructionRequirements, Map<String, Integer> productRequirements,
-                             Map<Integer, SizeDefinition> sizes, IndustryRecipeCatalog.Recipe recipe, PowerPlantCatalog.Plant powerPlant) {
+                             Map<Integer, SizeDefinition> sizes, IndustryRecipeCatalog.Recipe recipe, PowerPlantCatalog.Plant powerPlant,
+                             com.spaceconquest.engine.industry.ConstructionCapability construction,
+                             Map<String, EquipmentRecoveryProfile> equipmentRecoveryProfiles) {
+        public Generation(int level, double researchPoints, Map<String, Integer> researchRequirements,
+                          Map<String, Integer> constructionRequirements, Map<String, Integer> productRequirements,
+                          Map<Integer, SizeDefinition> sizes, IndustryRecipeCatalog.Recipe recipe,
+                          PowerPlantCatalog.Plant powerPlant,
+                          com.spaceconquest.engine.industry.ConstructionCapability construction) {
+            this(level, researchPoints, researchRequirements, constructionRequirements, productRequirements,
+                    sizes, recipe, powerPlant, construction, Map.of());
+        }
+        public Generation(int level, double researchPoints, Map<String, Integer> researchRequirements,
+                          Map<String, Integer> constructionRequirements, Map<String, Integer> productRequirements,
+                          Map<Integer, SizeDefinition> sizes, IndustryRecipeCatalog.Recipe recipe, PowerPlantCatalog.Plant powerPlant) {
+            this(level, researchPoints, researchRequirements, constructionRequirements, productRequirements, sizes, recipe, powerPlant, null);
+        }
         public Generation(int level, double researchPoints, Map<String, Integer> researchRequirements,
                           Map<String, Integer> constructionRequirements, Map<String, Integer> productRequirements,
                           Map<Integer, SizeDefinition> sizes, IndustryRecipeCatalog.Recipe recipe) {
@@ -56,6 +71,7 @@ public record DevelopmentDefinition(List<Generation> generations) {
             researchRequirements = levels(researchRequirements);
             constructionRequirements = levels(constructionRequirements);
             productRequirements = levels(productRequirements);
+            equipmentRecoveryProfiles = equipmentRecoveryProfiles == null ? Map.of() : Map.copyOf(equipmentRecoveryProfiles);
             sizes = sizes == null ? Map.of() : Map.copyOf(sizes);
             if (sizes.keySet().stream().anyMatch(size -> size < 1)) throw new IllegalArgumentException("Invalid factory size level");
             if (level < 0 || !Double.isFinite(researchPoints) || (level == 0 ? researchPoints != 0 : researchPoints <= 0))

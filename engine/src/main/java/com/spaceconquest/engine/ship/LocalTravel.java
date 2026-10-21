@@ -73,8 +73,8 @@ public final class LocalTravel {
                 return null;
             PropulsionCatalog.Drive drive = PropulsionCatalog.mainDrive(design.equippedModuleIds());
             if (drive == null || deltaV == 0.0) continue;
-            PropulsionCatalog.ReactorFuel fuel = PropulsionCatalog.availableReactorFuel(drive, ship);
-            if (!PropulsionCatalog.reactorFuels(drive.moduleId()).isEmpty() && fuel == null)
+            PropulsionCatalog.ReactorFuel fuel = PropulsionCatalog.availableReactorFuel(drive, ship, design);
+            if (!PropulsionCatalog.reactorFuels(drive.moduleId(), design).isEmpty() && fuel == null)
                 return null;
             double exhaust = drive.exhaustVelocityMps()
                     * (fuel == null ? 1.0 : fuel.exhaustMultiplier());
@@ -108,9 +108,9 @@ public final class LocalTravel {
                                               FleetLocation.Site destination) {
         PropulsionCatalog.Drive drive = PropulsionCatalog.mainDrive(design.equippedModuleIds());
         if (drive == null) return 0.0;
-        PropulsionCatalog.ReactorFuel fuel = PropulsionCatalog.availableReactorFuel(drive, ship);
-        if (fuel == null && !PropulsionCatalog.reactorFuels(drive.moduleId()).isEmpty())
-            fuel = PropulsionCatalog.reactorFuels(drive.moduleId()).getFirst();
+        PropulsionCatalog.ReactorFuel fuel = PropulsionCatalog.availableReactorFuel(drive, ship, design);
+        if (fuel == null && !PropulsionCatalog.reactorFuels(drive.moduleId(), design).isEmpty())
+            fuel = PropulsionCatalog.reactorFuels(drive.moduleId(), design).getFirst();
         double exhaust = drive.exhaustVelocityMps()
                 * (fuel == null ? 1.0 : fuel.exhaustMultiplier());
         return wetMass(design, ship) * -Math.expm1(-deltaV(origin, destination) / exhaust);
@@ -136,7 +136,7 @@ public final class LocalTravel {
             return new ShipInstance(ship.id(), ship.designId(), ship.ownerEntityId(),
                     ship.currentHullHealth(), ship.currentShieldHealth(),
                     Math.max(0.0, ship.currentFuelKg() - used), Map.copyOf(cargo),
-                    ship.passengerCount(), ship.passengerRaceId(), ship.transitMode(), ship.powerState(), ship.supplyState(), ship.moduleDamage());
+                    ship.passengerCount(), ship.passengerRaceId(), ship.transitMode(), ship.powerState(), ship.supplyState(), ship.moduleDamage()).withOreInventory(ship.oreInventory().adjusted(ship.storedCargoKg(), Map.copyOf(cargo)));
         }).toList();
         LocalFlight flight = plan.physical() == null ? null : new LocalFlight(plan.physical().geometry(),
                 plan.physical().vectorTrajectory() == null ? plan.physical().trajectory().at(0)

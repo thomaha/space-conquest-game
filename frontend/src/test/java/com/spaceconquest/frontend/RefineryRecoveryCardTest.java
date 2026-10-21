@@ -20,19 +20,18 @@ class RefineryRecoveryCardTest {
         var done = new CompletableFuture<Void>(); Platform.runLater(() -> { try { action.run(); done.complete(null); } catch (Throwable failure) { done.completeExceptionally(failure); } });
         done.get(10, TimeUnit.SECONDS);
     }
-    @Test void renderingReadsOwnedSnapshotResidueAndSelectionQueuesWithoutChangingTheLot() throws Exception {
+    @Test void renderingShowsAutomaticOperationAndOwnedReceiptsWithoutProductionOrderControls() throws Exception {
         var state = world(); var current = new AtomicReference<>(state); var controller = new HumanController();
         fx(() -> {
             var card = new RefineryRecoveryCard(state, state.industrialFacilities().getFirst(), "owner", controller, current::get);
             assertTrue(((Label) card.lookup("#refinery-storage")).getText().contains("100.000"));
-            var sources = (ComboBox<?>) card.lookup("#refinery-source"); sources.getSelectionModel().select(1);
-            var button = (Button) card.lookup("#refinery-select");
-            current.set(state.withTurn(1)); button.fire(); assertEquals(0, controller.getCommandQueue().size());
-            current.set(state); button.fire(); assertEquals(1, controller.getCommandQueue().size());
-            assertTrue(button.isDisabled()); assertNull(RefineryProcess.inventory(state, "refinery").selectedTailingsId());
+            assertNull(card.lookup("#refinery-source")); assertNull(card.lookup("#refinery-select"));
+            assertTrue(((Label) card.lookup("#refinery-status")).getText().contains("Automatic input selection"));
+            assertEquals(0, controller.getCommandQueue().size());
+            assertNull(RefineryProcess.inventory(state, "refinery").selectedTailingsId());
         });
         var result = controller.getCommandQueue().drainAndExecute(state);
-        assertEquals("tailings", RefineryProcess.inventory(result, "refinery").selectedTailingsId());
+        assertNull(RefineryProcess.inventory(result, "refinery").selectedTailingsId());
         assertEquals(RefineryProcess.inventory(state, "refinery").tailings(), RefineryProcess.inventory(result, "refinery").tailings());
         fx(() -> assertTrue(new RefineryRecoveryCard(state, state.industrialFacilities().getFirst(), "foreign", controller, current::get).getChildren().isEmpty()));
     }

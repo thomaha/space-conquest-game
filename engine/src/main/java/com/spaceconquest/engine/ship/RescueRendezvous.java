@@ -64,13 +64,13 @@ public final class RescueRendezvous {
             if (!Double.isFinite(mass) || design.totalDryMassKg() <= 0 || mass <= available.currentFuelKg()) return null;
             var drive = PropulsionCatalog.mainDrive(design.equippedModuleIds());
             if (drive == null) return null;
-            var reactor = PropulsionCatalog.availableReactorFuel(drive, available);
-            if (!PropulsionCatalog.reactorFuels(drive.moduleId()).isEmpty() && reactor == null) return null;
+            var reactor = PropulsionCatalog.availableReactorFuel(drive, available, design);
+            if (!PropulsionCatalog.reactorFuels(drive.moduleId(), design).isEmpty() && reactor == null) return null;
             double exhaust = drive.exhaustVelocityMps() * (reactor == null ? 1 : reactor.exhaustMultiplier());
             var powered = new ShipInstance(available.id(), available.designId(), available.ownerEntityId(),
                     available.currentHullHealth(), available.currentShieldHealth(), available.currentFuelKg(),
                     ship.storedCargoKg(), available.passengerCount(), available.passengerRaceId(),
-                    available.transitMode(), available.powerState(), available.supplyState(), available.moduleDamage());
+                    available.transitMode(), available.powerState(), available.supplyState(), available.moduleDamage()).withOreInventory(available.oreInventory().adjusted(available.storedCargoKg(), ship.storedCargoKg()));
             acceleration = Math.min(acceleration, ShipPowerProcessor.poweredThrust(design, powered, ShipSolarEnvironment.DARK) / mass);
             // Keep a tiny physical remainder so repeated phase subtraction cannot consume an earmarked tank donation.
             double usableFuel = Math.max(0, available.currentFuelKg() - rescuer.fuelPolicy().reserveKg(state, rescuer, ship) - .000001);

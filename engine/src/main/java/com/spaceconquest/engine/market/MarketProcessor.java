@@ -61,7 +61,7 @@ public class MarketProcessor {
      * @return calculated spot price per kg
      */
     public double calculateSpotPrice(double basePrice, double supplyKg, double demandKg) {
-        if (basePrice <= 0) {
+        if (basePrice < 0) {
             basePrice = DEFAULT_BASE_PRICE;
         }
         double ratio = (demandKg - supplyKg) / (supplyKg + demandKg + 1.0);
@@ -72,6 +72,8 @@ public class MarketProcessor {
     /** Baseline local prices in credits per kilogram before supply and demand adjustment. */
     public static double basePricePerKg(String resourceId) {
         if (resourceId == null) return DEFAULT_BASE_PRICE;
+        Double configured = CommodityReferencePrices.find(resourceId);
+        if (configured != null) return configured;
         if ("silver_ore".equals(resourceId)) return 30.0;
         if (resourceId.endsWith("_ore")) return 2.0;
         return switch (resourceId) {
@@ -351,8 +353,9 @@ public class MarketProcessor {
             String resourceId = entry.getKey();
             MarketOrder order = entry.getValue();
             double basePrice = basePricePerKg(resourceId);
-            double spotPrice = calculateSpotPrice(basePrice, order.supplyKg(), order.demandKg());
-            double priceModifier = spotPrice / basePrice;
+            double grade = OrePricing.stockFactor(order, hub);
+            double spotPrice = grade == 0 ? 0 : calculateSpotPrice(basePrice * grade, order.supplyKg(), order.demandKg());
+            double priceModifier = basePrice == 0 ? 0 : spotPrice / basePrice;
             double shortcoming = calculateShortcomingScore(order.supplyKg(), order.demandKg(), priceModifier);
 
             updatedOrders.put(resourceId, new MarketOrder(
@@ -361,7 +364,7 @@ public class MarketProcessor {
                     order.demandKg(),
                     spotPrice,
                     shortcoming
-            ));
+            , order == null ? null : order.withSupply(order.supplyKg()).oreInventory()));
         }
 
         return new CommercialHub(

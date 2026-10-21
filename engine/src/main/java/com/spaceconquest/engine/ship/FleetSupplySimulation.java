@@ -22,8 +22,8 @@ public final class FleetSupplySimulation {
         return switch (destination) {
             case PROPELLANT -> drive != null && drive.moduleId().equals(id) && kg <= design.fuelCapacityKg()
                     ? drive.propellantMaterials(kg) : null;
-            case DRIVE_REACTOR -> drive != null && PropulsionCatalog.reactorFuel(drive.moduleId(), id) != null
-                    && PropulsionCatalog.reactorFuel(drive.moduleId(), id).kgPerPropellantKg() > 0 && kg <= design.maxCargoMassKg()
+            case DRIVE_REACTOR -> drive != null && PropulsionCatalog.reactorFuel(drive.moduleId(), id, design) != null
+                    && PropulsionCatalog.reactorFuel(drive.moduleId(), id, design).kgPerPropellantKg() > 0 && kg <= design.maxCargoMassKg()
                     ? Map.of(id, kg) : null;
             case ELECTRICAL_FUEL -> {
                 var p = design.powerProfile(); var fuel = p.fuels().get(id);

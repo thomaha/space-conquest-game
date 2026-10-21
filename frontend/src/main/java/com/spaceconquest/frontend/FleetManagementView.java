@@ -538,10 +538,12 @@ public class FleetManagementView {
                 .filter(ship -> shipId.equals(ship.id())).findFirst()
                 .flatMap(ship -> snapshot.shipDesigns().stream()
                         .filter(design -> design.id().equals(ship.designId())).findFirst())
-                .map(design -> PropulsionCatalog.mainDrive(design.equippedModuleIds()))
-                .ifPresent(drive -> PropulsionCatalog.reactorFuels(drive.moduleId()).stream()
-                        .map(PropulsionCatalog.ReactorFuel::materialId)
-                        .forEach(choices.getItems()::add));
+                .ifPresent(design -> {
+                    var drive = PropulsionCatalog.mainDrive(design.equippedModuleIds());
+                    if (drive != null) PropulsionCatalog.reactorFuels(drive.moduleId(), design).stream()
+                            .map(PropulsionCatalog.ReactorFuel::materialId)
+                            .forEach(choices.getItems()::add);
+                });
         if (!choices.getItems().isEmpty()) choices.setValue(choices.getItems().getFirst());
     }
 
@@ -667,7 +669,7 @@ public class FleetManagementView {
                 fuelDetail.setTextFill(Color.LIGHTCYAN);
                 shipList.getChildren().add(fuelDetail);
                 for (PropulsionCatalog.ReactorFuel reactorFuel :
-                        PropulsionCatalog.reactorFuels(drive.moduleId())) {
+                        PropulsionCatalog.reactorFuels(drive.moduleId(), design)) {
                     if (reactorFuel.kgPerPropellantKg() <= 0.0) continue;
                     double stocked = ship.storedCargoKg().getOrDefault(
                             reactorFuel.materialId(), 0.0);

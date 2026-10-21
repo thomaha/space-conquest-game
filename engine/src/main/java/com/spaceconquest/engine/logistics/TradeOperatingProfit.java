@@ -21,7 +21,7 @@ public final class TradeOperatingProfit {
         var back = RoamingTradeCost.quote(projected, returning, target, source); if (back == null) return Double.NEGATIVE_INFINITY;
         double replacement = preview.route().onboardCostCredits() + outgoing.fuelCredits() + outgoing.launchCredits() + back.fuelCredits() + back.launchCredits();
         double revenue = preview.route().cargoManifest().entrySet().stream().mapToDouble(entry -> {
-            var order = target.activeOrders().get(entry.getKey()); return order == null ? 0 : order.pricePerKg() * IndustryMarketProcessor.WHOLESALE_SHARE * entry.getValue().massKg();
+            var order = target.activeOrders().get(entry.getKey()); return order == null ? 0 : OrePricing.bidPrice(target, entry.getKey(), ready.ships().getFirst().oreInventory().assay(entry.getKey(), ready.ships().getFirst().storedCargoKg().getOrDefault(entry.getKey(), 0.0))) * IndustryMarketProcessor.WHOLESALE_SHARE * entry.getValue().massKg();
         }).sum();
         var design = FleetSupplySimulation.design(state, ready.ships().getFirst());
         if (design == null) return Double.NEGATIVE_INFINITY;

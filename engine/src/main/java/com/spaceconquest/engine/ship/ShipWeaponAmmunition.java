@@ -28,6 +28,6 @@ public final class ShipWeaponAmmunition {
         });
         return new ShipInstance(ship.id(), ship.designId(), ship.ownerEntityId(), ship.currentHullHealth(), ship.currentShieldHealth(),
                 ship.currentFuelKg(), cargo, ship.passengerCount(), ship.passengerRaceId(), ship.transitMode(),
-                ship.powerState(), ship.supplyState(), ship.moduleDamage());
+                ship.powerState(), ship.supplyState(), ship.moduleDamage()).withOreInventory(ship.oreInventory().adjusted(ship.storedCargoKg(), cargo));
     }
 }

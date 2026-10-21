@@ -1,0 +1,79 @@
+package com.spaceconquest.engine.industry;
+
+import com.spaceconquest.engine.*;
+import com.spaceconquest.engine.industry.refinement.RefinementProcessor;
+import com.spaceconquest.engine.technology.DevelopmentKnowledge;
+import java.util.*;
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.*;
+
+class MetalIndustrialScaleTest {
+    @Test void industrialPlantsScaleStaffMachineryPowerOutputAndExpansionAcrossAllSizes() throws Exception {
+        var owner = new Empire("owner", "Owner", "human", "Individualist", 1e12, 0,
+                List.of("sol"), List.of(), Map.of(), List.of("industrial_production", "pyro_iron_smelting", "alloy_steel"), List.of());
+        var hub = new CommercialHub("hub", "earth", 0, 1e12, 1e12, 10,
+                Map.of("metalworking_tools_l0", new MarketOrder("metalworking_tools_l0", 1e12, 0, 1, 0)));
+        var state = GameState.builder().empires(List.of(owner)).solarSystems(DataModelLoader.loadSolarSystems())
+                .commercialHubs(List.of(hub)).build();
+        for (String app : List.of("pyro_iron_smelting", "alloy_steel")) {
+            boolean iron = app.equals("pyro_iron_smelting");
+            var generation = DevelopmentKnowledge.definition(app).generation(1);
+            double machinery = iron ? 20000000 : 15000000;
+            double dailyOutput = iron ? 959000 / .96 : 1000000;
+            double dailyEnergy = iron ? 2400000 : 600000;
+            for (int size = 1; size <= 10; size++) {
+                double scale = Math.pow(1.9, size - 1);
+                var quote = DevelopedFactory.quote(state, "owner", "earth", app, 1, size, null);
+                assertTrue(quote.valid(), quote.blocker());
+                assertEquals((long) Math.ceil(1000 * scale), quote.equipment().referenceCrew());
+                assertEquals(machinery * scale, quote.materialsKg().get("metalworking_tools_l0"), 1e-4);
+                for (var material : generation.size(1).materialsKg().entrySet())
+                    assertEquals(material.getValue() * scale, quote.materialsKg().get(material.getKey()), 1e-4);
+                assertEquals(generation.size(1).constructionWork() * scale, quote.work(), 1e-4);
+                var facility = new IndustrialFacility("plant", "earth", app, "owner", IndustrialFacility.PUBLIC_STATE,
+                        1, (int) quote.equipment().referenceCrew(), "industrial_worker", false, 0, quote.equipment());
+                var production = ProductionWork.quote(state, facility, facility.allocatedWorkers());
+                assertEquals(scale, production.batchesPerDay(), 1e-8, production.blocker());
+                assertEquals(dailyOutput * scale, production.batchesPerDay()
+                        * generation.recipe().outputsKg().get(iron ? "pig_iron" : "crude_steel"), 1e-4);
+                assertEquals(dailyEnergy * scale, production.energyKwh(), 1e-4);
+                assertEquals(0, ProductionWork.quote(state, facility, 0).batchesPerDay());
+                if (size == 10) continue;
+                var expansion = DevelopedFactory.quote(state, "owner", "earth", app, 1, size + 1, facility);
+                assertTrue(expansion.valid(), expansion.blocker());
+                double additional = FactorySizing.multiplier(size + 1) - scale;
+                assertEquals(machinery * additional, expansion.materialsKg().get("metalworking_tools_l0"), 1e-4);
+                for (var material : generation.size(1).materialsKg().entrySet())
+                    assertEquals(material.getValue() * additional, expansion.materialsKg().get(material.getKey()), 1e-4);
+                assertEquals(generation.size(1).expansionWork() * additional, expansion.work(), 1e-4);
+            }
+        }
+    }
+
+    @Test void oneSmelterSuppliesOneSteelBatchWithConservedChemistryAndFiniteInputsAndPower() throws Exception {
+        var processor = new RefinementProcessor();
+        var iron = IndustryRecipeCatalog.find("pyro_iron_smelting");
+        var steel = IndustryRecipeCatalog.find("alloy_steel");
+        var ironResult = processor.processRecipeExecution(iron.factory().refinement("Iron", iron), iron.inputsKg(), iron.powerDrawKw(), 9.81, 1);
+        assertTrue(ironResult.isSuccessful(), ironResult.failureReason());
+        assertEquals(959000 / .96, ironResult.producedOutputsKg().get("pig_iron"));
+        assertTrue(ironResult.producedByproductsKg().containsKey("ironmaking_slag"));
+        var steelInputs = new HashMap<>(steel.inputsKg());
+        steelInputs.put("pig_iron", ironResult.producedOutputsKg().get("pig_iron"));
+        var steelResult = processor.processRecipeExecution(steel.factory().refinement("Steel", steel), steelInputs, steel.powerDrawKw(), 9.81, 1);
+        assertTrue(steelResult.isSuccessful(), steelResult.failureReason());
+        assertEquals(Map.of("crude_steel", 1000000.0), steelResult.producedOutputsKg());
+        for (var recipe : List.of(iron, steel)) {
+            var projected = recipe.factory().refinement("Plant", recipe);
+            assertFalse(processor.processRecipeExecution(projected, Map.of(), recipe.powerDrawKw(), 9.81, 1).isSuccessful());
+            assertFalse(processor.processRecipeExecution(projected, recipe.inputsKg(), recipe.powerDrawKw() - 1, 9.81, 1).isSuccessful());
+            var balance = new HashMap<String, Double>();
+            for (var material : DataModelLoader.loadMaterials()) {
+                double mass = recipe.inputSources().stream().filter(input -> input.materialId().equals(material.id()))
+                        .mapToDouble(ProcessInput::kgPerBatch).sum() - recipe.outputsKg().getOrDefault(material.id(), 0.0);
+                material.composition().forEach((element, percent) -> balance.merge(element, mass * percent / 100, Double::sum));
+            }
+            balance.forEach((element, kg) -> assertEquals(0, kg, 1e-5, element));
+        }
+    }
+}

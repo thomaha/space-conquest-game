@@ -62,7 +62,7 @@ public record RefineryProcess(List<String> feedstocks, String defaultFeedstock, 
             var residue = new RefineryLot(id + "/tailings", id, residuePerBatch.scale(batches).elementsKg());
             if (residue.massKg() > 1e-8) lots.add(residue);
             var inputs = scaled(recipe.inputsKg(), batches); var outputs = scaled(recipe.outputsKg(), batches);
-            return new RefineryState(before.feedstockMaterialId(), before.selectedTailingsId(), lots,
+            return new RefineryState(null, null, lots,
                     new RefineryState.Receipt(turn, profile.requiredApplicationId(), intake, inputs, outputs, residue, batches));
         }
     }
@@ -73,6 +73,31 @@ public record RefineryProcess(List<String> feedstocks, String defaultFeedstock, 
     public static Plan plan(GameState state, IndustrialFacility facility, RefineryState inventory) {
         var template = IndustryRecipeCatalog.find(facility.applicationId());
         if (template == null || template.refineryProcess() == null) return null;
+        var preferred = planSource(state, facility, inventory);
+        var hub = state.commercialHubs().stream().filter(h -> h.entityId().equals(facility.planetId())).findFirst().orElse(null);
+        if (usable(preferred, hub)) return preferred;
+        for (var material : template.refineryProcess().feedstocks()) {
+            var candidate = planSource(state, facility, inventory.select(material, null));
+            if (usable(candidate, hub)) return candidate;
+        }
+        for (var lot : inventory.tailings()) {
+            var candidate = planSource(state, facility, inventory.select(null, lot.id()));
+            if (usable(candidate, hub)) return candidate;
+        }
+        return preferred;
+    }
+    private static boolean usable(Plan plan, CommercialHub hub) {
+        if (hub == null || !plan.blocker().isEmpty() || plan.maximumBatches() <= 1e-9) return false;
+        double batches = plan.maximumBatches();
+        for (var input : plan.recipe().inputsKg().entrySet()) {
+            var order = hub.activeOrders().get(input.getKey());
+            batches = Math.min(batches, order == null ? 0 : order.supplyKg() / input.getValue());
+        }
+        return batches > 1e-9 && plan.recipe().outputsKg().values().stream().mapToDouble(Double::doubleValue).sum()
+                * Math.min(1, batches) > 1e-8;
+    }
+    private static Plan planSource(GameState state, IndustrialFacility facility, RefineryState inventory) {
+        var template = IndustryRecipeCatalog.find(facility.applicationId());
         var process = template.refineryProcess(); var profile = process.profile(state, facility.ownerEntityId());
         var inputs = new TreeMap<>(profile.reagentsKg()); var elements = new TreeMap<String, Double>();
         var source = inventory.selectedTailingsId() == null ? null : inventory.tailings().stream()
@@ -84,7 +109,13 @@ public record RefineryProcess(List<String> feedstocks, String defaultFeedstock, 
             else { elements.putAll(source.scale(process.feedstockKgPerBatch() / source.massKg()).elementsKg()); maximum = source.massKg() / process.feedstockKgPerBatch(); }
         } else if (!process.feedstocks().contains(material)) { blocker = "Unsupported feedstock"; maximum = 0; }
         else { inputs.merge(material, process.feedstockKgPerBatch(), Double::sum); }
-        for (var input : inputs.entrySet()) elemental(input.getKey(), input.getValue()).forEach((e, kg) -> elements.merge(e, kg, Double::sum));
+        var hub = state.commercialHubs().stream().filter(h -> h.entityId().equals(facility.planetId())).findFirst().orElse(null);
+        for (var input : inputs.entrySet()) {
+            var order = hub == null ? null : hub.activeOrders().get(input.getKey());
+            var amounts = order == null || order.supplyKg() <= 0 ? elemental(input.getKey(), input.getValue())
+                    : order.oreInventory().assay(input.getKey(), order.supplyKg()).elementsKg(input.getValue());
+            amounts.forEach((e, kg) -> elements.merge(e, kg, Double::sum));
+        }
         var intake = new RefineryLot("preview", source == null ? material : source.id(), elements);
         var remaining = new TreeMap<>(elements); var outputs = new TreeMap<String, Double>();
         for (String product : process.products()) {

@@ -247,7 +247,7 @@ public class LogisticsProcessor {
             originOrders.put(route.materialId(), new MarketOrder(
                     route.materialId(), Math.max(0.0, sourceStock - actualTransfer),
                     originOrder.demandKg(), originOrder.pricePerKg(), originOrder.shortcomingScore()
-            ));
+            , originOrder == null ? null : originOrder.withSupply(Math.max(0.0, sourceStock - actualTransfer)).oreInventory()));
         }
         CommercialHub updatedOrigin = new CommercialHub(
                 originHub.id(), originHub.entityId(), originHub.transactionTariffRate(),
@@ -265,9 +265,12 @@ public class LogisticsProcessor {
         double destPrice = destOrder != null ? destOrder.pricePerKg() : 10.0;
         double destShortcoming = destOrder != null ? destOrder.shortcomingScore() : 0.0;
 
-        destOrders.put(route.materialId(), new MarketOrder(
+        var received = new MarketOrder(
                 route.materialId(), newDestStock, destDemand, destPrice, destShortcoming
-        ));
+        , destOrder == null ? null : destOrder.oreInventory());
+        if (originOrder != null) received = com.spaceconquest.engine.market.OrePricing.withIncoming(received,
+                originOrder.oreInventory().take(route.materialId(), actualTransfer, sourceStock), destHub);
+        destOrders.put(route.materialId(), received);
         CommercialHub updatedDest = new CommercialHub(
                 destHub.id(), destHub.entityId(), destHub.transactionTariffRate(),
                 destHub.storageCapacityKg(), destHub.currentStoredWeightKg() + actualTransfer,
@@ -374,7 +377,7 @@ public class LogisticsProcessor {
                     || mass > HubReplenishment.requestedKg(state, destination, item.getKey(), route.id()) + 1e-6
                     || mass > room(destination, route.withMarketChoice(item.getKey(), destination.id())) + 1e-6) return null;
             purchase += mass * seller.pricePerKg();
-            expectedSale += mass * buyer.pricePerKg() * IndustryMarketProcessor.WHOLESALE_SHARE;
+            expectedSale += mass * com.spaceconquest.engine.market.OrePricing.incomingBid(destination, seller) * IndustryMarketProcessor.WHOLESALE_SHARE;
         }
         if (expectedSale > HubReplenishment.buyerCashAvailable(state, destination, route.id()) + 1e-6) return null;
         if (!Double.isFinite(purchase) || purchase > balance(state, route.ownerEntityId())) return null;
@@ -382,8 +385,10 @@ public class LogisticsProcessor {
         var manifest = new HashMap<String, TradeCargo>();
         for (var item : requested.entrySet()) {
             double price = origin.activeOrders().get(item.getKey()).pricePerKg();
+            var incoming = com.spaceconquest.engine.industry.OreTransfers.fromHub(hub(current, origin.id()), Map.of(item.getKey(), item.getValue()));
             current = changeHubStock(current, origin.id(), item.getKey(), -item.getValue(), price);
             current = changeShipCargo(current, carrier.ship().id(), item.getKey(), item.getValue());
+            current = com.spaceconquest.engine.industry.OreTransfers.addToShip(current, carrier.ship().id(), incoming);
             manifest.put(item.getKey(), new TradeCargo(item.getValue(), item.getValue() * price));
         }
         if (orbitalPickup) {
@@ -473,7 +478,7 @@ public class LogisticsProcessor {
                         carrier.design().maxCargoMassKg() - cargo
                                 - carrier.ship().passengerCount() * 80.0)));
         var buyer = destination.activeOrders().get(route.materialId());
-        double bid = buyer == null ? 0 : buyer.pricePerKg() * IndustryMarketProcessor.WHOLESALE_SHARE;
+        double bid = buyer == null ? 0 : com.spaceconquest.engine.market.OrePricing.incomingBid(destination, order) * IndustryMarketProcessor.WHOLESALE_SHARE;
         if (!Double.isFinite(bid) || bid <= 0) return new RouteStep(state, route, 0);
         quantity = Math.min(quantity, Math.min(HubReplenishment.storageRoomKg(state, destination, route.id()),
                 Math.min(HubReplenishment.requestedKg(state, destination, route.materialId(), route.id()),
@@ -500,6 +505,8 @@ public class LogisticsProcessor {
         current = changeHubStock(current, origin.id(), route.materialId(), -quantity,
                 order.pricePerKg());
         current = changeShipCargo(current, carrier.ship().id(), route.materialId(), quantity);
+        current = com.spaceconquest.engine.industry.OreTransfers.addToShip(current, carrier.ship().id(),
+                com.spaceconquest.engine.industry.OreTransfers.fromHub(origin, Map.of(route.materialId(), quantity)));
         double beforeMove = balance(current, route.ownerEntityId());
         if (carrier.design().powerProfile() != null || com.spaceconquest.engine.ship.PropulsionCatalog.mainDrive(carrier.design().equippedModuleIds()) != null
                 || !FleetPositioning.systemForHub(current, destination).equals(carrier.fleet().currentSystemId())) {
@@ -554,7 +561,7 @@ public class LogisticsProcessor {
                 double transitDays = fromSystem != null && fromSystem.equals(toSystem)
                         ? FleetLocation.travelDays(fromSite, FleetPositioning.hubSite(state, candidate))
                         : 8.0;
-                double wholesaleBid = buyer.pricePerKg() * IndustryMarketProcessor.WHOLESALE_SHARE;
+                double wholesaleBid = com.spaceconquest.engine.market.OrePricing.incomingBid(candidate, source) * IndustryMarketProcessor.WHOLESALE_SHARE;
                 double transportPenalty = Math.max(0.01, source.pricePerKg() * 0.025) * transitDays;
                 double margin = wholesaleBid - source.pricePerKg() - transportPenalty;
                 if (margin <= 0.0) continue;
@@ -618,12 +625,15 @@ public class LogisticsProcessor {
                 : destinationOrder.pricePerKg();
         if (!Double.isFinite(postedPrice) || postedPrice < 0.0)
             return new RouteStep(state, route, 0.0);
-        double bid = Math.max(0.01, postedPrice) * IndustryMarketProcessor.WHOLESALE_SHARE;
+        var liveShip = findCarrier(state, route).ship();
+        double carried = liveShip.storedCargoKg().getOrDefault(route.materialId(), 0.0);
+        double bid = com.spaceconquest.engine.market.OrePricing.bidPrice(destination, route.materialId(),
+                liveShip.oreInventory().assay(route.materialId(), carried)) * IndustryMarketProcessor.WHOLESALE_SHARE;
         // Targets and route stock caps govern dispatch. The hub buys committed arrivals into inventory.
         double quantity = Math.min(route.cargoManifest().get(route.materialId()).massKg(), Math.min(
                 HubReplenishment.storageRoomKg(state, destination, route.id()),
                 Math.min(carrier.ship().storedCargoKg().getOrDefault(route.materialId(), 0.0),
-                        hubCash(state, destination.id()) / bid)));
+                        bid <= 0 ? Double.MAX_VALUE : hubCash(state, destination.id()) / bid)));
         if (quantity <= 0.000001) return new RouteStep(state, route, 0.0);
         double sale = quantity * bid;
         String controller = controllingEmpire(state,
@@ -634,6 +644,8 @@ public class LogisticsProcessor {
         current = charge(current, route.ownerEntityId(), controller, 0.0, tariff);
         current = changeHubStock(current, destination.id(), route.materialId(),
                 quantity, postedPrice);
+        current = com.spaceconquest.engine.industry.OreTransfers.addToHub(current, destination.id(),
+                liveShip.oreInventory().take(route.materialId(), quantity, carried));
         current = changeShipCargo(current, carrier.ship().id(), route.materialId(), -quantity);
         TradeRoute delivered = route.withDeliveredCargo(quantity, sale, tariff);
         return new RouteStep(current, delivered, quantity);
@@ -681,7 +693,7 @@ public class LogisticsProcessor {
                     Math.max(0.0, (old == null ? 0.0 : old.supplyKg()) + delta),
                     old == null ? 0.0 : old.demandKg(),
                     old == null ? defaultPrice : old.pricePerKg(),
-                    old == null ? 0.0 : old.shortcomingScore()));
+                    old == null ? 0.0 : old.shortcomingScore(), old == null ? null : old.withSupply(Math.max(0.0, (old == null ? 0.0 : old.supplyKg()) + delta)).oreInventory()));
             hubs.set(index, hub.withInventory(state.turn(), Math.max(0.0, hub.currentStoredWeightKg() + delta), orders));
             break;
         }
@@ -703,7 +715,7 @@ public class LogisticsProcessor {
                 ships.set(shipIndex, new ShipInstance(ship.id(), ship.designId(),
                         ship.ownerEntityId(), ship.currentHullHealth(),
                         ship.currentShieldHealth(), ship.currentFuelKg(), Map.copyOf(cargo),
-                        ship.passengerCount(), ship.passengerRaceId(), ship.transitMode(), ship.powerState(), ship.supplyState(), ship.moduleDamage()));
+                        ship.passengerCount(), ship.passengerRaceId(), ship.transitMode(), ship.powerState(), ship.supplyState(), ship.moduleDamage()).withOreInventory(ship.oreInventory().adjusted(ship.storedCargoKg(), Map.copyOf(cargo))));
                 fleets.set(fleetIndex, fleet.withShips(ships));
                 return state.withFleets(fleets);
             }

@@ -25,7 +25,8 @@ public final class ScenarioFactoryAssets {
                 var material = catalog.stream().filter(m -> m.equipment() != null && m.equipment().type().equals(need.type())
                         && m.equipment().level() >= need.minimumLevel())
                         .min(Comparator.comparingInt((Material m) -> m.equipment().level()).thenComparing(Material::id)).orElseThrow();
-                machines.add(new FactoryInstallation.Machine(material.id(), need.type(), material.equipment().level(), need.quantityKg() * pools));
+                machines.add(new FactoryInstallation.Machine(material.id(), need.type(), material.equipment().level(), need.quantityKg() * pools,
+                        EquipmentRecoveryCatalog.outputsKgPerInputKg(material.id())));
             }
         } catch (IOException failure) { throw new UncheckedIOException(failure); }
         var installed = new ProductionEquipment(equipment.id(), equipment.processType(), equipment.workUnitsPerDay(),

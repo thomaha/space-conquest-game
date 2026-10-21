@@ -23,7 +23,7 @@ public final class ResearchWorkforce {
                         .mapToLong(cohort -> cohort.headcount()).sum();
                 long count = Math.min(trained, remaining.getOrDefault(body.system(), 0L));
                 remaining.merge(body.system(), -count, Long::sum);
-                if (count > 0) result.add(new Scientists(population.raceId(), count, training(state, empire.id(), body.system())));
+                if (count > 0) result.add(new Scientists(population.raceId(), count, training(state, empire.id(), body.system(), id)));
             }));
         } else {
             var seen = new HashSet<String>();
@@ -39,7 +39,7 @@ public final class ResearchWorkforce {
                         .flatMap(population -> population.ageGroups().entrySet().stream())
                         .filter(age -> age.getKey() >= 18 && age.getKey() < 65).mapToLong(Map.Entry::getValue).sum();
                 long count = Math.min(Math.min(account.headcount(), livingWorkers), account.employment().publicWorkers());
-                if (count > 0) result.add(new Scientists(account.raceId(), count, training(state, empire.id(), body.system())));
+                if (count > 0) result.add(new Scientists(account.raceId(), count, training(state, empire.id(), body.system(), account.bodyId())));
             }
         }
         return List.copyOf(result);
@@ -47,9 +47,11 @@ public final class ResearchWorkforce {
     public static long capacity(GameState state, Empire empire) {
         return available(state, empire).stream().mapToLong(Scientists::count).sum();
     }
-    private static double training(GameState state, String empire, String system) {
+    private static double training(GameState state, String empire, String system, String body) {
         return state.systemEconomies().stream().filter(value -> empire.equals(value.empireId()) && system.equals(value.systemId()))
-                .mapToDouble(value -> Math.max(0, value.educationLevel())).findFirst().orElse(1);
+                .mapToDouble(value -> Math.max(0, value.educationLevel())
+                        * com.spaceconquest.engine.economy.PublicServiceDelivery.factor(state, empire, body, "education"))
+                .findFirst().orElse(1);
     }
     private static Map<String, Body> bodies(GameState state, Empire empire) {
         var result = new LinkedHashMap<String, Body>();
