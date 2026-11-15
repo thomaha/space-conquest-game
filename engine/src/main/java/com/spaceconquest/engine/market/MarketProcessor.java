@@ -14,9 +14,6 @@ import java.util.Map;
  */
 public class MarketProcessor {
 
-    private static final double EPSILON = 0.001;
-    private static final double DEFAULT_BASE_PRICE = 10.0;
-
     /**
      * Standard acceleration due to gravity on Earth in m/s^2.
      */
@@ -62,49 +59,19 @@ public class MarketProcessor {
      */
     public double calculateSpotPrice(double basePrice, double supplyKg, double demandKg) {
         if (basePrice < 0) {
-            basePrice = DEFAULT_BASE_PRICE;
+            basePrice = CommodityReferencePrices.forMaterial(null);
         }
-        double ratio = (demandKg - supplyKg) / (supplyKg + demandKg + 1.0);
-        double multiplier = Math.max(0.4, 1.0 + ratio);
+        double totalTrade = supplyKg + demandKg;
+        double ratio = totalTrade <= 0.0 ? 0.0 : (demandKg - supplyKg) / totalTrade;
+        var policy = SupplyPricingPolicy.current();
+        double multiplier = Math.clamp(1.0 + ratio, policy.minimumSpotPriceMultiplier(),
+                policy.maximumSpotPriceMultiplier());
         return Math.round(basePrice * multiplier * 100.0) / 100.0;
     }
 
     /** Baseline local prices in credits per kilogram before supply and demand adjustment. */
     public static double basePricePerKg(String resourceId) {
-        if (resourceId == null) return DEFAULT_BASE_PRICE;
-        Double configured = CommodityReferencePrices.find(resourceId);
-        if (configured != null) return configured;
-        if ("silver_ore".equals(resourceId)) return 30.0;
-        if (resourceId.endsWith("_ore")) return 2.0;
-        return switch (resourceId) {
-            case "water_ice" -> 1.0;
-            case "purified_water" -> 1.5;
-            case "gold" -> 200.0;
-            case "rare_earth_fluorides" -> 50.0;
-            case "silver" -> 100.0;
-            case "refined_rare_earths" -> 250.0;
-            case "refined_uranium", "refined_thorium" -> 100.0;
-            case "deuterium_gas" -> 1_000.0;
-            case "fusion_fuel_pellets" -> 2_000.0;
-            case "rp1_kerosene" -> 4.0;
-            case "liquid_methane" -> 5.0;
-            case "liquid_oxygen" -> 4.0;
-            case "liquid_hydrogen" -> 8.0;
-            case "carbon", "hydrocarbons", "nitrates",
-                    "phosphates", "potash", "silicates", "limestone",
-                    "methane_ice", "nitrogen_gas", "oxygen_gas", "hydrogen_gas",
-                    "helium_3", "carbon_monoxide_ice", "carbon_dioxide_gas" -> 2.0;
-            case "food_matrix" -> 4.0;
-            case "harvested_crops" -> 2.0;
-            case "agricultural_biomass" -> 1.0;
-            case "biomass_processing_residue", "cultivation_residue" -> 0.1;
-            case "bio_polymers" -> 6.0;
-            case "refined_iron" -> 5.0;
-            case "refined_aluminum", "refined_copper", "silicon" -> 10.0;
-            case "consumer_goods" -> 12.0;
-            case "luxury_goods" -> 24.0;
-            default -> DEFAULT_BASE_PRICE;
-        };
+        return CommodityReferencePrices.forMaterial(resourceId);
     }
 
     /**
@@ -117,11 +84,11 @@ public class MarketProcessor {
      * @return calculated shortcoming score S_m
      */
     public double calculateShortcomingScore(double supplyKg, double demandKg, double marketPriceModifier) {
-        if (demandKg <= supplyKg) {
-            return 0.0;
-        }
-        double deficitRatio = (demandKg - supplyKg) / (supplyKg + EPSILON);
-        return Math.max(0.0, deficitRatio * marketPriceModifier);
+        if (!Double.isFinite(supplyKg) || !Double.isFinite(demandKg)
+                || !Double.isFinite(marketPriceModifier) || demandKg <= 0.0
+                || demandKg <= supplyKg || marketPriceModifier <= 0.0) return 0.0;
+        double unmetDemandShare = Math.clamp((demandKg - Math.max(0.0, supplyKg)) / demandKg, 0.0, 1.0);
+        return unmetDemandShare * marketPriceModifier;
     }
 
     /**
@@ -354,7 +321,8 @@ public class MarketProcessor {
             MarketOrder order = entry.getValue();
             double basePrice = basePricePerKg(resourceId);
             double grade = OrePricing.stockFactor(order, hub);
-            double spotPrice = grade == 0 ? 0 : calculateSpotPrice(basePrice * grade, order.supplyKg(), order.demandKg());
+            double targetPrice = grade == 0 ? 0 : calculateSpotPrice(basePrice * grade, order.supplyKg(), order.demandKg());
+            double spotPrice = SupplyPricingPolicy.current().adjustMarketPrice(order.pricePerKg(), targetPrice);
             double priceModifier = basePrice == 0 ? 0 : spotPrice / basePrice;
             double shortcoming = calculateShortcomingScore(order.supplyKg(), order.demandKg(), priceModifier);
 
@@ -374,7 +342,8 @@ public class MarketProcessor {
                 hub.storageCapacityKg(),
                 hub.currentStoredWeightKg(),
                 hub.logisticsRangeUnits(),
-                updatedOrders, hub.stockTargets(), hub.stockHistory(), hub.reservedTradeFuel()
+                updatedOrders, hub.stockTargets(), hub.stockHistory(), hub.reservedTradeFuel(),
+                hub.transactionProfitMarginRate()
         );
     }
 }

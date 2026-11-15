@@ -1,0 +1,484 @@
+{
+  "facilities": [
+    {
+      "id": "solar",
+      "application": "solar_power",
+      "ownerRole": "public",
+      "ownership": "PUBLIC_STATE",
+      "workers": 100,
+      "profession": "technician"
+    },
+    {
+      "id": "fission",
+      "application": "nuclear_power_app",
+      "ownerRole": "public",
+      "ownership": "PUBLIC_STATE",
+      "workers": 100,
+      "profession": "engineer"
+    },
+    {
+      "id": "fission_aux",
+      "application": "nuclear_power_app",
+      "ownerRole": "public",
+      "ownership": "PUBLIC_STATE",
+      "workers": 100,
+      "profession": "engineer"
+    },
+    {
+      "id": "combustion",
+      "application": "combustion_power",
+      "ownerRole": "public",
+      "ownership": "PUBLIC_STATE",
+      "workers": 100,
+      "profession": "technician"
+    },
+    {
+      "id": "freight",
+      "application": "cargo_terminal",
+      "ownerRole": "transport",
+      "ownership": "PRIVATE_CORPORATE",
+      "workers": 50,
+      "profession": "technician"
+    },
+    {
+      "id": "mine",
+      "application": "mining_outpost",
+      "ownerRole": "extraction",
+      "ownership": "PRIVATE_CORPORATE",
+      "workers": 100,
+      "profession": "miner"
+    },
+    {
+      "id": "nitrates",
+      "application": "nitrates_mining",
+      "ownerRole": "extraction",
+      "ownership": "PRIVATE_CORPORATE",
+      "job": "nitrates",
+      "workerDivisor": 1,
+      "profession": "miner"
+    },
+    {
+      "id": "phosphates",
+      "application": "phosphates_mining",
+      "ownerRole": "extraction",
+      "ownership": "PRIVATE_CORPORATE",
+      "job": "phosphates",
+      "workerDivisor": 1,
+      "profession": "miner"
+    },
+    {
+      "id": "potash",
+      "application": "potash_mining",
+      "ownerRole": "extraction",
+      "ownership": "PRIVATE_CORPORATE",
+      "job": "potash",
+      "workerDivisor": 1,
+      "profession": "miner"
+    },
+    {
+      "id": "aluminum_ore",
+      "application": "aluminum_ore_mining",
+      "ownerRole": "extraction",
+      "ownership": "PRIVATE_CORPORATE",
+      "job": "aluminum_mine",
+      "workerDivisor": 1,
+      "profession": "miner"
+    },
+    {
+      "id": "copper_ore",
+      "application": "copper_ore_mining",
+      "ownerRole": "extraction",
+      "ownership": "PRIVATE_CORPORATE",
+      "job": "copper_mine",
+      "workerDivisor": 1,
+      "profession": "miner"
+    },
+    {
+      "id": "silicates",
+      "application": "silicates_mining",
+      "ownerRole": "extraction",
+      "ownership": "PRIVATE_CORPORATE",
+      "job": "silicates",
+      "workerDivisor": 1,
+      "profession": "miner"
+    },
+    {
+      "id": "carbon",
+      "application": "carbon_mining",
+      "ownerRole": "extraction",
+      "ownership": "PRIVATE_CORPORATE",
+      "job": "carbon",
+      "workerDivisor": 1,
+      "profession": "miner"
+    },
+    {
+      "id": "uranium_mine",
+      "application": "uranium_ore_mining",
+      "ownerRole": "extraction",
+      "ownership": "PRIVATE_CORPORATE",
+      "workers": 100,
+      "profession": "miner"
+    },
+    {
+      "id": "thorium_mine",
+      "application": "thorium_ore_mining",
+      "ownerRole": "extraction",
+      "ownership": "PRIVATE_CORPORATE",
+      "workers": 100,
+      "profession": "miner"
+    },
+    {
+      "id": "rare_earths",
+      "application": "rare_earth_fluorides_mining",
+      "ownerRole": "extraction",
+      "ownership": "PRIVATE_CORPORATE",
+      "job": "rare_mine",
+      "workerDivisor": 1,
+      "profession": "miner"
+    },
+    {
+      "id": "water",
+      "application": "surface_water_treatment",
+      "ownerRole": "agriculture",
+      "ownership": "PRIVATE_CORPORATE",
+      "job": "water",
+      "workerDivisor": 1,
+      "profession": "technician"
+    },
+    {
+      "id": "water_ice_mine",
+      "application": "water_ice_mining",
+      "ownerRole": "extraction",
+      "ownership": "PRIVATE_CORPORATE",
+      "job": "water_ice",
+      "workerDivisor": 1,
+      "profession": "miner"
+    },
+    {
+      "id": "ice_water",
+      "application": "ice_water_treatment",
+      "ownerRole": "agriculture",
+      "ownership": "PRIVATE_CORPORATE",
+      "job": "ice_water",
+      "workerDivisor": 1,
+      "profession": "technician"
+    },
+    {
+      "id": "hydrogen",
+      "application": "water_electrolysis",
+      "ownerRole": "manufacturing",
+      "ownership": "PRIVATE_CORPORATE",
+      "workers": 50,
+      "profession": "technician"
+    },
+    {
+      "id": "hydrocarbon_mine",
+      "application": "hydrocarbons_mining",
+      "ownerRole": "extraction",
+      "ownership": "PRIVATE_CORPORATE",
+      "workers": 50,
+      "profession": "miner"
+    },
+    {
+      "id": "rp1",
+      "application": "rp1_refining",
+      "ownerRole": "manufacturing",
+      "ownership": "PRIVATE_CORPORATE",
+      "workers": 50,
+      "profession": "industrial_worker"
+    },
+    {
+      "id": "lox",
+      "application": "oxygen_liquefaction",
+      "ownerRole": "manufacturing",
+      "ownership": "PRIVATE_CORPORATE",
+      "workers": 50,
+      "profession": "industrial_worker"
+    },
+    {
+      "id": "uranium_refinery",
+      "application": "uranium_refining",
+      "ownerRole": "manufacturing",
+      "ownership": "PRIVATE_CORPORATE",
+      "workers": 100,
+      "profession": "industrial_worker"
+    },
+    {
+      "id": "farm",
+      "application": "industrial_soil_cultivation",
+      "ownerRole": "agriculture",
+      "ownership": "PRIVATE_CORPORATE",
+      "job": "farm",
+      "workerDivisor": 1,
+      "profession": "farmer"
+    },
+    {
+      "id": "fiber",
+      "application": "industrial_biomass_cultivation",
+      "ownerRole": "agriculture",
+      "ownership": "PRIVATE_CORPORATE",
+      "job": "fiber",
+      "workerDivisor": 1,
+      "profession": "industrial_worker"
+    },
+    {
+      "id": "aluminum",
+      "application": "aluminum_refining",
+      "ownerRole": "manufacturing",
+      "ownership": "PRIVATE_CORPORATE",
+      "job": "aluminum",
+      "workerDivisor": 1,
+      "profession": "industrial_worker"
+    },
+    {
+      "id": "copper",
+      "application": "copper_refining",
+      "ownerRole": "manufacturing",
+      "ownership": "PRIVATE_CORPORATE",
+      "job": "copper",
+      "workerDivisor": 1,
+      "profession": "industrial_worker"
+    },
+    {
+      "id": "silicon",
+      "application": "polysilicon_refining",
+      "ownerRole": "manufacturing",
+      "ownership": "PRIVATE_CORPORATE",
+      "job": "silicon",
+      "workerDivisor": 1,
+      "profession": "industrial_worker"
+    },
+    {
+      "id": "rare_refinery",
+      "application": "rare_earth_refining",
+      "ownerRole": "manufacturing",
+      "ownership": "PRIVATE_CORPORATE",
+      "job": "rare_refinery",
+      "workerDivisor": 1,
+      "profession": "industrial_worker"
+    },
+    {
+      "id": "biomass",
+      "application": "biomass_processing",
+      "ownerRole": "manufacturing",
+      "ownership": "PRIVATE_CORPORATE",
+      "job": "biomass",
+      "workerDivisor": 1,
+      "profession": "industrial_worker"
+    },
+    {
+      "id": "smelter",
+      "application": "pyro_iron_smelting",
+      "ownerRole": "manufacturing",
+      "ownership": "PRIVATE_CORPORATE",
+      "workers": 100,
+      "profession": "industrial_worker"
+    },
+    {
+      "id": "steelworks",
+      "application": "alloy_steel",
+      "ownerRole": "manufacturing",
+      "ownership": "PRIVATE_CORPORATE",
+      "workers": 20,
+      "profession": "industrial_worker"
+    },
+    {
+      "id": "luxury",
+      "application": "luxury_goods_mfg",
+      "ownerRole": "manufacturing",
+      "ownership": "PRIVATE_CORPORATE",
+      "job": "luxury",
+      "workerDivisor": 1,
+      "profession": "industrial_worker"
+    },
+    {
+      "id": "metallurgical_silicon",
+      "application": "silicon_refining",
+      "ownerRole": "manufacturing",
+      "ownership": "PRIVATE_CORPORATE",
+      "job": "metallurgical_silicon",
+      "workerDivisor": 1,
+      "profession": "industrial_worker"
+    }
+  ],
+  "scenarioFacilities": {
+    "PRE_SPACE_FLIGHT": [
+      {
+        "id": "consumer",
+        "application": "consumer_goods_mfg",
+        "ownerRole": "manufacturing",
+        "ownership": "PRIVATE_CORPORATE",
+        "job": "consumer",
+        "workerDivisor": 1,
+        "profession": "industrial_worker"
+      }
+    ],
+    "ADVANCED_ROCKETRY": [
+      {
+        "id": "methalox",
+        "application": "methane_liquefaction",
+        "ownerRole": "manufacturing",
+        "ownership": "PRIVATE_CORPORATE",
+        "workers": 50,
+        "profession": "industrial_worker"
+      }
+    ],
+    "BASIC_WARP": [
+      {
+        "id": "consumer",
+        "application": "consumer_goods_mfg",
+        "ownerRole": "manufacturing",
+        "ownership": "PRIVATE_CORPORATE",
+        "job": "consumer",
+        "workerDivisor": 1,
+        "profession": "industrial_worker"
+      },
+      {
+        "id": "methalox",
+        "application": "methane_liquefaction",
+        "ownerRole": "manufacturing",
+        "ownership": "PRIVATE_CORPORATE",
+        "workers": 50,
+        "profession": "industrial_worker"
+      },
+      {
+        "id": "hydrolox",
+        "application": "hydrogen_liquefaction",
+        "ownerRole": "manufacturing",
+        "ownership": "PRIVATE_CORPORATE",
+        "workers": 50,
+        "profession": "industrial_worker"
+      }
+    ]
+  },
+  "corporationGroups": [
+    {
+      "role": "transport",
+      "orientation": "TRANSPORT"
+    },
+    {
+      "role": "extraction",
+      "orientation": "EXTRACTION"
+    },
+    {
+      "role": "agriculture",
+      "orientation": "AGRICULTURE"
+    },
+    {
+      "role": "manufacturing",
+      "orientation": "CONSUMER"
+    }
+  ],
+  "householdAssemblies": [
+    {
+      "application": "luxury_goods_mfg",
+      "outputMaterial": "luxury_goods",
+      "needsField": "luxuryKg"
+    },
+    {
+      "application": "consumer_goods_mfg",
+      "outputMaterial": "consumer_goods",
+      "needsField": "consumerKg"
+    }
+  ],
+  "tierThroughputMultiplier": 1.5,
+  "scenarioThroughputMultiplier": {
+    "PRE_SPACE_FLIGHT": 1.0,
+    "ADVANCED_ROCKETRY": 1.1,
+    "BASIC_WARP": 1.1
+  },
+  "workforceSafetyMargin": 1.1,
+  "scenarioTiers": {
+    "PRE_SPACE_FLIGHT": 2,
+    "ADVANCED_ROCKETRY": 3,
+    "BASIC_WARP": 4
+  },
+  "householdCreditsPerPerson": 20.0,
+  "corporateCreditsPerPerson": 0.5,
+  "minimumCorporateCapital": 20000.0,
+  "maximumSupplierDepth": 32,
+  "maximumWorkersPerFacility": 250000000,
+  "initialMarketDays": 60,
+  "liveChainReserveDays": 7,
+  "materialReserveDays": {
+    "purified_water": 30
+  },
+  "liveChainMaterials": [
+    "food_matrix",
+    "field_crop_seed_stock",
+    "fine_food",
+    "exclusive_food",
+    "consumer_goods",
+    "luxury_goods",
+    "nitrates",
+    "phosphates",
+    "potash",
+    "purified_water",
+    "aluminum_ore",
+    "copper_ore",
+    "silicates",
+    "carbon",
+    "refined_aluminum",
+    "refined_copper",
+    "silicon",
+    "refined_rare_earths"
+  ],
+  "householdIntermediateMaterials": [
+    "bio_polymers",
+    "refined_rare_earths"
+  ],
+  "industrialStockMinimumKg": 1000000.0,
+  "hubTransactionTariff": 0.05,
+  "hubMinimumStorageKg": 500000.0,
+  "hubStorageCapacityMultiplier": 1.5,
+  "fallbackFoodKgPerPerson": 0.1,
+  "fallbackFoodMaterial": "food_matrix",
+  "powerReserveFactor": 1.1,
+  "supplementalPowerApplication": "nuclear_power_app",
+  "supplementalPowerFacilityIdSuffix": "fission_extra_0",
+  "intermediateReserveDays": 1,
+  "householdConsumerGoodsMaterial": "consumer_goods",
+  "householdLuxuryGoodsMaterial": "luxury_goods",
+  "publicOwnerRole": "public",
+  "facilityIdPrefix": "fac_",
+  "corporationIdPrefix": "corp_",
+  "hiveSocietyMarker": "hive",
+  "openingHouseholdOwnerId": "opening",
+  "hiveExcludedApplications": [
+    "luxury_goods_mfg"
+  ],
+  "workforceOutputMaterials": {
+    "farm": "food_matrix",
+    "consumer": "consumer_goods",
+    "luxury": "luxury_goods",
+    "biomass": "bio_polymers",
+    "fiber": "agricultural_biomass",
+    "nitrates": "nitrates",
+    "phosphates": "phosphates",
+    "potash": "potash",
+    "aluminum": "refined_aluminum",
+    "copper": "refined_copper",
+    "aluminum_mine": "aluminum_ore",
+    "copper_mine": "copper_ore",
+    "silicon": "silicon",
+    "silicates": "silicates",
+    "rare_refinery": "refined_rare_earths",
+    "rare_mine": "rare_earth_fluorides",
+    "water": "purified_water",
+    "water_ice": "water_ice",
+    "ice_water": "purified_water",
+    "carbon": "carbon",
+    "metallurgical_silicon": "metallurgical_silicon"
+  },
+  "workforceSupplierPriority": {
+    "purified_water": ["water", "ice_water"]
+  },
+  "scenarioWorkforceSupplierPriority": {},
+  "workforceThroughputProfiles": {
+    "farm": "farming"
+  },
+  "excludedBasicDemandMaterials": [
+    "consumer_goods",
+    "luxury_goods"
+  ]
+}

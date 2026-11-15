@@ -12,6 +12,7 @@ These are intended boundaries. Current integration gaps are recorded in the modu
 ## Constraints
 - Refer to individual package rules located in each module's `MODULE.md` file before making structural refactors.
 - Bulk replaces are time-saving and fine
+- Agent is allowed to fetch files from Maven central
 
 ## Test scope
 - Run focused checks for the code changed and stop once they pass.

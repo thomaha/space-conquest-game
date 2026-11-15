@@ -25,6 +25,8 @@ public final class ProductionWork {
     }
     public record Quote(String processType, double requiredWorkPerBatch, double workUnitsPerDay,
                         double batchesPerDay, double energyKwh, String blocker) {}
+    private record WorkPlan(Quote quote, IndustryRecipeCatalog.Recipe recipe,
+                           RefineryProcess.Plan refining, Definition definition) {}
     public record EnergyBudget(double availableKwh, double pricedKwh, double tariffPerKwh) {
         public EnergyBudget(double availableKwh, double pricedKwh) { this(availableKwh, pricedKwh, PowerBillingProcessor.PRICE_PER_KWH); }
         public EnergyBudget {
@@ -55,6 +57,12 @@ public final class ProductionWork {
         return recipe == null ? null : recipe.refineryProcess() == null ? recipe.work()
                 : recipe.refineryProcess().profile(state, facility.ownerEntityId()).work();
     }
+
+    public static Definition definition(IndustryRecipeCatalog.FacilityPlan facilityPlan) {
+        if (facilityPlan == null || facilityPlan.recipe() == null) return null;
+        return facilityPlan.refining() == null ? facilityPlan.recipe().work()
+                : facilityPlan.refining().profile().work();
+    }
     public static boolean supports(IndustrialFacility facility, String target) {
         var definition = definition(target);
         if (definition == null) return facility.productionEquipment() == null;
@@ -63,29 +71,53 @@ public final class ProductionWork {
                 && equipment.operatorProfession().equals(facility.workerProfessionId());
     }
     public static Quote quote(GameState state, IndustrialFacility facility, int paidOperators) {
-        var recipe = IndustryRecipeCatalog.forFacility(state, facility);
-        var definition = definition(state, facility);
+        return plan(state, facility, paidOperators).quote();
+    }
+
+    public static Quote quote(GameState state, IndustrialFacility facility, int paidOperators,
+                              IndustryRecipeCatalog.FacilityPlan facilityPlan) {
+        return plan(state, facility, paidOperators, facilityPlan).quote();
+    }
+
+    private static WorkPlan plan(GameState state, IndustrialFacility facility, int paidOperators) {
+        return plan(state, facility, paidOperators, IndustryRecipeCatalog.planForFacility(state, facility));
+    }
+
+    private static WorkPlan plan(GameState state, IndustrialFacility facility, int paidOperators,
+                                 IndustryRecipeCatalog.FacilityPlan facilityPlan) {
+        var recipe = facilityPlan.recipe();
+        var refining = facilityPlan.refining();
+        var definition = definition(facilityPlan);
         var equipment = facility.productionEquipment();
-        if (definition == null) return new Quote("", 0, 0, 0, 0, "Legacy production model");
-        if (!supports(facility, facility.applicationId())) return blocked(definition, "Incompatible installed equipment or profession");
-        var hub = state.commercialHubs().stream().filter(h -> h.entityId().equals(facility.planetId())).findFirst().orElse(null);
+        if (definition == null) return new WorkPlan(
+                new Quote("", 0, 0, 0, 0, "Legacy production model"), recipe, refining, null);
+        if (!supports(facility, facility.applicationId())) return blockedPlan(recipe, refining, definition,
+                "Incompatible installed equipment or profession");
+        var hub = FacilityMarketAccess.hub(state, facility);
         if (hub != null && !AssayProcess.accepts(recipe, hub)
-                || !ProcessInput.assaysSupported(recipe, facility.planetId(), state.geologicalDeposits()))
-            return blocked(definition, "Input composition requires a compatible application recovery process");
+                || !ProcessInput.assaysSupported(recipe, facility.planetId(), ProcessInput.indexForState(state)))
+            return blockedPlan(recipe, refining, definition,
+                    "Input composition requires a compatible application recovery process");
         if (recipe.farming() != null && facility.isUndergoingExpansion())
-            return blocked(definition, "Cultivation waits for construction or expansion");
+            return blockedPlan(recipe, refining, definition, "Cultivation waits for construction or expansion");
         if (recipe.farming() != null && !recipe.farming().permits(state, facility))
-            return blocked(definition, "Cultivation site or land unavailable");
+            return blockedPlan(recipe, refining, definition, "Cultivation site or land unavailable");
+        if (recipe.farming() != null && recipe.farming().establishmentDays() > 0) {
+            var farmState = state.industryAccounts().stream().filter(account -> account.facilityId().equals(facility.id()))
+                    .map(IndustryAccount::farmingState).findFirst().orElse(FarmingState.empty());
+            if (!farmState.established(state.turn(), recipe.farming()))
+                return blockedPlan(recipe, refining, definition, "Perennial crop has not reached harvest age");
+        }
         if (recipe.infrastructure() != null && !recipe.infrastructure().permitsSite(state, facility.planetId()))
-            return blocked(definition, "Process environment unavailable");
+            return blockedPlan(recipe, refining, definition, "Process environment unavailable");
         if (!ProcessInput.environmentAvailable(state, facility.planetId(), recipe.inputSources()))
-            return blocked(definition, "Process input source unavailable");
-        var refining = RefineryProcess.plan(state, facility, RefineryProcess.inventory(state, facility.id()));
-        if (refining != null && !refining.blocker().isEmpty()) return blocked(definition, refining.blocker());
+            return blockedPlan(recipe, refining, definition, "Process input source unavailable");
+        if (refining != null && !refining.blocker().isEmpty())
+            return blockedPlan(recipe, refining, definition, refining.blocker());
         var owner = owner(state, facility.ownerEntityId());
         if (facility.tier() < recipe.minTier() || !IndustryRecipeCatalog.isUnlocked(state, facility, owner)
                 || !FacilityManufacturingCapacity.canOperate(state, facility))
-            return blocked(definition, "Research or manufacturing capacity unavailable");
+            return blockedPlan(recipe, refining, definition, "Research or manufacturing capacity unavailable");
         double effect = ApplicationProduction.modifiersForFacility(state, facility).effectMultiplier()
                 * recipe.technologyMultiplier(owner);
         double required = definition.workPerBatch() / Math.max(0.000001, effect);
@@ -96,8 +128,14 @@ public final class ProductionWork {
         if (definition.minimumProcessingDays() > 0) batches = Math.min(batches, scale * equipment.effectiveLines() / definition.minimumProcessingDays());
         if (recipe.farming() != null) batches = Math.min(batches, scale * equipment.effectiveLines() / recipe.farming().growingDays());
         if (refining != null) batches = Math.min(batches, refining.maximumBatches());
-        return new Quote(definition.processType(), required, batches * required, batches,
+        var quote = new Quote(definition.processType(), required, batches * required, batches,
                 batches * definition.energyKwhPerBatch(), batches > 0 ? "" : "No effective operating capacity");
+        return new WorkPlan(quote, recipe, refining, definition);
+    }
+
+    private static WorkPlan blockedPlan(IndustryRecipeCatalog.Recipe recipe, RefineryProcess.Plan refining,
+                                        Definition definition, String reason) {
+        return new WorkPlan(blocked(definition, reason), recipe, refining, definition);
     }
     /** Rated baseline load for catalogs and opening assets without a world snapshot. */
     public static double nominalKw(IndustrialFacility facility, int operators) {
@@ -121,19 +159,24 @@ public final class ProductionWork {
         return state.empires().stream().filter(e -> e.id().equals(empire)).findFirst().orElse(null);
     }
     public static double requestedKw(GameState state, IndustrialFacility facility, int operators) {
-        var quote = quote(state, facility, operators);
-        var recipe = IndustryRecipeCatalog.forFacility(state, facility);
-        var hub = state.commercialHubs().stream().filter(h -> h.entityId().equals(facility.planetId())).findFirst().orElse(null);
+        return requestedKw(state, facility, operators, null);
+    }
+
+    public static double requestedKw(GameState state, IndustrialFacility facility, int operators,
+                                     IndustryRecipeCatalog.FacilityPlan facilityPlan) {
+        var plan = facilityPlan == null ? plan(state, facility, operators)
+                : plan(state, facility, operators, facilityPlan);
+        var quote = plan.quote();
+        var recipe = plan.recipe();
+        var hub = FacilityMarketAccess.hub(state, facility);
         if (hub == null || quote.batchesPerDay() <= 0) return 0;
         double batches = quote.batchesPerDay();
-        for (var input : recipe.inputsKg().entrySet()) {
-            var stock = hub.activeOrders().get(input.getKey());
-            batches = Math.min(batches, stock == null ? 0 : Math.max(0, stock.supplyKg()) / input.getValue());
-        }
+        batches = Math.min(batches, MaterialGradePolicy.planMarketInputs(recipe.inputsKg(), batches,
+                MaterialGradePolicy.marketStock(hub), MaterialGradePolicy.catalog()).batches());
         batches = Math.min(batches, ProcessInput.maximumBatches(state, facility.planetId(), recipe.inputSources(), state.geologicalDeposits()));
-        var refining = RefineryProcess.plan(state, facility, RefineryProcess.inventory(state, facility.id()));
+        var refining = plan.refining();
         if (refining != null) batches = Math.min(batches, refining.maximumBatches());
-        return batches * definition(state, facility).energyKwhPerBatch() / 24;
+        return batches * plan.definition().energyKwhPerBatch() / 24;
     }
     public static List<PowerGridState> settleGrids(GameState beforeBilling, List<PowerGridState> legacy,
                                                  Map<String, Double> workEnergy) {
@@ -144,7 +187,8 @@ public final class ProductionWork {
                     grid.totalDemandKw() + workEnergy.getOrDefault(grid.entityId(), 0.0) / 24,
                     battery, grid.batteryCapacityKwh());
             return new PowerGridState(settled.entityId(), settled.totalGenerationKw(), settled.totalDemandKw(),
-                    settled.netBalanceKw(), settled.batteryCapacityKwh(), settled.currentStoredKwh(), grid.isDeficitBrownoutActive());
+                    settled.netBalanceKw(), settled.batteryCapacityKwh(), settled.currentStoredKwh(),
+                    grid.isDeficitBrownoutActive(), grid.lastCombatBatteryDrawKwh(), grid.combatIndustrySuspended());
         }).toList();
     }
 }

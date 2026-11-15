@@ -16,7 +16,9 @@ public record DiplomaticPact(
         String receiverEmpireId,
         String pactType,
         double durationTurns,
-        boolean isActive
+        boolean isActive,
+        DiplomaticParticipant.Type initiatorType,
+        DiplomaticParticipant.Type receiverType
 ) {
     public static final String MUTUAL_TRADE_AGREEMENT = "MUTUAL_TRADE_AGREEMENT";
     public static final String SENSOR_DATA_SHARING = "SENSOR_DATA_SHARING";
@@ -25,8 +27,30 @@ public record DiplomaticPact(
     public static final String MILITARY_ACCESS = "MILITARY_ACCESS";
     public static final String VASSALIZATION_TREATY = "VASSALIZATION_TREATY";
 
+    public DiplomaticPact(String id, String initiatorEmpireId, String receiverEmpireId,
+                          String pactType, double durationTurns, boolean isActive) {
+        this(id, initiatorEmpireId, receiverEmpireId, pactType, durationTurns, isActive,
+                DiplomaticParticipant.Type.EMPIRE, DiplomaticParticipant.Type.EMPIRE);
+    }
+
+    public DiplomaticPact(String id, DiplomaticParticipant initiator, DiplomaticParticipant receiver,
+                          String pactType, double durationTurns, boolean isActive) {
+        this(id, initiator.id(), receiver.id(), pactType, durationTurns, isActive,
+                initiator.type(), receiver.type());
+    }
+
+    public DiplomaticPact {
+        if (initiatorType == null) initiatorType = DiplomaticParticipant.Type.EMPIRE;
+        if (receiverType == null) receiverType = DiplomaticParticipant.Type.EMPIRE;
+    }
+
     public boolean involves(String empireId) {
         return (initiatorEmpireId != null && initiatorEmpireId.equals(empireId))
                 || (receiverEmpireId != null && receiverEmpireId.equals(empireId));
+    }
+
+    public boolean involves(DiplomaticParticipant participant) {
+        return participant != null && (participant.equals(new DiplomaticParticipant(initiatorType, initiatorEmpireId))
+                || participant.equals(new DiplomaticParticipant(receiverType, receiverEmpireId)));
     }
 }

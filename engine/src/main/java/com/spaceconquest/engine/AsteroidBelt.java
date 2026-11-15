@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
+/** A minor-body band; distanceKm is its star-centered orbital radius in the system plane. */
 public record AsteroidBelt(
     String id,
     String name,

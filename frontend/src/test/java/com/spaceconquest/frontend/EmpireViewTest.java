@@ -25,6 +25,10 @@ import com.spaceconquest.engine.Population;
 import com.spaceconquest.engine.SolarSystem;
 import com.spaceconquest.engine.SpaceConquestEngine;
 import com.spaceconquest.engine.economy.PlanetaryBalanceSheet;
+import com.spaceconquest.engine.economy.HouseholdAccount;
+import com.spaceconquest.engine.economy.HouseholdDurables;
+import com.spaceconquest.engine.economy.HouseholdWater;
+import com.spaceconquest.engine.economy.HouseholdWellbeing;
 import com.spaceconquest.engine.industry.IndustrialFacility;
 import com.spaceconquest.engine.macrostructure.ConstructionDeploymentProject;
 import com.spaceconquest.engine.macrostructure.OrbitalStation;
@@ -32,6 +36,7 @@ import com.spaceconquest.engine.macrostructure.SpaceElevator;
 import com.spaceconquest.engine.macrostructure.StationModule;
 import com.spaceconquest.engine.technology.ResearchProject;
 import javafx.scene.control.Button;
+import javafx.scene.control.Label;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.VBox;
@@ -72,6 +77,8 @@ public class EmpireViewTest {
         assertNotNull(entry);
         assertEquals("earth", entry.id());
         assertEquals("Earth", entry.name());
+        assertEquals("Earth", entry.localizedName());
+        assertEquals("body.earth.name", entry.nameFieldId());
         assertEquals("sol", entry.systemId());
         assertEquals("Sol", entry.systemName());
         assertFalse(entry.isMoon());
@@ -86,6 +93,22 @@ public class EmpireViewTest {
         assertTrue(entry.hasLiquidWater());
         assertEquals("TERRESTRIAL", entry.getBodyType());
         assertEquals(3, entry.getResources().size());
+    }
+
+    @Test
+    public void testPlanetSurfaceMapOnlyMarksDiscoveredDeposits() {
+        Planet planet = new Planet("survey-world", "Survey World", "", 5.0e24, 9.0, 1.0, 0, 12000,
+                "TERRESTRIAL", "Nitrogen", false, 0, List.of(), List.of(), List.of());
+        var hidden = new com.spaceconquest.engine.industry.GeologicalDeposit(
+                "hidden-vein", planet.id(), "iron_ore", 1000, 1000, 1, false, "terran_confederation");
+        var discovered = new com.spaceconquest.engine.industry.GeologicalDeposit(
+                "mapped-vein", planet.id(), "copper_ore", 1000, 1000, 1, true, "terran_confederation");
+
+        PlanetaryBodyEntry hiddenEntry = PlanetaryBodyEntry.fromPlanet(planet, null, List.of(hidden));
+        PlanetaryBodyEntry mappedEntry = PlanetaryBodyEntry.fromPlanet(planet, null, List.of(discovered));
+
+        assertTrue(hiddenEntry.biomeGrid().tiles().stream().noneMatch(tile -> tile.hasDeposit()));
+        assertTrue(mappedEntry.biomeGrid().tiles().stream().anyMatch(tile -> tile.hasDeposit()));
     }
 
     @Test
@@ -323,6 +346,32 @@ public class EmpireViewTest {
     }
 
     @Test
+    public void testPolicySelectionStagesAValidatedEmpireCommand() {
+        GameState state = SpaceConquestEngine.fromSolScenario().getGameState();
+        HumanController controller = new HumanController();
+        EmpireView view = PostConstructionInitializer.initialize(new EmpireView(null), EmpireView::initializeAfterConstruction);
+        view.setPlayerEmpireId("terran_confederation");
+        view.setHumanController(controller);
+        view.updateData(state);
+        view.selectTab(Tab.POLICIES);
+
+        var selector = findComboBox(view.getRoot());
+        assertNotNull(selector);
+        assertNotNull(findNodeWithStyleClass(view.getRoot(), "accessible-ui"));
+        var option = com.spaceconquest.engine.governance.EmpirePolicyCatalog.find("state_industry_operation")
+                .options().stream().filter(item -> item.id().equals("profitability_first")).findFirst().orElseThrow();
+        assertEquals("State industry operation", selector.getAccessibleText());
+        selector.setValue(option);
+        javafx.event.Event.fireEvent(selector, new javafx.event.ActionEvent());
+        assertEquals(com.spaceconquest.frontend.LocalizationCatalog.text(option.descriptionFieldId()),
+                selector.getAccessibleHelp());
+        assertEquals(1, controller.getCommandQueue().size());
+        GameState changed = controller.getCommandQueue().drainAndExecute(state);
+        assertEquals("profitability_first", com.spaceconquest.engine.governance.EmpirePolicyCatalog.selectedOption(
+                changed, "terran_confederation", "state_industry_operation"));
+    }
+
+    @Test
     public void testOrbitalStationsAndElevatorsFilteringForPlayerEmpire() {
         StationModule labMod = new StationModule("mod_1", "Physics Lab", StationModule.TYPE_THEORETICAL_PHYSICS_LAB, 6, 12000.0, 50.0, 0.0, Map.of(), "scientist", 5, true);
         StationModule shipyardMod = new StationModule("mod_2", "Capital Slipway", StationModule.TYPE_CAPITAL_SLIPWAY, 12, 28000.0, 30.0, 0.0, Map.of(), "technician", 5, true);
@@ -497,6 +546,42 @@ public class EmpireViewTest {
         assertEquals(earthSheet.totalExpenditureCredits(), earthEntry.localGovernanceCostCredits(), 0.001);
         assertEquals(earthSheet.netBalanceCredits(), earthEntry.netContributionCredits(), 0.001);
 
+        var systemReport = view.calculateSystemEconomyReport("sol");
+        var card = com.spaceconquest.frontend.empire.EconomyCards.createSystemCelestialBodiesLedgerCard(systemReport, view);
+        var labels = card.lookupAll(".label").stream().map(node -> ((javafx.scene.control.Label) node).getText()).toList();
+        assertTrue(labels.contains(String.format("%,.0f", earthSheet.incomeTaxRevenue())));
+        assertTrue(labels.contains("Not recorded"));
+        assertTrue(allText(card).contains("(Moon)"));
+        var bodyList = (javafx.scene.layout.VBox) card.getChildren().get(1);
+        var ledger = bodyList.getChildren().stream().filter(javafx.scene.layout.GridPane.class::isInstance)
+                .map(javafx.scene.layout.GridPane.class::cast).findFirst().orElseThrow();
+        assertEquals(4, ledger.getColumnConstraints().size());
+        assertEquals(100.0, ledger.getColumnConstraints().stream()
+                .mapToDouble(javafx.scene.layout.ColumnConstraints::getPercentWidth).sum(), 0.001);
+        assertTrue(ledger.getColumnConstraints().stream()
+                .allMatch(column -> column.getHgrow() == javafx.scene.layout.Priority.ALWAYS));
+        var missingFinancialCells = ledger.getChildren().stream()
+                .filter(javafx.scene.control.Label.class::isInstance)
+                .map(javafx.scene.control.Label.class::cast)
+                .filter(label -> "Not recorded".equals(label.getText())).toList();
+        assertFalse(missingFinancialCells.isEmpty());
+        assertTrue(missingFinancialCells.stream().allMatch(label -> label.getTooltip() != null
+                && label.getTooltip().getText().contains("No saved municipal balance sheet")));
+        assertTrue(allText(card).contains("Recorded public materials (1 saved body balance sheet)"));
+        var earthLink = card.lookupAll(".button").stream().map(javafx.scene.control.Button.class::cast)
+                .filter(button -> "Earth".equals(button.getText())).findFirst().orElseThrow();
+        earthLink.fire();
+        assertEquals(Tab.PLANETS, view.getCurrentTab());
+        assertEquals("earth", view.getSelectedBody().id());
+        PlanetaryBodyEntry uncolonized = view.getAllPlanetaryBodies().stream()
+                .filter(body -> "sol".equals(body.systemId()) && !body.isColonized()).findFirst().orElseThrow();
+        view.setCurrentFilter(FilterCategory.COLONIZED);
+        var uncolonizedLink = card.lookupAll(".button").stream().map(javafx.scene.control.Button.class::cast)
+                .filter(button -> uncolonized.name().equals(button.getText())).findFirst().orElseThrow();
+        uncolonizedLink.fire();
+        assertEquals(FilterCategory.ALL_BODIES, view.getCurrentFilter());
+        assertEquals(uncolonized.id(), view.getSelectedBody().id());
+
         // Verify corporate entries
         assertFalse(report.corporateEntries().isEmpty());
         for (CorporateEconomyEntry corp : report.corporateEntries()) {
@@ -504,6 +589,51 @@ public class EmpireViewTest {
             assertNotNull(corp.marketOrientation());
             assertTrue(corp.liquidCapital() >= 0);
         }
+        var colonyCard = com.spaceconquest.frontend.empire.EconomyCards.createColonyLedgerCard(report);
+        var colonyRows = (VBox) colonyCard.getChildren().get(1);
+        assertTrue(colonyRows.getChildren().stream().allMatch(javafx.scene.layout.FlowPane.class::isInstance));
+        var corporateCard = com.spaceconquest.frontend.empire.EconomyCards.createCorporateEconomyCard(report);
+        var corporateRows = (VBox) corporateCard.getChildren().get(1);
+        assertTrue(corporateRows.getChildren().stream().allMatch(javafx.scene.layout.FlowPane.class::isInstance));
+
+        GameState withoutImperialLedger = gameState.withImperialBalanceSheets(List.of());
+        view.updateData(withoutImperialLedger);
+        var treasuryCard = com.spaceconquest.frontend.empire.EconomyCards.createEmpireTreasuryCard(
+                view.getPlayerEmpire(), view.calculateEmpireEconomyReport());
+        var treasuryLabels = treasuryCard.lookupAll(".label").stream()
+                .map(node -> ((javafx.scene.control.Label) node).getText()).toList();
+        assertTrue(treasuryLabels.stream().anyMatch(text -> text.startsWith("Liquid treasury:")));
+        assertTrue(treasuryLabels.contains("No imperial balance sheet has been recorded."));
+        assertFalse(treasuryLabels.stream().anyMatch(text -> text.startsWith("Net treasury flow:")));
+        assertFalse(treasuryLabels.stream().anyMatch(text -> text.startsWith("Imperial debt:")));
+        var overviewCard = com.spaceconquest.frontend.empire.EconomyCards.createEconomyOverviewCard(
+                view.calculateEmpireEconomyReport(), view.getPlayerEmpire());
+        var overviewLabels = overviewCard.lookupAll(".label").stream()
+                .map(node -> ((javafx.scene.control.Label) node).getText()).toList();
+        assertTrue(overviewLabels.contains("No imperial balance sheet has been recorded."));
+        assertFalse(overviewLabels.stream().anyMatch(text -> text.startsWith("Treasury receipts:")));
+        assertFalse(overviewLabels.stream().anyMatch(text -> text.startsWith("Treasury expenditures:")));
+
+        view.updateData(gameState.withImperialBalanceSheets(List.of()).withPlanetaryBalanceSheets(List.of()));
+        EmpireEconomyReport noLedgerReport = view.calculateEmpireEconomyReport();
+        assertTrue(allText(com.spaceconquest.frontend.empire.EconomyCards.createIncomesAndRevenuesCard(noLedgerReport))
+                .contains("No imperial balance sheet has been recorded."));
+        assertTrue(allText(com.spaceconquest.frontend.empire.EconomyCards.createExpensesAndCostsCard(noLedgerReport))
+                .contains("No imperial balance sheet has been recorded."));
+        SystemEconomyReport noSystemLedger = view.calculateSystemEconomyReport("sol");
+        assertFalse(allText(com.spaceconquest.frontend.empire.EconomyCards.createSystemEconomyOverviewCard(noSystemLedger))
+                .contains("Gross Economic Output:"));
+        assertFalse(allText(com.spaceconquest.frontend.empire.EconomyCards.createSystemRevenuesCard(noSystemLedger))
+                .contains("+0 ₵"));
+        assertFalse(allText(com.spaceconquest.frontend.empire.EconomyCards.createSystemExpensesCard(noSystemLedger))
+                .contains("-0 ₵"));
+
+        view.updateData(gameState.withPlanetaryBalanceSheets(List.of(earthSheet)));
+        var partialSystemReport = view.calculateSystemEconomyReport("sol");
+        var partialSystemCard = com.spaceconquest.frontend.empire.EconomyCards
+                .createSystemEconomyOverviewCard(partialSystemReport);
+        assertTrue(allText(partialSystemCard).contains(
+                "Financial totals aggregate 1 saved municipal body balance sheets."));
     }
 
     @Test
@@ -681,17 +811,12 @@ public class EmpireViewTest {
     }
 
     @Test
-    public void testTutorialOnboardingDualTabSupport() {
-        TacticalCombatArenaView arenaView = PostConstructionInitializer.initialize(new TacticalCombatArenaView(null, new com.spaceconquest.engine.audio.AudioSynthesizer()), TacticalCombatArenaView::initializeAfterConstruction);
-        TutorialOnboardingView tutorialView = PostConstructionInitializer.initialize(new TutorialOnboardingView(null, arenaView), TutorialOnboardingView::initializeAfterConstruction);
+    public void testTutorialOnboardingKeepsCampaignTutorialWithoutTacticalArenaTab() {
+        TutorialOnboardingView tutorialView = PostConstructionInitializer.initialize(new TutorialOnboardingView(null), TutorialOnboardingView::initializeAfterConstruction);
 
         assertNotNull(tutorialView.getRoot());
         assertEquals(TutorialOnboardingView.Tab.TUTORIAL, tutorialView.getCurrentTab());
-
-        tutorialView.selectTab(TutorialOnboardingView.Tab.ARENA);
-        assertEquals(TutorialOnboardingView.Tab.ARENA, tutorialView.getCurrentTab());
-
-        tutorialView.selectTab(TutorialOnboardingView.Tab.TUTORIAL);
+        assertEquals(1, TutorialOnboardingView.Tab.values().length);
         assertEquals(TutorialOnboardingView.Tab.TUTORIAL, tutorialView.getCurrentTab());
     }
 
@@ -713,17 +838,20 @@ public class EmpireViewTest {
                 javafx.scene.layout.VBox tabContent = (javafx.scene.layout.VBox) root.getChildren().get(2);
                 javafx.scene.layout.HBox planets = (javafx.scene.layout.HBox) tabContent.getChildren().getFirst();
                 javafx.scene.layout.VBox sidebar = (javafx.scene.layout.VBox) planets.getChildren().getFirst();
-                javafx.scene.control.ScrollPane scroll = (javafx.scene.control.ScrollPane) sidebar.getChildren().get(2);
-                javafx.scene.layout.VBox list = (javafx.scene.layout.VBox) scroll.getContent();
-                javafx.scene.control.Button first = (javafx.scene.control.Button) list.getChildren().getFirst();
+                javafx.scene.control.ListView<?> list = (javafx.scene.control.ListView<?>) sidebar.getChildren().get(2);
+                javafx.scene.control.ListCell<?> firstCell = list.lookupAll(".list-cell").stream()
+                        .filter(javafx.scene.control.ListCell.class::isInstance)
+                        .map(javafx.scene.control.ListCell.class::cast).filter(cell -> !cell.isEmpty())
+                        .findFirst().orElseThrow();
+                javafx.scene.control.Button first = (javafx.scene.control.Button) firstCell.getGraphic();
                 measurements.complete(new double[]{first.getHeight(), first.getWidth(), list.getWidth()});
             } catch (Throwable error) {
                 measurements.completeExceptionally(error);
             }
         });
         double[] sizes = measurements.get(10, java.util.concurrent.TimeUnit.SECONDS);
-        assertTrue(sizes[0] <= 45, "A two-line planet entry should not grow far beyond its text height");
-        assertEquals(sizes[2], sizes[1], 1.0, "Planet entries should fill the sidebar list");
+        assertTrue(sizes[0] <= 70, "A three-line planet entry should remain compact");
+        assertEquals(sizes[2] - 16, sizes[1], 1.0, "Planet entries should fill the cell between its horizontal insets");
     }
 
     @Test
@@ -745,22 +873,31 @@ public class EmpireViewTest {
         var earthSection = view.createIndustrySection(earth);
         String earthDetails = allText(earthSection);
         assertTrue(earthDetails.contains("Industries and facilities (2)"));
-        assertTrue(earthDetails.contains("fac_goods"));
+        assertTrue(earthDetails.contains(TechnologyDisplayNames.application("consumer_goods_mfg")));
+        assertFalse(earthDetails.contains("fac_goods"));
         @SuppressWarnings("unchecked") var localList = (javafx.scene.control.ListView<IndustrialFacility>) findIndustryNode(earthSection, "planet-factory-list");
         assertEquals(List.of("fac_goods", "fac_smelter"), localList.getItems().stream().map(IndustrialFacility::id).toList());
         assertFalse(earthDetails.contains("fac_mars"));
-        assertTrue(earthDetails.contains("Generation 1; size 2; 1.50x effective throughput"));
+        double expectedThroughput = goods.getEffectiveThroughputMultiplier()
+                * com.spaceconquest.engine.industry.FactorySizing.multiplier(2);
+        assertTrue(earthDetails.contains(LocalizationCatalog.format("ui.planet.industry.card.effective_throughput",
+                LocalizationCatalog.format("ui.planet.industry.card.generation_size", 1, 2),
+                String.format(java.util.Locale.ROOT, "%.2f", expectedThroughput), "")));
         assertTrue(earthDetails.contains(goods.allocatedWorkers() + " assigned Industrial worker"));
-        assertTrue(earthDetails.contains("Consumer goods (1,000 kg/recipe)"));
+        assertTrue(earthDetails.contains(com.spaceconquest.frontend.MaterialDisplayNames.name("consumer_goods")));
         assertTrue(earthDetails.contains("Sales: 150.00 credits"));
         assertTrue(earthDetails.contains("Electricity: 5.00 credits"));
-        assertTrue(earthDetails.contains("Pretax profit/loss: 75.00 credits"));
+        assertTrue(earthDetails.contains("Pretax profit or loss: 75.00 credits"));
+        localList.getSelectionModel().select(smelter);
+        assertTrue(allText(earthSection).contains("Operating balance: Unavailable before the first simulation day"));
 
         PlanetaryBodyEntry mars = new PlanetaryBodyEntry("mars", "Mars", "sol", "Sol", false,
                 null, null, null, 0, false, false, 0, 0, 0, null);
         String marsDetails = allText(view.createIndustrySection(mars));
         assertTrue(marsDetails.contains("Industries and facilities (1)"));
-        assertTrue(marsDetails.contains("fac_mars"), "Facilities should be shown even when the body has no population yet");
+        assertTrue(marsDetails.contains(TechnologyDisplayNames.application("mining_outpost")),
+                "Facilities should be shown even when the body has no population yet");
+        assertFalse(marsDetails.contains("fac_mars"));
         assertFalse(marsDetails.contains("fac_goods"));
     }
 
@@ -779,6 +916,24 @@ public class EmpireViewTest {
     private static javafx.scene.Node findIndustryNode(javafx.scene.Node node, String id) {
         if (id.equals(node.getId())) return node;
         for (var child : industryChildren(node)) { var found = findIndustryNode(child, id); if (found != null) return found; }
+        return null;
+    }
+    @SuppressWarnings("rawtypes")
+    private static javafx.scene.control.ComboBox findComboBox(javafx.scene.Node node) {
+        if (node instanceof javafx.scene.control.ComboBox combo) return combo;
+        for (var child : industryChildren(node)) {
+            var found = findComboBox(child);
+            if (found != null) return found;
+        }
+        return null;
+    }
+
+    private static javafx.scene.Node findNodeWithStyleClass(javafx.scene.Node node, String styleClass) {
+        if (node.getStyleClass().contains(styleClass)) return node;
+        for (var child : industryChildren(node)) {
+            var found = findNodeWithStyleClass(child, styleClass);
+            if (found != null) return found;
+        }
         return null;
     }
 
@@ -863,9 +1018,19 @@ public class EmpireViewTest {
     public void testPlanetPagesShowHouseholdsAndIndustriesSeparately() {
         SpaceConquestEngine engine = SpaceConquestEngine.fromSolScenario();
         engine.stepTurn();
+        GameState state = engine.getGameState().withHouseholdAccounts(engine.getGameState().householdAccounts().stream()
+                .map(EmpireViewTest::withoutRecordedFoodFulfillment)
+                .map(account -> account.withSkills(new com.spaceconquest.engine.economy.HouseholdSkills(.41, .73))).toList());
         EmpireView view = PostConstructionInitializer.initialize(new EmpireView(null), EmpireView::initializeAfterConstruction);
-        view.updateData(engine.getGameState());
+        view.updateData(state);
         view.show(Tab.PLANETS);
+
+        HBox planetsLayout = (HBox) ((VBox) view.getRoot().getChildren().get(2)).getChildren().getFirst();
+        VBox bodySidebar = (VBox) planetsLayout.getChildren().getFirst();
+        javafx.scene.control.ListView<?> bodyList = (javafx.scene.control.ListView<?>) bodySidebar.getChildren().get(2);
+        String selectedPopulation = String.format("%,d", view.getSelectedBody().totalPopulation());
+        assertTrue(bodyList.getItems().stream().map(PlanetaryBodyEntry.class::cast).anyMatch(body -> body == view.getSelectedBody()
+                && String.format("%,d", body.totalPopulation()).equals(selectedPopulation)));
 
         VBox overview = planetPageContent(view);
         assertFalse(allText(overview).contains("Industries and facilities"));
@@ -873,13 +1038,54 @@ public class EmpireViewTest {
         ((Button) navigation.getChildren().get(1)).fire();
         VBox people = planetPageContent(view);
         assertTrue(allText(people).contains("Household economy and wellbeing"));
+        assertTrue(allText(people).contains("Average attained education: 41.0%"));
+        assertTrue(allText(people).contains("Local teaching capacity:"));
+        assertTrue(allText(people).contains("coverage after qualifications"));
+        assertTrue(allText(people).contains("Attained education and job proficiency: 41.00% / 73.00%"));
         assertTrue(allText(people).contains("Unemployed:"));
+        assertTrue(allText(people).contains("Finer food met: Not recorded"));
+        assertTrue(allText(people).contains("Exclusive food met: Not recorded"));
+        assertTrue(allText(people).contains("Water and sanitation data: Not recorded for all household groups"));
+        assertTrue(allText(people).contains("Ordinary goods ownership met: Not recorded"));
+        assertTrue(allText(people).contains("Household durable data: Not recorded for all household groups"));
         assertFalse(allText(people).contains("Industries and facilities"));
 
         ((Button) ((HBox) people.getChildren().get(1)).getChildren().get(2)).fire();
         VBox industries = planetPageContent(view);
         assertTrue(allText(industries).contains("Industries and facilities"));
         assertFalse(allText(industries).contains("Household economy and wellbeing"));
+    }
+
+    @Test
+    public void testPlanetDetailRowsUseResponsiveLabelWidths() {
+        SpaceConquestEngine engine = SpaceConquestEngine.fromSolScenario();
+        engine.stepTurn();
+        EmpireView view = PostConstructionInitializer.initialize(new EmpireView(null), EmpireView::initializeAfterConstruction);
+        view.updateData(engine.getGameState());
+        PlanetaryBodyEntry earth = view.getAllPlanetaryBodies().stream()
+                .filter(body -> "earth".equals(body.id())).findFirst().orElseThrow();
+
+        VBox economy = view.createTechnologyGatedOperationsSection(earth);
+        HBox detailRow = (HBox) economy.getChildren().stream().filter(HBox.class::isInstance).findFirst().orElseThrow();
+        Label label = (Label) detailRow.getChildren().get(0);
+        Label value = (Label) detailRow.getChildren().get(1);
+        assertTrue(label.prefWidthProperty().isBound());
+        assertEquals(0, label.getMinWidth());
+        assertTrue(label.isWrapText());
+        assertEquals(0, value.getMinWidth());
+        assertEquals(javafx.scene.layout.Priority.ALWAYS, HBox.getHgrow(value));
+    }
+
+    private static HouseholdAccount withoutRecordedFoodFulfillment(HouseholdAccount account) {
+        var wellbeing = account.wellbeing();
+        return new HouseholdAccount(account.bodyId(), account.systemId(), account.empireId(), account.raceId(),
+                account.professionId(), account.headcount(), account.savingsCredits(), account.wageIncomeCredits(),
+                account.welfareIncomeCredits(), account.incomeTaxPaidCredits(), account.marketSpendingCredits(),
+                account.unmetBasicKg(), account.secondaryNeedsMetFraction(), account.luxuryNeedsMetFraction(),
+                account.electricitySpendingCredits(), account.unmetBasicElectricityKwh(),
+                new HouseholdWellbeing(wellbeing.materialCoverage(), wellbeing.electricityCoverage(),
+                        wellbeing.wellbeingIndex(), wellbeing.annualShortfallDays(), wellbeing.observedDays(),
+                wellbeing.subsistence(), Map.of()), account.employment(), HouseholdDurables.empty(), HouseholdWater.empty());
     }
 
     private static VBox planetPageContent(EmpireView view) {

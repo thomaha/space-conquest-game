@@ -16,7 +16,7 @@ Application yields, material prices and energy coefficients have not been change
 
 | Item | Current game assumption | Assessment |
 | --- | --- | --- |
-| Outdoor crop yield | 14.4 t food and 14.4 t harvested crops from 6 ha per 120-day cycle | 4.8 t/ha combined primary products per cycle. This mixed basket is not a measured wheat harvest and repeating three cycles ignores real seasonal calendars. |
+| Outdoor crop yield | 14.4 t food and 14.4 t harvested crops from 6 ha per 120-day cycle, with 0.6 t field-crop seed stock returned | 4.8 t/ha combined primary products per cycle. The returned seed stock replaces the 0.6 t planting input; it is not additional edible yield. This mixed basket is not a measured wheat harvest and repeating three cycles ignores real seasonal calendars. |
 | Hydroponic crop yield | 1.5 t combined food and crops over 1,000 m² and 28 days | 53.6 g/m²/day before processing. A high dry-biomass rate rather than a wet-lettuce comparison. |
 | Biosphere crop yield | 6 t combined food and crops over 4,000 m² and 42 days | 35.7 g/m²/day before processing. More total output and a slower area-normalized rate than the smaller application. |
 | Artificial light | 1.6 kWh/m²/day for hydroponics and 0.8 for biospheres | Optimistic with these dry-food yields. Neither application defines light spectrum, photon efficacy or photoperiod, so exact yield validation is not possible. |

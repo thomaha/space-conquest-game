@@ -12,7 +12,7 @@ final class CombatTargetingHistoryCard {
     private CombatTargetingHistoryCard() {}
     static TitledPane create(GameState state, Fleet fleet, String owner, Set<String> expanded) {
         String key = "targeting-history-" + fleet.id();
-        var box = new VBox(5); var pane = new TitledPane("Combat targeting history", box);
+        var box = new VBox(5); var pane = new TitledPane(LocalizationCatalog.text("ui.combat_history.title"), box);
         pane.setId(key); pane.setExpanded(false);
         pane.expandedProperty().addListener((observable, previous, open) -> {
             if (!open) { expanded.remove(key); return; }
@@ -24,19 +24,21 @@ final class CombatTargetingHistoryCard {
         pane.setExpanded(expanded.contains(key)); return pane;
     }
     static List<String> rows(GameState state, Fleet fleet, String owner) {
-        if (!owner.equals(fleet.ownerEntityId())) return List.of("Combat targeting history unavailable.");
+        if (!owner.equals(fleet.ownerEntityId())) return List.of(LocalizationCatalog.text("ui.combat_history.unavailable"));
         var battles = state.fleetEngagements().reversed().stream().filter(event ->
                 fleet.id().equals(event.attackerFleetId()) && owner.equals(event.attackerEmpireId())
                 || fleet.id().equals(event.defenderFleetId()) && owner.equals(event.defenderEmpireId())).limit(3).toList();
-        if (battles.isEmpty()) return List.of("No recorded combat for this fleet.");
+        if (battles.isEmpty()) return List.of(LocalizationCatalog.text("ui.combat_history.empty"));
         var rows = new ArrayList<String>();
-        rows.add("Recent battles: up to three encounters and the last twelve targeting decisions per encounter. Forecasts describe conditions at the time of combat.");
+        rows.add(LocalizationCatalog.text("ui.combat_history.summary"));
         for (var battle : battles) {
-            rows.add("Turn " + battle.turn() + ": " + battle.rounds() + " rounds; winner " + battle.winnerEmpireId());
+            rows.add(LocalizationCatalog.format("ui.combat_history.battle", battle.turn(), battle.rounds(),
+                    EmpireDisplayNames.name(state, battle.winnerEmpireId())));
             var decisions = battle.targetingDecisions();
-            if (decisions.isEmpty()) rows.add("Targeting explanations were not recorded for this encounter.");
+            if (decisions.isEmpty()) rows.add(LocalizationCatalog.text("ui.combat_history.not_recorded"));
             else for (var decision : decisions.subList(Math.max(0, decisions.size() - 12), decisions.size()))
-                rows.add("Round " + decision.round() + ": " + decision.explanation());
+                rows.add(LocalizationCatalog.format("ui.combat_history.round",
+                        decision.round(), CombatTargetingHistoryText.decision(state, decision)));
         }
         return List.copyOf(rows);
     }

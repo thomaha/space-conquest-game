@@ -49,11 +49,11 @@ public final class ConstructionPriorityPlanner {
         var design = state.shipDesigns().stream().filter(item -> order.designId().equals(item.id()) && order.ownerEntityId().equals(item.ownerEntityId())).findFirst().orElse(null);
         double score = 0; String reason = quote.reason();
         if (quote.ready() && design != null) {
-            boolean combat = order.retirement() == null && EmpireFleetPlanner.combat(design.role());
+            boolean combat = order.retirement() == null && EmpireFleetPlanner.combat(design);
             score = combat ? (war ? policy.wartimeCombat() : policy.peacetimeCombat())
                     + suppression(design, policy) * policy.suppression() * (war ? 1 : policy.peacetimeSuppressionFraction()) : 0;
             reason = combat ? war ? "Wartime threat reduction estimate" : "Combat reinforcement estimate" : order.retirement() != null ? "Paid retirement" : "Ordinary construction";
-            if (order.retirement() == null && supply && ShipRole.CARGO_TRANSPORT.equals(design.role()) && design.maxCargoMassKg() > 0) { score += policy.essentialSupply(); reason = "Essential facility supply"; }
+            if (order.retirement() == null && supply && com.spaceconquest.engine.ship.ShipCapabilities.cargo(design) && design.maxCargoMassKg() > 0) { score += policy.essentialSupply(); reason = "Essential facility supply"; }
             if (order.retirement() == null && replacement(state, empire, design, policy)) { score += policy.replacement(); reason += "; fleet replacement"; }
             score += policy.completion() / (1 + quote.remainingDays()) + policy.waiting() * wait;
             if (order.yardContract() != null) score += Math.min(policy.maximumContractScore(), policy.contractWeight()
@@ -78,6 +78,7 @@ public final class ConstructionPriorityPlanner {
     private static boolean replacement(GameState state, Empire empire, ShipDesign design, ConstructionPriorityPolicy policy) {
         return state.fleets().stream().filter(fleet -> { var home = EconomicOwnership.empireFor(state, fleet.ownerEntityId()); return home != null && empire.id().equals(home.id()); })
                 .flatMap(fleet -> fleet.ships().stream()).anyMatch(ship -> ship.currentHullHealth() < ShipConstructionProcessor.COMMISSIONED_HULL_HEALTH * policy.replacementHullFraction()
-                        && state.shipDesigns().stream().anyMatch(old -> old.id().equals(ship.designId()) && old.ownerEntityId().equals(ship.ownerEntityId()) && old.role().equals(design.role())));
+                        && state.shipDesigns().stream().anyMatch(old -> old.id().equals(ship.designId()) && old.ownerEntityId().equals(ship.ownerEntityId())
+                        && old.equippedModuleIds().equals(design.equippedModuleIds())));
     }
 }

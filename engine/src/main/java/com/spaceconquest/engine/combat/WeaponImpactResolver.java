@@ -87,9 +87,11 @@ public final class WeaponImpactResolver {
         double penetrating = bypass + shieldFacing - absorbed;
         double electronics = penetrating * hit.stat("electronicDamageFraction", 0) * hit.stat("electronicDamageMultiplier", 1);
         double physical = penetrating * (1 - hit.stat("electronicDamageFraction", 0));
-        double armorMultiplier = design != null && design.armorThicknessCm() >= hit.stat("heavyArmorThresholdCm", Double.POSITIVE_INFINITY)
+        double armorRating = design == null ? 0 : com.spaceconquest.engine.ArmorRating.calculate(
+                design.armorMaterialId(), design.armorThicknessCm());
+        double armorMultiplier = design != null && armorRating >= hit.stat("heavyArmorThresholdCm", Double.POSITIVE_INFINITY)
                 ? hit.stat("heavyArmorDamageMultiplier", 1) : 1;
-        double armorAbsorption = design == null ? 0 : design.armorThicknessCm() * hit.stat("armorAbsorptionPerCm", 0);
+        double armorAbsorption = armorRating * hit.stat("armorAbsorptionPerCm", 0);
         double hullDamage = Math.max(0, physical * armorMultiplier * (1 - stats.armorDeflection()) - armorAbsorption);
         var damage = ship.moduleDamage().hit(design, hullDamage, targetStat(targetedSubsystem));
         var physicalDamage = damage;

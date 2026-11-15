@@ -10,13 +10,20 @@ public record QueueShipRefitCommand(String ownerEntityId, String shipId, String 
     @Override public GameState apply(GameState state) {
         var quote = ShipRefitQuote.inspect(state, ownerEntityId, shipId, targetDesignId);
         if (!quote.ready()) return state;
-        var fleet = state.fleets().stream().filter(item -> item.ships().stream().anyMatch(ship -> shipId.equals(ship.id()))).findFirst().orElseThrow();
+        var fleet = ShipMiningProcessor.fleet(state, shipId);
         String id = "refit_" + UUID.randomUUID();
+        var blueprint = state.shipDesigns().stream().filter(item -> targetDesignId.equals(item.id())
+                && ownerEntityId.equals(item.ownerEntityId()) && !item.isRealizedEquipmentSnapshot()).findFirst().orElse(null);
+        if (fleet == null || blueprint == null) return state;
+        var resolved = ShipBlueprintFactory.resolveForRefit(state, blueprint, "built_equipment_refit_" + id);
+        if (!resolved.valid()) return state;
+        var designs = new ArrayList<>(state.shipDesigns());
+        designs.add(resolved.design());
         var receipt = quote.comparison().total();
         var contract = ownerEntityId.equals(quote.providerId()) ? null : new ShipyardContract(quote.providerId(), ShipyardAccessPolicy.current().feeCreditsPerWorkUnit(), 0);
-        var order = new ShipConstructionOrder(id, ownerEntityId, targetDesignId, fleet.currentSystemId(), quote.yardId(), 0,
+        var order = new ShipConstructionOrder(id, ownerEntityId, resolved.design().id(), fleet.currentSystemId(), quote.yardId(), 0,
                 receipt.workHours(), receipt.materialsKg(), Map.of(), contract).withRefit(new ShipRefitPlan(shipId, quote.sourceDesignId(), quote.comparison().retainedIdentities()));
         var orders = new ArrayList<>(state.shipConstructionOrders()); orders.add(order);
-        return state.withShipConstructionOrders(orders);
+        return state.toBuilder().shipDesigns(designs).shipConstructionOrders(orders).build();
     }
 }

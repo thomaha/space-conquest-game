@@ -7,6 +7,8 @@ import com.spaceconquest.engine.CommercialHub;
 import com.spaceconquest.engine.GameState;
 import com.spaceconquest.engine.MarketOrder;
 import com.spaceconquest.engine.logistics.TradeRoute;
+import com.spaceconquest.engine.market.CorporateInvestmentPolicy;
+import com.spaceconquest.engine.market.MarketHubPricing;
 import com.spaceconquest.engine.ship.ShipRole;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
@@ -28,6 +30,7 @@ import javafx.scene.text.Text;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Locale;
 
 /**
  * UI panel displaying active commercial hubs, commodity spot prices, supply-demand bars,
@@ -75,11 +78,11 @@ public class CommercialHubView {
                 "-fx-border-radius: 10; -fx-background-radius: 10;");
         root.setPrefSize(880, 680);
 
-        Text title = new Text("Commercial hubs and automated trade routes");
+        Text title = new Text(LocalizationCatalog.text("ui.commercial_hubs.title"));
         title.setFill(Color.WHITE);
         title.setFont(Font.font("Verdana", FontWeight.BOLD, 22));
 
-        Button closeButton = new Button("Close");
+        Button closeButton = new Button(LocalizationCatalog.text("ui.commercial_hubs.close"));
         closeButton.setStyle("-fx-background-color: #c0392b; -fx-text-fill: white; -fx-font-weight: bold;");
         closeButton.setOnAction(e -> hide());
 
@@ -91,7 +94,7 @@ public class CommercialHubView {
         HBox.setHgrow(spacer, Priority.ALWAYS);
         header.getChildren().addAll(spacer, closeButton);
 
-        feedbackLabel = new Label("Ready | Manage commodity orders and recurring freighter logistics.");
+        feedbackLabel = new Label(LocalizationCatalog.text("ui.commercial_hubs.ready"));
         feedbackLabel.setTextFill(Color.LIGHTCYAN);
         feedbackLabel.setFont(Font.font("Verdana", 11));
 
@@ -153,7 +156,7 @@ public class CommercialHubView {
         VBox section = new VBox(8);
         section.setPadding(new Insets(12));
         section.setStyle("-fx-background-color: rgba(25, 45, 80, 0.75); -fx-background-radius: 8; -fx-border-color: #f39c12; -fx-border-width: 1; -fx-border-radius: 8;");
-        Text title = new Text("Establish automated cargo logistics route");
+        Text title = new Text(LocalizationCatalog.text("ui.commercial_hubs.create_route.title"));
         title.setFill(Color.ORANGE);
         title.setFont(Font.font("Verdana", FontWeight.BOLD, 15));
 
@@ -161,7 +164,7 @@ public class CommercialHubView {
         grid.setHgap(12);
         grid.setVgap(8);
 
-        Label originLbl = new Label("Origin hub:");
+        Label originLbl = new Label(LocalizationCatalog.text("ui.commercial_hubs.create_route.origin"));
         originLbl.setTextFill(Color.LIGHTCYAN);
         ComboBox<String> originCombo = new ComboBox<>();
         for (CommercialHub hub : activeHubs) {
@@ -169,8 +172,9 @@ public class CommercialHubView {
         }
         if (!originCombo.getItems().isEmpty())
             originCombo.setValue(originCombo.getItems().getFirst());
+        originCombo.setConverter(hubConverter());
 
-        Label destLbl = new Label("Destination hub:");
+        Label destLbl = new Label(LocalizationCatalog.text("ui.commercial_hubs.create_route.destination"));
         destLbl.setTextFill(Color.LIGHTCYAN);
         ComboBox<String> destCombo = new ComboBox<>();
         for (CommercialHub hub : activeHubs) {
@@ -178,29 +182,35 @@ public class CommercialHubView {
         }
         if (!destCombo.getItems().isEmpty())
             destCombo.setValue(destCombo.getItems().get(destCombo.getItems().size() > 1 ? 1 : 0));
+        destCombo.setConverter(hubConverter());
 
-        Label freighterLabel = new Label("Freighter:");
+        Label freighterLabel = new Label(LocalizationCatalog.text("ui.commercial_hubs.create_route.freighter"));
         freighterLabel.setTextFill(Color.LIGHTCYAN);
         ComboBox<String> freighterCombo = availableFreighters();
 
-        Label matLbl = new Label("Cargo material:");
+        Label matLbl = new Label(LocalizationCatalog.text("ui.commercial_hubs.create_route.material"));
         matLbl.setTextFill(Color.LIGHTCYAN);
         ComboBox<String> matCombo = new ComboBox<>();
         matCombo.getItems().addAll("refined_iron", "refined_copper", "refined_aluminum", "consumer_goods", "fusion_fuel_pellets", "inconel_alloy", "food_rations");
         matCombo.setValue("refined_iron");
+        matCombo.setConverter(new javafx.util.StringConverter<>() {
+            @Override public String toString(String id) { return MaterialDisplayNames.name(id); }
+            @Override public String fromString(String name) { return matCombo.getItems().stream()
+                    .filter(id -> MaterialDisplayNames.name(id).equals(name)).findFirst().orElse(null); }
+        });
 
-        Label amountLbl = new Label("Transfer / turn (kg):");
+        Label amountLbl = new Label(LocalizationCatalog.text("ui.commercial_hubs.create_route.transfer"));
         amountLbl.setTextFill(Color.LIGHTCYAN);
         Spinner<Integer> amountSpinner = new Spinner<>(100, 20000, 1500, 100);
         amountSpinner.setPrefWidth(90);
 
-        Label thresholdLbl = new Label("Min source stock (kg):");
+        Label thresholdLbl = new Label(LocalizationCatalog.text("ui.commercial_hubs.create_route.minimum_stock"));
         thresholdLbl.setTextFill(Color.LIGHTCYAN);
         Spinner<Integer> thresholdSpinner = new Spinner<>(0, 50000, 1000, 500);
         thresholdSpinner.setPrefWidth(90);
 
-        Button establishBtn = new Button("Commission trade route");
-        CheckBox roaming = new CheckBox("Roaming: choose a new trade after selling");
+        Button establishBtn = new Button(LocalizationCatalog.text("ui.commercial_hubs.create_route.commission"));
+        CheckBox roaming = new CheckBox(LocalizationCatalog.text("ui.commercial_hubs.create_route.roaming"));
         roaming.setId("roaming-trade-mode");
         roaming.setTextFill(Color.LIGHTCYAN);
         roaming.selectedProperty().addListener((observable, old, selected) -> {
@@ -212,10 +222,10 @@ public class CommercialHubView {
         establishBtn.setStyle("-fx-background-color: #e67e22; -fx-text-fill: white; -fx-font-weight: bold;");
         establishBtn.setOnAction(e -> {
             if (humanController != null) {
+                String routeName = routeName(roaming.isSelected(), originCombo.getValue(), destCombo.getValue(), matCombo.getValue());
                 humanController.stageCommand(new CreateTradeRouteCommand(
                         playerEmpireId,
-                        roaming.isSelected() ? "Roaming trader at " + originCombo.getValue()
-                                : originCombo.getValue() + " -> " + destCombo.getValue() + " (" + matCombo.getValue() + ")",
+                        routeName,
                         originCombo.getValue(),
                         roaming.isSelected() ? originCombo.getValue() : destCombo.getValue(),
                         matCombo.getValue(),
@@ -224,8 +234,9 @@ public class CommercialHubView {
                         50000.0,
                         List.of(freighterCombo.getValue()), roaming.isSelected()
                 ));
-                feedbackLabel.setText(roaming.isSelected() ? "Queued roaming trader at " + originCombo.getValue()
-                        : "Queued trade route: " + matCombo.getValue() + " from " + originCombo.getValue() + " to " + destCombo.getValue());
+                feedbackLabel.setText(LocalizationCatalog.format(roaming.isSelected()
+                                ? "ui.commercial_hubs.create_route.queued_roaming"
+                                : "ui.commercial_hubs.create_route.queued_fixed", routeName));
                 feedbackLabel.setTextFill(Color.LIGHTGREEN);
             }
         });
@@ -253,17 +264,32 @@ public class CommercialHubView {
     private ComboBox<String> availableFreighters() {
         ComboBox<String> choices = new ComboBox<>();
         if (snapshot == null) return choices;
-        snapshot.fleets().stream().filter(fleet -> playerEmpireId.equals(fleet.ownerEntityId()))
-                .filter(fleet -> activeTradeRoutes.stream().filter(TradeRoute::isActive)
+        choices.setConverter(new javafx.util.StringConverter<>() {
+            @Override public String toString(String id) { return FleetDisplayNames.ship(snapshot, id); }
+            @Override public String fromString(String name) { return java.util.stream.Stream.concat(
+                    snapshot.fleets().stream().flatMap(fleet -> fleet.ships().stream()),
+                    snapshot.independentShips().stream().map(com.spaceconquest.engine.ship.IndependentShip::ship))
+                    .filter(ship -> FleetDisplayNames.ship(snapshot, ship.id()).equals(name))
+                    .map(com.spaceconquest.engine.ship.ShipInstance::id).findFirst().orElse(null); }
+        });
+        var carriers = java.util.stream.Stream.concat(snapshot.fleets().stream().flatMap(fleet -> fleet.ships().stream()),
+                snapshot.independentShips().stream().map(com.spaceconquest.engine.ship.IndependentShip::ship));
+        carriers.filter(ship -> playerEmpireId.equals(ship.ownerEntityId()))
+                .filter(ship -> activeTradeRoutes.stream().filter(TradeRoute::isActive)
                         .flatMap(route -> route.assignedFreighterIds().stream())
-                        .noneMatch(id -> fleet.ships().stream().anyMatch(ship -> id.equals(ship.id()))))
-                .flatMap(fleet -> fleet.ships().stream())
+                        .noneMatch(id -> id.equals(ship.id())))
                 .filter(ship -> snapshot.shipDesigns().stream().anyMatch(design ->
                         design.id().equals(ship.designId())
-                                && ShipRole.CARGO_TRANSPORT.equalsIgnoreCase(design.role())))
+                                && com.spaceconquest.engine.ship.ShipCapabilities.cargo(design)))
                 .map(ship -> ship.id()).forEach(choices.getItems()::add);
         if (!choices.getItems().isEmpty()) choices.setValue(choices.getItems().getFirst());
         return choices;
+    }
+
+    private String routePhaseName(String phase) {
+        if (phase == null || phase.isBlank()) return LocalizationCatalog.text("ui.commercial_hubs.route_phase.unknown");
+        return LocalizationCatalog.textOr("ui.commercial_hubs.route_phase." + phase.toLowerCase(Locale.ROOT),
+                LocalizationCatalog.text("ui.commercial_hubs.route_phase.unknown"));
     }
 
     private VBox createActiveRoutesSection() {
@@ -271,13 +297,13 @@ public class CommercialHubView {
         section.setPadding(new Insets(10));
         section.setStyle("-fx-background-color: rgba(20, 35, 60, 0.7); -fx-background-radius: 6;");
 
-        Text header = new Text("Active trade and supply routes");
+        Text header = new Text(LocalizationCatalog.text("ui.commercial_hubs.routes.heading"));
         header.setFill(Color.GOLD);
         header.setFont(Font.font("Verdana", FontWeight.BOLD, 14));
         section.getChildren().add(header);
 
         if (activeTradeRoutes.isEmpty()) {
-            Text empty = new Text("No recurring trade routes currently commissioned.");
+            Text empty = new Text(LocalizationCatalog.text("ui.commercial_hubs.routes.empty"));
             empty.setFill(Color.LIGHTGRAY);
             section.getChildren().add(empty);
         } else {
@@ -287,37 +313,45 @@ public class CommercialHubView {
                 row.setPadding(new Insets(6));
                 row.setStyle("-fx-background-color: rgba(30, 45, 70, 0.6); -fx-background-radius: 4;");
 
-                Text info = new Text(String.format("• [%s] %s | %,.0f kg/load %s | Delivered: %,.0f kg | %s, onboard %,.0f kg | %s",
-                        r.id(), r.name(), r.transferAmountPerTurnKg(), r.cargoManifest().size() > 1 ? "mixed cargo" : r.materialId(), r.totalVolumeMovedKg(),
-                        r.phase(), r.onboardKg(), r.isActive() ? "ACTIVE" : "CLOSING"));
+                String cargoType = r.cargoManifest().size() > 1
+                        ? LocalizationCatalog.text("ui.commercial_hubs.routes.mixed_cargo")
+                        : MaterialDisplayNames.name(r.materialId());
+                Text info = new Text(LocalizationCatalog.format("ui.commercial_hubs.routes.row", routeName(r),
+                        format(r.transferAmountPerTurnKg()), cargoType, format(r.totalVolumeMovedKg()),
+                        routePhaseName(r.phase()), format(r.onboardKg()), LocalizationCatalog.text(r.isActive()
+                                ? "ui.commercial_hubs.route_status.active" : "ui.commercial_hubs.route_status.closing")));
                 info.setFill(r.isActive() ? Color.LIGHTGREEN : Color.GRAY);
                 info.setFont(Font.font("Verdana", 11));
-                Text finances = new Text(String.format("Cargo cost: %,.0f credits | Today: %+.0f credits | Total: %+.0f credits",
-                        r.onboardCostCredits(), r.dailyOperatingResultCredits(),
-                        r.cumulativeOperatingResultCredits()));
+                Text finances = new Text(LocalizationCatalog.format("ui.commercial_hubs.routes.finances",
+                        format(r.onboardCostCredits()), signed(r.dailyOperatingResultCredits()),
+                        signed(r.cumulativeOperatingResultCredits())));
                 finances.setFill(r.dailyOperatingResultCredits() < 0.0 ? Color.SALMON : Color.LIGHTCYAN);
                 finances.setFont(Font.font("Verdana", 10));
                 VBox routeDetails = new VBox(2, info, finances);
                 if (!r.cargoManifest().isEmpty()) {
                     Label cargo = new Label(r.cargoManifest().entrySet().stream().sorted(java.util.Map.Entry.comparingByKey())
-                            .map(item -> String.format("%s: %,.2f kg", item.getKey(), item.getValue().massKg()))
-                            .collect(java.util.stream.Collectors.joining(" | ")));
+                            .map(item -> LocalizationCatalog.format("ui.commercial_hubs.routes.manifest_item",
+                                    MaterialDisplayNames.name(item.getKey()), format(item.getValue().massKg())))
+                            .collect(java.util.stream.Collectors.joining(LocalizationCatalog.text(
+                                    "ui.commercial_hubs.routes.manifest_separator"))));
                     cargo.setTextFill(Color.LIGHTGRAY);
                     routeDetails.getChildren().add(cargo);
                 }
-                Label mode = new Label(r.roaming() ? "Roaming trader" : "Fixed-origin route");
+                Label mode = new Label(LocalizationCatalog.text(r.roaming()
+                        ? "ui.commercial_hubs.routes.mode_roaming" : "ui.commercial_hubs.routes.mode_fixed"));
                 mode.setTextFill(Color.LIGHTCYAN);
                 routeDetails.getChildren().add(mode);
                 if (snapshot != null) routeDetails.getChildren().add(TradeLegStatusCard.create(snapshot, r));
                 HBox.setHgrow(routeDetails, Priority.ALWAYS);
 
                 if (r.isActive()) {
-                    Button cancelBtn = new Button("Cancel");
+                    Button cancelBtn = new Button(LocalizationCatalog.text("ui.commercial_hubs.routes.cancel"));
                     cancelBtn.setStyle("-fx-background-color: #d63031; -fx-text-fill: white; -fx-font-size: 10px;");
                     cancelBtn.setOnAction(e -> {
                         if (humanController != null) {
                             humanController.stageCommand(new CancelTradeRouteCommand(r.id(), playerEmpireId));
-                            feedbackLabel.setText("Decommissioned trade route: " + r.name());
+                            feedbackLabel.setText(LocalizationCatalog.format("ui.commercial_hubs.routes.decommissioned",
+                                    routeName(r)));
                             feedbackLabel.setTextFill(Color.LIGHTGREEN);
                         }
                     });
@@ -334,7 +368,7 @@ public class CommercialHubView {
     private VBox createHubsSection() {
         VBox section = new VBox(8);
         if (activeHubs.isEmpty()) {
-            Text emptyText = new Text("No active commercial hubs currently registered.");
+            Text emptyText = new Text(LocalizationCatalog.text("ui.commercial_hubs.empty"));
             emptyText.setFill(Color.LIGHTGRAY);
             section.getChildren().add(emptyText);
         } else {
@@ -345,36 +379,75 @@ public class CommercialHubView {
         return section;
     }
 
+    private javafx.util.StringConverter<String> hubConverter() {
+        return new javafx.util.StringConverter<>() {
+            @Override public String toString(String id) { return hubDisplayName(id); }
+            @Override public String fromString(String name) { return activeHubs.stream()
+                    .map(CommercialHub::id).filter(id -> hubDisplayName(id).equals(name)).findFirst().orElse(null); }
+        };
+    }
+
+    private String hubDisplayName(String hubId) {
+        var hub = activeHubs.stream().filter(candidate -> candidate.id().equals(hubId)).findFirst().orElse(null);
+        if (hub == null) return LocalizationCatalog.text("ui.commercial_hubs.unknown_hub");
+        String location = CorporateDisplayNames.headquarters(snapshot, hub.entityId());
+        long sameLocationCount = activeHubs.stream().filter(candidate -> candidate.entityId().equals(hub.entityId())).count();
+        if (sameLocationCount <= 1) return location;
+        int ordinal = (int) activeHubs.stream().filter(candidate -> candidate.entityId().equals(hub.entityId()))
+                .sorted(java.util.Comparator.comparing(CommercialHub::id)).takeWhile(candidate -> !candidate.id().equals(hubId)).count() + 1;
+        return LocalizationCatalog.format("ui.commercial_hubs.hub_at_number", location, ordinal);
+    }
+
+    private String routeName(boolean roaming, String originId, String destinationId, String materialId) {
+        if (roaming) return LocalizationCatalog.format("ui.commercial_hubs.route_name.roaming", hubDisplayName(originId));
+        return LocalizationCatalog.format("ui.commercial_hubs.route_name.fixed", hubDisplayName(originId),
+                hubDisplayName(destinationId), MaterialDisplayNames.name(materialId));
+    }
+
+    private String routeName(TradeRoute route) {
+        return routeName(route.roaming(), route.originEntityId(), route.destinationEntityId(), route.materialId());
+    }
+
+    private static String format(double value) { return String.format(Locale.getDefault(), "%,.2f", value); }
+    private static String signed(double value) { return String.format(Locale.getDefault(), "%+,.2f", value); }
+
     private VBox createHubBox(CommercialHub hub) {
         VBox box = new VBox(8);
         box.setPadding(new Insets(12));
         box.setStyle("-fx-background-color: rgba(40, 60, 100, 0.6); -fx-background-radius: 6;");
 
-        Text nameText = new Text("Hub: " + hub.id() + " (" + hub.entityId() + ")");
+        Text nameText = new Text(LocalizationCatalog.format("ui.commercial_hubs.hub_at", CorporateDisplayNames.headquarters(snapshot, hub.entityId())));
         nameText.setFill(Color.LIGHTBLUE);
         nameText.setFont(Font.font("Verdana", FontWeight.BOLD, 16));
 
-        Text metricsText = new Text(String.format("Tariff: %.1f%% | Storage: %,.0f / %,.0f kg | Logistics range: %.0f units",
-                hub.transactionTariffRate() * 100.0, hub.currentStoredWeightKg(), hub.storageCapacityKg(), hub.logisticsRangeUnits()));
+        Text metricsText = new Text(LocalizationCatalog.format("ui.commercial_hubs.metrics",
+                format(hub.transactionTariffRate() * 100.0), format(hub.currentStoredWeightKg()),
+                format(hub.storageCapacityKg()), format(hub.logisticsRangeUnits())));
         metricsText.setFill(Color.GAINSBORO);
         metricsText.setFont(Font.font("Verdana", 12));
 
         box.getChildren().addAll(nameText, metricsText);
+        box.getChildren().add(HubCapitalCard.create(snapshot, hub, playerEmpireId,
+                humanController, feedbackLabel));
+        box.getChildren().add(HubProfitMarginCard.create(snapshot, hub, playerEmpireId,
+                humanController, feedbackLabel));
         box.getChildren().add(HubFuelCoverageCard.create(snapshot, hub, coverageSelections.get(hub.id()),
                 fuelId -> coverageSelections.put(hub.id(), fuelId)));
         box.getChildren().add(HubStockTargetCard.create(snapshot, hub, playerEmpireId, humanController, feedbackLabel));
 
         if (!hub.activeOrders().isEmpty()) {
-            Text orderHeader = new Text("Commodity markets and deficit scores:");
+            Text orderHeader = new Text(LocalizationCatalog.text("ui.commercial_hubs.orders.heading"));
             orderHeader.setFill(Color.GOLD);
             orderHeader.setFont(Font.font("Verdana", FontWeight.BOLD, 13));
             box.getChildren().add(orderHeader);
 
             for (Map.Entry<String, MarketOrder> entry : hub.activeOrders().entrySet()) {
                 MarketOrder o = entry.getValue();
-                Text orderText = new Text(String.format("  • %s: Price %,.2f cr/kg | Supply: %,.0f kg | Demand: %,.0f kg | Deficit (S_m): %.2f",
-                        entry.getKey(), o.pricePerKg(), o.supplyKg(), o.demandKg(), o.shortcomingScore()));
-                orderText.setFill(o.shortcomingScore() > 0.40 ? Color.ORANGERED : Color.LIGHTGREEN);
+                Text orderText = new Text(LocalizationCatalog.format("ui.commercial_hubs.orders.row",
+                        MaterialDisplayNames.name(entry.getKey()), format(MarketHubPricing.buyerPrice(hub, o.pricePerKg())), format(o.supplyKg()),
+                        format(o.demandKg()), format(o.shortcomingScore())));
+                orderText.setFill(CorporateInvestmentPolicy.current()
+                        .qualifiesForInfrastructure(o.shortcomingScore()) ? Color.ORANGERED : Color.LIGHTGREEN);
                 orderText.setFont(Font.font("Verdana", 11));
                 box.getChildren().add(orderText);
             }

@@ -2,6 +2,7 @@ package com.spaceconquest.frontend;
 
 import com.spaceconquest.control.command.*;
 import com.spaceconquest.engine.GameState;
+import com.spaceconquest.engine.Empire;
 import com.spaceconquest.engine.combat.*;
 import com.spaceconquest.engine.ship.*;
 import javafx.application.Platform;
@@ -37,6 +38,9 @@ class AuxiliarySupplyCardTest {
         var state = GameState.builder().fleets(List.of(fleet)).auxiliaryForces(new AuxiliaryForces(List.of(wing),
                 List.of(new AuxiliaryForces.OwnedBattery("own", battery)))).build();
         var rows = AuxiliarySupplyCard.inspect(state, fleet, "own");
+        assertTrue(rows.stream().anyMatch(r -> r.text().startsWith("Wing 1:")));
+        assertTrue(rows.stream().anyMatch(r -> r.text().startsWith("Surface battery 1 (")));
+        assertTrue(rows.stream().filter(r -> r.id().startsWith("battery-charge-")).noneMatch(r -> r.text().contains("carrier")));
         var load = rows.stream().filter(r -> r.id().equals("wing-load")).findFirst().orElseThrow();
         assertTrue(load.available());
         var command = (ResupplyAuxiliaryWeaponCommand) load.command();
@@ -111,5 +115,34 @@ class AuxiliarySupplyCardTest {
         });
         completion.complete(CommandOutcome.EXECUTED);
         fx(() -> assertEquals("Battery dismantled; surface slots freed.", feedback.get().getText()));
+    }
+
+    @Test void disconnectedFleetCannotQueueAuxiliaryOrders() throws Exception {
+        var design = new ShipDesign("probe-design", "Probe", "own", ShipRole.EXPLORER,
+                "steel", List.of("mod_uncrewed_control_module"), "steel", 0,
+                1000, 0, 1000, 0, 1, 0, 0, false, false);
+        var ship = new ShipInstance("carrier", design.id(), "own", 100, 0, 100, Map.of());
+        var fleet = new Fleet("probe-fleet", "Probe fleet", "own", "sol", "", 0, 0, 0,
+                false, "PASSIVE", List.of(ship), FleetLocation.at(FleetLocation.Site.deepSpace()));
+        var empire = new Empire("own", "Owner", "human", "Individualist", 1000, 0,
+                List.of("sol"), List.of(), Map.of(), List.of(), List.of());
+        var state = GameState.builder().empires(List.of(empire)).shipDesigns(List.of(design))
+                .fleets(List.of(fleet)).build();
+        var command = new ResupplyAuxiliaryWeaponCommand("own", ResupplyAuxiliaryWeaponCommand.Kind.LOAD_WING,
+                "wing", "carrier", 1, 10);
+        var queued = new ArrayList<GameCommand>();
+
+        fx(() -> {
+            var box = new VBox();
+            AuxiliarySupplyCard.render(box, List.of(new AuxiliarySupplyCard.Row("load", "Transfer round", command, true)),
+                    state, () -> state,
+                    value -> { queued.add(value); return CompletableFuture.completedFuture(CommandOutcome.EXECUTED); },
+                    new Label(), fleet);
+            var button = (Button) box.lookup("#aux-supply-load");
+            assertTrue(button.isDisabled());
+            assertTrue(button.getTooltip().getText().contains("No command link"));
+            button.fire();
+            assertTrue(queued.isEmpty());
+        });
     }
 }

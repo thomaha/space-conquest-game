@@ -16,15 +16,17 @@ Assumptions reside in [municipal_material_policy.json](../../engine/src/main/res
 
 | Slider sector | Material share of its eligible allocation | Structure service life | Typical materials |
 | --- | ---: | ---: | --- |
-| Infrastructure | 45% | 30 years | Concrete, steel, copper, aluminum and glass |
+| Infrastructure | 45% | 30 years | Concrete, steel, sawn timber, copper, aluminum and glass |
 | Education | 20% | 20 years | Concrete, steel, glass, gypsum components and copper |
-| Health and welfare | 25% | 15 years | Concrete, steel, glass, gypsum components, copper and aluminum |
+| Health and welfare | 25% | 15 years | Concrete, steel, glass, gypsum components, copper and aluminum; researched medical electronics and cryogen are added conditionally |
 | Law and order | 10% | 20 years | Concrete, steel, glass and copper |
 | Planetary militias | 20% | 10 years | Concrete, steel, aluminum, copper and glass |
 
 Eligible funding is the non-payroll public allocation remaining after welfare coverage, reduced by outstanding municipal debt and industry subsidies already drawing from that allocation. A debt entry does not supply purchasing cash. Eligible funds are distributed using the current slider weights, then each sector's material share applies. These are not percentages of the entire original slider budget before wages.
 
-Each sector declares a relative mass basket. Infrastructure includes 50 kg of Machinery per reference basket, health 35 kg and militia 50 kg. These provisional coefficients are not installed vehicle or device counts; they allocate a relative share of each sector's existing funded procurement. Local prices determine basket cost and how much the material allowance can buy. A shortage can leave part of the basket unfilled; the state records actual material assets rather than awarding complete school or hospital units. Unfulfilled quantities enter local market demand. More distant markets and orbital stock do not become available without ordinary transport.
+Each sector declares a relative mass basket. Infrastructure includes 100 kg of sawn timber and 50 kg of Machinery per reference basket; health includes 35 kg of Machinery and militia 50 kg. These provisional coefficients are not installed vehicle or device counts; they allocate a relative share of each sector's existing funded procurement. Timber represents aggregate use in public structures and repair stocks, not measured housing starts. Local prices determine basket cost and how much the material allowance can buy. A shortage can leave part of the basket unfilled; the state records actual material assets rather than awarding complete school or hospital units. Unfulfilled quantities enter local market demand. More distant markets and orbital stock do not become available without ordinary transport.
+
+When an empire has researched electronics, electronic computers and superconducting cuprates and local industry has installed machinery, the health basket adds electronics, computers and liquid helium. This represents diagnostic equipment and cryogenic replenishment for conventional superconducting medical imaging magnets at an aggregate level. Liquid helium retires with the health sector's pooled 15-year service life; the requirement does not apply to every medical device or to newer helium-reduced designs.
 
 Purchases withdraw actual local stock, preserve its assay and pay the hub's market account. They are a component of public-sector expenditure, not an additional duplicate charge. Unused funded material allowances reduce recorded public expenditure and remain in local reserves or reduce local debt. Purchases cannot exceed their eligible allowance, including when several local hubs offer different prices.
 
@@ -55,6 +57,7 @@ For approximately constant funded purchases, the pooled model tends toward an as
 | Precast concrete | Construction aggregate | 60% |
 | Gypsum castings | Gypsum | 70% |
 | Machinery | Mixed machinery scrap | 90% |
+| Sawn timber | Wood chips | 70% |
 
 Recovery changes commodity identity while preserving the retired material's actual elemental composition. For example, recovered concrete aggregate still contains its calcium, binder and water constituents; it is not silently converted into pure quartz-equivalent virgin aggregate. Refining or manufacture must accept and process that assay through its declared application rules. Recovery fractions are aggregate collection/sorting assumptions, not claims that all collected material meets every end-use specification.
 
@@ -75,3 +78,7 @@ The system economy's celestial-body ledger card shows public material purchases,
 Two focused `MunicipalMaterialProcessorTest` checks cover local purchases, budget settlement without duplicate charging, unused-allowance retention, unfunded-debt rejection, proportional retirement, retained waste, composition-preserving aggregate, cash-limited scrap sales, elemental conservation, repeated-pass protection and current-format save/load. The existing ten municipal finance checks also passed. Repeated pure-metal purchases exposed a floating-point boundary in generic assay blending; the shared blend now bounds roundoff at 100% and its existing focused checks pass. Engine, control and frontend compilation passed. No full suite or long simulation ran.
 
 Further work includes public-building inventories, material-dependent service delivery, project work and labor, collection capacity, disposal constraints and calibration of purchasing shares, service lives and recovery rates. See [Supply-chain diagnostics](SupplyChainDiagnostics.md) and [Remaining factory work](../industry/FactoryRemainingWork.md).
+
+### Planet and system overviews
+
+Planet overviews show local grid readings, mapped deposits and the selected body's municipal balance sheet. System reports aggregate the empire's recorded municipal accounts. Income tax shown for a planet comes from its settlement. A missing account is shown separately from a recorded zero. The budget editor shows proposed allocations alongside the last settled balance.

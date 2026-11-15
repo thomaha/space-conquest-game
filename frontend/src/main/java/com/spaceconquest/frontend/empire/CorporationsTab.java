@@ -2,6 +2,9 @@ package com.spaceconquest.frontend.empire;
 
 import com.spaceconquest.engine.Corporation;
 import com.spaceconquest.engine.economy.CorporateValuation;
+import com.spaceconquest.frontend.CorporateDisplayNames;
+import com.spaceconquest.frontend.LocalizationCatalog;
+import com.spaceconquest.frontend.MarketOrientationDisplayNames;
 import javafx.geometry.Insets;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.layout.Priority;
@@ -35,13 +38,13 @@ public class CorporationsTab {
 
         List<Corporation> corporations = parent.getCorporationsForPlayerEmpire();
 
-        Text title = new Text("Corporate commercial registry and private sector enterprise");
+        Text title = new Text(LocalizationCatalog.text("ui.corporations.tab_title"));
         title.setFill(Color.AQUA);
         title.setFont(Font.font("Verdana", FontWeight.BOLD, 16));
         content.getChildren().add(title);
 
         if (corporations.isEmpty()) {
-            Text empty = new Text("No private corporations registered in sovereign space. Economic development is purely state-driven.");
+            Text empty = new Text(LocalizationCatalog.text("ui.corporations.empty"));
             empty.setFill(Color.LIGHTGRAY);
             content.getChildren().add(empty);
         } else {
@@ -59,16 +62,17 @@ public class CorporationsTab {
         card.setPadding(new Insets(12));
         card.setStyle("-fx-background-color: rgba(45, 55, 65, 0.7); -fx-background-radius: 8; -fx-border-color: #f1c40f; -fx-border-width: 1;");
         
-        Text name = new Text(corp.name() + " (" + corp.marketOrientation() + ")");
+        Text name = new Text(corp.name() + " (" + MarketOrientationDisplayNames.name(corp.marketOrientation()) + ")");
         name.setFill(Color.GOLD);
         name.setFont(Font.font("Verdana", FontWeight.BOLD, 14));
         
         CorporateValuation.Valuation value = parent.getLatestGameState() == null ? null
                 : CorporateValuation.value(parent.getLatestGameState(), corp);
-        String worth = value == null ? "unavailable" : String.format("%.0f", value.netWorthCredits());
-        Text details = new Text("HQ: " + corp.headquartersEntityId() + " | Cash: "
-                + String.format("%.0f", corp.liquidCapitalReserves()) + " credits | Estimated book net worth: "
-                + worth + " credits");
+        String worth = value == null ? LocalizationCatalog.text("ui.corporations.unavailable")
+                : String.format("%.0f", value.netWorthCredits());
+        Text details = new Text(LocalizationCatalog.format("ui.corporations.card_details",
+                CorporateDisplayNames.headquarters(parent.getLatestGameState(), corp.headquartersEntityId()),
+                String.format("%.0f", corp.liquidCapitalReserves()), worth));
         details.setFill(Color.WHITE);
         
         card.getChildren().addAll(name, details);

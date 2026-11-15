@@ -12,6 +12,63 @@ class CopperIndustryScaleTest {
     private static final List<String> APPS = List.of("copper_ore_mining", "copper_flotation", "copper_smelting",
             "copper_refining", "copper_water_recovery", "copper_scrap_refining");
 
+    @Test void orbitalCopperFlotationGenerationTwoCapturesMoreCopperAndBalancesReagentMass() throws Exception {
+        var generation = DevelopmentKnowledge.definition("orbital_copper_flotation").generation(2);
+        assertNotNull(generation);
+        var recipe = generation.recipe();
+        assertTrue(recipe.inputsKg().containsKey("fatty_acid_collector"));
+        assertTrue(recipe.inputsKg().containsKey("flotation_frother"));
+        assertEquals(0.975, recipe.assayProcess().outputFractions().get("copper_concentrate").get("Cu"));
+        var outputElements = recipe.assayProcess().outputs(recipe, OreAssay.standard("copper_ore"));
+        double inputMass = recipe.inputSources().stream().mapToDouble(ProcessInput::kgPerBatch).sum();
+        double outputMass = outputElements.values().stream().flatMap(elements -> elements.values().stream())
+                .mapToDouble(Double::doubleValue).sum();
+        assertEquals(inputMass, outputMass, 1e-5);
+        assertEquals(recipe.inputsKg().keySet(), recipe.inputSources().stream().map(ProcessInput::materialId).collect(java.util.stream.Collectors.toSet()));
+    }
+
+    @Test void orbitalCopperSmeltingAndRefiningGenerationTwoPreserveTheirAssayMass() throws Exception {
+        for (String appId : List.of("orbital_copper_smelting", "orbital_copper_refining")) {
+            var recipe = DevelopmentKnowledge.definition(appId).generation(2).recipe();
+            var outputs = recipe.assayProcess().outputs(recipe, OreAssay.standard(recipe.assayProcess().feedstock()));
+            double inputMass = recipe.inputSources().stream().mapToDouble(ProcessInput::kgPerBatch).sum();
+            double outputMass = outputs.values().stream().flatMap(elements -> elements.values().stream())
+                    .mapToDouble(Double::doubleValue).sum();
+            assertEquals(inputMass, outputMass, 1e-5, appId);
+        }
+        var refining = DevelopmentKnowledge.definition("orbital_copper_refining").generation(2).recipe();
+        assertEquals(1.2, Math.min(refining.work().equipment().workUnitsPerDay() / refining.work().workPerBatch(),
+                1 / refining.work().minimumProcessingDays()), 1e-9);
+    }
+
+    @Test void orbitalCopperGenerationsThreeThroughTenPreserveAssayMassAndDeclaredCapacity() throws Exception {
+        for (int level = 3; level <= 10; level++) {
+            for (String appId : List.of("orbital_copper_flotation", "orbital_copper_smelting", "orbital_copper_refining")) {
+                var recipe = DevelopmentKnowledge.definition(appId).generation(level).recipe();
+                var outputs = recipe.assayProcess().outputs(recipe, OreAssay.standard(recipe.assayProcess().feedstock()));
+                double inputMass = recipe.inputSources().stream().mapToDouble(ProcessInput::kgPerBatch).sum();
+                double outputMass = outputs.values().stream().flatMap(elements -> elements.values().stream())
+                        .mapToDouble(Double::doubleValue).sum();
+                double workCapacity = recipe.work().equipment().workUnitsPerDay() / recipe.work().workPerBatch();
+                double timeCapacity = 1 / recipe.work().minimumProcessingDays();
+                double batchesPerDay = Math.min(workCapacity, timeCapacity);
+                assertEquals(inputMass, outputMass, 1e-5, appId + " level " + level);
+                assertTrue(batchesPerDay > 1, appId + " level " + level);
+                assertEquals(recipe.work().energyKwhPerBatch() * batchesPerDay / 24, recipe.powerDrawKw(), 1e-4,
+                        appId + " level " + level);
+            }
+        }
+    }
+
+    @Test void orbitalCopperFlotationStillDerivesRecoveryFromTheDeliveredOreAssay() throws Exception {
+        var recipe = DevelopmentKnowledge.definition("orbital_copper_flotation").generation(10).recipe();
+        var standard = recipe.assayProcess().outputs(recipe, OreAssay.standard("copper_ore"));
+        var rich = recipe.assayProcess().outputs(recipe, new OreAssay(Map.of("Cu", 2.0, "Fe", 1.0,
+                "S", 2.0, "Si", 47.0, "O", 48.0)));
+        assertTrue(rich.get("copper_concentrate").get("Cu") > standard.get("copper_concentrate").get("Cu"),
+                "standard=" + standard.get("copper_concentrate") + "; rich=" + rich.get("copper_concentrate"));
+    }
+
     @Test void primaryAndSecondaryRoutesConserveTheirInputsAndScaleAllTenIndustrialSizes() throws Exception {
         var materials = DataModelLoader.loadMaterials();
         DevelopmentCatalogValidation.validate(DataModelLoader.loadTechnologies(), materials);

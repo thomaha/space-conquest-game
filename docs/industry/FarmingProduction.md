@@ -12,12 +12,14 @@ The existing `IndustrialFacility` state container, construction queue, operating
 
 | Application | Growing area per installed line | Cycle | Products per complete baseline cycle or factory batch |
 | --- | ---: | ---: | --- |
-| Soil cultivation | 6 ha | 120 days | 14,400 kg food, 14,400 kg harvested crops and 14,400 kg plant residues |
+| Soil cultivation | 6 ha | 120 days | 14,400 kg food, 14,400 kg harvested crops, 14,400 kg plant residues and 600 kg replanted field-crop seed stock |
 | Fiber cultivation | 20 ha | 120 days | 120,000 kg agricultural biomass |
 | Food processing | Factory | Immediate work settlement | 1,000 kg harvested crops becomes 800 kg food and 200 kg agricultural biomass |
 | Biomass processing | Factory | Immediate work settlement | 1,000 kg biomass and 100 kg water become 300 kg biopolymers and 800 kg retained processing residue |
 
 Food stocks use a coarse nutritional commodity rather than a wet-produce assay. Harvested crops are a separate commodity for factory intake. Food and biomass factory recipes conserve every catalog element; the former biomass recipe silently lost its process water and its polymer composition could not be supplied by its inputs. The corrected polymer fraction leaves the remaining elements in an explicit mixed residue commodity. Further residue recovery and disposal are still future work. The subsequent [agricultural economics review](../economy/AgricultureEconomics.md) checks these yields against dry-biomass examples and measured delivered-food alternatives.
+
+Soil cultivation consumes and replenishes 600 kg of `field_crop_seed_stock` per 6-hectare cycle. This is a coarse reusable seed-lot allowance for the mixed staple farm, not a detailed model of individual crops. The opening market reserves enough for one growing cycle plus seven days based on the actual local farm demand. Seed stock therefore follows farm capacity and local supply rules without a species-by-species food model or a resin-specific opening reserve.
 
 ## Land, work and harvests
 
@@ -51,7 +53,7 @@ Opening generation is sized against application-defined throughput improvements 
 
 Corporate production investment now checks spare capacity on a known electrical grid, including researched operating capacity, temporarily idle existing processes and the additional load of pending projects. This prevents profitable-looking expansions from consuming the power required by existing supply chains. Sites without a grid snapshot retain their prior investment policy. Actual operation still settles finite power independently; the investment estimate does not guarantee future generation or fuel supply. Brownout priority follows the application's protected-load policy rather than a named farm ID.
 
-The current outdoor definitions do not support every alien homeworld. Incompatible sites remain blocked and opening reserves do not establish a sustainable farming chain there. Subsequent [controlled cultivation](ControlledCultivation.md) implements hydroponic and automated-biosphere applications with purchased utilities, water recovery, enclosure space and growing cycles. Alien biochemistry, livestock, seasonal calendars, weather, temperature, soil surveys, seed stock, crop disease and irrigation-source depletion still need explicit models or applications.
+The current outdoor definitions do not support every alien homeworld. Incompatible sites remain blocked and opening reserves do not establish a sustainable farming chain there. Subsequent [controlled cultivation](ControlledCultivation.md) implements hydroponic and automated-biosphere applications with purchased utilities, water recovery, enclosure space and growing cycles. Alien biochemistry, livestock, seasonal calendars, weather, temperature, soil surveys, crop disease and irrigation-source depletion still need explicit models or applications.
 
 ## Verification
 

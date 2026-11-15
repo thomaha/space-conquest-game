@@ -66,6 +66,24 @@ public class ShipDesignValidatorTest {
     }
 
     @Test
+    void armorMaterialDensityChangesShipMass() {
+        var frame = new ShipHullFrame("density_frame", "Density frame", 10, "steel", 5000, 60);
+        var module = new ShipModule("density_module", "Test equipment", "SMALL", 2,
+                1000, 0, 100, 0, 1, Map.of(), Map.of());
+        var inconel = new Material("inconel_alloy", "Inconel", "", false, Map.of(), 8.4, 600, 1);
+        var titaniumAluminide = new Material("titanium_aluminide", "Titanium aluminide", "", false,
+                Map.of(), 3.9, 400, 1);
+        var steelPhysics = validator.validate(ShipRole.GENERAL_PURPOSE, frame, List.of(module),
+                steel, steel, 2, 1, 0, 10);
+        var inconelPhysics = validator.validate(ShipRole.GENERAL_PURPOSE, frame, List.of(module),
+                steel, inconel, 2, 1, 0, 10);
+        var titaniumPhysics = validator.validate(ShipRole.GENERAL_PURPOSE, frame, List.of(module),
+                steel, titaniumAluminide, 2, 1, 0, 10);
+        assertTrue(inconelPhysics.totalDryMassKg() > steelPhysics.totalDryMassKg());
+        assertTrue(titaniumPhysics.totalDryMassKg() < steelPhysics.totalDryMassKg());
+    }
+
+    @Test
     public void testStructuralIntegrityCeilingFailure() {
         // Create 20 heavy modules on a weak frame with 0 armor strength
         ShipHullFrame fragileFrame = new ShipHullFrame("frame_fragile", "Fragile Frame", 50, "wood", 10000.0, 5.0);
@@ -135,24 +153,22 @@ public class ShipDesignValidatorTest {
     }
 
     @Test
-    public void testRoleRequirementsCheck() {
+    public void testValidationDoesNotDependOnAssignedRole() {
         ShipModule reactor = new ShipModule("mod_reactor", "Reactor", "SMALL", 2, 1000.0, 0.0, 500.0, 0.0, 1, Map.of(), Map.of());
         ShipModule thruster = new ShipModule("mod_engine", "Engine", "SMALL", 2, 1000.0, 50.0, 0.0, 500000.0, 1, Map.of(), Map.of());
 
-        // Cargo role with no cargo vault
+        // Cargo capability comes from equipment and does not constrain blueprint validity.
         ShipDesignValidator.ValidationResult cargoResult = validator.validate(
                 ShipRole.CARGO_TRANSPORT, smallFrame, List.of(reactor, thruster),
                 steel, steel, 0.0, 1.0, 0.0, 5
         );
-        assertFalse(cargoResult.isValid());
-        assertTrue(cargoResult.validationErrors().stream().anyMatch(e -> e.contains("cargo vault")));
+        assertTrue(cargoResult.isValid());
 
-        // Colony role with no colonization module
+        // General ship designs do not need a colony designation to exist.
         ShipDesignValidator.ValidationResult colonyResult = validator.validate(
-                ShipRole.COLONY_SHIP, smallFrame, List.of(reactor, thruster),
+                "GENERAL_PURPOSE", smallFrame, List.of(reactor, thruster),
                 steel, steel, 0.0, 1.0, 0.0, 5
         );
-        assertFalse(colonyResult.isValid());
-        assertTrue(colonyResult.validationErrors().stream().anyMatch(e -> e.contains("colonization module")));
+        assertTrue(colonyResult.isValid());
     }
 }

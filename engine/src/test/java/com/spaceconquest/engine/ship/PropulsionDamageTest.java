@@ -113,7 +113,9 @@ class PropulsionDamageTest {
     }
 
     @Test void paidOnboardRepairInMechanicalDriftRestoresThrustWithoutRestoringTheOldTrajectory() {
-        var design = design(true); var original = crossing(ship(design, 100, Map.of("steel", 80.0, "refined_copper", 16.0)), 100);
+        var design = design(true); var original = crossing(ship(design, 100, Map.of("refined_copper", 300.0,
+                "inconel_alloy", 200.0, "austenitic_stainless_steel", 150.0, "refined_aluminum", 100.0,
+                "electronics", 40.0, "electronic_computers", 10.0)), 100);
         var stopped = tick(state(design, original)); var repaired = stopped.ships().getFirst();
         assertEquals(Fleet.MODE_POWER_INTERRUPTED, stopped.interstellarMode());
         assertEquals(80, repaired.moduleDamage().damageByMount().get(0));
@@ -122,7 +124,7 @@ class PropulsionDamageTest {
         assertNotNull(FlightRecovery.plan(state(design, stopped), stopped));
         assertEquals(1000, repaired.currentFuelKg());
         assertEquals(100, stopped.flightMotion().velocityMps());
-        assertEquals(80, original.ships().getFirst().storedCargoKg().get("steel"));
+        assertEquals(300, original.ships().getFirst().storedCargoKg().get("refined_copper"));
     }
 
     @Test void engineTargetingDamagesOnlyDriveMountsAndGeneralHitsIncludeDrives() {

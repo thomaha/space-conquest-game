@@ -7,9 +7,16 @@ import com.spaceconquest.engine.economy.HouseholdWellbeing;
 import com.spaceconquest.engine.economy.SystemEconomy;
 import com.spaceconquest.engine.macrostructure.OrbitalStation;
 import com.spaceconquest.engine.macrostructure.StationModule;
+import com.spaceconquest.engine.ship.ShipyardTechnology;
+import com.spaceconquest.engine.combat.FleetEngagementRecord;
+import com.spaceconquest.engine.combat.SpaceDebrisField;
 import com.spaceconquest.engine.ship.ShipConstructionOrder;
 import com.spaceconquest.engine.ship.ShipDesign;
 import com.spaceconquest.engine.ship.ShipRole;
+import com.spaceconquest.engine.ship.ShipInstance;
+import com.spaceconquest.engine.ship.FleetLocation;
+import com.spaceconquest.engine.ship.IndependentShip;
+import com.spaceconquest.engine.governance.DiplomaticParticipant;
 import org.junit.jupiter.api.io.TempDir;
 import com.spaceconquest.engine.market.CorporateInvestmentProcessor;
 import org.junit.jupiter.api.Test;
@@ -35,6 +42,157 @@ public class SpaceConquestEngineTest {
         assertTrue(state.empires().isEmpty());
         assertTrue(state.corporations().isEmpty());
         assertTrue(state.commercialHubs().isEmpty());
+    }
+
+    @Test
+    public void contemporarySolScenarioDoesNotStartWithSpacefaringPirates() {
+        GameState state = SpaceConquestEngine.fromSolScenario().getGameState();
+
+        assertTrue(state.pirateBases().isEmpty());
+        assertTrue(state.corporations().stream().noneMatch(Corporation::isIndependentNation));
+    }
+
+    @Test
+    public void landlessIndependentCorporationSurvivesANormalDailySimulationTick() {
+        SpaceConquestEngine engine = SpaceConquestEngine.fromSolScenario();
+        GameState opening = engine.getGameState();
+        Corporation independent = new Corporation("independent_company", "Independent Company", "",
+                "deep_space", "TRANSPORT", 10_000, List.of(), List.of(), List.of());
+        List<Corporation> corporations = new ArrayList<>(opening.corporations());
+        corporations.add(independent);
+        engine.applyGameState(opening.toBuilder().corporations(corporations).build());
+
+        engine.stepTurn();
+
+        Corporation persisted = engine.getGameState().corporations().stream()
+                .filter(corporation -> corporation.id().equals(independent.id())).findFirst().orElseThrow();
+        assertTrue(persisted.isIndependentNation());
+        assertEquals(10_000, persisted.liquidCapitalReserves(), 0.001);
+    }
+
+    @Test
+    public void currentSaveRoundTripPreservesIndependentCorporationAffiliation() throws Exception {
+        Corporation independent = new Corporation("independent_company", "Independent Company", "",
+                "deep_space", "TRANSPORT", 10_000, List.of(), List.of(), List.of());
+        Empire sameIdEmpire = new Empire("independent_company", "Same ID Empire", "human", "Individualist",
+                100, 0.1, List.of(), List.of(), Map.of(), List.of(), List.of());
+        var empireParty = com.spaceconquest.engine.governance.DiplomaticParticipant.empire(sameIdEmpire.id());
+        var corporationParty = com.spaceconquest.engine.governance.DiplomaticParticipant.corporation(independent.id());
+        var pirateBase = com.spaceconquest.engine.espionage.PirateBase.forIndependentCorporation(
+                "corporate_pirate_base", independent.id(), "sol", "asteroid_belt", 100, 1, true,
+                List.of("target_nation"), 250);
+        GameState state = GameState.builder().empires(List.of(sameIdEmpire)).corporations(List.of(independent))
+                .pirateBases(List.of(pirateBase))
+                .diplomaticRelations(List.of(new DiplomaticRelation(sameIdEmpire.id(), independent.id(),
+                        "TOTAL_WAR", 0, empireParty.type(), corporationParty.type())))
+                .diplomaticProposals(List.of(new com.spaceconquest.engine.governance.DiplomaticProposal("proposal",
+                        empireParty, corporationParty, "MUTUAL_TRADE_AGREEMENT", 30, "PENDING")))
+                .warDeclarations(List.of(new com.spaceconquest.engine.governance.WarDeclarationRecord(1,
+                        sameIdEmpire.id(), independent.id(), null, false, 0, 0, "corporate war",
+                        empireParty.type(), corporationParty.type())))
+                .build();
+        var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+        SaveGame save = SaveGame.fromGameState(state, "now", 1, "now");
+
+        SaveGame decoded = mapper.readValue(mapper.writeValueAsBytes(save), SaveGame.class);
+        Corporation restored = decoded.toGameState(0, "STOPPED").corporations().getFirst();
+
+        assertEquals("", restored.empireId());
+        assertTrue(restored.isIndependentNation());
+        GameState restoredState = decoded.toGameState(0, "STOPPED");
+        assertEquals(empireParty, restoredState.diplomaticRelations().getFirst().partyA());
+        assertEquals(corporationParty, restoredState.diplomaticRelations().getFirst().partyB());
+        assertEquals(empireParty, restoredState.diplomaticProposals().getFirst().sender());
+        assertEquals(corporationParty, restoredState.diplomaticProposals().getFirst().receiver());
+        assertEquals(DiplomaticParticipant.Type.CORPORATION,
+                restoredState.warDeclarations().getFirst().targetType());
+        assertEquals(independent.id(), restoredState.pirateBases().getFirst().sponsorCorporationId());
+        assertEquals(List.of("target_nation"), restoredState.pirateBases().getFirst().targetEmpireIds());
+        assertEquals(250, restoredState.pirateBases().getFirst().dailyExtortionLimitCredits(), 0.001);
+    }
+
+    @Test
+    public void independentShipLocalTravelAdvancesAndRemainsOutsideFleetState() {
+        SpaceConquestEngine engine = SpaceConquestEngine.fromSolScenario();
+        GameState opening = engine.getGameState();
+        ShipDesign design = new ShipDesign("independent_daily_mover", "Independent mover", "terran_confederation",
+                ShipRole.EXPLORER, "steel", List.of(), "steel", 0, 100, 0, 0, 0, 1, 0, 100, false, false);
+        ShipInstance ship = new ShipInstance("independent_daily_ship", design.id(), design.ownerEntityId(),
+                100, 0, 100, Map.of());
+        FleetLocation location = new FleetLocation(FleetLocation.Site.orbit("earth"),
+                FleetLocation.Site.deepSpace(), 0, 2);
+        IndependentShip independent = new IndependentShip(ship, "sol", 0, 0, location, "ALL");
+        GameState ready = opening.toBuilder()
+                .shipDesigns(java.util.stream.Stream.concat(opening.shipDesigns().stream(),
+                        java.util.stream.Stream.of(design)).toList())
+                .independentShips(List.of(independent)).build();
+        engine.applyGameState(ready);
+
+        engine.stepTurn();
+
+        GameState after = engine.getGameState();
+        assertTrue(after.fleets().stream().noneMatch(fleet -> fleet.id().equals(
+                IndependentShip.FLEET_PROXY_PREFIX + ship.id())));
+        assertEquals(0.5, after.independentShips().getFirst().location().progress(), 1e-9);
+        assertTrue(after.independentShips().getFirst().location().inTransit());
+    }
+
+    @Test
+    public void dailyTurnAutomaticallySalvagesWreckageAtAnOrbitalAssemblyStation() throws Exception {
+        SpaceConquestEngine engine = SpaceConquestEngine.fromSolScenario();
+        GameState opening = engine.getGameState();
+        var power = new StationModule("salvage_power", "Power", StationModule.TYPE_POWER,
+                1, 100, 0, 100, Map.of(), "technician", 0, true);
+        var yard = ShipyardTechnology.yard(StationModule.TYPE_COMPONENT_ASSEMBLY)
+                .module(StationModule.TYPE_COMPONENT_ASSEMBLY).withPayroll(50, 2_500);
+        var storage = new StationModule("salvage_storage", "Storage", StationModule.TYPE_STORAGE,
+                1, 100, 0, 0, Map.of(), "technician", 0, true,
+                0, 0, 500, 0, 0, 0, 0, null);
+        var station = new OrbitalStation("salvage_station", "Salvage station", "sol", "earth",
+                "terran_confederation", OrbitalStation.OWNERSHIP_PUBLIC_STATE, 3,
+                List.of(power, yard, storage), Map.of(), 0, 0, 0, 0, 100, 100,
+                "steel", 0, true, List.of(new Population("human", Map.of(25, 200L))));
+        var engineerHousehold = new HouseholdAccount(station.id(), "sol", "terran_confederation",
+                "human", "engineer", 200, 100_000, 0, 0, 0, 0, Map.of(), 1, 1, 0, 0,
+                HouseholdWellbeing.healthy(), new HouseholdEmployment(200, 0, 0, 0));
+        var wreck = new SpaceDebrisField("salvage_wreck", "foreign", "design", "sol", "ORBIT", "earth",
+                2_000, Map.of("steel", 2_000.0), List.of(), 0, 2_000);
+        var battle = new FleetEngagementRecord(1, "sol", "ORBIT", "earth", "attacker", "terran_confederation",
+                "defender", "foreign", "terran_confederation", List.of(), 0, null, List.of(), List.of(),
+                List.of(), List.of(), List.of(wreck));
+        GameState ready = opening.toBuilder().orbitalStations(List.of(station))
+                .householdAccounts(java.util.stream.Stream.concat(opening.householdAccounts().stream(),
+                        java.util.stream.Stream.of(engineerHousehold)).toList())
+                .fleetEngagements(List.of(battle)).build();
+        engine.applyGameState(ready);
+
+        engine.stepTurn();
+
+        GameState after = engine.getGameState();
+        OrbitalStation recovered = after.orbitalStations().stream()
+                .filter(item -> item.id().equals(station.id())).findFirst().orElseThrow();
+        assertEquals(500, recovered.storedCargoKg().getOrDefault("steel", 0.0), 1e-6);
+        assertEquals(1_000, after.fleetEngagements().stream().flatMap(item -> item.debrisFields().stream())
+                .filter(item -> item.id().equals(wreck.id())).findFirst().orElseThrow().debrisMassKg(), 1e-6);
+
+        SaveGameManager manager = new SaveGameManager(tempDir);
+        var saveFile = tempDir.resolve("partial_station_wreck.scsave").toFile();
+        manager.save(saveFile, after, 1, GameClock.START_TIME.plusDays(1).toString(),
+                GameClock.START_TIME.toString());
+        SaveGame saved = manager.load(saveFile);
+        GameState loaded = saved.toGameState(after.turn(), after.status());
+        GameState afterCargoDelivery = loaded.withOrbitalStations(loaded.orbitalStations().stream()
+                .map(item -> item.id().equals(station.id()) ? item.withCargo(Map.of()) : item).toList());
+        SpaceConquestEngine resumed = new SpaceConquestEngine(saved);
+        resumed.applyGameState(afterCargoDelivery);
+
+        resumed.stepTurn();
+
+        GameState resumedState = resumed.getGameState();
+        assertEquals(500, resumedState.orbitalStations().getFirst().storedCargoKg()
+                .getOrDefault("steel", 0.0), 1e-6);
+        assertTrue(resumedState.fleetEngagements().stream().flatMap(item -> item.debrisFields().stream())
+                .noneMatch(item -> item.id().equals(wreck.id())));
     }
 
     @Test

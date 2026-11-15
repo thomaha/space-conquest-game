@@ -40,7 +40,7 @@ public final class EmpireResearchPlanner {
         int count = (int) Math.min(5, Math.max(0, ResearchWorkforce.capacity(state, empire) - assigned));
         if (count == 0) return List.copyOf(commands);
         var paused = state.researchProjects().stream().filter(project -> empire.id().equals(project.empireId()) && project.assignedScientists() == 0
-                && !project.isComplete() && ApplicationProduction.canResearch(empire, project.targetTechOrAppId(), project.isApplication(), catalog)).findFirst();
+                && !project.isComplete() && DevelopmentResearch.eligible(state, empire, project, catalog)).findFirst();
         if (paused.isPresent()) {
             var project = paused.get(); commands.add(new StartResearchCommand(empire.id(), project.targetTechOrAppId(), project.isApplication(), count,
                     new ResearchDecision(ResearchDecision.Actor.AI, "Resume paused work with funded scientists.", project.decision() == null ? null : project.decision().goalApplicationId())));
@@ -50,7 +50,8 @@ public final class EmpireResearchPlanner {
                 .map(ResearchProject::targetTechOrAppId).collect(java.util.stream.Collectors.toSet());
         ResearchOpportunities.choose(state, empire, catalog, activeTargets, needs).ifPresent(candidate ->
                 commands.add(new StartResearchCommand(empire.id(), candidate.target(), candidate.application(), count,
-                        new ResearchDecision(ResearchDecision.Actor.AI, candidate.reason(), candidate.goalApplicationId()))));
+                        new ResearchDecision(ResearchDecision.Actor.AI, candidate.reason(), candidate.goalApplicationId()),
+                        candidate.generation())));
         return List.copyOf(commands);
     }
 }

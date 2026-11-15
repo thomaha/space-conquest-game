@@ -16,7 +16,7 @@ public final class SensorCoverage {
 
     public static boolean hasSensor(GameState state, String owner, String system) {
         var owners = SensorSharing.observerOwners(state, owner);
-        return state.fleets().stream().anyMatch(fleet -> owners.contains(fleet.ownerEntityId())
+        return observers(state).anyMatch(fleet -> owners.contains(fleet.ownerEntityId())
                 && system.equals(fleet.currentSystemId()) && !fleet.isInWarp() && !fleet.isInterstellarTransit() && rangeKm(state, fleet) > 0)
                 || state.orbitalStations().stream().anyMatch(station -> owners.contains(station.ownerEntityId())
                 && system.equals(station.systemId()) && station.isOperational() && station.modules().stream()
@@ -31,7 +31,7 @@ public final class SensorCoverage {
     /** Current authorized coverage at a fleet's actual site or motion, including shared observers. */
     public static boolean covers(GameState state, String owner, String system, FleetLocation location) {
         var owners = SensorSharing.observerOwners(state, owner);
-        return state.fleets().stream().anyMatch(observer -> owners.contains(observer.ownerEntityId())
+        return observers(state).anyMatch(observer -> owners.contains(observer.ownerEntityId())
                 && observer.currentSystemId().equals(system) && !observer.isInWarp() && !observer.isInterstellarTransit()
                 && within(state, system, observer.location(), location, rangeKm(state, observer)))
                 || state.orbitalStations().stream().anyMatch(station -> owners.contains(station.ownerEntityId())
@@ -49,6 +49,11 @@ public final class SensorCoverage {
         var last = SensorPosition.at(state, system, target);
         return first != null && last != null && Math.hypot(Math.hypot(first.xMeters() - last.xMeters(),
                 first.yMeters() - last.yMeters()), first.zMeters() - last.zMeters()) <= rangeKm * 1000;
+    }
+
+    private static java.util.stream.Stream<Fleet> observers(GameState state) {
+        return java.util.stream.Stream.concat(state.fleets().stream(),
+                state.independentShips().stream().map(com.spaceconquest.engine.ship.IndependentShip::asFleetProxy));
     }
 
 }

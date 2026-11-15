@@ -25,11 +25,11 @@ public class ResearchProcessor {
     }
     public ResearchProcessor(Random random, ResearchPolicy policy) { this.random = random; this.policy = policy; }
     public ResearchProject advanceFundedProject(ResearchProject project, double points, List<TechnologyExchangeRoute> routes) {
-        if (project.assignedScientists() <= 0 || project.isComplete()) return project;
+        if (project.paused() || project.isComplete()) return project;
         double earned = ResearchFunding.earned(project, points, routes);
         return new ResearchProject(project.id(), project.empireId(), project.targetTechOrAppId(), project.isApplication(),
                 Math.min(project.requiredPoints(), project.accumulatedPoints() + earned), project.requiredPoints(),
-                project.assignedScientists(), project.speedModifier(), project.decision(), project.generation());
+                project.assignedScientists(), project.speedModifier(), project.decision(), project.generation(), project.effortPercent());
     }
 
     /**
@@ -192,3 +192,4 @@ public class ResearchProcessor {
         return baseRequiredPoints * baseYieldFraction * volumeMultiplier * translationModifier;
     }
 }
+

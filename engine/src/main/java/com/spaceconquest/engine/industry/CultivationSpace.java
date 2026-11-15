@@ -18,6 +18,11 @@ public final class CultivationSpace {
                 * Math.pow(recipe.infrastructure().tierCapacityMultiplier(), Math.max(0, targetTier(state, facility) - 1));
     }
     public static long farmSlots(GameState state, String stationId, String excludingId) {
+        long slots = requestedFarmSlots(state, stationId, excludingId);
+        return Math.max(0, slots - integratedCultivationSlots(state, stationId));
+    }
+
+    private static long requestedFarmSlots(GameState state, String stationId, String excludingId) {
         long slots = 0;
         for (var facility : state.industrialFacilities()) {
             if (!facility.planetId().equals(stationId) || facility.id().equals(excludingId)) continue;
@@ -26,6 +31,17 @@ public final class CultivationSpace {
                 slots += requiredSlots(state, facility);
         }
         return slots;
+    }
+
+    private static long integratedCultivationSlots(GameState state, String stationId) {
+        long installed = state.orbitalStations().stream().filter(station -> station.id().equals(stationId))
+                .flatMap(station -> station.modules().stream())
+                .mapToLong(com.spaceconquest.engine.macrostructure.StationModule::cultivationFacilityCapacitySlots)
+                .sum();
+        long planned = state.constructionProjects().stream().filter(project -> !project.isCompleted()
+                        && stationId.equals(project.targetStationId()) && project.plannedModule() != null)
+                .mapToLong(project -> project.plannedModule().cultivationFacilityCapacitySlots()).sum();
+        return installed + planned;
     }
     public static long requiredSlots(GameState state, IndustrialFacility facility) {
         var definition = IndustryRecipeCatalog.find(facility.applicationId()).farming().controlled();
@@ -39,9 +55,12 @@ public final class CultivationSpace {
     }
     public static boolean permits(GameState state, OrbitalStation station, IndustrialFacility candidate) {
         var controlled = IndustryRecipeCatalog.find(candidate.applicationId()).farming().controlled();
+        long requestedSlots = requiredSlots(state, candidate)
+                + requestedFarmSlots(state, station.id(), candidate.id());
+        long uncoveredSlots = Math.max(0, requestedSlots - integratedCultivationSlots(state, station.id()));
         return controlled != null && controlled.stationSlotsPerLine() > 0 && station.isOperational()
                 && (candidate.ownerEntityId().isEmpty() || canAccess(state, station.id(), candidate.ownerEntityId()))
-                && requiredSlots(state, candidate) + farmSlots(state, station.id(), candidate.id()) + moduleSlots(state, station) <= station.totalSlots();
+                && uncoveredSlots + moduleSlots(state, station) <= station.totalSlots();
     }
     public static boolean canAccess(GameState state, String body, String owner) {
         var station = state.orbitalStations().stream().filter(s -> s.id().equals(body)).findFirst().orElse(null);

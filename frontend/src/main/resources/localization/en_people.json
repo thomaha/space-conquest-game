@@ -1,0 +1,23 @@
+{
+  "locale": "en",
+  "fields": {
+    "race.human.name": "Human",
+    "race.silicon_core.name": "Silicon core",
+    "race.ammonia_entity.name": "Ammonia entity",
+    "race.synthetic_machine.name": "Synthetic machine",
+    "race.plasma_anomaly.name": "Plasma anomaly",
+    "race.vulkan.name": "Vulkan",
+    "profession.farmer.name": "Farmer",
+    "profession.miner.name": "Miner",
+    "profession.industrial_worker.name": "Industrial worker",
+    "profession.technician.name": "Technician",
+    "profession.engineer.name": "Engineer",
+    "profession.scientist.name": "Scientist",
+    "profession.soldier.name": "Soldier",
+    "profession.ship_crew.name": "Ship crew",
+    "profession.police.name": "Police",
+    "profession.bureaucrat.name": "Bureaucrat",
+    "profession.medic.name": "Medic",
+    "profession.teacher.name": "Teacher"
+  }
+}

@@ -65,7 +65,8 @@ public record SupplyExpansionQuote(ExpandFacilityCommand command, String bodyId,
         if (extraLoad > SupplyInvestmentQuote.freePower(state, goal.bodyId()) + 1e-6)
             return new Assessment(null, "Insufficient uncommitted generation for expansion", extraLoad);
         double inputs = recipe.inputsKg().entrySet().stream().mapToDouble(e -> e.getValue() * work.batchesPerDay()
-                * (hub.activeOrders().containsKey(e.getKey()) ? hub.activeOrders().get(e.getKey()).pricePerKg() : 0)).sum();
+                * (hub.activeOrders().containsKey(e.getKey()) ? com.spaceconquest.engine.market.MarketHubPricing
+                .buyerPrice(hub, hub.activeOrders().get(e.getKey()).pricePerKg()) : 0)).sum();
         double daily = inputs + preview.allocatedWorkers() * Profession.getBaseWageForProfession(preview.workerProfessionId())
                 + work.energyKwh() * GridSupplyPricing.priceWithFacility(state, preview, policy.maximumCashCredits())
                 + com.spaceconquest.engine.market.FacilitySupplyPricing.declaredMaintenance(preview);

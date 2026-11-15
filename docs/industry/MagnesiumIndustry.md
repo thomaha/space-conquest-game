@@ -14,11 +14,11 @@ All figures below use tonnes and MWh. Local discovered deposits, purchased input
 | --- | --- | --- | ---: |
 | `magnesium_dolomite_calcination` | 1,100 t existing dolomite | 573.913 t calcined dolomite and 526.087 t CO2 | 300 MWh |
 | `ferrosilicon_75_blending` | 82.5 t metallurgical silicon and 27.5 t refined iron | 110 t FeSi75 | 80 MWh |
-| `magnesium_refining` | 573.913 t calcined dolomite, 110 t FeSi75, 4 t fluorite, 500 t metallurgical coal and 1,218.939 t oxygen | 100 t refined Mg, 1,466.667 t CO2, 227.273 t water vapor and 612.913 t retained residue | 1,100 MWh |
+| `magnesium_refining` | 573.913 t calcined dolomite, 110 t FeSi75, 4 t fluorite, 500 t thermal coal and 1,218.939 t oxygen | 100 t refined Mg, 1,466.667 t CO2, 227.273 t water vapor and 612.913 t retained residue | 1,100 MWh |
 
 Dolomite uses the existing simplified CaMg(CO3)2 elemental reference. Calcined dolomite contains 25% Mg. Reduction and finishing recover 100 t of the available 143.478 t Mg; the rest stays in residue with calcium, silicon, iron, fluorine and retained oxygen. Purchased fluorite is retained rather than disappearing as a free catalyst. A new finite fluorite extraction application supplies 500 t per reference day using 20 MWh.
 
-The explicit oxygen purchase supplies coal combustion. No atmosphere is silently credited. Fuel ash remains in residue. Calcination plus reduction consume the requested **1,400 MWh per 100 t Mg**, alongside the physical coal. Upstream ferrosilicon, mining, oxygen production and transport add their own costs and energy. Electrical allowances and physical fuel are separate declared costs; detailed heat partition, retort life, vacuum performance and thermal efficiency remain uncalibrated.
+The explicit oxygen purchase supplies thermal-coal combustion. No atmosphere is silently credited. Fuel ash remains in residue. Calcination plus reduction consume the requested **1,400 MWh per 100 t Mg**, alongside the physical coal. Upstream ferrosilicon, mining, oxygen production and transport add their own costs and energy. Electrical allowances and physical fuel are separate declared costs; detailed heat partition, retort life, vacuum performance and thermal efficiency remain uncalibrated.
 
 The supplied 850 t slag is not forced into the balance: after carbonate CO2 and fuel exhaust, the selected solids yield approximately 613 t residue. Direct declared CO2 is approximately **1,992.754 t per 100 t Mg**, before upstream production. Consequently the supplied 2.2 t CO2 per tonne of primary magnesium is not adopted. No generic lifecycle emissions multiplier is added.
 

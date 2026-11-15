@@ -18,6 +18,14 @@ public final class SensorContactMemory {
             contacts.put(fleet.id(), new SensorContact(fleet.id(), fleet.ownerEntityId(), fleet.currentSystemId(), position,
                     state.turn(), FleetThreatAssessment.strength(state, List.of(fleet))));
         }
+        for (var independent : state.independentShips()) {
+            if (!detected.contains(independent.id())) continue;
+            var fleet = independent.asFleetProxy();
+            var position = SensorPosition.at(state, independent.systemId(), independent.location());
+            if (position == null) continue;
+            contacts.put(independent.id(), new SensorContact(independent.id(), independent.ownerEntityId(),
+                    independent.systemId(), position, state.turn(), FleetThreatAssessment.strength(state, List.of(fleet))));
+        }
         return List.copyOf(contacts.values());
     }
 
@@ -35,6 +43,8 @@ public final class SensorContactMemory {
     }
 
     private static boolean live(GameState state, String viewer, String fleetId) {
-        return state.fleets().stream().anyMatch(fleet -> fleet.id().equals(fleetId) && SensorCoverage.detects(state, viewer, fleet));
+        return state.fleets().stream().anyMatch(fleet -> fleet.id().equals(fleetId) && SensorCoverage.detects(state, viewer, fleet))
+                || state.independentShips().stream().filter(ship -> ship.id().equals(fleetId))
+                .anyMatch(ship -> SensorCoverage.detects(state, viewer, ship.asFleetProxy()));
     }
 }

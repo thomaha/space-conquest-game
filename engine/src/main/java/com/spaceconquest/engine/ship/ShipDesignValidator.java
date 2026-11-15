@@ -15,6 +15,20 @@ public class ShipDesignValidator {
 
     public static final double MIN_STRUCTURAL_INTEGRITY_THRESHOLD = 0.50;
 
+    private static double armorMassKg(ShipHullFrame frame, int moduleSlots, Material armorMaterial,
+            double thicknessCm, ShipHullGeometry hullGeometry) {
+        double thickness = Math.max(0, thicknessCm);
+        String materialId = armorMaterial == null ? "steel" : armorMaterial.id();
+        if (hullGeometry != null) {
+            return hullGeometry.externalSurfaceAreaM2()
+                    * com.spaceconquest.engine.ArmorRating.massKgPerSquareMeter(materialId, thickness);
+        }
+        if (frame != null && !frame.applicationId().isBlank())
+            return frame.totalSlots() * thickness * HullTechnology.assemblyTechnology(frame).armorKgPerCapacityCm()
+                    * com.spaceconquest.engine.ArmorRating.densityRatio(materialId);
+        return moduleSlots * thickness * 150.0 * com.spaceconquest.engine.ArmorRating.densityRatio(materialId);
+    }
+
     public record ValidationResult(
             boolean isValid,
             boolean isLaunchCapable,
@@ -36,9 +50,6 @@ public class ShipDesignValidator {
             double thrust,
             double maxCargo,
             double fuelCapacity,
-            double troopCapacity,
-            double colonizationCapacity,
-            double miningRate,
             int maxComplexity
     ) {}
 
@@ -101,6 +112,42 @@ public class ShipDesignValidator {
             double homeAtmospherePressure,
             int maxManufacturingComplexity
     ) {
+        return validate(role, frame, modules, hullMaterial, armorMaterial, armorThicknessCm,
+                homePlanetGravity, homeAtmospherePressure, maxManufacturingComplexity, 0);
+    }
+
+    public ValidationResult validate(
+            String role,
+            ShipHullFrame frame,
+            List<ShipModule> modules,
+            Material hullMaterial,
+            Material armorMaterial,
+            double armorThicknessCm,
+            double homePlanetGravity,
+            double homeAtmospherePressure,
+            int maxManufacturingComplexity,
+            double additionalVehicleMassKg
+    ) {
+        return validate(role, frame, modules, hullMaterial, armorMaterial, armorThicknessCm,
+                homePlanetGravity, homeAtmospherePressure, maxManufacturingComplexity,
+                additionalVehicleMassKg, null);
+    }
+
+    public ValidationResult validate(
+            String role,
+            ShipHullFrame frame,
+            List<ShipModule> modules,
+            Material hullMaterial,
+            Material armorMaterial,
+            double armorThicknessCm,
+            double homePlanetGravity,
+            double homeAtmospherePressure,
+            int maxManufacturingComplexity,
+            double additionalVehicleMassKg,
+            ShipHullGeometry hullGeometry
+    ) {
+        if (!Double.isFinite(additionalVehicleMassKg) || additionalVehicleMassKg < 0)
+            throw new IllegalArgumentException("Invalid additional vehicle mass");
         List<String> errors = new ArrayList<>();
         ModuleAggregation agg = aggregateModules(modules);
         double supplyCapacity = modules == null ? 0 : modules.stream()
@@ -115,11 +162,9 @@ public class ShipDesignValidator {
             errors.add("Total allocated module slots (" + agg.totalSlots() + ") exceeds hull frame limit (" + maxFrameSlots + ")");
         }
 
-        double armorMass = frame != null && !frame.applicationId().isBlank()
-                ? frame.totalSlots() * Math.max(0, armorThicknessCm) * HullTechnology.assemblyTechnology(frame).armorKgPerCapacityCm()
-                : agg.totalSlots() * Math.max(0.0, armorThicknessCm) * 150.0;
+        double armorMass = armorMassKg(frame, agg.totalSlots(), armorMaterial, armorThicknessCm, hullGeometry);
         double frameDryMass = (frame != null) ? frame.frameMassKg() : 5000.0;
-        double totalDryMass = frameDryMass + agg.dryMass() + armorMass;
+        double totalDryMass = frameDryMass + agg.dryMass() + armorMass + additionalVehicleMassKg;
 
         double structuralIntegrity = calculateStructuralIntegrity(frame, hullMaterial, agg.totalSlots(), totalDryMass);
         if (structuralIntegrity < MIN_STRUCTURAL_INTEGRITY_THRESHOLD) {
@@ -138,8 +183,6 @@ public class ShipDesignValidator {
             errors.add(String.format("Equipped module complexity (%d) exceeds available manufacturing complexity (%d)",
                     agg.maxComplexity(), allowedComplexity));
         }
-
-        validateRoleRequirements(role, agg, supplyCapacity, errors);
 
         double gravity = Math.max(0.1, homePlanetGravity);
         double atmosphere = Math.max(0.0, homeAtmospherePressure);
@@ -169,9 +212,6 @@ public class ShipDesignValidator {
         double thrust = 0.0;
         double maxCargo = 0.0;
         double fuelCapacity = 0.0;
-        double troopCapacity = 0.0;
-        double colonizationCapacity = 0.0;
-        double miningRate = 0.0;
         int highestModuleComplexity = 1;
 
         if (modules != null) {
@@ -186,15 +226,11 @@ public class ShipDesignValidator {
                 Map<String, Double> stats = mod.operationalStats();
                 if (stats.containsKey("cargoCapacityKg")) maxCargo += stats.get("cargoCapacityKg");
                 if (stats.containsKey("fuelCapacityKg")) fuelCapacity += stats.get("fuelCapacityKg");
-                if (stats.containsKey("troopCapacity")) troopCapacity += stats.get("troopCapacity");
-                if (stats.containsKey("colonizationCapacity")) colonizationCapacity += stats.get("colonizationCapacity");
-                if (stats.containsKey("miningRateKgPerTurn")) miningRate += stats.get("miningRateKgPerTurn");
             }
         }
         return new ModuleAggregation(
                 totalSlots, dryMass, powerDraw, powerOutput, thrust,
-                maxCargo, fuelCapacity, troopCapacity, colonizationCapacity,
-                miningRate, highestModuleComplexity
+                maxCargo, fuelCapacity, highestModuleComplexity
         );
     }
 
@@ -207,21 +243,6 @@ public class ShipDesignValidator {
         }
         double dryMassMod = Math.min(0.85, totalDryMass / 1000000.0);
         return (materialStrength / Math.max(1, totalSlotsAllocated)) * (1.0 - dryMassMod) * (frame == null ? 1 : frame.strengthMultiplier());
-    }
-
-    private void validateRoleRequirements(String role, ModuleAggregation agg, double supplyCapacity, List<String> errors) {
-        if (ShipRole.CARGO_TRANSPORT.equalsIgnoreCase(role) && agg.maxCargo() <= 0.0 && supplyCapacity <= 0) {
-            errors.add("Cargo transport role requires at least one cargo vault or dedicated supply storage module");
-        }
-        if (ShipRole.TROOP_TRANSPORT.equalsIgnoreCase(role) && agg.troopCapacity() <= 0.0) {
-            errors.add("Troop transport role requires at least one troop transport bay module");
-        }
-        if (ShipRole.COLONY_SHIP.equalsIgnoreCase(role) && agg.colonizationCapacity() <= 0.0) {
-            errors.add("Colony ship role requires a planetary colonization module");
-        }
-        if (ShipRole.MINING_SHIP.equalsIgnoreCase(role) && agg.miningRate() <= 0.0) {
-            errors.add("Mining ship role requires an extraction/mining array module");
-        }
     }
 
     /**

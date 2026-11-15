@@ -3,11 +3,13 @@ package com.spaceconquest.engine.technology;
 import com.spaceconquest.engine.*;
 import com.spaceconquest.engine.demographics.ColonyFocus;
 import com.spaceconquest.engine.economy.HouseholdAccount;
+import com.spaceconquest.engine.economy.SystemEconomyPopulation;
+import com.spaceconquest.engine.economy.WorkforceSkillPolicy;
 import java.util.*;
 
 /** Research uses settled public scientist payroll, bounded by current controlled physical population. */
 public final class ResearchWorkforce {
-    public record Scientists(String raceId, long count, double training) {}
+    public record Scientists(String raceId, long count, double training, double proficiencyMultiplier) {}
     private record Body(String system, List<Population> populations) {}
     private ResearchWorkforce() {}
     public static List<Scientists> available(GameState state, Empire empire) {
@@ -23,7 +25,7 @@ public final class ResearchWorkforce {
                         .mapToLong(cohort -> cohort.headcount()).sum();
                 long count = Math.min(trained, remaining.getOrDefault(body.system(), 0L));
                 remaining.merge(body.system(), -count, Long::sum);
-                if (count > 0) result.add(new Scientists(population.raceId(), count, training(state, empire.id(), body.system(), id)));
+                if (count > 0) result.add(new Scientists(population.raceId(), count, training(state, empire.id(), body.system(), id), 1));
             }));
         } else {
             var seen = new HashSet<String>();
@@ -34,12 +36,14 @@ public final class ResearchWorkforce {
                 if (body == null || !body.system().equals(account.systemId())) continue;
                 if (state.systemEconomies().stream().noneMatch(economy -> empire.id().equals(economy.empireId())
                         && body.system().equals(economy.systemId()) && economy.educationAllocation() > 0
-                        && economy.totalBudgetCredits() > 0 && economy.employedScientists() > 0)) continue;
+                        && economy.budgetAtPopulation(SystemEconomyPopulation.count(state, body.system())) > 0
+                        && economy.employedScientists() > 0)) continue;
                 long livingWorkers = body.populations().stream().filter(population -> account.raceId().equals(population.raceId()))
                         .flatMap(population -> population.ageGroups().entrySet().stream())
                         .filter(age -> age.getKey() >= 18 && age.getKey() < 65).mapToLong(Map.Entry::getValue).sum();
                 long count = Math.min(Math.min(account.headcount(), livingWorkers), account.employment().publicWorkers());
-                if (count > 0) result.add(new Scientists(account.raceId(), count, training(state, empire.id(), body.system(), account.bodyId())));
+                if (count > 0) result.add(new Scientists(account.raceId(), count, training(state, empire.id(), body.system(), account.bodyId()),
+                        WorkforceSkillPolicy.outputMultiplier(account.professionId(), account.skills())));
             }
         }
         return List.copyOf(result);

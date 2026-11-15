@@ -19,6 +19,9 @@ public final class ShipyardDiagnostics {
             int capability = ShipManufacturingCapacity.forYard(state, ShipyardAccess.provider(order), order.systemId(), order.yardBodyId());
             if (order.yardContract() != null && !ShipyardAccess.permitted(state, order.ownerEntityId(), ShipyardAccess.provider(order), order.systemId())) status = "Yard access unavailable";
             else if (design != null && home != null && (!CombatModuleCatalog.researched(design.equippedModuleIds(), home.unlockedTechIds())
+                    || !ShipApplicationProduction.moduleRequirementsMet(state, order.ownerEntityId(), design.equippedModuleIds())
+                    || design.hullFrame() != null && !design.hullFrame().applicationId().isBlank()
+                    && !ShipApplicationProduction.requirementsMet(state, order.ownerEntityId(), design.hullFrame().applicationId())
                     || !PropulsionCatalog.researched(design.equippedModuleIds(), home.unlockedTechIds())
                     || !ShipComponentCatalog.powerResearched(design.equippedModuleIds(), home.unlockedTechIds())
                     || !SensorModuleCatalog.researched(design.equippedModuleIds(), home.unlockedTechIds()))) status = "Missing component research";

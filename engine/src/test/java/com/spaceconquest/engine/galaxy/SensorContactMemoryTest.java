@@ -39,6 +39,24 @@ class SensorContactMemoryTest {
     }
     private SensorContact contact(GameState state) { return SensorSharing.view(state, "own").contacts().getFirst(); }
 
+    @Test void independentShipsCanProvideSensorsAndAppearAsShipContacts() {
+        var state = world();
+        var own = state.fleets().getFirst(); var enemy = state.fleets().getLast();
+        var independentObserver = new IndependentShip(own.ships().getFirst(), own.currentSystemId(),
+                own.coordinateX(), own.coordinateY(), own.location(), "ALL");
+        var observerState = state.withFleets(List.of(enemy)).withIndependentShips(List.of(independentObserver));
+        assertTrue(SensorCoverage.hasSensor(observerState, "own", "sol"));
+        var detectedEnemy = refresh(observerState);
+        assertEquals(List.of(enemy.id()), SensorSharing.view(detectedEnemy, "own").detectedFleetIds());
+
+        var independentTarget = new IndependentShip(enemy.ships().getFirst(), enemy.currentSystemId(),
+                enemy.coordinateX(), enemy.coordinateY(), enemy.location(), "ALL");
+        var targetState = state.withFleets(List.of(own)).withIndependentShips(List.of(independentTarget));
+        var detectedShip = refresh(targetState);
+        assertEquals(List.of(independentTarget.id()), SensorSharing.view(detectedShip, "own").detectedFleetIds());
+        assertEquals(independentTarget.id(), contact(detectedShip).fleetId());
+    }
+
     @Test void lostContactRetainsObservationButCannotAuthorizeTargetingOrReadHiddenStrength() {
         var observed = refresh(world()); var original = contact(observed); var lost = lose(observed);
         var own = lost.fleets().getFirst(); var enemy = lost.fleets().getLast();

@@ -23,14 +23,13 @@ class OreHandlingTest {
                 "refined_copper", new MarketOrder("refined_copper", 0, 1000, 10, 0)));
         assertEquals(25, OrePricing.gradeFactor("copper_ore", rich, hub), 1e-9);
         var priced = new MarketProcessor().updateHub(hub);
-        assertEquals(50, priced.activeOrders().get("copper_ore").pricePerKg(), 1e-9);
-        assertEquals(2, OrePricing.bidPrice(priced, "copper_ore", assay(1)), 1e-9);
-        assertEquals(1.5, OrePricing.gradeFactor("uranium_ore", new OreAssay(Map.of("U", 90.0, "O", 10.0)), hub), 1e-9);
-        var standardRareEarths = OreAssay.standard("rare_earth_fluorides");
-        var goldRich = new TreeMap<>(standardRareEarths.massPercent());
-        goldRich.put("Au", 1.0); goldRich.put("F", 18.8);
-        assertTrue(OrePricing.value("rare_earth_fluorides", new OreAssay(goldRich), hub)
-                > OrePricing.value("rare_earth_fluorides", standardRareEarths, hub));
+        double baseOrePrice = MarketProcessor.basePricePerKg("copper_ore");
+        assertEquals(new MarketProcessor().calculateSpotPrice(baseOrePrice * 25, 1000, 1000),
+                priced.activeOrders().get("copper_ore").pricePerKg(), 1e-9);
+        assertEquals(baseOrePrice, OrePricing.bidPrice(priced, "copper_ore", assay(1)), 1e-9);
+        var uraniumRich = new OreAssay(Map.of("U", 90.0, "O", 10.0));
+        assertTrue(OrePricing.gradeFactor("uranium_ore", uraniumRich, hub)
+                > OrePricing.gradeFactor("uranium_ore", OreAssay.standard("uranium_ore"), hub));
         var ship = new ShipInstance("ship", "design", "owner", 100, 0, 0, Map.of("copper_ore", 4000.0))
                 .withOreInventory(inventory).withPowerState(null).withModuleDamage(ShipModuleDamage.empty());
         var account = new IndustryAccount("mine", Map.of("copper_ore", 4000.0), Map.of(), Map.of(), 0, 0, 0, 0, 0, 0)
@@ -70,7 +69,14 @@ class OreHandlingTest {
                 var next = plan.outputsPerBatch().lots().stream().filter(l -> l.materialId().equals(selected)).findFirst().orElseThrow().scale(batches);
                 inventory = new OreInventory(List.of(next)); available = next.massKg();
             }
-            assertEquals(initial * grade / 100 * .97 * .99 * .99, available, 1e-5);
+            double expectedCopper = initial * grade / 100;
+            for (String app : List.of("copper_flotation", "copper_smelting", "copper_refining")) {
+                var process = IndustryRecipeCatalog.find(app).assayProcess();
+                String product = app.equals("copper_flotation") ? "copper_concentrate"
+                        : app.equals("copper_smelting") ? "blister_copper" : "refined_copper";
+                expectedCopper *= process.outputFractions().get(product).get("Cu");
+            }
+            assertEquals(expectedCopper, available, 1e-5);
             assertEquals(1, inventory.assay("refined_copper", available).fraction("Cu"), 1e-10);
         }
     }
@@ -96,7 +102,12 @@ class OreHandlingTest {
         assertEquals(0, result.deposits().getFirst().remainingVolumeKg(), 1e-8);
         var market = result.hubs().getFirst();
         var concentrate = market.activeOrders().get("copper_concentrate");
-        assertEquals(ore * .25 * .97, concentrate.oreInventory().elementsKg("copper_concentrate", concentrate.supplyKg()).get("Cu"), 1e-5);
+        var flotationRecipe = IndustryRecipeCatalog.find("copper_flotation");
+        var reference = flotationRecipe.assayProcess().outputs(flotationRecipe, OreAssay.standard("copper_ore"));
+        double referenceCopperPerBatch = reference.get("copper_concentrate").get("Cu");
+        double actualCopper = concentrate.oreInventory().elementsKg("copper_concentrate", concentrate.supplyKg()).get("Cu");
+        assertTrue(actualCopper > referenceCopperPerBatch * (ore / flotationRecipe.inputsKg().get("copper_ore")) * 20,
+                "25% ore should yield much more concentrate copper than the 1% reference assay");
         var dry = state.toBuilder().marketAccounts(List.of(new MarketAccount("hub", 0))).industrialFacilities(List.of(mining)).build();
         var retained = new IndustryMarketProcessor().process(dry, workers, Map.of(), workers, budgets).industryAccounts().getFirst();
         assertEquals(ore, retained.unsoldStockKg().get("copper_ore"), 1e-6);

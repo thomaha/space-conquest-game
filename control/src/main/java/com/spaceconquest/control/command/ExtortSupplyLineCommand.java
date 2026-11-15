@@ -17,12 +17,25 @@ public record ExtortSupplyLineCommand(
 
     @Override
     public boolean validate(GameState state) {
-        if (state == null || pirateBaseId == null || targetCorporationId == null) {
+        if (state == null || pirateBaseId == null || targetCorporationId == null
+                || !Double.isFinite(extortionDemandCredits) || extortionDemandCredits <= 0.0) {
             return false;
         }
-        boolean hasBase = state.pirateBases().stream().anyMatch(b -> b.id().equals(pirateBaseId));
-        boolean hasCorp = state.corporations().stream().anyMatch(c -> c.id().equals(targetCorporationId));
-        return hasBase && hasCorp;
+        PirateBase base = state.pirateBases().stream().filter(candidate -> candidate.id().equals(pirateBaseId))
+                .findFirst().orElse(null);
+        Corporation target = state.corporations().stream()
+                .filter(candidate -> candidate.id().equals(targetCorporationId)).findFirst().orElse(null);
+        if (base == null || target == null) return false;
+        if (base.sponsorCorporationId() == null || base.sponsorCorporationId().isBlank()) return true;
+        Corporation sponsor = state.corporations().stream()
+                .filter(candidate -> candidate.id().equals(base.sponsorCorporationId())).findFirst().orElse(null);
+        if (sponsor == null || !sponsor.isIndependentNation() || sponsor.id().equals(target.id())
+                || target.empireId() == null || target.empireId().isBlank()
+                || !base.targetEmpireIds().contains(target.empireId())
+                || state.empires().stream().noneMatch(empire -> empire.id().equals(target.empireId()))) return false;
+        boolean activeFreightRoute = state.tradeRoutes().stream().anyMatch(route ->
+                target.id().equals(route.ownerEntityId()) && route.isActive() && !route.assignedFreighterIds().isEmpty());
+        return activeFreightRoute;
     }
 
     @Override
@@ -54,7 +67,8 @@ public record ExtortSupplyLineCommand(
             if (b.id().equals(pirateBaseId)) {
                 return new PirateBase(
                         b.id(), b.syndicateId(), b.systemId(), b.celestialLocationId(),
-                        b.illicitCapitalStored() + extorted, b.pirateShipCount(), b.isHidden()
+                        b.illicitCapitalStored() + extorted, b.pirateShipCount(), b.isHidden(),
+                        b.sponsorCorporationId(), b.targetEmpireIds(), b.dailyExtortionLimitCredits()
                 );
             }
             return b;

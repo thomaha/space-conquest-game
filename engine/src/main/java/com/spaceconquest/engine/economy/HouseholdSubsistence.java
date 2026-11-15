@@ -63,6 +63,12 @@ public record HouseholdSubsistence(Map<String, Double> requiredKg, Map<String, D
                 food < severe ? foodShortageDays + 1 : 0, water < severe ? waterShortageDays + 1 : 0,
                 turn, mortalityTurn, fractionalDeaths, 0);
     }
+    public HouseholdSubsistence withRequiredHousingCoverage(double coverage) {
+        if (!fraction(coverage)) throw new IllegalArgumentException("Invalid required housing coverage");
+        return new HouseholdSubsistence(requiredKg, unmetKg, foodCoverage, waterCoverage,
+                Math.min(otherEssentialCoverage, coverage), foodShortageDays, waterShortageDays,
+                assessedTurn, mortalityTurn, fractionalDeaths, deathsToday);
+    }
     public HouseholdSubsistence settleMortality(long turn, long people) {
         if (turn != assessedTurn || turn <= mortalityTurn) return this;
         var p = HouseholdNeedsPolicy.load().mortality(); double severity = p.severeCoverageThreshold();

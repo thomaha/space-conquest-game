@@ -39,6 +39,23 @@ class ContingencyFuelCommandTest {
         assertEquals(departed.fuelPolicy(), arrival.fuelPolicy());
     }
 
+    @Test void independentShipCanUseValidatedLocalTravelWithoutBecomingAFleet() {
+        var original = state(false);
+        var fleet = original.fleets().getFirst();
+        var ship = new IndependentShip(fleet.ships().getFirst(), fleet.currentSystemId(), fleet.coordinateX(),
+                fleet.coordinateY(), fleet.location(), "ALL");
+        var independentState = original.withFleets(List.of()).withIndependentShips(List.of(ship));
+        var command = new MoveIndependentShipLocalCommand("owner", ship.id(), FleetLocation.Kind.ORBIT,
+                "planet", true, null);
+
+        assertTrue(command.validate(independentState));
+        var underway = command.apply(independentState);
+        assertTrue(underway.fleets().isEmpty());
+        assertEquals(ship.id(), underway.independentShips().getFirst().id());
+        assertTrue(underway.independentShips().getFirst().location().inTransit());
+        assertNotNull(underway.independentShips().getFirst().location().localFlight());
+    }
+
     @Test void crossingEmergencyDisclosesShortfallAndNeverBypassesElectricity() {
         var state = state(false);
         assertFalse(new MoveFleetCommand("fleet", "b").validate(state));

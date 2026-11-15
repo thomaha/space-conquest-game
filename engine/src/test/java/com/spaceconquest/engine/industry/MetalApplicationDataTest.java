@@ -6,6 +6,22 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class MetalApplicationDataTest {
+    @Test void everyNaturallySourcedRefinedMaterialHasADeclaredProductionPath() throws Exception {
+        var materials = DataModelLoader.loadMaterials();
+        var recipes = IndustryRecipeCatalog.allDefinedRecipes();
+        var reachable = new HashSet<String>();
+        materials.stream().filter(Material::foundInNature).map(Material::id).forEach(reachable::add);
+        boolean changed;
+        do {
+            changed = false;
+            for (var recipe : recipes) if (reachable.containsAll(recipe.inputsKg().keySet()))
+                changed |= reachable.addAll(recipe.outputsKg().keySet());
+        } while (changed);
+        var unreachable = materials.stream().filter(m -> m.id().startsWith("refined_") && !reachable.contains(m.id()))
+                .map(Material::id).sorted().toList();
+        assertTrue(unreachable.isEmpty(), "Refined materials without a natural-feed production path: " + unreachable);
+    }
+
     @Test void extractionDefinitionsAllBelongToResearchableApplications() throws Exception {
         var applications = DataModelLoader.loadTechnologies().stream().flatMap(t -> t.applications().stream()).toList();
         for (var recipe : IndustryRecipeCatalog.all()) if (recipe.extractsDeposit()) {
@@ -35,12 +51,22 @@ class MetalApplicationDataTest {
                 input.putAll(plan.intakePerBatch().elementsKg());
                 plan.recipe().outputsKg().forEach((id, kg) -> elements(output, id, kg));
                 plan.residuePerBatch().elementsKg().forEach((e, kg) -> output.merge(e, kg, Double::sum));
+            } else if (recipe.assayProcess() != null) {
+                var orders = new TreeMap<String, MarketOrder>();
+                recipe.inputsKg().forEach((id, kg) -> orders.put(id, new MarketOrder(id, kg, 0, 1, 0)));
+                var hub = new CommercialHub("hub", "body", 0, 1e12,
+                        recipe.inputsKg().values().stream().mapToDouble(Double::doubleValue).sum(), 10, orders);
+                var plan = AssayProcess.plan(recipe, hub);
+                for (var source : plan.recipe().inputSources()) elements(input, source.materialId(), source.kgPerBatch());
+                plan.outputsPerBatch().lots().forEach(lot -> lot.assay().elementsKg(lot.massKg())
+                        .forEach((element, kg) -> output.merge(element, kg, Double::sum)));
             } else {
                 recipe.inputSources().forEach(i -> elements(input, i.materialId(), i.kgPerBatch()));
                 recipe.outputsKg().forEach((id, kg) -> elements(output, id, kg));
             }
             var elements = new TreeSet<>(input.keySet()); elements.addAll(output.keySet());
-            for (String element : elements) checks.add(() -> assertEquals(input.getOrDefault(element, 0.0), output.getOrDefault(element, 0.0), 1e-6,
+            for (String element : elements) checks.add(() -> assertEquals(input.getOrDefault(element, 0.0), output.getOrDefault(element, 0.0),
+                    Math.max(1e-6, Math.abs(input.getOrDefault(element, 0.0)) * 1e-12),
                     recipe.applicationId() + " changes " + element));
         }
         assertAll("Metallurgical elemental conservation", checks);

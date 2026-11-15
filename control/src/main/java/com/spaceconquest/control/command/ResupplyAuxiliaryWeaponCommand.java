@@ -18,7 +18,8 @@ public record ResupplyAuxiliaryWeaponCommand(String ownerId, Kind kind, String a
             if (kind == Kind.LOAD_WING) {
                 var wing = forces.wings().stream().filter(w -> w.id().equals(auxiliaryId)).findFirst().orElse(null);
                 var fleet = sourceFleet(state);
-                if (wing == null || fleet == null || !wing.carrierShipId().equals(sourceShipId)) return state;
+                if (wing == null || fleet == null || !wing.carrierShipId().equals(sourceShipId)
+                        || !com.spaceconquest.engine.galaxy.CommandLinkCoverage.shipCanReceiveOrders(state, sourceShipId)) return state;
                 var loaded = AuxiliaryWeaponResupply.loadWing(wing, source(fleet), rounds, chargeKwh);
                 return replaceSource(state, fleet, loaded.carrier()).toBuilder().auxiliaryForces(forces.withWing(loaded.wing())).build();
             }
@@ -31,7 +32,8 @@ public record ResupplyAuxiliaryWeaponCommand(String ownerId, Kind kind, String a
                 return bought.purchased() ? bought.state().toBuilder().auxiliaryForces(forces.withBattery(bought.battery())).build() : state;
             }
             var fleet = sourceFleet(state);
-            if (rounds != 0 || fleet == null) return state;
+            if (rounds != 0 || fleet == null
+                    || !com.spaceconquest.engine.galaxy.CommandLinkCoverage.shipCanReceiveOrders(state, sourceShipId)) return state;
             var charged = AuxiliaryWeaponResupply.chargeBattery(state, ownerId, owned.battery(), sourceShipId, chargeKwh);
             return replaceSource(state, fleet, charged.source()).toBuilder().auxiliaryForces(forces.withBattery(charged.battery())).build();
         } catch (IllegalArgumentException | ArithmeticException ex) { return state; }

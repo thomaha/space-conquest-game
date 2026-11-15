@@ -1,6 +1,7 @@
 package com.spaceconquest.engine.ship;
 
 import com.spaceconquest.engine.GameState;
+import com.spaceconquest.engine.market.MarketPurchaseQueue;
 import java.util.*;
 
 /** Daily station-wide work budget; each paid increment persists directly in ship condition and market state. */
@@ -8,8 +9,11 @@ public final class BaseRepairProcessor {
     private record Repair(GameState state, ShipInstance ship, double used) {}
     private BaseRepairProcessor() {}
     public static GameState advanceDay(GameState state) {
-        GameState current = state;
-        for (var station : state.orbitalStations()) {
+        return advanceDay(state, null);
+    }
+    public static GameState advanceDay(GameState state, MarketPurchaseQueue sharedPurchases) {
+        GameState current = withIndependentFleetProxies(state);
+        for (var station : current.orbitalStations()) {
             double remaining = BaseRepairCatalog.capacity(current, station);
             if (remaining <= 1e-9) continue;
             var fleets = new ArrayList<>(current.fleets());
@@ -23,16 +27,34 @@ public final class BaseRepairProcessor {
                 for (int s = 0; s < ships.size() && remaining > 1e-9; s++) {
                     var ship = ships.get(s);
                     if (ShipRefitPlan.reserved(current, ship.id()) || !fleet.ownerEntityId().equals(ship.ownerEntityId()) || ship.currentHullHealth() <= 0) continue;
-                    var repair = repair(current, station.id(), ship, remaining, priority);
+                    var repair = repair(current, station.id(), ship, remaining, priority, sharedPurchases);
                     current = repair.state(); remaining -= repair.used(); ships.set(s, repair.ship());
                 }
                 fleets.set(f, fleet.withShips(ships));
             }
             current = current.withFleets(fleets);
         }
-        return current;
+        return restoreIndependentShips(current);
     }
-    private static Repair repair(GameState state, String station, ShipInstance ship, double capacity, ShipRepairPriority.Context priority) {
+
+    private static GameState withIndependentFleetProxies(GameState state) {
+        if (state.independentShips().isEmpty()) return state;
+        var fleets = new ArrayList<>(state.fleets());
+        state.independentShips().stream().map(IndependentShip::asFleetProxy).forEach(fleets::add);
+        return state.withFleets(fleets);
+    }
+
+    private static GameState restoreIndependentShips(GameState state) {
+        if (state.independentShips().isEmpty()) return state;
+        var independent = state.independentShips().stream().map(ship -> state.fleets().stream()
+                .filter(fleet -> (IndependentShip.FLEET_PROXY_PREFIX + ship.id()).equals(fleet.id()))
+                .filter(fleet -> fleet.ships().size() == 1).findFirst()
+                .map(ship::withFleetProxyState).orElse(ship)).toList();
+        var fleets = state.fleets().stream().filter(fleet -> !fleet.id().startsWith(IndependentShip.FLEET_PROXY_PREFIX)).toList();
+        return state.toBuilder().fleets(fleets).independentShips(independent).build();
+    }
+    private static Repair repair(GameState state, String station, ShipInstance ship, double capacity,
+                                 ShipRepairPriority.Context priority, MarketPurchaseQueue sharedPurchases) {
         var design = state.shipDesigns().stream().filter(item -> ship.designId().equals(item.id())).findFirst().orElse(null);
         if (design == null) return new Repair(state, ship, 0);
         GameState current = state; double remaining = capacity;
@@ -44,11 +66,12 @@ public final class BaseRepairProcessor {
             var perPoint = new HashMap<String, Double>();
             module.materialCostsKg().forEach((id, kg) -> perPoint.put(id, kg / ShipModuleDamage.DURABILITY));
             var work = BaseRepairPayment.buy(current, station, ship.ownerEntityId(), perPoint,
-                    Math.min(remaining, damage.damageByMount().getOrDefault(mount, 0.0)));
+                    Math.min(remaining, damage.damageByMount().getOrDefault(mount, 0.0)), sharedPurchases);
             current = work.state(); remaining -= work.points(); damage = damage.repair(mount, work.points());
         }
         var hull = BaseRepairPayment.buy(current, station, ship.ownerEntityId(), Map.of(design.hullMaterialId(), 1.0),
-                Math.min(remaining, Math.max(0, ShipConstructionProcessor.COMMISSIONED_HULL_HEALTH - ship.currentHullHealth())));
+                Math.min(remaining, Math.max(0, ShipConstructionProcessor.COMMISSIONED_HULL_HEALTH - ship.currentHullHealth())),
+                sharedPurchases);
         current = hull.state(); remaining -= hull.points();
         var repaired = new ShipInstance(ship.id(), ship.designId(), ship.ownerEntityId(), ship.currentHullHealth() + hull.points(),
                 ship.currentShieldHealth(), ship.currentFuelKg(), ship.storedCargoKg(), ship.passengerCount(), ship.passengerRaceId(),

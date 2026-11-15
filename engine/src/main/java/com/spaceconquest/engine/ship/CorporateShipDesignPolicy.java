@@ -10,7 +10,7 @@ public record CorporateShipDesignPolicy(List<String> drives, List<String> cargoM
         drives = List.copyOf(drives); cargoModules = List.copyOf(cargoModules); hullMaterials = List.copyOf(hullMaterials);
         if (drives.isEmpty() || cargoModules.isEmpty() || hullMaterials.isEmpty() || armorMaterial == null || armorMaterial.isBlank()
                 || maximumCargoModules < 1 || maximumCargoModules > 256 || maximumFuelTanks < 1 || maximumFuelTanks > 256 || maximumCandidates < 1 || maximumCandidates > 256
-                || drives.stream().anyMatch(id -> !PropulsionCatalog.MAIN_DRIVE_IDS.contains(id))
+                || drives.stream().anyMatch(id -> !PropulsionCatalog.availableMainDriveIds().contains(id))
                 || cargoModules.stream().anyMatch(id -> ShipComponentCatalog.module(id) == null || ShipComponentCatalog.module(id).operationalStats().getOrDefault("cargoCapacityKg", 0.0) <= 0)
                 || !Double.isFinite(armorThicknessCm) || armorThicknessCm < 0 || !Double.isFinite(spareCapacityFraction) || spareCapacityFraction < 0 || spareCapacityFraction > 1)
             throw new IllegalArgumentException("Invalid corporate design policy");

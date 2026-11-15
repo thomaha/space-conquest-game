@@ -31,7 +31,7 @@ Opening homeworld assets are scenario endowments representing prior development.
 
 ## Observed gaps
 
-The [colony deployment command](../../control/src/main/java/com/spaceconquest/control/command/ColonizePlanetCommand.java) updates population, fleet and empire control without invoking homeworld industry seeding. It does not clone those factories. The [colonization processor](../../engine/src/main/java/com/spaceconquest/engine/combat/ColonizationProcessor.java) still uses an abstract 1,000-colonist deployment and consumes the colony ship. Full material-funded settlement setup, habitats, utilities and landing equipment are not represented by that path.
+The [colony deployment command](../../control/src/main/java/com/spaceconquest/control/command/ColonizePlanetCommand.java) updates population, fleet and empire control without invoking homeworld industry seeding. It does not clone those factories. The [colonization processor](../../engine/src/main/java/com/spaceconquest/engine/combat/ColonizationProcessor.java) deploys the capacity declared by installed colonization modules and consumes the host ship. Full material-funded settlement setup, habitats, utilities and landing equipment are not represented by that path.
 
 Historical public-building stock is not populated as an opening municipal material inventory. Public service levels still follow the budget model rather than delivered assets. Many applications retain generic machinery families and provisional engineering generations. Construction rates, training, maintenance, energy, prices and transport need coordinated calibration before claiming the intended long-term disparity.
 

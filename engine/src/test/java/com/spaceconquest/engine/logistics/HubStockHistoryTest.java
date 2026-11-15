@@ -2,6 +2,7 @@ package com.spaceconquest.engine.logistics;
 
 import com.spaceconquest.engine.*;
 import com.spaceconquest.engine.industry.ConstructionMaterials;
+import com.spaceconquest.engine.market.MarketPurchaseQueue;
 import com.spaceconquest.engine.market.HubStockHistory;
 import com.spaceconquest.engine.market.MarketProcessor;
 import com.spaceconquest.engine.ship.*;
@@ -22,6 +23,27 @@ class HubStockHistoryTest {
     }
     private CommercialHub stock(CommercialHub hub, long day, double kg) {
         return hub.withInventory(day, kg, orders(kg));
+    }
+
+    @Test void repeatedSameTurnObservationIsIdempotentAfterAllCurrentMaterialsAreRecorded() {
+        var opening = hub(10).observeDay(1);
+        assertSame(opening.stockHistory(), opening.stockHistory().observe(1, opening.activeOrders()));
+
+        var updated = stock(opening, 1, 3);
+        assertSame(updated.stockHistory(), updated.stockHistory().observe(1, updated.activeOrders()));
+        assertEquals(7, updated.stockHistory().average("liquid_hydrogen", 2).withdrawnKg());
+    }
+
+    @Test void manySameDayChangesRetainGrossFlowsAcrossHistoryCompaction() {
+        var hub = hub(100).observeDay(1);
+        for (int change = 0; change < 100; change++)
+            hub = stock(hub, 1, change % 2 == 0 ? 99 : 100);
+
+        var history = hub.stockHistory();
+        assertEquals(50, history.average("liquid_hydrogen", 2).withdrawnKg());
+        assertEquals(50, history.average("liquid_hydrogen", 2).deliveredKg());
+        assertThrows(UnsupportedOperationException.class,
+                () -> history.days().getLast().materials().clear());
     }
 
     @Test void equalNetStockStillRecordsEveryWithdrawalAndDelivery() {
@@ -105,6 +127,22 @@ class HubStockHistoryTest {
         assertTrue(state.commercialHubs().getFirst().stockHistory().days().isEmpty());
         var denied = ConstructionMaterials.buyUpTo(purchase.state(), source.entityId(), "unknown", Map.of("rp1_kerosene", 500.0));
         assertEquals(hub.stockHistory(), denied.state().commercialHubs().getFirst().stockHistory());
+    }
+
+    @Test void incompleteSharedFuelBillLeavesEveryIngredientAndCreditAvailable() {
+        var state = new RoamingTradePlannerTest().state(false, false).withTurn(5);
+        var source = state.commercialHubs().getFirst();
+        var queue = MarketPurchaseQueue.openFor(state);
+        double openingKerosene = queue.availableStockKg(source.id(), "rp1_kerosene");
+        double openingCredits = queue.availableBuyerCredits("empire:owner");
+
+        var purchase = ConstructionMaterials.buyComplete(state, source.entityId(), "owner",
+                Map.of("rp1_kerosene", 25.0, "steel", 1_000_000.0), queue);
+
+        assertTrue(purchase.acquiredKg().isEmpty());
+        assertEquals(state.commercialHubs(), purchase.state().commercialHubs());
+        assertEquals(openingKerosene, queue.availableStockKg(source.id(), "rp1_kerosene"), 1e-9);
+        assertEquals(openingCredits, queue.availableBuyerCredits("empire:owner"), 1e-9);
     }
 
     @Test void physicalFreightCountsSourceWithdrawalAndDestinationDeliveryWithoutCountingInboundTwice() {

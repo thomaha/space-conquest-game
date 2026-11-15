@@ -53,6 +53,33 @@ class ProductionConstraintsTest {
                 owner.systemGovernorAssignments(), List.of(), List.of())));
         assertTrue(SupplyLeadTimes.local(unknown, unknown.commercialHubs().getFirst()).isEmpty());
     }
+    @Test void higherGradeLocalStockSatisfiesFactoryMaterialConstraints() throws Exception {
+        var state = BusinessTestWorld.create("methalox_rocket_engines");
+        var facility = state.industrialFacilities().getFirst();
+        var recipe = IndustryRecipeCatalog.find(facility.applicationId());
+        var catalog = MaterialGradePolicy.catalog();
+        var required = recipe.inputsKg().keySet().stream()
+                .filter(id -> MaterialGradePolicy.qualifyingMaterialIds(id, catalog).size() > 1)
+                .findFirst().orElseThrow();
+        var qualifying = MaterialGradePolicy.qualifyingMaterialIds(required, catalog);
+        String higherGrade = qualifying.getLast();
+        var hub = state.commercialHubs().getFirst();
+        var orders = new HashMap<>(hub.activeOrders());
+        double need = recipe.inputsKg().get(required) * 100;
+        var baseOrder = orders.get(required);
+        orders.put(required, new MarketOrder(required, 0, baseOrder.demandKg(), baseOrder.pricePerKg(), 0));
+        orders.put(higherGrade, new MarketOrder(higherGrade, need * 2, 0,
+                com.spaceconquest.engine.market.MarketProcessor.basePricePerKg(higherGrade), 0));
+        state = state.withCommercialHubs(List.of(new CommercialHub(hub.id(), hub.entityId(),
+                hub.transactionTariffRate(), hub.storageCapacityKg(), hub.currentStoredWeightKg() + need * 2,
+                hub.logisticsRangeUnits(), orders)));
+
+        var constraints = ProductionConstraints.inspect(state, facility,
+                new GridSupplyPricing.Forecast(Map.of(), Map.of()));
+
+        assertFalse(constraints.stream().anyMatch(constraint -> constraint.kind().equals("Material")
+                && constraint.resource().equals(required)));
+    }
     private IndustrialFacility facility(String id, String application) {
         var recipe = IndustryRecipeCatalog.find(application);
         return com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(new IndustrialFacility(id, "site", application, "producer-owner", IndustrialFacility.PRIVATE_CORPORATE, 1,

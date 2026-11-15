@@ -1,6 +1,7 @@
 package com.spaceconquest.engine;
 
 import com.spaceconquest.engine.economy.PlanetaryBalanceSheet;
+import com.spaceconquest.engine.economy.ResidentialHousing;
 import com.spaceconquest.engine.economy.PlanetaryMunicipalProcessor;
 import com.spaceconquest.engine.economy.HouseholdEconomyProcessor;
 import com.spaceconquest.engine.economy.SystemEconomy;
@@ -103,6 +104,24 @@ class PlanetaryMunicipalProcessorTest {
     }
 
     @Test
+    void publicSpendingUsesCurrentPopulationInsteadOfSavedOpeningTotal() {
+        Population pop = new Population("race_human", Map.of(25, 6L));
+        Planet planet = createPlanet("planet_denebola", "Denebola", List.of(pop));
+        SolarSystem system = createSolarSystem("sys_denebola", "Denebola", List.of(planet));
+        Empire empire = new Empire("empire", "Empire", "race_human", "Democracy",
+                0.0, 0.10, List.of("sys_denebola"), List.of(), Map.of(), List.of(), List.of());
+        SystemEconomy economy = SystemEconomy.createDefault("sys_denebola", "empire", 7_800_000_000L);
+        GameState state = GameState.builder().solarSystems(List.of(system)).empires(List.of(empire))
+                .systemEconomies(List.of(economy)).build();
+
+        PlanetaryBalanceSheet sheet = processor.processMunicipalFinances(state).balanceSheets().getFirst();
+
+        assertEquals(0.012, economy.budgetAtPopulation(6), 1e-12);
+        assertEquals(0.012, sheet.publicSectorFundingCredits(), 1e-12,
+                "non-payroll public spending must scale down with the current resident population");
+    }
+
+    @Test
     void testMinistrySynergyBonus() {
         Population pop = new Population("race_human", Map.of(30, 50_000L));
         Planet planet = createPlanet("planet_earth", "Earth", List.of(pop));
@@ -174,7 +193,8 @@ class PlanetaryMunicipalProcessorTest {
                 .build();
 
         state = state.withSystemEconomies(List.of(SystemEconomy.createDefault(
-                "sys_alpha", "emp_tech", 20_000L).withEmpireContributionRate(1.0)))
+                "sys_alpha", "emp_tech", 20_000L).withBudgetAtPopulation(1000.0, 20_000L)
+                .withEmpireContributionRate(1.0)))
                 .withPlanetaryBalanceSheets(List.of(PlanetaryBalanceSheet.createEmpty(
                         "planet_alpha", "sys_alpha", "emp_tech").withUncollectedLocalCredits(100_000.0)));
         var households = new HouseholdEconomyProcessor().process(state, List.of());
@@ -204,7 +224,7 @@ class PlanetaryMunicipalProcessorTest {
                 100_000.0, 10_000.0, 0.0, 0.0, 10_000.0,
                 500.0, 0.0, 0.0, 50.0, 550.0,
                 9450.0, 9500.0, 0.0 // Pre-existing uncollected credits: 9500
-        );
+        ).withResidentialHousing(new ResidentialHousing(-1, 1000, 800, Map.of(), null));
 
         GameState state = GameState.builder()
                 .turn(2)
@@ -215,10 +235,12 @@ class PlanetaryMunicipalProcessorTest {
                 .build();
 
         state = state.withSystemEconomies(List.of(SystemEconomy.createDefault(
-                "sys_frontier", "emp_frontier", 200_000L).withEmpireContributionRate(1.0)));
+                "sys_frontier", "emp_frontier", 200_000L).withBudgetAtPopulation(1000.0, 200_000L)
+                .withEmpireContributionRate(1.0)));
         PlanetaryMunicipalProcessor.MunicipalTurnResult result = processor.processMunicipalFinances(state);
         PlanetaryBalanceSheet newSheet = result.balanceSheets().getFirst();
 
+        assertEquals(previousSheet.residentialHousing(), newSheet.residentialHousing());
         assertTrue(newSheet.uncollectedLocalCredits() > 0.0, "Credits outside the transfer target stay local");
         assertEquals(1, result.dispatchedCouriers().size(), "A courier ship should be dispatched");
         CourierShip courier = result.dispatchedCouriers().getFirst();
@@ -252,7 +274,8 @@ class PlanetaryMunicipalProcessorTest {
                 .build();
 
         state = state.withSystemEconomies(List.of(SystemEconomy.createDefault(
-                "sys_rim", "emp_rich", 100L).withEmpireContributionRate(-1.0)));
+                "sys_rim", "emp_rich", 100L).withBudgetAtPopulation(1000.0, 100L)
+                .withEmpireContributionRate(-1.0)));
         PlanetaryMunicipalProcessor.MunicipalTurnResult result = processor.processMunicipalFinances(state);
         PlanetaryBalanceSheet sheet = result.balanceSheets().getFirst();
 
@@ -273,7 +296,8 @@ class PlanetaryMunicipalProcessorTest {
         SolarSystem system = createSolarSystem("frontier", "Frontier", List.of(planet));
         Empire empire = new Empire("empire", "Empire", "race_human", "Democracy",
                 50.0, 0.10, List.of("frontier"), List.of(), Map.of(), List.of(), List.of());
-        SystemEconomy economy = SystemEconomy.createDefault("frontier", "empire", 100L);
+        SystemEconomy economy = SystemEconomy.createDefault("frontier", "empire", 100L)
+                .withBudgetAtPopulation(1000.0, 100L);
         GameState state = GameState.builder()
                 .turn(1)
                 .status("RUNNING")
@@ -310,7 +334,8 @@ class PlanetaryMunicipalProcessorTest {
         Empire empire = new Empire("empire", "Empire", "race_human", "Democracy",
                 5000.0, 0.10, List.of("frontier"), List.of(), Map.of(),
                 List.of(PlanetaryMunicipalProcessor.TECH_SUBSPACE_BANKING), List.of());
-        SystemEconomy economy = SystemEconomy.createDefault("frontier", "empire", 100L);
+        SystemEconomy economy = SystemEconomy.createDefault("frontier", "empire", 100L)
+                .withBudgetAtPopulation(1000.0, 100L);
         GameState state = GameState.builder()
                 .turn(1)
                 .status("RUNNING")
@@ -385,7 +410,8 @@ class PlanetaryMunicipalProcessorTest {
         SolarSystem system = createSolarSystem("frontier", "Frontier", List.of(planet));
         Empire empire = new Empire("empire", "Empire", "race_human", "Democracy",
                 0.0, 0.10, List.of("frontier"), List.of(), Map.of(), List.of(), List.of());
-        SystemEconomy economy = SystemEconomy.createDefault("frontier", "empire", 100L);
+        SystemEconomy economy = SystemEconomy.createDefault("frontier", "empire", 100L)
+                .withBudgetAtPopulation(1000.0, 100L);
         List<IndustrialFacility> facilities = List.of(
                 new IndustrialFacility("a", "outpost", "solar_power", "empire",
                         IndustrialFacility.PUBLIC_STATE, 1, 0, "technician", false, 0.0),

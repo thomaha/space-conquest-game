@@ -46,6 +46,14 @@ public class PlanetaryMunicipalProcessor {
                     }
                 }
             }
+            for (var belt : system.asteroidBelts()) {
+                if (countPopulation(belt.populations()) > 0)
+                    opening.add(PlanetaryBalanceSheet.createEmpty(belt.id(), system.id(), empire.id()));
+            }
+            for (var station : state.orbitalStations()) {
+                if (system.id().equals(station.systemId()) && countPopulation(station.populations()) > 0)
+                    opening.add(PlanetaryBalanceSheet.createEmpty(station.id(), system.id(), empire.id()));
+            }
         }
         return opening;
     }
@@ -117,20 +125,20 @@ public class PlanetaryMunicipalProcessor {
             }
             double financeMinistrySynergy = calculateFinanceMinistrySynergy(systemEmpire);
 
-            long totalSystemPopulation = calculateSystemPopulation(sys);
+            long totalSystemPopulation = calculateSystemPopulation(sys, state);
+            double systemBudget = sysEconomy == null ? 0.0
+                    : Math.max(0.0, sysEconomy.budgetAtPopulation(totalSystemPopulation));
             double remainingPublicBudget = sysEconomy == null ? 0.0
-                    : Math.max(0.0, sysEconomy.totalBudgetCredits()
-                    - publicWagesForSystem(sys, publicWagesByBody));
+                    : Math.max(0.0, systemBudget - publicWagesForSystem(sys, state, publicWagesByBody));
             if (sysEconomy != null && !isHiveMind && totalSystemPopulation > 0) {
                 double available = Math.min(remainingPublicBudget,
-                        Math.max(0.0, sysEconomy.totalBudgetCredits()
-                                * sysEconomy.infrastructureAllocation()
+                        Math.max(0.0, systemBudget * sysEconomy.infrastructureAllocation()
                                 - infrastructureWagesBySystem.getOrDefault(sys.id(), 0.0)));
                 subsidizePublicIndustry(sys, systemEmpire.id(), state.industrialFacilities(),
                         industryAccounts, available, state);
             }
             double systemSubsidy = isHiveMind || totalSystemPopulation <= 0 ? 0.0
-                    : reserveSystemSubsidy(systemEmpire, sysEconomy, treasuryDeltas);
+                    : reserveSystemSubsidy(systemEmpire, sysEconomy, totalSystemPopulation, treasuryDeltas);
 
             for (Planet planet : sys.planets()) {
                 long planetPop = countPopulation(planet.populations());
@@ -159,6 +167,10 @@ public class PlanetaryMunicipalProcessor {
                     }
                 }
             }
+            processStationAndBeltFinances(sys, state, systemEmpire, isHiveMind, totalSystemPopulation,
+                    financeMinistrySynergy, sysEconomy, systemSubsidy, remainingPublicBudget, previousSheetMap,
+                    treasuryDeltas, balanceSheets, dispatchedCouriers, incomeTaxByBody, grossWagesByBody,
+                    publicWagesByBody, welfareByBody, publicHealthWagesByBody, corporateTaxByBody);
         }
 
         Set<String> processedBodies = new HashSet<>();
@@ -180,6 +192,31 @@ public class PlanetaryMunicipalProcessor {
                 newImperialDebt, List.copyOf(industryAccounts.values()));
     }
 
+    private void processStationAndBeltFinances(SolarSystem system, GameState state, Empire empire,
+            boolean hiveMind, long systemPopulation, double financeSynergy, SystemEconomy economy,
+            double systemSubsidy, double remainingPublicBudget,
+            Map<String, PlanetaryBalanceSheet> previousSheets, Map<String, Double> treasuryDeltas,
+            List<PlanetaryBalanceSheet> balanceSheets, List<CourierShip> couriers,
+            Map<String, Double> incomeTaxes, Map<String, Double> grossWages,
+            Map<String, Double> publicWages, Map<String, Double> welfare,
+            Map<String, Double> healthWages, Map<String, Double> corporateTaxes) {
+        for (var belt : system.asteroidBelts()) {
+            long population = countPopulation(belt.populations());
+            if (population > 0) processBodyFinances(belt.id(), system.id(), empire, hiveMind, population,
+                    systemPopulation, financeSynergy, economy, systemSubsidy, remainingPublicBudget, state,
+                    previousSheets, treasuryDeltas, balanceSheets, couriers, incomeTaxes, grossWages,
+                    publicWages, welfare, healthWages, corporateTaxes);
+        }
+        for (var station : state.orbitalStations()) {
+            if (!system.id().equals(station.systemId())) continue;
+            long population = countPopulation(station.populations());
+            if (population > 0) processBodyFinances(station.id(), system.id(), empire, hiveMind, population,
+                    systemPopulation, financeSynergy, economy, systemSubsidy, remainingPublicBudget, state,
+                    previousSheets, treasuryDeltas, balanceSheets, couriers, incomeTaxes, grossWages,
+                    publicWages, welfare, healthWages, corporateTaxes);
+        }
+    }
+
     private void subsidizePublicIndustry(SolarSystem system, String empireId,
                                          List<IndustrialFacility> facilities,
                                          Map<String, IndustryAccount> accounts, double available, GameState state) {
@@ -189,6 +226,9 @@ public class PlanetaryMunicipalProcessor {
             bodyIds.add(planet.id());
             for (Moon moon : planet.moons()) bodyIds.add(moon.id());
         }
+        system.asteroidBelts().forEach(belt -> bodyIds.add(belt.id()));
+        state.orbitalStations().stream().filter(station -> system.id().equals(station.systemId()))
+                .forEach(station -> bodyIds.add(station.id()));
         Map<String, Double> requests = new HashMap<>();
         for (IndustrialFacility facility : facilities) {
             if (!bodyIds.contains(facility.planetId()) || !empireId.equals(facility.ownerEntityId())
@@ -263,8 +303,9 @@ public class PlanetaryMunicipalProcessor {
         double welfareExpenses = welfareByBody.getOrDefault(bodyId, 0.0);
         double infraUpkeep = calculateInfrastructureUpkeep(bodyId, state.powerGrids());
         double bodyShare = systemPopulation > 0 ? (double) bodyPopulation / systemPopulation : 0.0;
+        double systemBudget = sysEconomy == null ? 0.0 : sysEconomy.budgetAtPopulation(systemPopulation);
         double healthBudget = sysEconomy == null ? 0.0
-                : sysEconomy.totalBudgetCredits() * sysEconomy.healthAndWelfareAllocation() * bodyShare;
+                : systemBudget * sysEconomy.healthAndWelfareAllocation() * bodyShare;
         double unspentHealthBudget = Math.max(0.0,
                 healthBudget - publicHealthWagesByBody.getOrDefault(bodyId, 0.0));
         double availableFunding = Math.max(0.0, remainingPublicBudget * bodyShare);
@@ -278,7 +319,7 @@ public class PlanetaryMunicipalProcessor {
         double uncollected = Math.max(0.0, localPosition);
         double outstandingDebt = Math.max(0.0, -localPosition);
         double requestedContribution = sysEconomy != null
-                ? Math.max(0.0, sysEconomy.empireContributionRate()) * sysEconomy.totalBudgetCredits() * bodyShare
+                ? Math.max(0.0, sysEconomy.empireContributionRate()) * systemBudget * bodyShare
                 : 0.0;
         double empireTransfer = Math.min(uncollected, requestedContribution);
         uncollected -= empireTransfer;
@@ -290,21 +331,26 @@ public class PlanetaryMunicipalProcessor {
                 stateSalaries, facilityMaintenance, welfareExpenses, infraUpkeep, totalExpenditures,
                 netBalance, uncollected, centralSubsidy, publicFunding,
                 empireTransfer - centralSubsidy, outstandingDebt
-        ).withMunicipalMaterials(prev == null ? MunicipalMaterials.empty() : prev.municipalMaterials(), 0));
+        ).withMunicipalMaterials(prev == null ? MunicipalMaterials.empty() : prev.municipalMaterials(), 0)
+                .withResidentialHousing(prev == null ? ResidentialHousing.empty() : prev.residentialHousing()));
     }
 
-    private double publicWagesForSystem(SolarSystem system, Map<String, Double> wagesByBody) {
+    private double publicWagesForSystem(SolarSystem system, GameState state, Map<String, Double> wagesByBody) {
         double wages = 0.0;
         for (Planet planet : system.planets()) {
             wages += wagesByBody.getOrDefault(planet.id(), 0.0);
             for (Moon moon : planet.moons()) wages += wagesByBody.getOrDefault(moon.id(), 0.0);
         }
+        for (var belt : system.asteroidBelts()) wages += wagesByBody.getOrDefault(belt.id(), 0.0);
+        for (var station : state.orbitalStations())
+            if (system.id().equals(station.systemId())) wages += wagesByBody.getOrDefault(station.id(), 0.0);
         return wages;
     }
 
-    private double reserveSystemSubsidy(Empire empire, SystemEconomy economy, Map<String, Double> treasuryDeltas) {
+    private double reserveSystemSubsidy(Empire empire, SystemEconomy economy, long systemPopulation,
+                                        Map<String, Double> treasuryDeltas) {
         if (economy == null || economy.empireContributionRate() >= 0.0) return 0.0;
-        double requested = -economy.empireContributionRate() * economy.totalBudgetCredits();
+        double requested = -economy.empireContributionRate() * economy.budgetAtPopulation(systemPopulation);
         treasuryDeltas.merge(empire.id(), -requested, Double::sum);
         return requested;
     }
@@ -370,7 +416,7 @@ public class PlanetaryMunicipalProcessor {
         return empire.societyStructure().toLowerCase().contains("hive");
     }
 
-    private long calculateSystemPopulation(SolarSystem sys) {
+    private long calculateSystemPopulation(SolarSystem sys, GameState state) {
         long pop = 0L;
         if (sys.planets() != null) {
             for (Planet p : sys.planets()) {
@@ -382,6 +428,9 @@ public class PlanetaryMunicipalProcessor {
                 }
             }
         }
+        for (var belt : sys.asteroidBelts()) pop += countPopulation(belt.populations());
+        for (var station : state.orbitalStations())
+            if (sys.id().equals(station.systemId())) pop += countPopulation(station.populations());
         return pop;
     }
 

@@ -14,7 +14,10 @@ public record ShipRetirementPlan(String shipId, String sourceDesignId, ShipRetir
     public ShipRetirementPlan(String shipId, String sourceDesignId, ShipRetirementTechnology rules) { this(shipId, sourceDesignId, rules, null, 0); }
     public ShipRetirementPlan withReplacement(String id, double minimumCondition) { return new ShipRetirementPlan(shipId, sourceDesignId, rules, id, minimumCondition); }
     public static Fleet fleet(GameState state, String shipId) {
-        return state.fleets().stream().filter(fleet -> fleet.ships().stream().anyMatch(ship -> shipId.equals(ship.id()))).findFirst().orElse(null);
+        var fleet = state.fleets().stream().filter(item -> item.ships().stream().anyMatch(ship -> shipId.equals(ship.id()))).findFirst().orElse(null);
+        if (fleet != null) return fleet;
+        return state.independentShips().stream().filter(ship -> shipId.equals(ship.id()))
+                .findFirst().map(IndependentShip::asFleetProxy).orElse(null);
     }
     public static List<String> blockers(GameState state, Fleet fleet, ShipInstance ship) {
         var reasons = new ArrayList<String>();
@@ -42,21 +45,30 @@ public record ShipRetirementPlan(String shipId, String sourceDesignId, ShipRetir
         if ((fleet.location().current().kind() != FleetLocation.Kind.DOCKED && fleet.location().current().kind() != FleetLocation.Kind.SURFACE)
                 || !ShipyardAccess.permitted(state, order.ownerEntityId(), ShipyardAccess.provider(order), order.systemId())) return "Retirement yard access unavailable";
         if (replacementShipId != null && !ShipReplacementPlan.operational(state, shipId, replacementShipId, minimumReplacementCondition)) return "Operational replacement unavailable";
-        var sale = ShipRetirementSalvage.quote(state, order.yardBodyId(), ShipRetirementSalvage.materials(design, ship, rules), ship.oreInventory());
+        var receipt = state.shipyardLedger().materialReceipts().get(shipId);
+        var sale = ShipRetirementSalvage.quote(state, order.ownerEntityId(), order.yardBodyId(),
+                ShipRetirementSalvage.materials(design, ship, rules, receipt), ship.oreInventory());
         return sale.ready() ? null : sale.blockers().getFirst();
     }
     public GameState complete(GameState state, ShipConstructionOrder order, ShipDesign design) {
         var original = fleet(state, shipId); var ship = original.ships().stream().filter(item -> shipId.equals(item.id())).findFirst().orElseThrow();
-        var sale = ShipRetirementSalvage.quote(state, order.yardBodyId(), ShipRetirementSalvage.materials(design, ship, rules), ship.oreInventory());
+        var receipt = state.shipyardLedger().materialReceipts().get(shipId);
+        var sale = ShipRetirementSalvage.quote(state, order.ownerEntityId(), order.yardBodyId(),
+                ShipRetirementSalvage.materials(design, ship, rules, receipt), ship.oreInventory());
         var current = ShipRetirementSalvage.settle(state, order.ownerEntityId(), sale);
         current = ShipyardAccounting.record(current, order, 0, 0, true, "Retired " + shipId + "; recovered materials kg " + new TreeMap<>(sale.materialsKg())
                 + "; buyer paid " + sale.buyerPaymentCredits() + "; owner proceeds " + sale.credits() + "; tariff " + sale.tariffCredits());
         var fleets = current.fleets().stream().map(fleet -> fleet.id().equals(original.id())
                 ? fleet.withShips(fleet.ships().stream().filter(item -> !shipId.equals(item.id())).toList()) : fleet)
                 .filter(fleet -> !fleet.id().equals(original.id()) || !fleet.ships().isEmpty()).toList();
+        var independentShips = current.independentShips().stream().filter(item -> !shipId.equals(item.id())).toList();
         var ledger = current.shipyardLedger(); var replacements = new HashMap<>(ledger.replacements());
         replacements.entrySet().removeIf(entry -> shipId.equals(entry.getKey()) || shipId.equals(entry.getValue()));
-        return current.toBuilder().fleets(fleets).shipyardLedger(new ShipyardLedger(ledger.history(), ledger.cumulativeProfit(), ledger.lastPayrollTurn(), ledger.deployments(), replacements))
+        var receipts = new HashMap<>(ledger.materialReceipts());
+        receipts.remove(shipId);
+        return current.toBuilder().fleets(fleets).independentShips(independentShips)
+                .shipyardLedger(new ShipyardLedger(ledger.history(), ledger.cumulativeProfit(), ledger.lastPayrollTurn(),
+                        ledger.deployments(), replacements, receipts))
                 .corporations(current.corporations().stream().map(corp -> !corp.ownedShipIds().contains(shipId) ? corp : new Corporation(corp.id(), corp.name(), corp.empireId(),
                         corp.headquartersEntityId(), corp.marketOrientation(), corp.liquidCapitalReserves(), corp.ownedFacilityIds(), corp.ownedShipIds().stream().filter(id -> !shipId.equals(id)).toList(), corp.claimedVeinIds())).toList()).build();
     }

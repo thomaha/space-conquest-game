@@ -32,7 +32,8 @@ final class RescueRendezvousCard {
                 && item.ownerEntityId().equals(fleet.ownerEntityId()) && item.currentSystemId().equals(fleet.currentSystemId())
                 && (ShipSupplyTransfer.stationary(item) || RescueRendezvous.drifting(item)))
                 .forEach(item -> item.ships().stream().filter(ship -> ship.ownerEntityId().equals(fleet.ownerEntityId()))
-                        .forEach(ship -> donor.getItems().add(new Donor(item.id(), ship.id(), item.name() + ": " + ship.id()))));
+                        .forEach(ship -> donor.getItems().add(new Donor(item.id(), ship.id(), item.name() + ": "
+                                + FleetDisplayNames.ship(state, ship.id())))));
         var supplies = ShipSupplyTransferCard.supplies(design);
         if (donor.getItems().isEmpty() || supplies.isEmpty()) return box;
         donor.setValue(donor.getItems().getFirst());
@@ -40,11 +41,18 @@ final class RescueRendezvousCard {
         supply.getItems().addAll(supplies);
         supply.setValue(supplies.getFirst());
         ComboBox<ShipSupplyTransfer.Source> source = new ComboBox<>();
+        source.setConverter(new javafx.util.StringConverter<>() {
+            @Override public String toString(ShipSupplyTransfer.Source value) {
+                return value == null ? "" : LocalizationCatalog.text("ui.ship_supply.source."
+                        + value.name().toLowerCase(java.util.Locale.ROOT));
+            }
+            @Override public ShipSupplyTransfer.Source fromString(String value) { return null; }
+        });
         source.getItems().addAll(ShipSupplyTransfer.Source.values());
         source.setValue(ShipSupplyTransfer.Source.CARGO);
         Spinner<Double> quantity = new Spinner<>(.001, 1e9, 1, 1);
         quantity.setEditable(true);
-        Button launch = new Button("Launch rescue");
+        Button launch = new Button(LocalizationCatalog.text("ui.rescue.launch"));
         launch.setOnAction(event -> {
             var selected = supply.getValue();
             var vessel = donor.getValue();
@@ -53,16 +61,15 @@ final class RescueRendezvousCard {
             var command = new RescueFleetCommand(vessel.fleetId(), order);
             var preview = command.preview(state);
             if (preview == null) {
-                feedback.setText("Rescue needs system-space departure or drift behind this ship, compatible supplies, propellant and electrical endurance.");
+                feedback.setText(LocalizationCatalog.text("ui.rescue.not_feasible"));
                 return;
             }
             controller.stageCommand(command);
             launch.setDisable(true);
-            feedback.setText(String.format(java.util.Locale.ROOT,
-                    "Queued rescue: %.2f days to velocity-matched contact. Supply transfer is checked again on arrival.",
+            feedback.setText(LocalizationCatalog.format("ui.rescue.queued",
                     preview.trajectory().totalSeconds() / 86400));
         });
-        box.getChildren().addAll(new Label("Rescue: donor fleet and ship, supply, source and total mixture kg"),
+        box.getChildren().addAll(new Label(LocalizationCatalog.text("ui.rescue.instructions")),
                 new HBox(6, donor, supply), new HBox(6, source, quantity, launch));
         return box;
     }

@@ -8,17 +8,70 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ShipScrapRecoveryTest {
+    @Test
+    void importedSalvagePaysTariffOnHubPriceAndMarginToTheLocalGovernment() throws Exception {
+        var seller = new Empire("seller", "Seller", "human", "Individualist", 100,
+                0, List.of(), List.of(), Map.of(), List.of(), List.of());
+        var government = new Empire("government", "Government", "human", "Individualist", 100,
+                0, List.of("sol"), List.of(), Map.of(), List.of(), List.of());
+        var hub = new CommercialHub("hub", "earth", 0.10, 10_000, 0, 10,
+                Map.of("steel_scrap", new MarketOrder("steel_scrap", 0, 0, 2, 0)))
+                .withTransactionProfitMarginRate(0.20);
+        var state = GameState.builder().solarSystems(DataModelLoader.loadSolarSystems())
+                .empires(List.of(seller, government)).commercialHubs(List.of(hub))
+                .marketAccounts(List.of(new MarketAccount("hub", 10_000))).build();
+
+        var sale = ShipRetirementSalvage.quote(state, "seller", "earth",
+                Map.of("steel_scrap", 10.0), com.spaceconquest.engine.industry.OreInventory.empty());
+        var settled = ShipRetirementSalvage.settle(state, "seller", sale);
+
+        assertTrue(sale.ready(), sale.blockers().toString());
+        assertEquals("government", sale.tariffRecipient());
+        assertTrue(sale.tariffCredits() > 0);
+        assertEquals(sale.credits() + sale.tariffCredits(), sale.buyerPaymentCredits(), 1e-6);
+        assertEquals(100 + sale.credits(), settled.empires().stream()
+                .filter(empire -> "seller".equals(empire.id())).findFirst().orElseThrow()
+                .treasuryCredits(), 1e-6);
+        assertEquals(100 + sale.tariffCredits(), settled.empires().stream()
+                .filter(empire -> "government".equals(empire.id())).findFirst().orElseThrow()
+                .treasuryCredits(), 1e-6);
+    }
+
+    @Test void retiredModulesCanRouteTheirRecoveredMassIntoAnApplicationDefinedFeedstock() throws Exception {
+        var rules = DataModelLoader.loadTechnologies().stream().flatMap(t -> t.applications().stream())
+                .filter(a -> a.hullTechnology() != null && a.hullTechnology().baseline())
+                .findFirst().orElseThrow().hullTechnology().retirementTechnology();
+        var battery = ShipApplicationProduction.technologyModule("mod_ship_battery");
+        assertEquals("spent_lco_battery_packs", battery.retirementFeedstockId());
+        var installation = new ShipComponentInstallation("battery", battery, "batteries",
+                new ShipProductionReceipt(battery.materialCostsKg(), 1), 1);
+        var empty = new ShipProductionReceipt(Map.of(), 0);
+        var assembly = new ShipBlueprintAssembly(empty, empty, empty, List.of(installation));
+        var frame = new ShipHullFrame("frame", "Frame", 1, "steel", 1000, 1);
+        var design = new ShipDesign("design", "Design", "owner", "CARGO_TRANSPORT", "steel", List.of(battery.id()),
+                "steel", 0, 4500, 100, 0, 0, 1, 0, 0, true, false,
+                ShipManufacturingProfile.baseline(), null, null, Map.of(), frame, assembly);
+        var ship = new ShipInstance("ship", "design", "owner", ShipConstructionProcessor.COMMISSIONED_HULL_HEALTH,
+                0, 0, Map.of(), 0, "", ShipInstance.MODE_CONSCIOUS);
+        var recovered = ShipRetirementSalvage.materials(design, ship, rules);
+        assertEquals(3500 * rules.componentRecoveryFraction(), recovered.get("spent_lco_battery_packs"), 1e-8);
+        assertFalse(recovered.containsKey("lco_electrode_assemblies"));
+        assertFalse(recovered.containsKey("battery_lithium_ion_electrolyte"));
+    }
+
     @Test void applicationMappedHardwareProducesPaidLocalScrapWhileCargoKeepsItsIdentity() throws Exception {
         var materials = DataModelLoader.loadMaterials();
         var rules = DataModelLoader.loadTechnologies().stream().flatMap(t -> t.applications().stream())
                 .filter(a -> a.hullTechnology() != null && a.hullTechnology().baseline())
                 .findFirst().orElseThrow().hullTechnology().retirementTechnology();
-        assertEquals(Map.of("steel", "steel_scrap", "refined_copper", "copper_scrap", "refined_aluminum", "aluminum_scrap"), rules.recoveredMaterialIds());
+        assertEquals("steel_scrap", rules.recoveredMaterialIds().get("steel_armor_plate"));
+        assertEquals("aluminum_structural_scrap", rules.recoveredMaterialIds().get("formed_ship_structure"));
+        assertTrue(rules.recoveredMaterialIds().keySet().containsAll(HullTechnology.baselineStructuralMaterialIds()));
         rules.validateMaterials(materials);
         var empty = new ShipProductionReceipt(Map.of(), 0);
-        var assembly = new ShipBlueprintAssembly(new ShipProductionReceipt(Map.of("steel", 1000.0), 1), empty, empty, List.of());
-        var frame = new ShipHullFrame("frame", "Frame", 1, "steel", 1000, 1);
-        var design = new ShipDesign("design", "Design", "owner", "CARGO_TRANSPORT", "steel", List.of(),
+        var assembly = new ShipBlueprintAssembly(new ShipProductionReceipt(Map.of("steel_armor_plate", 1000.0), 1), empty, empty, List.of());
+        var frame = new ShipHullFrame("frame", "Frame", 1, "steel_armor_plate", 1000, 1);
+        var design = new ShipDesign("design", "Design", "owner", "CARGO_TRANSPORT", "steel_armor_plate", List.of(),
                 "steel", 0, 1000, 100, 0, 0, 1, 0, 0, true, false,
                 ShipManufacturingProfile.baseline(), null, null, Map.of(), frame, assembly);
         var ship = new ShipInstance("ship", "design", "owner", ShipConstructionProcessor.COMMISSIONED_HULL_HEALTH,

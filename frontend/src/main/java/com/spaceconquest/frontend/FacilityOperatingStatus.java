@@ -19,11 +19,11 @@ final class FacilityOperatingStatus {
         boolean awaitingReport() { return attention == Attention.UNREPORTED; }
         VBox card(Consumer<String> showCommodity) {
             var card = new VBox(5); card.setId("facility-operating-status");
-            var heading = FactoryBuildBrowser.label("Operating status: " + status);
+            var heading = FactoryBuildBrowser.label(LocalizationCatalog.format("ui.industry.status.heading", status));
             heading.setId("facility-status-heading"); card.getChildren().add(heading);
             details.forEach(text -> card.getChildren().add(FactoryBuildBrowser.label(text)));
             for (var material : missingMaterials) {
-                var link = new Hyperlink("View local " + material.replace('_', ' ') + " stock");
+                var link = new Hyperlink(LocalizationCatalog.format("ui.industry.status.view_stock", MaterialDisplayNames.name(material)));
                 link.setId("facility-input-" + material); link.setWrapText(true);
                 link.setOnAction(event -> showCommodity.accept(material)); card.getChildren().add(link);
             }
@@ -38,26 +38,24 @@ final class FacilityOperatingStatus {
         var constraints = decision == null ? List.<ProductionConstraints.Constraint>of() : decision.constraints().stream()
                 .filter(c -> c.required() > c.available() + Math.max(1e-9, c.required() * 1e-9)).toList();
         var detail = new ArrayList<String>();
-        String construction = FactoryConstruction.status(state, facility.id());
+        String construction = constructionStatus(FactoryConstruction.status(state, facility.id()));
         if (!construction.isEmpty()) detail.add(construction);
-        if (account == null) detail.add("No production receipt is available yet.");
+        if (account == null) detail.add(LocalizationCatalog.text("ui.industry.status.no_receipt"));
         else {
-            detail.add("Last recorded day: " + (account.producedKg().isEmpty() ? "no commodity output" : quantities(account.producedKg()))
-                    + String.format(Locale.ROOT, "; electricity generated: %,.2f kWh", account.generatedKwh()));
+            detail.add(LocalizationCatalog.format("ui.industry.status.last_day",
+                    account.producedKg().isEmpty() ? LocalizationCatalog.text("ui.industry.status.no_output") : quantities(account.producedKg()),
+                    String.format(Locale.getDefault(), "%,.2f", account.generatedKwh())));
             detail.add(IndustrialFacility.HIVE_GRID.equals(facility.ownershipType())
-                    ? String.format(Locale.ROOT, "Assigned hive workers: %,d; hive labor is not cash-paid", facility.allocatedWorkers())
-                    : String.format(Locale.ROOT, "Paid workers last day: %,d; assigned positions: %,d",
-                    account.paidWorkers(), facility.allocatedWorkers()));
+                    ? LocalizationCatalog.format("ui.industry.status.hive_workers", facility.allocatedWorkers())
+                    : LocalizationCatalog.format("ui.industry.status.paid_workers", account.paidWorkers(), facility.allocatedWorkers()));
             if (account.farmingState().cultivatedBatches() > 0)
-                detail.add(String.format(Locale.ROOT, "Growing crop: %,.3f accumulated harvest batches; last worked turn %d",
-                        account.farmingState().cultivatedBatches(), account.farmingState().lastWorkedTurn()));
+                detail.add(LocalizationCatalog.format("ui.industry.status.growing_crop",
+                        String.format(Locale.getDefault(), "%,.3f", account.farmingState().cultivatedBatches()), account.farmingState().lastWorkedTurn()));
         }
-        if (decision != null) detail.add("Recorded operating decision: " + decision.reason()
-                + "; requested workers: " + decision.requestedWorkers());
-        for (var constraint : constraints) detail.add(String.format(Locale.ROOT,
-                "Recorded limit — %s: %s; available %,.2f / required %,.2f at assigned capacity",
-                constraint.kind(), constraint.resource().replace('_', ' '), constraint.available(), constraint.required()));
-        if (constraints.isEmpty()) detail.add("No resource blocker was recorded. Current stock is separate from last-day receipts.");
+        if (decision != null) detail.add(LocalizationCatalog.format("ui.industry.status.decision",
+                OperatingDecisionText.reason(decision.reason()), decision.requestedWorkers()));
+        for (var constraint : constraints) detail.add(constraintDetail(state, constraint));
+        if (constraints.isEmpty()) detail.add(LocalizationCatalog.text("ui.industry.status.no_blocker"));
         addLocalStock(detail, state, facility);
         var status = status(state, facility, account, decision, constraints);
         var attention = attention(state, facility, account, decision, constraints);
@@ -88,22 +86,25 @@ final class FacilityOperatingStatus {
 
     private static String status(GameState state, IndustrialFacility facility, IndustryAccount account,
                                  BusinessOperatingPlan.Decision decision, List<ProductionConstraints.Constraint> constraints) {
-        if (facility.tier() == 0) return "Under construction";
+        if (facility.tier() == 0) return LocalizationCatalog.text("ui.industry.status.under_construction");
         if (facility.isUndergoingExpansion() || state.expansionProjects().stream().anyMatch(p -> p.facilityId().equals(facility.id())))
-            return "Expanding";
+            return LocalizationCatalog.text("ui.industry.status.expanding");
         boolean staffedShort = staffedShort(facility, account, decision);
         if (account != null && (account.generatedKwh() > 0 || account.producedKg().values().stream().anyMatch(kg -> kg > 0)))
-            return "Producing" + (!constraints.isEmpty() || staffedShort || decision != null && !decision.operate() ? " (limited)" : "");
-        if (has(constraints, "Material", "Deposit", "Rated generator fuel")) return "Waiting for inputs";
-        if (has(constraints, "Electricity")) return "Short of power";
-        if (decision != null && !decision.operate()) return "Paused";
-        if (staffedShort) return "Short of workers";
-        if (!constraints.isEmpty()) return "Blocked: " + constraints.getFirst().kind().toLowerCase(Locale.ROOT);
-        if (account == null) return "Awaiting first report";
+            return LocalizationCatalog.text(!constraints.isEmpty() || staffedShort || decision != null && !decision.operate()
+                    ? "ui.industry.status.producing_limited" : "ui.industry.status.producing");
+        if (has(constraints, "Material", "Deposit", "Rated generator fuel")) return LocalizationCatalog.text("ui.industry.status.waiting_inputs");
+        if (has(constraints, "Electricity")) return LocalizationCatalog.text("ui.industry.status.short_power");
+        if (decision != null && !decision.operate()) return LocalizationCatalog.text("ui.industry.status.paused");
+        if (staffedShort) return LocalizationCatalog.text("ui.industry.status.short_workers");
+        if (!constraints.isEmpty()) return LocalizationCatalog.format("ui.industry.status.blocked",
+                constraintName(constraints.getFirst().kind()));
+        if (account == null) return LocalizationCatalog.text("ui.industry.status.awaiting_report");
         if (account.farmingState().cultivatedBatches() > 0 && account.farmingState().lastWorkedTurn() >= state.turn() - 1)
-            return "Growing crops";
-        if (FacilityListGroups.type(facility.applicationId()) == FacilityListGroups.Type.TRANSPORT) return "Service activity not reported";
-        return "No output last day";
+            return LocalizationCatalog.text("ui.industry.status.growing_crops");
+        if (FacilityListGroups.type(facility.applicationId()) == FacilityListGroups.Type.TRANSPORT)
+            return LocalizationCatalog.text("ui.industry.status.service_unreported");
+        return LocalizationCatalog.text("ui.industry.status.no_output_last_day");
     }
 
     private static boolean has(List<ProductionConstraints.Constraint> constraints, String... kinds) {
@@ -116,22 +117,79 @@ final class FacilityOperatingStatus {
         if (recipe != null) inputs.putAll(recipe.inputsKg());
         var plant = PowerPlantCatalog.forFacility(facility);
         if (plant != null && plant.fuelMaterialId() != null) inputs.putIfAbsent(plant.fuelMaterialId(), plant.fuelKgPerTierDay());
-        var hubs = state.commercialHubs().stream().filter(h -> h.entityId().equals(facility.planetId())).toList();
+        var market = LocalIndustryMarket.forFacility(state, facility);
         if (!inputs.isEmpty()) {
-            detail.add("Current input stock at " + facility.planetId() + " (market only; excludes other bodies and orbit):");
+            detail.add(LocalizationCatalog.format("ui.industry.status.current_input_stock",
+                    FleetDisplayNames.body(state, facility.planetId())));
+            var stockByGrade = new HashMap<String, Double>();
+            if (market != null) market.activeOrders().values().forEach(order ->
+                    stockByGrade.put(order.resourceId(), order.supplyKg()));
             inputs.forEach((material, required) -> {
-                double available = hubs.stream().map(h -> h.activeOrders().get(material)).filter(Objects::nonNull)
-                        .mapToDouble(order -> order.supplyKg()).sum();
-                detail.add(String.format(Locale.ROOT, "%s: %,.2f kg in local market%s", material.replace('_', ' '), available,
-                        recipe == null ? "" : String.format(Locale.ROOT, "; %,.2f kg per recipe batch", required)));
+                double available = MaterialGradePolicy.qualifyingMaterialIds(material, MaterialGradePolicy.catalog()).stream()
+                        .mapToDouble(id -> stockByGrade.getOrDefault(id, 0.0)).sum();
+                detail.add(LocalizationCatalog.format("ui.industry.status.local_market_stock", MaterialDisplayNames.name(material),
+                        String.format(Locale.getDefault(), "%,.2f", available), recipe == null ? "" : LocalizationCatalog.format(
+                                "ui.industry.status.recipe_batch", String.format(Locale.getDefault(), "%,.2f", required))));
             });
         }
-        if (hubs.isEmpty()) detail.add("No local marketplace is recorded on this body.");
+        if (market == null) detail.add(LocalizationCatalog.text("ui.industry.status.no_local_market"));
     }
 
     private static String quantities(Map<String, Double> amounts) {
         return amounts.entrySet().stream().sorted(Map.Entry.comparingByKey())
-                .map(e -> String.format(Locale.ROOT, "%s %,.2f kg", e.getKey().replace('_', ' '), e.getValue()))
-                .collect(Collectors.joining("; "));
+                .map(e -> LocalizationCatalog.format("ui.industry.status.quantity", MaterialDisplayNames.name(e.getKey()),
+                        String.format(Locale.getDefault(), "%,.2f", e.getValue())))
+                .collect(Collectors.joining(LocalizationCatalog.text("ui.industry.status.separator")));
+    }
+
+    static String constraintName(String kind) {
+        String key = kind.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", "_").replaceAll("^_|_$", "");
+        return LocalizationCatalog.textOr("ui.industry.constraint." + key,
+                LocalizationCatalog.text("ui.industry.constraint.other"));
+    }
+
+    static String resourceName(GameState state, ProductionConstraints.Constraint constraint) {
+        if (materialLimit(constraint)) return MaterialDisplayNames.name(constraint.resource());
+        return switch (constraint.kind()) {
+            case "Research", "Manufacturing capacity", "Generator environment" ->
+                    TechnologyDisplayNames.application(constraint.resource());
+            case "Local marketplace" -> FleetDisplayNames.body(state, constraint.resource());
+            case "Electricity" -> LocalizationCatalog.text("ui.industry.resource.electricity");
+            case "Working capital", "Rated generator funding" -> LocalizationCatalog.text("ui.industry.resource.credits");
+            case "Market storage" -> LocalizationCatalog.text("ui.industry.resource.kilograms");
+            case "Work or site" -> workBlocker(constraint.resource());
+            default -> LocalizationCatalog.text("ui.industry.resource.unknown");
+        };
+    }
+
+    static String constraintDetail(GameState state, ProductionConstraints.Constraint constraint) {
+        return LocalizationCatalog.format("ui.industry.status.limit", constraintName(constraint.kind()),
+                resourceName(state, constraint), String.format(Locale.getDefault(), "%,.2f", constraint.available()),
+                String.format(Locale.getDefault(), "%,.2f", constraint.required()));
+    }
+
+    private static String workBlocker(String blocker) {
+        String key = blocker.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", "_").replaceAll("^_|_$", "");
+        return LocalizationCatalog.textOr("ui.industry.work_blocker." + key,
+                LocalizationCatalog.text("ui.industry.work_blocker.unknown"));
+    }
+
+    private static String constructionStatus(FactoryConstruction.Status status) {
+        return switch (status.kind()) {
+            case NONE -> "";
+            case WAITING_FOR_TEAM -> LocalizationCatalog.text("ui.industry.construction.waiting_for_team");
+            case WAITING_FOR_BLOCKER -> LocalizationCatalog.format("ui.industry.construction.blocked",
+                    constructionBlocker(status.blocker()));
+            case SHARED_WORK -> LocalizationCatalog.format("ui.industry.construction.shared_work", status.paidWorkers(),
+                    status.workers(), String.format(Locale.getDefault(), "%,.2f", status.allocatedWork()), status.lastWorkedTurn(),
+                    status.blocker().isEmpty() ? "" : LocalizationCatalog.format("ui.industry.construction.blocker_suffix",
+                            constructionBlocker(status.blocker())));
+        };
+    }
+
+    private static String constructionBlocker(String blocker) {
+        String key = blocker.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", "_").replaceAll("^_|_$", "");
+        return LocalizationCatalog.textOr("ui.industry.construction.blocker." + key,
+                LocalizationCatalog.text("ui.industry.construction.blocker.unknown"));
     }
 }

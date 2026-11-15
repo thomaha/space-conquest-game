@@ -71,4 +71,31 @@ class ApplicationUnlockLifecycleTest {
         assertFalse(new SetFacilityRecipeCommand("existing", "water_electrolysis").validate(state));
         assertFalse(new SetFacilityRecipeCommand("existing", "unknown_application").validate(state));
     }
+
+    @Test void massDriverConstructionUsesItsUnlockApplicationRatherThanItsFacilityType() throws Exception {
+        var state = world();
+        var service = com.spaceconquest.engine.logistics.InfrastructureService.find("mass_driver");
+        var build = new BuildFacilityCommand("research-world", "mass_driver", "owner",
+                IndustrialFacility.PUBLIC_STATE, service.capability().workers(), service.capability().professionId());
+        assertFalse(build.validate(state));
+
+        var technology = DataModelLoader.loadTechnologies().stream()
+                .filter(candidate -> candidate.applications().stream()
+                        .anyMatch(application -> application.id().equals(service.applicationId())))
+                .findFirst().orElseThrow();
+        var application = technology.applications().stream()
+                .filter(candidate -> candidate.id().equals(service.applicationId())).findFirst().orElseThrow();
+        var unlocked = new HashSet<>(state.empires().getFirst().unlockedTechIds());
+        unlocked.add(technology.id());
+        unlocked.addAll(technology.requiredTechnologies());
+        unlocked.add(application.id());
+        unlocked.addAll(application.requiredTechnologies());
+        var original = state.empires().getFirst();
+        var researched = new Empire(original.id(), original.name(), original.raceId(), original.societyStructure(),
+                original.treasuryCredits(), original.corporateTaxRate(), original.controlledSystemIds(),
+                original.ministries(), original.systemGovernorAssignments(), List.copyOf(unlocked),
+                original.activeShipDesignIds());
+        state = state.toBuilder().empires(List.of(researched)).build();
+        assertTrue(build.validate(state));
+    }
 }

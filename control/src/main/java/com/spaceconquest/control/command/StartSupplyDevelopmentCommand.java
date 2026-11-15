@@ -29,8 +29,10 @@ public record StartSupplyDevelopmentCommand(String empireId, String sourceHubId,
         plans.add(new SupplyDevelopmentPlan(UUID.randomUUID().toString(), empireId, sourceHubId, destinationHubId, materialId,
                 q.quantityKg(), q.buyerFundingCredits(), state.turn(), fleet, false));
         var accounts = new ArrayList<>(state.marketAccounts());
-        double old = accounts.stream().filter(a -> a.hubId().equals(sourceHubId)).mapToDouble(MarketAccount::unsettledSalesCredits).findFirst().orElse(0);
-        accounts.removeIf(a -> a.hubId().equals(sourceHubId)); accounts.add(new MarketAccount(sourceHubId, old + q.buyerFundingCredits()));
+        MarketAccount previous = accounts.stream().filter(a -> a.hubId().equals(sourceHubId)).findFirst()
+                .orElse(new MarketAccount(sourceHubId, 0.0));
+        accounts.removeIf(a -> a.hubId().equals(sourceHubId));
+        accounts.add(previous.receive(q.buyerFundingCredits()));
         return SupplyDevelopmentDemand.refresh(BusinessCash.change(state, empireId, -q.buyerFundingCredits()).toBuilder()
                 .supplyDevelopmentPlans(plans).marketAccounts(accounts).build(), state);
     }

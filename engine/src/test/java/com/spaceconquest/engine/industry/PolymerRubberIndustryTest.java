@@ -30,11 +30,28 @@ class PolymerRubberIndustryTest {
             generation.size(1).materialsKg().forEach((id, kg) -> assertEquals(kg * FactorySizing.multiplier(10), generation.size(10).materialsKg().get(id), 1e-3));
             assertEquals(generation.size(1).equipment().getFirst().quantityKg() * FactorySizing.multiplier(10), generation.size(10).equipment().getFirst().quantityKg(), 1e-3);
             if (recipe.extractsDeposit()) assertEquals(0, result.deposits().getFirst().remainingVolumeKg(), 1e-6);
+            if (app.equals("petrochemical_naphtha_preparation")) {
+                var order = result.hubs().getFirst().activeOrders().get("petrochemical_naphtha");
+                var sourceAssay = OreAssay.standard("hydrocarbons");
+                var cutFamilies = sourceAssay.familyVolumesInBoilingRangeC(32, 193);
+                double cutVolume = cutFamilies.values().stream().mapToDouble(Double::doubleValue).sum();
+                var expectedFamilies = new TreeMap<String, Double>();
+                cutFamilies.forEach((family, volume) -> expectedFamilies.put(family, volume / cutVolume * 100));
+                var productAssay = order.oreInventory().assay("petrochemical_naphtha", order.supplyKg());
+                expectedFamilies.forEach((family, percent) -> assertEquals(percent,
+                        productAssay.hydrocarbonFamilyVolumePercent().get(family), 1e-8));
+                assertEquals(productAssay.distillationVolumePercentByBoilingPointC().keySet(),
+                        productAssay.distillationFamilyVolumePercentByBoilingPointC().keySet());
+            }
         }
         assertEquals(500000, DevelopmentKnowledge.definition("petrochemical_steam_cracking").generation(1).size(1).materialsKg().get("purified_water"));
         assertEquals(10000, recipe("petrochemical_steam_cracking").inputsKg().get("purified_water"));
         assertEquals(250, DevelopmentKnowledge.definition("hydroponic_growth_arrays").generation(1).size(1).materialsKg().get("polyethylene"));
         assertEquals(10000, DevelopmentKnowledge.definition("industrial_glass_manufacturing").generation(1).size(1).materialsKg().get("industrial_rubber"));
+        verifyNaphthaPreparationPreservesInputFamilies();
+        verifyNaphthaRecoveryTracksTheFeedCut();
+        verifyNaphthaAssayChangesReformateYield();
+        verifySteamCrackingRespondsToNaphthaFamilies();
         verifyPartialProductionAndScrap();
         var opening = new GalaxyGenerator().generateGameState(2, 0, GameStartScenario.PRE_SPACE_FLIGHT);
         for (String app : APPS) if (!RECYCLERS.contains(app)) {
@@ -45,6 +62,21 @@ class PolymerRubberIndustryTest {
         }
     }
 
+    @Test void steamCrackerOperatingSeverityIsSeparateFromFeedFamilyResponses() throws Exception {
+        DevelopmentCatalogValidation.validate(DataModelLoader.loadTechnologies(), DataModelLoader.loadMaterials());
+        var profile = recipe("petrochemical_steam_cracking").refineryProcess().profiles().getFirst();
+        assertEquals(850, profile.operatingConditions().get("coil_outlet_temperature_c"));
+        assertEquals(.55, profile.operatingConditions().get("steam_dilution_kg_per_kg_feed"));
+        assertEquals(1, profile.operatingMultiplier("ethylene"), 1e-9);
+        assertEquals(27.26 / 30.85, profile.operatingYieldResponses().get("ethylene").multiplier(820), 1e-6);
+        assertTrue(profile.operatingYieldResponses().get("ethylene").multiplier(865) > 1);
+        assertTrue(profile.operatingYieldResponses().get("propylene").multiplier(820) > 1);
+        assertTrue(profile.operatingYieldResponses().get("benzene").multiplier(865) > 1);
+        assertEquals(1, profile.operatingMultiplier("benzene"), 1e-9);
+        assertTrue(profile.familyYieldResponses().containsKey("ethylene"));
+        assertTrue(profile.operatingYieldResponses().containsKey("ethylene"));
+    }
+
     private void verifyPartialProductionAndScrap() throws Exception {
         var primary = world("polyethylene_polymerization"); var orders = orders(primary);
         var monomer = orders.get("ethylene"); orders.put("ethylene", monomer.withSupply(monomer.supplyKg() * .25));
@@ -53,12 +85,13 @@ class PolymerRubberIndustryTest {
         assertEquals(37500, partial.productionEnergyKwh().get("earth"), 1e-4);
         assertEquals(25500, partial.industryAccounts().getFirst().inputCostsCredits(), 1e-4);
         orders = orders(primary); orders.remove("ethylene"); orders.put("propylene", new MarketOrder("propylene", 102000, 0, 1, 0));
-        assertTrue(execute(withOrders(primary, orders), "polyethylene_polymerization").industryAccounts().getFirst().producedKg().isEmpty());
+        var mismatchedFeed = execute(withOrders(primary, orders), "polyethylene_polymerization").industryAccounts().getFirst();
+        assertNoProduction(mismatchedFeed);
         var compound = world("industrial_rubber_compounding"); orders = orders(compound); orders.remove("sulfur");
-        assertTrue(execute(withOrders(compound, orders), "industrial_rubber_compounding").industryAccounts().getFirst().producedKg().isEmpty());
+        assertNoProduction(execute(withOrders(compound, orders), "industrial_rubber_compounding").industryAccounts().getFirst());
         for (String app : RECYCLERS) {
             var recycling = world(app); orders = orders(recycling); orders.clear();
-            assertTrue(execute(withOrders(recycling, orders), app).industryAccounts().getFirst().producedKg().isEmpty(), app);
+            assertNoProduction(execute(withOrders(recycling, orders), app).industryAccounts().getFirst());
             orders = orders(recycling); var feed = recipe(app).refineryProcess().defaultFeedstock(); var stock = orders.get(feed);
             var composition = new TreeMap<String, Double>();
             OreAssay.standard(feed).massPercent().forEach((e, percent) -> composition.put(e, percent * .98)); composition.put("Fe", 2.0);
@@ -70,6 +103,110 @@ class PolymerRubberIndustryTest {
             assertFalse(result.producedKg().containsKey("synthetic_rubber"));
             assertConserved(contaminated, IndustryRecipeCatalog.forFacility(contaminated, contaminated.industrialFacilities().getFirst()), result);
         }
+    }
+
+    private void verifyNaphthaPreparationPreservesInputFamilies() throws Exception {
+        var state = world("petrochemical_naphtha_preparation");
+        var orders = orders(state);
+        var feed = orders.get("hydrocarbons");
+        var familyAssay = new OreAssay(Map.of("C", 85.0, "H", 15.0),
+                Map.of("n_paraffins", 50.0, "iso_paraffins", 20.0, "olefins", 0.0, "naphthenes", 20.0, "aromatics", 10.0));
+        orders.put("hydrocarbons", feed.withInventory(new OreInventory(List.of(
+                new OreLot("hydrocarbons", "measured-feed", feed.supplyKg(), familyAssay)))));
+        var result = execute(withOrders(state, orders), "petrochemical_naphtha_preparation");
+        var naphtha = result.hubs().getFirst().activeOrders().get("petrochemical_naphtha");
+        assertEquals(familyAssay.hydrocarbonFamilyVolumePercent(), naphtha.oreInventory()
+                .assay("petrochemical_naphtha", naphtha.supplyKg()).hydrocarbonFamilyVolumePercent());
+    }
+
+    private void verifyNaphthaRecoveryTracksTheFeedCut() throws Exception {
+        var state = world("petrochemical_naphtha_preparation");
+        var orders = orders(state);
+        var feed = orders.get("hydrocarbons");
+        var heavyFeed = new OreAssay(Map.of("C", 85.0, "H", 15.0),
+                Map.of("n_paraffins", 22.0, "iso_paraffins", 13.0, "olefins", 0.0, "naphthenes", 40.0, "aromatics", 25.0),
+                Map.of(20.0, 0.0, 32.0, 8.0, 88.0, 26.0, 193.0, 70.0, 271.0, 86.0, 321.0, 94.0, 425.0, 100.0), .92,
+                Map.of(20.0, Map.of("C", 0.0, "H", 0.0), 32.0, Map.of("C", 5.0, "H", 1.0),
+                        88.0, Map.of("C", 17.48, "H", 3.2), 193.0, Map.of("C", 47.96195652, "H", 8.58152174),
+                        271.0, Map.of("C", 68.0, "H", 12.0), 321.0, Map.of("C", 81.0, "H", 14.0),
+                        425.0, Map.of("C", 85.0, "H", 15.0)));
+        orders.put("hydrocarbons", feed.withInventory(new OreInventory(List.of(
+                new OreLot("hydrocarbons", "heavy-feed", feed.supplyKg(), heavyFeed)))));
+        var assayedState = withOrders(state, orders);
+        var result = execute(assayedState, "petrochemical_naphtha_preparation");
+        var account = result.industryAccounts().getFirst();
+        double expectedNaphthaKg = 500000 * .62 / .92 * .75;
+        assertEquals(expectedNaphthaKg, account.producedKg().get("petrochemical_naphtha"), 1e-4);
+        assertEquals(500000 - expectedNaphthaKg, account.refineryState().latestReceipt().residue().massKg(), 1e-4);
+        assertConserved(assayedState, IndustryRecipeCatalog.forFacility(assayedState,
+                assayedState.industrialFacilities().getFirst()), account);
+        var naphtha = result.hubs().getFirst().activeOrders().get("petrochemical_naphtha");
+        assertEquals(100, naphtha.oreInventory().assay("petrochemical_naphtha", naphtha.supplyKg())
+                .fractionInBoilingRangeC(32, 193) * 100, 1e-12);
+        var outputAssay = naphtha.oreInventory().assay("petrochemical_naphtha", naphtha.supplyKg());
+        assertEquals(.75, outputAssay.densityKgPerL(), 1e-12);
+        assertEquals(OreAssay.standard("petrochemical_naphtha").massPercent(),
+                outputAssay.distillationElementMassPercentByBoilingPointC().get(193.0));
+    }
+
+    private void verifyNaphthaAssayChangesReformateYield() throws Exception {
+        var profiles = DataModelLoader.loadMaterials().stream().filter(material -> material.id().equals("hydrocarbons"))
+                .findFirst().orElseThrow().depositAssays();
+        double lightYield = reformateYieldFor(prepareNaphtha(profiles.getFirst()));
+        double referenceYield = reformateYieldFor(prepareNaphtha(OreAssay.standard("hydrocarbons")));
+        double heavyYield = reformateYieldFor(prepareNaphtha(profiles.getLast()));
+        assertTrue(lightYield < referenceYield, "light=" + lightYield + ", reference=" + referenceYield);
+        assertTrue(heavyYield > referenceYield, "heavy=" + heavyYield + ", reference=" + referenceYield);
+    }
+
+    private OreAssay prepareNaphtha(OreAssay hydrocarbonAssay) throws Exception {
+        var state = world("petrochemical_naphtha_preparation"); var orders = orders(state);
+        var feed = orders.get("hydrocarbons");
+        orders.put("hydrocarbons", feed.withInventory(new OreInventory(List.of(
+                new OreLot("hydrocarbons", "assayed-feed", feed.supplyKg(), hydrocarbonAssay)))));
+        var result = execute(withOrders(state, orders), "petrochemical_naphtha_preparation");
+        var order = result.hubs().getFirst().activeOrders().get("petrochemical_naphtha");
+        return order.oreInventory().assay("petrochemical_naphtha", order.supplyKg());
+    }
+
+    private double reformateYieldFor(OreAssay assay) throws Exception {
+        var state = world("catalytic_naphtha_reforming");
+        var orders = orders(state);
+        var feed = orders.get("petrochemical_naphtha");
+        orders.put("petrochemical_naphtha", feed.withInventory(new OreInventory(List.of(
+                new OreLot("petrochemical_naphtha", "measured-naphtha", feed.supplyKg(), assay)))));
+        var hub = state.commercialHubs().getFirst().withInventory(state.turn(),
+                orders.values().stream().mapToDouble(MarketOrder::supplyKg).sum(), orders);
+        return AssayProcess.plan(recipe("catalytic_naphtha_reforming"), hub).recipe()
+                .outputsKg().get("catalytic_reformate");
+    }
+
+    private void verifySteamCrackingRespondsToNaphthaFamilies() throws Exception {
+        var profiles = DataModelLoader.loadMaterials().stream().filter(material -> material.id().equals("hydrocarbons"))
+                .findFirst().orElseThrow().depositAssays();
+        var lightNaphtha = prepareNaphtha(profiles.getFirst());
+        var heavyNaphtha = prepareNaphtha(profiles.getLast());
+        double lightEthylene = steamCrackingYield(lightNaphtha, "ethylene");
+        double heavyEthylene = steamCrackingYield(heavyNaphtha, "ethylene");
+        double lightPropylene = steamCrackingYield(lightNaphtha, "propylene");
+        double heavyPropylene = steamCrackingYield(heavyNaphtha, "propylene");
+        double lightButadiene = steamCrackingYield(lightNaphtha, "butadiene");
+        double heavyButadiene = steamCrackingYield(heavyNaphtha, "butadiene");
+        assertTrue(lightEthylene > heavyEthylene,
+                "light ethylene=" + lightEthylene + ", heavy ethylene=" + heavyEthylene);
+        assertTrue(heavyPropylene > lightPropylene,
+                "heavy propylene=" + heavyPropylene + ", light propylene=" + lightPropylene);
+        assertTrue(heavyButadiene > lightButadiene,
+                "heavy butadiene=" + heavyButadiene + ", light butadiene=" + lightButadiene);
+    }
+
+    private double steamCrackingYield(OreAssay naphthaAssay, String product) throws Exception {
+        var state = world("petrochemical_steam_cracking"); var orders = orders(state);
+        var feed = orders.get("petrochemical_naphtha");
+        orders.put("petrochemical_naphtha", feed.withInventory(new OreInventory(List.of(
+                new OreLot("petrochemical_naphtha", "assayed-naphtha", feed.supplyKg(), naphthaAssay)))));
+        return execute(withOrders(state, orders), "petrochemical_steam_cracking")
+                .industryAccounts().getFirst().producedKg().get(product);
     }
 
     private void assertConserved(GameState state, IndustryRecipeCatalog.Recipe recipe, IndustryAccount account) {
@@ -87,10 +224,16 @@ class PolymerRubberIndustryTest {
         elements.forEach(e -> assertEquals(inputs.getOrDefault(e, 0.0), outputs.getOrDefault(e, 0.0), 1e-4, recipe.applicationId() + "/" + e));
     }
 
+    private void assertNoProduction(IndustryAccount account) {
+        account.producedKg().values().forEach(kg -> assertEquals(0, kg, 1e-4));
+    }
+
     private GameState world(String app) throws Exception {
         var recipe = recipe(app); var orders = new TreeMap<String, MarketOrder>();
         recipe.inputsKg().forEach((id, kg) -> orders.put(id, new MarketOrder(id, kg, 0, 1, 0)));
+        recipe.outputsKg().forEach((id, kg) -> orders.put(id, new MarketOrder(id, 0, kg / 30, 1, 0)));
         var known = new ArrayList<>(APPS); known.addAll(List.of("electricity", "industrial_production"));
+        if (!known.contains(app)) known.add(app);
         var owner = new Empire("owner", "Owner", "human", "Individualist", 1e12, 0, List.of("sol"), List.of(), Map.of(), known, List.of());
         var facility = ScenarioFactoryAssets.commission(new IndustrialFacility("factory", "earth", app, "owner", IndustrialFacility.PUBLIC_STATE,
                 1, 1000, recipe.work().equipment().operatorProfession(), false, 0));

@@ -134,6 +134,55 @@ class HouseholdGoodsRecipeTest {
         }
     }
 
+    @Test void timberGoodsProductionAndRefurbishmentPreserveTheChosenRouteAssay() throws Exception {
+        var baseRecipe = IndustryRecipeCatalog.find("consumer_goods_mfg");
+        var timberRoute = baseRecipe.inputOptions().stream()
+                .filter(option -> option.id().equals("timber_furnishings")).findFirst().orElseThrow();
+        var producing = world(baseRecipe.applicationId());
+        var producerHub = producing.commercialHubs().getFirst();
+        var timberOrders = new TreeMap<String, MarketOrder>();
+        timberOrders.put("consumer_goods", new MarketOrder("consumer_goods", 0, 1_000, 1, 0));
+        timberRoute.materialsKg().forEach((id, kg) -> timberOrders.put(id,
+                new MarketOrder(id, kg, 0, 1, 0)));
+        producing = producing.withCommercialHubs(List.of(producerHub.withInventory(0,
+                timberRoute.materialsKg().values().stream().mapToDouble(Double::doubleValue).sum(), timberOrders)));
+        var generationRecipe = DevelopmentKnowledge.definition(baseRecipe.applicationId()).generation(1).recipe();
+        assertEquals(timberRoute.materialsKg(), IndustryRecipeCatalog
+                .selectAvailableInputOption(generationRecipe, producing.commercialHubs().getFirst()).inputsKg());
+
+        var producedResult = execute(producing, baseRecipe.applicationId());
+        var made = producedResult.industryAccounts().getFirst();
+        assertTrue(made.producedKg().getOrDefault("consumer_goods", 0.0) > 0);
+        var consumedGoodsOrder = producedResult.hubs().getFirst().activeOrders().get("consumer_goods");
+        var totalGoodsInventory = made.oreInventory().plus(consumedGoodsOrder.oreInventory());
+        var madeAssay = totalGoodsInventory.assay("consumer_goods", made.producedKg().get("consumer_goods"));
+        assertAssayEquals(new OreAssay(timberRoute.outputAssays().get("consumer_goods")), madeAssay);
+
+        var refurbishment = world("consumer_goods_refurbishment");
+        var refurbHub = refurbishment.commercialHubs().getFirst();
+        var refurbishmentOrders = new TreeMap<>(refurbHub.activeOrders());
+        refurbishmentOrders.put("consumer_goods", new MarketOrder("consumer_goods", 0, 900, 1, 0));
+        refurbishmentOrders.put("discarded_consumer_goods", new MarketOrder("discarded_consumer_goods", 0, 0, 1, 0));
+        var discarded = new MarketOrder("discarded_consumer_goods", 1_000, 0, 1, 0,
+                new OreInventory(List.of(new OreLot("discarded_consumer_goods", "timber-goods", 1_000, madeAssay))));
+        refurbishmentOrders.put("discarded_consumer_goods", discarded);
+        refurbishment = refurbishment.withCommercialHubs(List.of(refurbHub.withInventory(0, 1_000,
+                refurbishmentOrders)));
+
+        var refurbishedResult = execute(refurbishment, "consumer_goods_refurbishment");
+        var refurbished = refurbishedResult.industryAccounts().getFirst();
+        assertEquals(900, refurbished.producedKg().get("consumer_goods"), 1e-6);
+        var refurbishedHubOrder = refurbishedResult.hubs().getFirst().activeOrders().get("consumer_goods");
+        var refurbishedInventory = refurbished.oreInventory().plus(refurbishedHubOrder.oreInventory());
+        var refurbishedAssay = refurbishedInventory.assay("consumer_goods", 900);
+        assertAssayEquals(madeAssay, refurbishedAssay);
+    }
+
+    private void assertAssayEquals(OreAssay expected, OreAssay actual) {
+        expected.massPercent().forEach((element, percent) ->
+                assertEquals(percent, actual.massPercent().get(element), 1e-8, element));
+    }
+
     private GameState world(String app) throws Exception {
         var recipe = IndustryRecipeCatalog.find(app);
         var orders = new TreeMap<String, MarketOrder>();

@@ -7,7 +7,10 @@ import java.util.*;
 public record FleetRepairStatus(List<Ship> ships, List<Provider> providers, double fundedOnboardPoints,
                                 ShipRepairPriority.Context priority, Base base, String savedMission) {
     public FleetRepairStatus { ships = List.copyOf(ships); providers = List.copyOf(providers); }
-    public record Mount(int index, String name, double damagePoints) {}
+    public record Mount(int index, String moduleId, String fallbackName, double damagePoints) {
+        public Mount(int index, String name, double damagePoints) { this(index, "", name, damagePoints); }
+        public String name() { return fallbackName; }
+    }
     public record Ship(String id, double hullPoints, List<Mount> mounts, boolean knownDesign, boolean alive) {
         public Ship { mounts = List.copyOf(mounts); }
     }
@@ -29,7 +32,7 @@ public record FleetRepairStatus(List<Ship> ships, List<Provider> providers, doub
             var mounts = new ArrayList<Mount>();
             if (design != null) for (int mount : ShipRepairPriority.mounts(priority, design, ship)) {
                 var module = ShipModuleDamage.damageableModule(design, design.equippedModuleIds().get(mount));
-                mounts.add(new Mount(mount, module.name(), ship.moduleDamage().damageByMount().get(mount)));
+                mounts.add(new Mount(mount, module.id(), module.name(), ship.moduleDamage().damageByMount().get(mount)));
             }
             ships.add(new Ship(ship.id(), hullNeed(ship), mounts, design != null, ship.currentHullHealth() > 0));
             if (design == null) continue;

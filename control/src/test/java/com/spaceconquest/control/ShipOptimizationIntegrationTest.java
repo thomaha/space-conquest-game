@@ -23,6 +23,7 @@ import com.spaceconquest.engine.ship.ShipManufacturingProfile;
 import com.spaceconquest.engine.ship.ShipManufacturingCapacity;
 import com.spaceconquest.engine.ship.ShipModule;
 import com.spaceconquest.engine.ship.ShipRole;
+import com.spaceconquest.engine.technology.DevelopmentKnowledge;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -41,7 +42,7 @@ class ShipOptimizationIntegrationTest {
     void allDriveApplicationLinksReferToExistingApplications() throws IOException {
         var applications = DataModelLoader.loadTechnologies().stream()
                 .flatMap(technology -> technology.applications().stream()).map(application -> application.id()).toList();
-        for (String moduleId : PropulsionCatalog.MAIN_DRIVE_IDS)
+        for (String moduleId : PropulsionCatalog.availableMainDriveIds())
             assertTrue(applications.contains(ShipApplicationProduction.applicationId(moduleId)), moduleId);
         assertTrue(applications.contains(ShipApplicationProduction.applicationId("mod_fission_reactor")));
         for (String moduleId : List.of("cryogenic_stasis_pod", "mod_cargo_vault", "mod_cargo_hold_large"))
@@ -127,7 +128,9 @@ class ShipOptimizationIntegrationTest {
         assertTrue(command().validate(ready));
         var order = command().apply(ready).shipConstructionOrders().getFirst();
         assertEquals(ShipConstructionRequirements.estimate(miniaturizedDesign).workUnits(), order.requiredWorkHours());
-        assertTrue(order.requiredWorkHours() < ShipConstructionRequirements.estimate(baseline).workUnits());
+        assertEquals(ShipConstructionRequirements.estimate(baseline).workUnits(), order.requiredWorkHours());
+        assertTrue(miniaturizedDesign.manufacturingProfile().costMultiplier()
+                < baseline.manufacturingProfile().costMultiplier());
 
         GameState performance = select(state, "PATH_A");
         ShipDesign performanceDesign = blueprint(performance);
@@ -201,6 +204,8 @@ class ShipOptimizationIntegrationTest {
         Empire empire = new Empire("empire", "Empire", "human", "Individualist", 100_000.0,
                 0.0, List.of("sol"), List.of(), Map.of(), List.of("rocketry", "nuclear_fusion", "fusion_engines"), List.of());
         return GameState.builder().empires(List.of(empire))
+                .developmentKnowledge(new DevelopmentKnowledge(Map.of("empire",
+                        Map.of("electronics", 5, "electronic_computers", 4))))
                 .orbitalStations(capitalYard ? List.of(station("grid", false), station("capital", true)) : List.of(station("grid", false)))
                 .commercialHubs(List.of(new CommercialHub("grid_hub", "grid", 0, 100_000, 0, 1, Map.of()),
                         new CommercialHub("capital_hub", "capital", 0, 100_000, 0, 1, Map.of()))).build();

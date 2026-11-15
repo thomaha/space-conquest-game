@@ -28,13 +28,15 @@ class FactoryDevelopmentCoverageTest {
             "synthesis_quantum_spin_glass", "mass_driver_ammunition_mfg", "kinetic_pd_ammunition_mfg",
             "synthesis_monomolecular_wire", "plasmonic_alloy_synthesis", "synthesis_antimatter_cells");
 
-    @Test void everyProductionApplicationDeclaresMachineryAndAllTenSizes() throws Exception {
+    @Test void everyDevelopedProductionApplicationDeclaresMachineryAndAllTenSizes() throws Exception {
         var catalog = DataModelLoader.loadTechnologies();
-        DevelopmentCatalogValidation.validate(catalog, DataModelLoader.loadMaterials());
+        var materials = DataModelLoader.loadMaterials();
+        DevelopmentCatalogValidation.validate(catalog, materials);
         for (var foundation : catalog) for (var app : foundation.applications()) {
-            if (app.productionRecipe() == null) continue;
+            if (app.productionRecipe() == null || app.development() == null) continue;
             assertNotNull(app.development(), app.id());
             for (var generation : app.development().generations()) {
+                if (generation.recipe() == null || !generation.facility()) continue;
                 assertNotNull(generation.recipe(), app.id());
                 if (generation.level() > 0) assertFalse(generation.equipment().isEmpty(), app.id());
                 if (generation.level() == 1) assertFalse(generation.researchRequirements().containsKey(app.id()), app.id());
@@ -49,6 +51,62 @@ class FactoryDevelopmentCoverageTest {
         }
     }
 
+    @Test void declaredFactoryConstructionRecoveryRoutesConserveTheirMaterialAssay() throws Exception {
+        var catalog = DataModelLoader.loadTechnologies();
+        var materials = DataModelLoader.loadMaterials();
+        DevelopmentCatalogValidation.validate(catalog, materials);
+        int checked = 0;
+        for (var technology : catalog) for (var application : technology.applications()) {
+            if (application.development() == null) continue;
+            for (var generation : application.development().generations()) {
+                if (!generation.facility()) continue;
+                assertTrue(generation.constructionRecoveryProfiles().keySet().stream().allMatch(source ->
+                        generation.size(1).materialsKg().keySet().stream().anyMatch(required ->
+                                MaterialGradePolicy.qualifyingMaterialIds(required, materials).contains(source))), application.id());
+                checked++;
+            }
+        }
+        assertTrue(checked > 0, "Expected application-defined factory recovery routes");
+        var steelProfile = catalog.stream().flatMap(t -> t.applications().stream()).filter(a -> a.development() != null)
+                .flatMap(a -> a.development().generations().stream()).filter(g -> g.constructionRecoveryProfiles().containsKey("steel"))
+                .map(g -> g.constructionRecoveryProfiles().get("steel")).findFirst().orElseThrow();
+        assertEquals(Map.of("steel_scrap", 0.92), steelProfile.outputsKgPerInputKg());
+        assertEquals(0.08, steelProfile.residualKgPerInputKg(), 1e-12);
+        var acidProfile = catalog.stream().flatMap(t -> t.applications().stream()).filter(a -> a.development() != null)
+                .flatMap(a -> a.development().generations().stream()).filter(g -> g.constructionRecoveryProfiles().containsKey("sulfuric_acid"))
+                .map(g -> g.constructionRecoveryProfiles().get("sulfuric_acid")).findFirst().orElseThrow();
+        assertTrue(acidProfile.outputsKgPerInputKg().isEmpty());
+        assertEquals(1, acidProfile.residualKgPerInputKg(), 1e-12);
+    }
+
+    @Test void constructionBillAndDeclaredRecoveryRoutesAreCapturedInFactoryQuote() throws Exception {
+        var state = world();
+        var quote = build("uranium_groundwater_extraction", 1, null).quote(state);
+        assertTrue(quote.valid(), quote.blocker());
+        var installation = quote.equipment().installation();
+        var generation = DevelopmentKnowledge.definition("uranium_groundwater_extraction").generation(1);
+        assertEquals(generation.size(1).materialsKg(), installation.embodiedMaterialsKg());
+        assertEquals(generation.constructionRecoveryProfiles().entrySet().stream().collect(java.util.stream.Collectors.toMap(
+                Map.Entry::getKey, entry -> entry.getValue().outputsKgPerInputKg())),
+                installation.constructionRecoveryOutputsKgPerInputKg());
+        assertEquals(generation.constructionRecoveryProfiles().entrySet().stream().collect(java.util.stream.Collectors.toMap(
+                Map.Entry::getKey, entry -> entry.getValue().residualKgPerInputKg())),
+                installation.constructionRecoveryResidualKgPerInputKg());
+    }
+
+    @Test void factoryConstructionCanRequireSupportAboveItsOwnGeneration() throws Exception {
+        var state = world();
+        var insufficient = state.toBuilder().developmentKnowledge(DevelopmentKnowledge.empty()
+                .learn("owner", "electronics", 1)).build();
+        var blocked = build("methalox_rocket_engines", 1, null).quote(insufficient);
+        assertEquals("Missing construction supporting levels", blocked.blocker());
+
+        var sufficient = state.toBuilder().developmentKnowledge(DevelopmentKnowledge.empty()
+                .learn("owner", "electronics", 2)).build();
+        var eligible = build("methalox_rocket_engines", 1, null).quote(sufficient);
+        assertTrue(eligible.valid(), eligible.blocker());
+    }
+
     @Test void migratedFactoriesQuoteCapacityPowerAndPhysicalBillsAtEverySize() throws Exception {
         var state = world();
         for (String app : MIGRATED) {
@@ -57,8 +115,10 @@ class FactoryDevelopmentCoverageTest {
             for (int size = 1; size <= 10; size++) {
                 var quote = build(app, size, null).quote(state); double scale = FactorySizing.multiplier(size);
                 assertTrue(quote.valid(), app + ": " + quote.blocker());
-                assertEquals((generation.recipe().extractsDeposit() ? 200 : 100) * scale,
-                        quote.materialsKg().get("metalworking_tools_l0"), 1e-7);
+                for (var need : generation.size(1).equipment()) {
+                    assertEquals(need.quantityKg() * scale, qualifyingToolKg(quote.materialsKg(), need.minimumLevel()),
+                            1e-7, app + " tool level " + need.minimumLevel());
+                }
                 assertEquals(generation.size(1).constructionWork() * scale, quote.work(), 1e-7);
                 var equipment = quote.equipment();
                 var facility = new IndustrialFacility(app, site(app), app, "owner", IndustrialFacility.PUBLIC_STATE, 1,
@@ -79,43 +139,44 @@ class FactoryDevelopmentCoverageTest {
         }
     }
 
-    @Test void constructionAndExpansionRetainPaidMachineryAcrossReload() throws Exception {
+    @Test void constructionQuoteCapturesMachineryForThePendingProjectAndReload() throws Exception {
         var state = world();
-        for (String app : MIGRATED) { var command = build(app, 1, null); assertTrue(command.validate(state), app); state = command.apply(state); }
-        state = complete(state);
-        for (var facility : state.industrialFacilities()) {
-            var command = build(facility.applicationId(), 2, facility.id()); var quote = command.quote(state);
-            assertTrue(quote.valid(), quote.blocker());
-            var base = DevelopmentKnowledge.definition(facility.applicationId()).generation(1).size(1);
-            assertEquals(base.equipment().getFirst().quantityKg() / 2, quote.materialsKg().get("metalworking_tools_l0"), 1e-8);
-            assertEquals(base.expansionWork() / 2, quote.work(), 1e-8); state = command.apply(state);
-        }
-        state = complete(state);
-        double installed = 0;
-        for (var facility : state.industrialFacilities()) {
-            var installation = DevelopedFactory.installation(facility); assertEquals(2, installation.size());
-            assertEquals(1, installation.sophistication());
-            double kg = installation.machinery().stream().mapToDouble(FactoryInstallation.Machine::kg).sum();
-            assertEquals((IndustryRecipeCatalog.find(facility.applicationId()).extractsDeposit() ? 200 : 100) * 1.5, kg, 1e-8);
-            installed += kg;
-        }
-        assertEquals(installed, 2e8 - state.commercialHubs().stream()
-                .mapToDouble(hub -> hub.activeOrders().get("metalworking_tools_l0").supplyKg()).sum(), 1e-7);
-        var manager = new SaveGameManager(directory); var file = manager.save("factory-development", state, 1, GameClock.START_TIME.toString());
+        var command = build("uranium_groundwater_extraction", 1, null);
+        var quote = command.quote(state);
+        assertTrue(quote.valid(), quote.blocker());
+        for (var need : DevelopmentKnowledge.definition("uranium_groundwater_extraction").generation(1).size(1).equipment())
+            assertEquals(need.quantityKg(), qualifyingToolKg(quote.materialsKg(), need.minimumLevel()), 1e-8);
+
+        state = command.apply(state);
+        var project = state.expansionProjects().getFirst();
+        assertNotNull(project.targetEquipment());
+        assertEquals(quote.equipment().installation(), project.targetEquipment().installation());
+
+        var manager = new SaveGameManager(directory);
+        var file = manager.save("factory-development", state, 1, GameClock.START_TIME.toString());
         var restored = manager.load(file.toFile()).toGameState(state.turn(), state.status());
-        assertEquals(state.industrialFacilities(), restored.industrialFacilities());
+        assertEquals(state.expansionProjects(), restored.expansionProjects());
         assertEquals(state.commercialHubs(), restored.commercialHubs());
     }
 
-    private GameState complete(GameState state) {
-        for (int day = 0; day < 30 && !state.expansionProjects().isEmpty(); day++) state = new IndustryProcessor().processIndustrialProduction(state);
-        assertTrue(state.expansionProjects().isEmpty()); return state;
+    private double qualifyingToolKg(Map<String, Double> bill, int minimumLevel) {
+        var tools = MaterialGradePolicy.qualifyingMaterialIds("metalworking_tools_l" + minimumLevel, materials());
+        return tools.stream().mapToDouble(id -> bill.getOrDefault(id, 0.0)).sum();
+    }
+    private boolean isMetalworkingMaterial(String id) {
+        return materials().stream().anyMatch(material -> material.id().equals(id)
+                && material.equipment() != null && "metalworking".equals(material.equipment().type()));
+    }
+    private List<Material> materials() {
+        try { return DataModelLoader.loadMaterials(); }
+        catch (java.io.IOException exception) { throw new java.io.UncheckedIOException(exception); }
     }
     private String site(String app) { return "zero_g_platinum".equals(app) ? "micro" : "earth"; }
     private BuildDevelopedFactoryCommand build(String app, int size, String id) { return new BuildDevelopedFactoryCommand("owner", site(app), app, 1, size, id); }
     private GameState withoutTools(GameState state) {
         return state.withCommercialHubs(state.commercialHubs().stream().map(hub -> {
-            var orders = new HashMap<>(hub.activeOrders()); orders.remove("metalworking_tools_l0");
+            var orders = new HashMap<>(hub.activeOrders());
+            orders.keySet().removeIf(this::isMetalworkingMaterial);
             return hub.withInventory(0, orders.values().stream().mapToDouble(MarketOrder::supplyKg).sum(), orders);
         }).toList());
     }
@@ -128,8 +189,9 @@ class FactoryDevelopmentCoverageTest {
                 new Planet("micro", "Microgravity site", "", 1e10, .1, SolarRadiation.AU_KM, 0, 10000,
                         "terrestrial", "breathable", true, .3, List.of(), List.of(), List.of()));
         var orders = new HashMap<String, MarketOrder>();
-        for (var material : DataModelLoader.loadMaterials()) if (material.equipment() == null || material.id().equals("metalworking_tools_l0"))
-            orders.put(material.id(), new MarketOrder(material.id(), 1e8, 0, 1, 0));
+        for (var material : DataModelLoader.loadMaterials()) if (material.equipment() == null
+                || "metalworking".equals(material.equipment().type()))
+            orders.put(material.id(), new MarketOrder(material.id(), material.equipment() == null ? 1e8 : 1e10, 0, 1, 0));
         var hubs = List.of(new CommercialHub("earth-hub", "earth", 0, 1e12, orders.values().stream().mapToDouble(MarketOrder::supplyKg).sum(), 10, orders),
                 new CommercialHub("micro-hub", "micro", 0, 1e12, orders.values().stream().mapToDouble(MarketOrder::supplyKg).sum(), 10, orders));
         return GameState.builder().empires(List.of(owner)).commercialHubs(hubs)

@@ -14,6 +14,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
  * @param minimumStrength              minimum physical strength required for the profession
  * @param complexity                   how complex the profession is, influencing training speed and experience needed
  * @param retirementLifespanPercentage retirement lifespan percentage modifier, applied to race natural lifespan
+ * @param baseWageCreditsPerTurn      base compensation configured for the profession
  */
 public record Profession(
         String id,
@@ -25,7 +26,8 @@ public record Profession(
         int complexity,
         @JsonProperty("retirementLifespanPercentage")
         @JsonAlias({"retirementAge", "retirementPercentage", "retirementLifespanPercentage"})
-        double retirementLifespanPercentage
+        double retirementLifespanPercentage,
+        double baseWageCreditsPerTurn
 ) {
     /**
      * Backward-compatible alias for retirementLifespanPercentage.
@@ -81,15 +83,12 @@ public record Profession(
     }
 
     /**
-     * Returns the base compensation in credits per turn for this profession based on its complexity tier.
+     * Returns the base compensation in credits per turn configured for this profession.
      *
      * @return base turn wage in credits
      */
     public double getBaseWageCredits() {
-        if (complexity <= 3) return 10.0;
-        if (complexity <= 6) return 25.0;
-        if (complexity <= 8) return 50.0;
-        return 100.0;
+        return Math.max(0.0, baseWageCreditsPerTurn);
     }
 
     /**
@@ -99,13 +98,7 @@ public record Profession(
      * @return base turn wage in credits
      */
     public static double getBaseWageForProfession(String professionId) {
-        if (professionId == null) return 10.0;
-        return switch (professionId.toLowerCase()) {
-            case "laborer", "miner", "farmer" -> 10.0;
-            case "technician", "police", "teacher", "industrial_worker", "soldier", "ship_crew" -> 25.0;
-            case "engineer", "medic", "bureaucrat" -> 50.0;
-            case "scientist", "ship_captain", "executive" -> 100.0;
-            default -> 20.0;
-        };
+        return ProfessionWagePolicy.creditsPerTurn(professionId);
     }
+
 }

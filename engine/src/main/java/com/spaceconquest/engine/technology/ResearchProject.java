@@ -22,8 +22,24 @@ public record ResearchProject(
         int assignedScientists,
         double speedModifier,
         ResearchDecision decision,
-        ResearchGeneration generation
+        ResearchGeneration generation,
+        Integer effortPercent
 ) {
+    public ResearchProject(String id, String empireId, String targetTechOrAppId, boolean isApplication,
+                           double accumulatedPoints, double requiredPoints, int assignedScientists, double speedModifier,
+                           ResearchDecision decision, ResearchGeneration generation) {
+        this(id, empireId, targetTechOrAppId, isApplication, accumulatedPoints, requiredPoints,
+                assignedScientists, speedModifier, decision, generation, null);
+    }
+    public int requestedScientists(long capacity) {
+        return effortPercent == null ? Math.max(0, assignedScientists)
+                : (int) Math.min(Integer.MAX_VALUE, Math.floor(Math.max(0, capacity) * effortPercent / 100.0));
+    }
+    public boolean paused() { return effortPercent == null ? assignedScientists <= 0 : effortPercent <= 0; }
+    public ResearchProject withEffort(Integer percent, int scientists) {
+        return new ResearchProject(id, empireId, targetTechOrAppId, isApplication, accumulatedPoints,
+                requiredPoints, scientists, speedModifier, decision, generation, percent);
+    }
     public ResearchProject(String id, String empireId, String targetTechOrAppId, boolean isApplication,
                            double accumulatedPoints, double requiredPoints, int assignedScientists, double speedModifier,
                            ResearchDecision decision) {
@@ -42,3 +58,4 @@ public record ResearchProject(
         return Math.clamp((accumulatedPoints / requiredPoints) * 100.0, 0.0, 100.0);
     }
 }
+

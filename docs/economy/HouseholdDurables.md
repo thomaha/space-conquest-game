@@ -52,6 +52,12 @@ The routes preserve embedded materials by refurbishing suitable aggregate goods.
 
 Both processes require purchased local input, staffed equipment and real energy. With the configured collection and refurbishment yields, at most 72% of retired ordinary mass or 76.5% of retired luxury mass returns as finished goods per pass. The rest remains as household waste or physical factory residue. Residue has no invented funded buyer; any further treatment needs its own application and real resources.
 
+## Material options for consumer goods
+
+Aggregate consumer goods should not require wood by default. When a goods application supports multiple manufacturing routes, define complete material bill options in application data. One route may use wood or timber products while another may use metals, glass, polymers or other materials. The selected route's inputs are mandatory for that route; materials from other options are not. Automatic production chooses a route from local supply and cost. These options do not replace actual local supply checks or assay preservation.
+
+The shared recipe model supports mutually exclusive market-input bills and resolves a route from the selected body's current supply and prices. Consumer-goods manufacturing now offers polymer furnishings and a timber furnishings route. Timber replaces part of the biopolymer bill rather than becoming a mandatory input. Since the routes produce goods with different elemental makeup, each option declares its own output assay in application data. The selected assay follows the goods through market stock, household ownership and discard. Refurbishment recovers material according to the actual lot assay, preserving the route-specific composition. The selected bill is applied to a batch at execution; it is not an order that the player has to maintain.
+
 ## Display and persistence
 
 The selected body's People panel reports ordinary and luxury ownership coverage, owned kilograms, collected goods awaiting sale and daily recycling receipts from the immutable snapshot. Wrapping labels use the shared accessible stylesheet, whose normal label colors provide approximately 16:1 contrast. There are no manual retirement, collection or household production orders.

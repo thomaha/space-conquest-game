@@ -1,0 +1,12 @@
+[
+  {
+    "id": "planetary_geoengineering",
+    "name": "Planetary geoengineering",
+    "description": "Large-scale controlled modification of a planet's atmosphere and surface environment, including greenhouse management, gas seeding and atmospheric conditioning.",
+    "complexity": 8,
+    "requiredTechnologies": [
+      "industrial_production"
+    ],
+    "applications": []
+  }
+]

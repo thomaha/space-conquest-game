@@ -107,6 +107,148 @@ class RoamingTradePlannerTest {
         assertEquals(10000, state.empires().getFirst().treasuryCredits());
     }
 
+    @Test void fullShipmentQuoteIncludesRoundTripNetReturn() {
+        var state = state(false, true);
+        var route = state.tradeRoutes().getFirst();
+
+        var quote = TradeShipmentSizing.quote(state, route, route.transferAmountPerTurnKg());
+
+        assertNotNull(quote);
+        assertTrue(Double.isFinite(quote.profit()));
+        assertTrue(quote.profit() > 0);
+    }
+
+    @Test void buyerRankingUsesNetReturnInsteadOfPostedPrice() {
+        var state = state(false, true);
+        var source = state.commercialHubs().getFirst();
+        var near = state.commercialHubs().get(1);
+        var originalFar = state.commercialHubs().getLast();
+        var farStation = new OrbitalStation("far_station", "Far station", "far", "", "other", "PUBLIC_STATE",
+                10, List.of(), Map.of(), 0, 0, 100, 100, 100, 100, "steel", 0, true);
+        var farOrders = new java.util.HashMap<>(originalFar.activeOrders());
+        farOrders.put("steel", new MarketOrder("steel", 0, 100, 21, 1));
+        var far = new CommercialHub("far", farStation.id(), .99, originalFar.storageCapacityKg(),
+                originalFar.currentStoredWeightKg(), originalFar.logisticsRangeUnits(), farOrders);
+        var farSystem = new com.spaceconquest.engine.SolarSystem("far", "Far", "", 1.1, 0, 0, 1, 1, "yellow", List.of(), List.of());
+        var owner = state.empires().getFirst();
+        owner = new Empire(owner.id(), owner.name(), owner.raceId(), owner.societyStructure(), owner.treasuryCredits(),
+                owner.corporateTaxRate(), List.of("sol"), owner.ministries(), owner.systemGovernorAssignments(),
+                List.of("rocketry", "warp"), owner.activeShipDesignIds());
+        var other = new Empire("other", "Other", "human", "Individualist", 0, 0,
+                List.of("far"), List.of(), Map.of(), List.of(), List.of());
+        state = state.toBuilder().solarSystems(List.of(state.solarSystems().getFirst(), farSystem))
+                .empires(List.of(other, owner)).orbitalStations(java.util.stream.Stream.concat(
+                        state.orbitalStations().stream(), java.util.stream.Stream.of(farStation)).toList())
+                .commercialHubs(List.of(source, near, far)).build();
+        state = state.withMarketAccounts(java.util.stream.Stream.concat(state.marketAccounts().stream(),
+                java.util.stream.Stream.of(new MarketAccount("far", 10_000))).toList());
+        var original = state.tradeRoutes().getFirst();
+        var nearRoute = new TradeRoute("near-preview", "Near preview", original.ownerEntityId(), source.id(), near.id(),
+                "steel", 20, 0, 100, original.assignedFreighterIds(), 0, true);
+        var farRoute = new TradeRoute("far-preview", "Far preview", original.ownerEntityId(), source.id(), far.id(),
+                "steel", 20, 0, 100, original.assignedFreighterIds(), 0, true);
+
+        var nearQuote = TradeShipmentSizing.quote(state, nearRoute, 20);
+        var farQuote = TradeShipmentSizing.quote(state, farRoute, 20);
+
+        assertNotNull(nearQuote);
+        assertNotNull(farQuote);
+        assertTrue(far.activeOrders().get("steel").pricePerKg() > near.activeOrders().get("steel").pricePerKg());
+        assertTrue(nearQuote.profit() > farQuote.profit());
+        var selected = AsteroidMiningFreightPlanner.preferByProjectedProfit(
+                new AsteroidMiningFreightPlanner.BuyerQuote(far, farQuote.profit()),
+                new AsteroidMiningFreightPlanner.BuyerQuote(near, nearQuote.profit()));
+        assertEquals(near.id(), selected.hub().id());
+    }
+
+    @Test void extractionHaulerAutomaticallyChoosesBestNetReturnBuyer() {
+        var state = state(false, true);
+        var originalSource = state.commercialHubs().getFirst();
+        var originalNear = state.commercialHubs().get(1);
+        var sourceBelt = new AsteroidBelt("source-belt", "Source belt", "", List.of("copper_ore"), List.of(), 10_000.0);
+        var nearBelt = new AsteroidBelt("near-belt", "Nearby belt", "", List.of(), List.of(), 10_000.0);
+        var farBelt = new AsteroidBelt("far-belt", "Distant belt", "", List.of(), List.of(), 10_100.0);
+        var solar = state.solarSystems().getFirst();
+        solar = new com.spaceconquest.engine.SolarSystem(solar.id(), solar.name(), solar.description(), solar.x(),
+                solar.y(), solar.z(), solar.sunMass(), solar.sunDiameter(), solar.sunColor(),
+                solar.planets(), List.of(sourceBelt, nearBelt, farBelt));
+        var inventory = new com.spaceconquest.engine.industry.OreInventory(List.of(new com.spaceconquest.engine.industry.OreLot(
+                "copper_ore", "lot-1", 100, new com.spaceconquest.engine.industry.OreAssay(Map.of("Cu", 70.0, "Fe", 30.0)))));
+        var base = new AsteroidMiningBase("base", "Mining base", sourceBelt.id(), solar.id(), "corp", 500, inventory);
+        var sourceOrders = new java.util.HashMap<>(originalSource.activeOrders());
+        sourceOrders.put("copper_ore", new MarketOrder("copper_ore", 100, 0, 1, 0, inventory));
+        var source = new CommercialHub(originalSource.id(), sourceBelt.id(), 0, 100_000,
+                originalSource.currentStoredWeightKg(), originalSource.logisticsRangeUnits(), sourceOrders);
+        var nearOrders = new java.util.HashMap<>(originalNear.activeOrders());
+        nearOrders.put("copper_ore", new MarketOrder("copper_ore", 0, 100, 20, 1));
+        var near = new CommercialHub(originalNear.id(), nearBelt.id(), 0, originalNear.storageCapacityKg(),
+                originalNear.currentStoredWeightKg(), originalNear.logisticsRangeUnits(), nearOrders);
+        var originalFar = state.commercialHubs().getLast();
+        var farOrders = new java.util.HashMap<>(originalFar.activeOrders());
+        farOrders.put("copper_ore", new MarketOrder("copper_ore", 0, 100, 21, 1));
+        var far = new CommercialHub("far", farBelt.id(), .99, originalFar.storageCapacityKg(),
+                originalFar.currentStoredWeightKg(), originalFar.logisticsRangeUnits(), farOrders);
+        var fleet = state.fleets().getFirst();
+        var ship = fleet.ships().getFirst();
+        ship = new ShipInstance(ship.id(), ship.designId(), "corp", ship.currentHullHealth(), ship.currentShieldHealth(),
+                ship.currentFuelKg(), ship.storedCargoKg(), ship.passengerCount(), ship.passengerRaceId(), ship.transitMode(),
+                ship.powerState(), ship.supplyState(), ship.moduleDamage());
+        fleet = new Fleet(fleet.id(), fleet.name(), "corp", solar.id(), "", 0, 0, 0, false, fleet.fleetStance(),
+                List.of(ship), FleetLocation.at(FleetLocation.Site.deepSpace(sourceBelt.id())));
+        var design = state.shipDesigns().getFirst();
+        design = new ShipDesign(design.id(), design.name(), "corp", design.role(), design.hullMaterialId(),
+                design.equippedModuleIds(), design.armorMaterialId(), design.armorThicknessCm(), design.totalDryMassKg(),
+                design.maxCargoMassKg(), design.fuelCapacityKg(), design.powerBalanceKw(), design.calculatedStructuralIntegrity(),
+                design.minLaunchThrustRequiredN(), design.totalThrustN(), design.isValidForLaunch(),
+                design.isProprietaryCorporateDesign(), design.manufacturingProfile(), design.powerProfile(), design.sensorProfile());
+        var corporation = new Corporation("corp", "Extractor", "owner", "home", "EXTRACTION", 100_000,
+                List.of(), List.of(ship.id()), List.of());
+        var originalRoute = new TradeRoute("asteroid-freight-base-copper_ore-" + ship.id(),
+                "Belt freight: copper_ore", "corp", source.id(), far.id(), "copper_ore",
+                1e9, 0, 1e9, List.of(ship.id()), 0, true);
+        state = state.toBuilder().solarSystems(List.of(solar)).asteroidMiningBases(List.of(base))
+                .corporations(List.of(corporation)).shipDesigns(List.of(design)).fleets(List.of(fleet)).tradeRoutes(List.of(originalRoute))
+                .commercialHubs(List.of(source, near, far))
+                .marketAccounts(List.of(new com.spaceconquest.engine.economy.MarketAccount(source.id(), 10_000),
+                        new com.spaceconquest.engine.economy.MarketAccount(near.id(), 10_000),
+                        new com.spaceconquest.engine.economy.MarketAccount(far.id(), 10_000)))
+                .empires(List.of(state.empires().getFirst())).build();
+
+        var nearReadiness = TradeLegReadiness.inspect(state, fleet, near);
+        assertTrue(nearReadiness.ready(), nearReadiness.explanation());
+        var farReadiness = TradeLegReadiness.inspect(state, fleet, far);
+        assertTrue(farReadiness.ready(), farReadiness.explanation());
+        var nearCandidate = new TradeRoute("near-preview", "Nearby buyer", "corp", source.id(), near.id(),
+                "copper_ore", 1e9, 0, 1e9, List.of(ship.id()), 0, true);
+        var farCandidate = new TradeRoute("far-preview", "Distant buyer", "corp", source.id(), far.id(),
+                "copper_ore", 1e9, 0, 1e9, List.of(ship.id()), 0, true);
+        var nearQuote = TradeShipmentSizing.quote(state, nearCandidate, base.materialKg("copper_ore"));
+        var farQuote = TradeShipmentSizing.quote(state, farCandidate, base.materialKg("copper_ore"));
+        assertNotNull(nearQuote);
+        assertNotNull(farQuote);
+        assertTrue(nearQuote.profit() > 0, "Nearby quote profit: " + nearQuote.profit());
+        assertTrue(farQuote.profit() < 0, "Distant quote profit: " + farQuote.profit());
+        assertTrue(nearQuote.profit() > farQuote.profit());
+
+        var planned = AsteroidMiningFreightPlanner.assign(state).tradeRoutes().getFirst();
+        assertEquals(near.id(), planned.destinationEntityId(), "the loading route should switch to the better net-return buyer");
+
+        var result = new LogisticsProcessor().processTradeRoutes(state).state();
+
+        var route = result.tradeRoutes().stream().filter(item -> item.name().startsWith("Belt freight:")).findFirst().orElseThrow();
+        assertTrue(far.activeOrders().get("copper_ore").pricePerKg() > near.activeOrders().get("copper_ore").pricePerKg());
+        assertEquals(near.id(), route.destinationEntityId());
+        assertTrue(route.onboardKg() > 0, "the ship should have cargo before the market changes");
+
+        var improvedFarOrders = new java.util.HashMap<>(far.activeOrders());
+        improvedFarOrders.put("copper_ore", new MarketOrder("copper_ore", 0, 100_000, 1_000, 1));
+        var improvedFar = new CommercialHub(far.id(), far.entityId(), 0, far.storageCapacityKg(),
+                far.currentStoredWeightKg(), far.logisticsRangeUnits(), improvedFarOrders);
+        var underwayState = result.toBuilder().commercialHubs(List.of(source, near, improvedFar)).build();
+        var underwayRoute = AsteroidMiningFreightPlanner.assign(underwayState).tradeRoutes().getFirst();
+        assertEquals(near.id(), underwayRoute.destinationEntityId(), "cargo already underway should stay on its assigned route");
+    }
+
     @Test void mixedDestinationStorageIsSharedAndUnrelatedCargoIsNotSold() {
         var initial = mixedState(true); var buyer = initial.commercialHubs().get(1);
         var state = initial.withCommercialHubs(List.of(initial.commercialHubs().getFirst(),

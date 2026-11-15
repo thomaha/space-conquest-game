@@ -3,6 +3,7 @@ package com.spaceconquest.engine.economy;
 import com.spaceconquest.engine.*;
 import com.spaceconquest.engine.industry.*;
 import com.spaceconquest.engine.market.*;
+import com.spaceconquest.engine.governance.EmpirePolicyCatalog;
 import java.util.*;
 
 /** Commercial staffing forecasts and ownership-neutral capacity reports. Allocated settings remain unchanged. */
@@ -21,14 +22,25 @@ public final class BusinessOperatingPlan {
     }
     private BusinessOperatingPlan() {}
     public static GameState prepare(GameState state) {
-        var forecast = GridSupplyPricing.forecast(state); var decisions = new HashMap<String, Decision>();
+        return prepare(state, GridSupplyPricing.forecast(state));
+    }
+    public static GameState prepare(GameState state, GridSupplyPricing.Forecast forecast) {
+        var decisions = new HashMap<String, Decision>();
         for (var assigned : state.industrialFacilities()) {
             var facility = FactoryStaffing.forAvailableWork(state, assigned, forecast.productionEnergyKwh().getOrDefault(assigned.id(), 0.0));
-            if (!IndustrialFacility.PRIVATE_CORPORATE.equals(facility.ownershipType())) {
-                if (facility.tier() > 0 && (DevelopedFactory.recipe(facility) != null || PowerPlantCatalog.forFacility(facility) != null))
-                    decisions.put(facility.id(), new Decision(Math.max(0, facility.allocatedWorkers()), true,
-                            facility.allocatedWorkers() > 0 ? "Assigned attainable production capacity" : "No attainable replenishment work",
+            boolean privateCorporate = IndustrialFacility.PRIVATE_CORPORATE.equals(facility.ownershipType());
+            boolean publicProfitabilityPolicy = IndustrialFacility.PUBLIC_STATE.equals(facility.ownershipType())
+                    && EmpirePolicyCatalog.selectedEffect(state, facility.ownerEntityId(),
+                    "state_industry_operation", "require_funded_profitability");
+            if (!privateCorporate && !publicProfitabilityPolicy) {
+                if (facility.tier() > 0 && (DevelopedFactory.recipe(facility) != null || PowerPlantCatalog.forFacility(facility) != null)) {
+                    int workers = Math.max(0, facility.allocatedWorkers());
+                    boolean hasWork = workers > 0;
+                    decisions.put(facility.id(), new Decision(workers, hasWork,
+                            hasWork ? "ui.industry.operating.decision.assigned_capacity"
+                                    : "ui.industry.operating.decision.no_assigned_capacity",
                             0, 0, ProductionConstraints.inspect(state, assigned, forecast)));
+                }
                 continue;
             }
             if (PowerPlantCatalog.find(facility.applicationId()) != null) {
@@ -38,7 +50,7 @@ public final class BusinessOperatingPlan {
                         ProductionConstraints.inspect(state, facility, forecast)));
                 continue;
             }
-            var hub = state.commercialHubs().stream().filter(h -> h.entityId().equals(facility.planetId())).findFirst().orElse(null);
+            var hub = com.spaceconquest.engine.industry.FacilityMarketAccess.hub(state, facility);
             if (hub == null || IndustryRecipeCatalog.find(facility.applicationId()) == null) continue;
             Decision decision = new Decision(0, false, "No funded profitable demand or available inputs", 0, 0);
             Decision committedWork = null;
@@ -61,7 +73,8 @@ public final class BusinessOperatingPlan {
                         expected += committed * contract.pricePerKg(); remaining -= committed;
                     }
                     var order = hub.activeOrders().get(offer.materialId());
-                    double wanted = order == null ? 0 : Math.max(0, order.demandKg() * 30 - order.supplyKg());
+                    double wanted = order == null ? 0 : Math.max(0, order.demandKg()
+                            * MarketStockpilePolicy.refillHorizonDays() - order.supplyKg());
                     if (order != null) spot += Math.min(remaining, wanted) * order.pricePerKg() * IndustryMarketProcessor.WHOLESALE_SHARE;
                 }
                 double buyerCash = state.marketAccounts().stream().filter(a -> a.hubId().equals(hub.id()))

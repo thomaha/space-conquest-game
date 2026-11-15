@@ -6,6 +6,7 @@ import com.spaceconquest.engine.DataModelLoader;
 public record OperatingReservePolicy(double targetDays, double refillBelowDays, double maximumCashCredits,
                                      double treasuryReserveCredits, double maintenanceCreditsPerTier, double infrastructureFundingShare,
                                      boolean automaticFunding) {
+    private static final java.util.Map<String, OperatingReservePolicy> BY_APPLICATION = loadPolicies();
     public OperatingReservePolicy(double targetDays, double refillBelowDays, double maximumCashCredits,
                                   double treasuryReserveCredits, double maintenanceCreditsPerTier) {
         this(targetDays, refillBelowDays, maximumCashCredits, treasuryReserveCredits, maintenanceCreditsPerTier, 0, false);
@@ -24,10 +25,15 @@ public record OperatingReservePolicy(double targetDays, double refillBelowDays, 
     }
     public static OperatingReservePolicy forApplication(String id) {
         String applicationId = com.spaceconquest.engine.technology.ApplicationProduction.capabilityApplication(id);
+        return BY_APPLICATION.get(applicationId);
+    }
+    private static java.util.Map<String, OperatingReservePolicy> loadPolicies() {
         try {
-            return DataModelLoader.loadTechnologies().stream().flatMap(technology -> technology.applications().stream())
-                    .filter(app -> app.id().equals(applicationId)).map(app -> app.operatingReserve())
-                    .filter(java.util.Objects::nonNull).findFirst().orElse(null);
+            var policies = new java.util.HashMap<String, OperatingReservePolicy>();
+            DataModelLoader.loadTechnologies().stream().flatMap(technology -> technology.applications().stream())
+                    .filter(app -> app.operatingReserve() != null)
+                    .forEach(app -> policies.put(app.id(), app.operatingReserve()));
+            return java.util.Map.copyOf(policies);
         } catch (java.io.IOException exception) { throw new java.io.UncheckedIOException(exception); }
     }
     public static double capacityUnits(IndustrialFacility facility) {

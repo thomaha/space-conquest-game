@@ -76,7 +76,9 @@ class TankerSupplyCardTest {
             var message = new Label();
             var fleet = initial.fleets().getFirst();
             var card = ShipSupplyStorageCard.create(initial, fleet, fleet.ships().getFirst(), initial.shipDesigns().getFirst(), controller, message);
-            assertTrue(((Label) card.lookup("#supply-inventory")).getText().contains("liquid_oxygen"));
+            String inventory = ((Label) card.lookup("#supply-inventory")).getText();
+            assertTrue(inventory.contains("Liquid oxygen (LOX)"));
+            assertFalse(inventory.contains("liquid_oxygen"));
             Button schedule = (Button) card.lookup("#schedule-fleet-supply");
             assertFalse(schedule.isDisabled());
             schedule.fire();
@@ -91,6 +93,22 @@ class TankerSupplyCardTest {
         assertEquals(1, order.quantityKg());
         assertEquals(1000, next.fleets().getFirst().ships().getFirst().supplyFuelMassKg());
         fx(() -> { assertTrue(feedback.getText().contains("completed")); return null; });
+    }
+
+    @Test void independentShipShowsDedicatedSupplyPurchaseWithoutFleetDeliveryControls() throws Exception {
+        var initial = state();
+        var fleet = initial.fleets().getFirst();
+        var independent = new IndependentShip(fleet.ships().getFirst(), fleet.currentSystemId(), fleet.coordinateX(),
+                fleet.coordinateY(), fleet.location(), null);
+        var state = initial.toBuilder().fleets(List.of()).independentShips(List.of(independent)).build();
+        fx(() -> {
+            var card = IndependentShipPowerCard.create(state, independent, new HumanController(), new Label());
+            assertNotNull(card.lookup("#supply-inventory"));
+            assertNotNull(card.lookup("#buy-supply-fuel"));
+            assertNotNull(card.lookup("#buy-independent-main-propellant"));
+            assertNull(card.lookup("#schedule-fleet-supply"));
+            return null;
+        });
     }
 
     @Test void propulsionChoiceStagesTypedOrderWithoutChangingTheSnapshot() throws Exception {

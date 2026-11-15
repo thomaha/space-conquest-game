@@ -1,0 +1,1024 @@
+[
+  {
+    "id": "fleet_supply_systems",
+    "name": "Fleet supply systems",
+    "description": "Storage and transfer equipment for supplying spacecraft in flight or while docked.",
+    "complexity": 3,
+    "requiredTechnologies": [
+      "rocketry",
+      "industrial_production"
+    ],
+    "applications": [
+      {
+        "id": "fleet_liquid_supply_storage",
+        "name": "Fleet liquid-fuel storage",
+        "description": "A 40,000 kg RP-1 supply tank. Material bill is a mass-balanced game estimate; the tank is built as a ship component.",
+        "requiredTechnologies": [],
+        "affectedFactors": [],
+        "costToBuildPerUnit": 100,
+        "requiredMaterials": [],
+        "complexity": 2,
+        "effectStats": [],
+        "shipComponentMaterialsKg": {
+          "mod_bulk_liquid_supply_tank": {
+            "steel": 2000,
+            "refined_aluminum": 500
+          }
+        },
+        "shipModule": {
+          "id": "mod_bulk_liquid_supply_tank",
+          "name": "Bulk RP-1 supply tank (40,000 kg)",
+          "slotSize": "LARGE",
+          "slotCost": 6,
+          "dryMassKg": 2500,
+          "powerDrawKw": 2,
+          "powerOutputKw": 0,
+          "thrustOutputN": 0,
+          "complexityLevel": 2,
+          "materialCostsKg": {
+            "steel": 2000,
+            "refined_aluminum": 500
+          },
+          "operationalStats": {
+            "supplyCapacityKg": 40000,
+            "supplyAccepts.rp1_kerosene": 1
+          }
+        },
+        "productionRecipe": {
+          "applicationId": "fleet_liquid_supply_storage",
+          "requiredTechnologies": [],
+          "improvements": {},
+          "inputsKg": {
+            "steel": 2000.0,
+            "refined_aluminum": 500.0
+          },
+          "outputsKg": {
+            "mod_bulk_liquid_supply_tank": 2500.0
+          },
+          "workersPerBatch": 200,
+          "minTier": 1,
+          "powerDrawKw": 200,
+          "extractsDeposit": false,
+          "work": {
+            "applicationId": "fleet_liquid_supply_storage",
+            "processType": "PROCESSING",
+            "workPerBatch": 200,
+            "energyKwhPerBatch": 4800,
+            "minimumProcessingDays": 1,
+            "equipment": {
+              "id": "ship_component_fabrication_line_l0",
+              "processType": "PROCESSING",
+              "workUnitsPerDay": 200,
+              "referenceOperators": 200,
+              "operatorProfession": "industrial_worker",
+              "autonomousFraction": 0,
+              "operatorSkill": 1,
+              "parallelLines": 1
+            }
+          },
+          "factory": {
+            "constructionWorkPerTier": 500,
+            "expansionWorkPerTier": 200,
+            "investmentCredits": 8000,
+            "constructionWorkPerDay": 100,
+            "constructionMaterialsKg": {
+              "steel": 600,
+              "refined_aluminum": 150,
+              "refined_copper": 50,
+              "electronics": 20
+            },
+            "tierCapacityMultiplier": 1,
+            "expansionCapacityFraction": 0.5,
+            "complexityOffset": 0,
+            "complexityPerTier": 1,
+            "shedDuringBrownout": true,
+            "environment": "UNIVERSAL",
+            "minimumGravityMs2": 0,
+            "maximumGravityMs2": 100,
+            "byproductMaterialIds": [],
+            "marketOrientations": [
+              "TECHNOLOGY"
+            ]
+          }
+        }
+      },
+      {
+        "id": "fleet_cryogenic_supply_storage",
+        "name": "Fleet cryogenic-fuel storage",
+        "description": "A 40,000 kg cryogenic supply tank. The insulation and structure quantities are mass-balanced game estimates.",
+        "requiredTechnologies": [],
+        "affectedFactors": [],
+        "costToBuildPerUnit": 150,
+        "requiredMaterials": [],
+        "complexity": 3,
+        "effectStats": [],
+        "shipComponentMaterialsKg": {
+          "mod_bulk_cryogenic_supply_tank": {
+            "steel": 2000,
+            "refined_aluminum": 600,
+            "cryogenic_superinsulator": 400
+          }
+        },
+        "shipModule": {
+          "id": "mod_bulk_cryogenic_supply_tank",
+          "name": "Bulk cryogenic supply tank (40,000 kg)",
+          "slotSize": "LARGE",
+          "slotCost": 6,
+          "dryMassKg": 3000,
+          "powerDrawKw": 40,
+          "powerOutputKw": 0,
+          "thrustOutputN": 0,
+          "complexityLevel": 3,
+          "materialCostsKg": {
+            "steel": 2000,
+            "refined_aluminum": 600,
+            "cryogenic_superinsulator": 400
+          },
+          "operationalStats": {
+            "supplyCapacityKg": 40000,
+            "supplyAccepts.liquid_oxygen": 1,
+            "supplyAccepts.liquid_methane": 1,
+            "supplyAccepts.liquid_hydrogen": 1,
+            "supplyAccepts.hydrogen_gas": 1,
+            "supplyAccepts.deuterium_gas": 1,
+            "supplyAccepts.methane_ice": 1
+          }
+        },
+        "productionRecipe": {
+          "applicationId": "fleet_cryogenic_supply_storage",
+          "requiredTechnologies": [],
+          "improvements": {},
+          "inputsKg": {
+            "steel": 2000.0,
+            "refined_aluminum": 600.0,
+            "cryogenic_superinsulator": 400.0
+          },
+          "outputsKg": {
+            "mod_bulk_cryogenic_supply_tank": 3000.0
+          },
+          "workersPerBatch": 240,
+          "minTier": 1,
+          "powerDrawKw": 240,
+          "extractsDeposit": false,
+          "work": {
+            "applicationId": "fleet_cryogenic_supply_storage",
+            "processType": "PROCESSING",
+            "workPerBatch": 240,
+            "energyKwhPerBatch": 5760,
+            "minimumProcessingDays": 1,
+            "equipment": {
+              "id": "ship_component_fabrication_line_l0",
+              "processType": "PROCESSING",
+              "workUnitsPerDay": 200,
+              "referenceOperators": 200,
+              "operatorProfession": "industrial_worker",
+              "autonomousFraction": 0,
+              "operatorSkill": 1,
+              "parallelLines": 1
+            }
+          },
+          "factory": {
+            "constructionWorkPerTier": 500,
+            "expansionWorkPerTier": 200,
+            "investmentCredits": 8000,
+            "constructionWorkPerDay": 100,
+            "constructionMaterialsKg": {
+              "steel": 600,
+              "refined_aluminum": 150,
+              "refined_copper": 50,
+              "electronics": 20
+            },
+            "tierCapacityMultiplier": 1,
+            "expansionCapacityFraction": 0.5,
+            "complexityOffset": 0,
+            "complexityPerTier": 1,
+            "shedDuringBrownout": true,
+            "environment": "UNIVERSAL",
+            "minimumGravityMs2": 0,
+            "maximumGravityMs2": 100,
+            "byproductMaterialIds": [],
+            "marketOrientations": [
+              "TECHNOLOGY"
+            ]
+          }
+        }
+      },
+      {
+        "id": "fleet_reactor_fuel_storage",
+        "name": "Fleet reactor-fuel storage",
+        "description": "A 100 kg reactor-fuel magazine. Structural and equipment quantities are mass-balanced game estimates.",
+        "requiredTechnologies": [],
+        "affectedFactors": [],
+        "costToBuildPerUnit": 40,
+        "requiredMaterials": [],
+        "complexity": 3,
+        "effectStats": [],
+        "shipComponentMaterialsKg": {
+          "mod_supply_reactor_magazine": {
+            "steel": 350,
+            "refined_aluminum": 100,
+            "machinery": 50
+          }
+        },
+        "shipModule": {
+          "id": "mod_supply_reactor_magazine",
+          "name": "Reactor supply magazine (100 kg)",
+          "slotSize": "LARGE",
+          "slotCost": 1,
+          "dryMassKg": 500,
+          "powerDrawKw": 1,
+          "powerOutputKw": 0,
+          "thrustOutputN": 0,
+          "complexityLevel": 3,
+          "materialCostsKg": {
+            "steel": 350,
+            "refined_aluminum": 100,
+            "machinery": 50
+          },
+          "operationalStats": {
+            "supplyCapacityKg": 100,
+            "supplyAccepts.refined_uranium": 1,
+            "supplyAccepts.refined_thorium": 1,
+            "supplyAccepts.fusion_fuel_pellets": 1
+          }
+        },
+        "productionRecipe": {
+          "applicationId": "fleet_reactor_fuel_storage",
+          "requiredTechnologies": [],
+          "improvements": {},
+          "inputsKg": {
+            "steel": 350.0,
+            "refined_aluminum": 100.0,
+            "machinery": 50.0
+          },
+          "outputsKg": {
+            "mod_supply_reactor_magazine": 500.0
+          },
+          "workersPerBatch": 40,
+          "minTier": 1,
+          "powerDrawKw": 40,
+          "extractsDeposit": false,
+          "work": {
+            "applicationId": "fleet_reactor_fuel_storage",
+            "processType": "PROCESSING",
+            "workPerBatch": 40,
+            "energyKwhPerBatch": 960,
+            "minimumProcessingDays": 1,
+            "equipment": {
+              "id": "ship_component_fabrication_line_l0",
+              "processType": "PROCESSING",
+              "workUnitsPerDay": 200,
+              "referenceOperators": 200,
+              "operatorProfession": "industrial_worker",
+              "autonomousFraction": 0,
+              "operatorSkill": 1,
+              "parallelLines": 1
+            }
+          },
+          "factory": {
+            "constructionWorkPerTier": 500,
+            "expansionWorkPerTier": 200,
+            "investmentCredits": 8000,
+            "constructionWorkPerDay": 100,
+            "constructionMaterialsKg": {
+              "steel": 600,
+              "refined_aluminum": 150,
+              "refined_copper": 50,
+              "electronics": 20
+            },
+            "tierCapacityMultiplier": 1,
+            "expansionCapacityFraction": 0.5,
+            "complexityOffset": 0,
+            "complexityPerTier": 1,
+            "shedDuringBrownout": true,
+            "environment": "UNIVERSAL",
+            "minimumGravityMs2": 0,
+            "maximumGravityMs2": 100,
+            "byproductMaterialIds": [],
+            "marketOrientations": [
+              "TECHNOLOGY"
+            ]
+          }
+        }
+      },
+      {
+        "id": "fleet_supply_transfer_pump",
+        "name": "Fleet supply transfer pump",
+        "description": "A 1,000 kg/h transfer system with a mass-balanced game-estimate bill for pump equipment, plumbing and electrical components.",
+        "requiredTechnologies": [],
+        "affectedFactors": [],
+        "costToBuildPerUnit": 60,
+        "requiredMaterials": [],
+        "complexity": 2,
+        "effectStats": [],
+        "shipComponentMaterialsKg": {
+          "mod_fleet_supply_pump": {
+            "steel": 450,
+            "refined_copper": 100,
+            "machinery": 150,
+            "electronics": 50
+          }
+        },
+        "shipModule": {
+          "id": "mod_fleet_supply_pump",
+          "name": "Fleet supply pump (1,000 kg/h)",
+          "slotSize": "MEDIUM",
+          "slotCost": 2,
+          "dryMassKg": 750,
+          "powerDrawKw": 10,
+          "powerOutputKw": 0,
+          "thrustOutputN": 0,
+          "complexityLevel": 2,
+          "materialCostsKg": {
+            "steel": 450,
+            "refined_copper": 100,
+            "machinery": 150,
+            "electronics": 50
+          },
+          "operationalStats": {
+            "supplyTransferKgPerHour": 1000
+          }
+        },
+        "productionRecipe": {
+          "applicationId": "fleet_supply_transfer_pump",
+          "requiredTechnologies": [],
+          "improvements": {},
+          "inputsKg": {
+            "steel": 450.0,
+            "refined_copper": 100.0,
+            "machinery": 150.0,
+            "electronics": 50.0
+          },
+          "outputsKg": {
+            "mod_fleet_supply_pump": 750.0
+          },
+          "workersPerBatch": 60,
+          "minTier": 1,
+          "powerDrawKw": 60,
+          "extractsDeposit": false,
+          "work": {
+            "applicationId": "fleet_supply_transfer_pump",
+            "processType": "PROCESSING",
+            "workPerBatch": 60,
+            "energyKwhPerBatch": 1440,
+            "minimumProcessingDays": 1,
+            "equipment": {
+              "id": "ship_component_fabrication_line_l0",
+              "processType": "PROCESSING",
+              "workUnitsPerDay": 200,
+              "referenceOperators": 200,
+              "operatorProfession": "industrial_worker",
+              "autonomousFraction": 0,
+              "operatorSkill": 1,
+              "parallelLines": 1
+            }
+          },
+          "factory": {
+            "constructionWorkPerTier": 500,
+            "expansionWorkPerTier": 200,
+            "investmentCredits": 8000,
+            "constructionWorkPerDay": 100,
+            "constructionMaterialsKg": {
+              "steel": 600,
+              "refined_aluminum": 150,
+              "refined_copper": 50,
+              "electronics": 20
+            },
+            "tierCapacityMultiplier": 1,
+            "expansionCapacityFraction": 0.5,
+            "complexityOffset": 0,
+            "complexityPerTier": 1,
+            "shedDuringBrownout": true,
+            "environment": "UNIVERSAL",
+            "minimumGravityMs2": 0,
+            "maximumGravityMs2": 100,
+            "byproductMaterialIds": [],
+            "marketOrientations": [
+              "TECHNOLOGY"
+            ]
+          }
+        }
+      },
+      {
+        "id": "fleet_supply_service_hold",
+        "name": "Fleet supply service hold",
+        "description": "A 1,000 kg general service-cargo compartment with a mass-balanced game-estimate bill.",
+        "requiredTechnologies": [],
+        "affectedFactors": [],
+        "costToBuildPerUnit": 25,
+        "requiredMaterials": [],
+        "complexity": 1,
+        "effectStats": [],
+        "shipComponentMaterialsKg": {
+          "mod_supply_service_hold": {
+            "steel": 240,
+            "refined_aluminum": 60
+          }
+        },
+        "shipModule": {
+          "id": "mod_supply_service_hold",
+          "name": "Supply ship service hold (1,000 kg)",
+          "slotSize": "SMALL",
+          "slotCost": 2,
+          "dryMassKg": 300,
+          "powerDrawKw": 2,
+          "powerOutputKw": 0,
+          "thrustOutputN": 0,
+          "complexityLevel": 1,
+          "materialCostsKg": {
+            "steel": 240,
+            "refined_aluminum": 60
+          },
+          "operationalStats": {
+            "cargoCapacityKg": 1000
+          }
+        },
+        "productionRecipe": {
+          "applicationId": "fleet_supply_service_hold",
+          "requiredTechnologies": [],
+          "improvements": {},
+          "inputsKg": {
+            "steel": 240.0,
+            "refined_aluminum": 60.0
+          },
+          "outputsKg": {
+            "mod_supply_service_hold": 300.0
+          },
+          "workersPerBatch": 24,
+          "minTier": 1,
+          "powerDrawKw": 24,
+          "extractsDeposit": false,
+          "work": {
+            "applicationId": "fleet_supply_service_hold",
+            "processType": "PROCESSING",
+            "workPerBatch": 24,
+            "energyKwhPerBatch": 576,
+            "minimumProcessingDays": 1,
+            "equipment": {
+              "id": "ship_component_fabrication_line_l0",
+              "processType": "PROCESSING",
+              "workUnitsPerDay": 200,
+              "referenceOperators": 200,
+              "operatorProfession": "industrial_worker",
+              "autonomousFraction": 0,
+              "operatorSkill": 1,
+              "parallelLines": 1
+            }
+          },
+          "factory": {
+            "constructionWorkPerTier": 500,
+            "expansionWorkPerTier": 200,
+            "investmentCredits": 8000,
+            "constructionWorkPerDay": 100,
+            "constructionMaterialsKg": {
+              "steel": 600,
+              "refined_aluminum": 150,
+              "refined_copper": 50,
+              "electronics": 20
+            },
+            "tierCapacityMultiplier": 1,
+            "expansionCapacityFraction": 0.5,
+            "complexityOffset": 0,
+            "complexityPerTier": 1,
+            "shedDuringBrownout": true,
+            "environment": "UNIVERSAL",
+            "minimumGravityMs2": 0,
+            "maximumGravityMs2": 100,
+            "byproductMaterialIds": [],
+            "marketOrientations": [
+              "TECHNOLOGY"
+            ]
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "spacecraft_support_systems",
+    "name": "Spacecraft support systems",
+    "description": "Auxiliary ship power, fuel reserves, long-range propellant storage and repair equipment.",
+    "complexity": 3,
+    "requiredTechnologies": [
+      "electricity",
+      "industrial_production"
+    ],
+    "applications": [
+      {
+        "id": "ship_chemical_auxiliary_generator",
+        "name": "Chemical auxiliary generator",
+        "description": "A shipboard 500 kW chemical generator. Material bill is a mass-balanced game estimate.",
+        "requiredTechnologies": [],
+        "affectedFactors": [],
+        "costToBuildPerUnit": 180,
+        "requiredMaterials": [],
+        "complexity": 2,
+        "effectStats": [],
+        "shipComponentMaterialsKg": {
+          "mod_chemical_generator": {
+            "steel": 1800,
+            "machinery": 1200,
+            "refined_copper": 600,
+            "electronics": 150,
+            "refined_aluminum": 750
+          }
+        },
+        "shipModule": {
+          "id": "mod_chemical_generator",
+          "name": "Chemical auxiliary generator",
+          "slotSize": "MEDIUM",
+          "slotCost": 4,
+          "dryMassKg": 4500,
+          "powerDrawKw": 0,
+          "powerOutputKw": 500,
+          "thrustOutputN": 0,
+          "complexityLevel": 2,
+          "materialCostsKg": {
+            "steel": 1800,
+            "machinery": 1200,
+            "refined_copper": 600,
+            "electronics": 150,
+            "refined_aluminum": 750
+          },
+          "operationalStats": {}
+        },
+        "productionRecipe": {
+          "applicationId": "ship_chemical_auxiliary_generator",
+          "requiredTechnologies": [],
+          "improvements": {},
+          "inputsKg": {
+            "steel": 1800.0,
+            "machinery": 1200.0,
+            "refined_copper": 600.0,
+            "electronics": 150.0,
+            "refined_aluminum": 750.0
+          },
+          "outputsKg": {
+            "mod_chemical_generator": 4500.0
+          },
+          "workersPerBatch": 360,
+          "minTier": 1,
+          "powerDrawKw": 360,
+          "extractsDeposit": false,
+          "work": {
+            "applicationId": "ship_chemical_auxiliary_generator",
+            "processType": "PROCESSING",
+            "workPerBatch": 360,
+            "energyKwhPerBatch": 8640,
+            "minimumProcessingDays": 1,
+            "equipment": {
+              "id": "ship_component_fabrication_line_l0",
+              "processType": "PROCESSING",
+              "workUnitsPerDay": 200,
+              "referenceOperators": 200,
+              "operatorProfession": "industrial_worker",
+              "autonomousFraction": 0,
+              "operatorSkill": 1,
+              "parallelLines": 1
+            }
+          },
+          "factory": {
+            "constructionWorkPerTier": 500,
+            "expansionWorkPerTier": 200,
+            "investmentCredits": 8000,
+            "constructionWorkPerDay": 100,
+            "constructionMaterialsKg": {
+              "steel": 600,
+              "refined_aluminum": 150,
+              "refined_copper": 50,
+              "electronics": 20
+            },
+            "tierCapacityMultiplier": 1,
+            "expansionCapacityFraction": 0.5,
+            "complexityOffset": 0,
+            "complexityPerTier": 1,
+            "shedDuringBrownout": true,
+            "environment": "UNIVERSAL",
+            "minimumGravityMs2": 0,
+            "maximumGravityMs2": 100,
+            "byproductMaterialIds": [],
+            "marketOrientations": [
+              "TECHNOLOGY"
+            ]
+          }
+        }
+      },
+      {
+        "id": "ship_generator_reserve_tank",
+        "name": "Ship generator reserve tank",
+        "description": "A 15,000 kg chemical-generator reserve tank. Material bill is a mass-balanced game estimate.",
+        "requiredTechnologies": [],
+        "affectedFactors": [],
+        "costToBuildPerUnit": 90,
+        "requiredMaterials": [],
+        "complexity": 2,
+        "effectStats": [],
+        "shipComponentMaterialsKg": {
+          "mod_generator_tank": {
+            "steel": 1400,
+            "refined_aluminum": 350,
+            "machinery": 150,
+            "refined_copper": 50,
+            "electronics": 50
+          }
+        },
+        "shipModule": {
+          "id": "mod_generator_tank",
+          "name": "Generator reserves (15,000 kg)",
+          "slotSize": "MEDIUM",
+          "slotCost": 2,
+          "dryMassKg": 2000,
+          "powerDrawKw": 0,
+          "powerOutputKw": 0,
+          "thrustOutputN": 0,
+          "complexityLevel": 2,
+          "materialCostsKg": {
+            "steel": 1400,
+            "refined_aluminum": 350,
+            "machinery": 150,
+            "refined_copper": 50,
+            "electronics": 50
+          },
+          "operationalStats": {
+            "generatorTankKg": 15000
+          }
+        },
+        "productionRecipe": {
+          "applicationId": "ship_generator_reserve_tank",
+          "requiredTechnologies": [],
+          "improvements": {},
+          "inputsKg": {
+            "steel": 1400.0,
+            "refined_aluminum": 350.0,
+            "machinery": 150.0,
+            "refined_copper": 50.0,
+            "electronics": 50.0
+          },
+          "outputsKg": {
+            "mod_generator_tank": 2000.0
+          },
+          "workersPerBatch": 160,
+          "minTier": 1,
+          "powerDrawKw": 160,
+          "extractsDeposit": false,
+          "work": {
+            "applicationId": "ship_generator_reserve_tank",
+            "processType": "PROCESSING",
+            "workPerBatch": 160,
+            "energyKwhPerBatch": 3840,
+            "minimumProcessingDays": 1,
+            "equipment": {
+              "id": "ship_component_fabrication_line_l0",
+              "processType": "PROCESSING",
+              "workUnitsPerDay": 200,
+              "referenceOperators": 200,
+              "operatorProfession": "industrial_worker",
+              "autonomousFraction": 0,
+              "operatorSkill": 1,
+              "parallelLines": 1
+            }
+          },
+          "factory": {
+            "constructionWorkPerTier": 500,
+            "expansionWorkPerTier": 200,
+            "investmentCredits": 8000,
+            "constructionWorkPerDay": 100,
+            "constructionMaterialsKg": {
+              "steel": 600,
+              "refined_aluminum": 150,
+              "refined_copper": 50,
+              "electronics": 20
+            },
+            "tierCapacityMultiplier": 1,
+            "expansionCapacityFraction": 0.5,
+            "complexityOffset": 0,
+            "complexityPerTier": 1,
+            "shedDuringBrownout": true,
+            "environment": "UNIVERSAL",
+            "minimumGravityMs2": 0,
+            "maximumGravityMs2": 100,
+            "byproductMaterialIds": [],
+            "marketOrientations": [
+              "TECHNOLOGY"
+            ]
+          }
+        }
+      },
+      {
+        "id": "ship_reactor_fuel_tank",
+        "name": "Ship reactor-fuel tank",
+        "description": "A 100 kg electrical-reactor fuel compartment. Its bill is a mass-balanced game estimate.",
+        "requiredTechnologies": [
+          "nuclear_fission"
+        ],
+        "affectedFactors": [],
+        "costToBuildPerUnit": 35,
+        "requiredMaterials": [],
+        "complexity": 2,
+        "effectStats": [],
+        "shipComponentMaterialsKg": {
+          "mod_reactor_tank": {
+            "steel": 250,
+            "refined_aluminum": 150,
+            "machinery": 50,
+            "electronics": 50
+          }
+        },
+        "shipModule": {
+          "id": "mod_reactor_tank",
+          "name": "Electrical reactor fuel compartment (100 kg)",
+          "slotSize": "SMALL",
+          "slotCost": 1,
+          "dryMassKg": 500,
+          "powerDrawKw": 0,
+          "powerOutputKw": 0,
+          "thrustOutputN": 0,
+          "complexityLevel": 2,
+          "materialCostsKg": {
+            "steel": 250,
+            "refined_aluminum": 150,
+            "machinery": 50,
+            "electronics": 50
+          },
+          "operationalStats": {
+            "reactorTankKg": 100
+          }
+        },
+        "productionRecipe": {
+          "applicationId": "ship_reactor_fuel_tank",
+          "requiredTechnologies": [],
+          "improvements": {},
+          "inputsKg": {
+            "steel": 250.0,
+            "refined_aluminum": 150.0,
+            "machinery": 50.0,
+            "electronics": 50.0
+          },
+          "outputsKg": {
+            "mod_reactor_tank": 500.0
+          },
+          "workersPerBatch": 40,
+          "minTier": 1,
+          "powerDrawKw": 40,
+          "extractsDeposit": false,
+          "work": {
+            "applicationId": "ship_reactor_fuel_tank",
+            "processType": "PROCESSING",
+            "workPerBatch": 40,
+            "energyKwhPerBatch": 960,
+            "minimumProcessingDays": 1,
+            "equipment": {
+              "id": "ship_component_fabrication_line_l0",
+              "processType": "PROCESSING",
+              "workUnitsPerDay": 200,
+              "referenceOperators": 200,
+              "operatorProfession": "industrial_worker",
+              "autonomousFraction": 0,
+              "operatorSkill": 1,
+              "parallelLines": 1
+            }
+          },
+          "factory": {
+            "constructionWorkPerTier": 500,
+            "expansionWorkPerTier": 200,
+            "investmentCredits": 8000,
+            "constructionWorkPerDay": 100,
+            "constructionMaterialsKg": {
+              "steel": 600,
+              "refined_aluminum": 150,
+              "refined_copper": 50,
+              "electronics": 20
+            },
+            "tierCapacityMultiplier": 1,
+            "expansionCapacityFraction": 0.5,
+            "complexityOffset": 0,
+            "complexityPerTier": 1,
+            "shedDuringBrownout": true,
+            "environment": "UNIVERSAL",
+            "minimumGravityMs2": 0,
+            "maximumGravityMs2": 100,
+            "byproductMaterialIds": [],
+            "marketOrientations": [
+              "TECHNOLOGY"
+            ]
+          }
+        }
+      },
+      {
+        "id": "long_range_rocket_propellant_tank",
+        "name": "Long-range rocket propellant tank",
+        "description": "A conditioned 120,000 kg main tank with 400 m3 usable volume. Material bill is a mass-balanced game estimate.",
+        "requiredTechnologies": [
+          "electricity",
+          "industrial_production"
+        ],
+        "affectedFactors": [],
+        "costToBuildPerUnit": 320,
+        "requiredMaterials": [],
+        "complexity": 3,
+        "effectStats": [],
+        "shipComponentMaterialsKg": {
+          "mod_long_range_main_tank": {
+            "formed_ship_structure": 6500,
+            "refined_aluminum": 2500,
+            "cryogenic_superinsulator": 1800,
+            "machinery": 700,
+            "electronics": 300,
+            "refined_copper": 200
+          }
+        },
+        "shipModule": {
+          "id": "mod_long_range_main_tank",
+          "name": "Conditioned long-range main tank (120,000 kg)",
+          "slotSize": "LARGE",
+          "slotCost": 16,
+          "dryMassKg": 12000,
+          "powerDrawKw": 10,
+          "powerOutputKw": 0,
+          "thrustOutputN": 0,
+          "complexityLevel": 3,
+          "materialCostsKg": {
+            "formed_ship_structure": 6500,
+            "refined_aluminum": 2500,
+            "cryogenic_superinsulator": 1800,
+            "machinery": 700,
+            "electronics": 300,
+            "refined_copper": 200
+          },
+          "operationalStats": {
+            "fuelCapacityKg": 120000,
+            "tankVolumeM3": 400
+          }
+        },
+        "productionRecipe": {
+          "applicationId": "long_range_rocket_propellant_tank",
+          "requiredTechnologies": [],
+          "improvements": {},
+          "inputsKg": {
+            "formed_ship_structure": 6500.0,
+            "refined_aluminum": 2500.0,
+            "cryogenic_superinsulator": 1800.0,
+            "machinery": 700.0,
+            "electronics": 300.0,
+            "refined_copper": 200.0
+          },
+          "outputsKg": {
+            "mod_long_range_main_tank": 12000.0
+          },
+          "workersPerBatch": 960,
+          "minTier": 1,
+          "powerDrawKw": 960,
+          "extractsDeposit": false,
+          "work": {
+            "applicationId": "long_range_rocket_propellant_tank",
+            "processType": "PROCESSING",
+            "workPerBatch": 960,
+            "energyKwhPerBatch": 23040,
+            "minimumProcessingDays": 1,
+            "equipment": {
+              "id": "ship_component_fabrication_line_l0",
+              "processType": "PROCESSING",
+              "workUnitsPerDay": 200,
+              "referenceOperators": 200,
+              "operatorProfession": "industrial_worker",
+              "autonomousFraction": 0,
+              "operatorSkill": 1,
+              "parallelLines": 1
+            }
+          },
+          "factory": {
+            "constructionWorkPerTier": 500,
+            "expansionWorkPerTier": 200,
+            "investmentCredits": 8000,
+            "constructionWorkPerDay": 100,
+            "constructionMaterialsKg": {
+              "steel": 600,
+              "refined_aluminum": 150,
+              "refined_copper": 50,
+              "electronics": 20
+            },
+            "tierCapacityMultiplier": 1,
+            "expansionCapacityFraction": 0.5,
+            "complexityOffset": 0,
+            "complexityPerTier": 1,
+            "shedDuringBrownout": true,
+            "environment": "UNIVERSAL",
+            "minimumGravityMs2": 0,
+            "maximumGravityMs2": 100,
+            "byproductMaterialIds": [],
+            "marketOrientations": [
+              "TECHNOLOGY"
+            ]
+          }
+        }
+      },
+      {
+        "id": "ship_repair_workshop",
+        "name": "Ship repair workshop",
+        "description": "A shipboard repair workshop rated at 20 repair points per day. Its bill is a mass-balanced game estimate.",
+        "requiredTechnologies": [
+          "electricity",
+          "industrial_production",
+          "robotics"
+        ],
+        "affectedFactors": [],
+        "costToBuildPerUnit": 120,
+        "requiredMaterials": [],
+        "complexity": 4,
+        "effectStats": [],
+        "shipComponentMaterialsKg": {
+          "mod_ship_repair_workshop": {
+            "steel": 250,
+            "refined_copper": 50,
+            "silicon": 50,
+            "formed_ship_structure": 1100,
+            "machinery": 450,
+            "electronics": 100
+          }
+        },
+        "shipModule": {
+          "id": "mod_ship_repair_workshop",
+          "name": "Ship repair workshop",
+          "slotSize": "MEDIUM",
+          "slotCost": 3,
+          "dryMassKg": 2000,
+          "powerDrawKw": 20,
+          "powerOutputKw": 0,
+          "thrustOutputN": 0,
+          "complexityLevel": 4,
+          "materialCostsKg": {
+            "steel": 250,
+            "refined_copper": 50,
+            "silicon": 50,
+            "formed_ship_structure": 1100,
+            "machinery": 450,
+            "electronics": 100
+          },
+          "operationalStats": {
+            "repairPointsPerDay": 20
+          }
+        },
+        "productionRecipe": {
+          "applicationId": "ship_repair_workshop",
+          "requiredTechnologies": [],
+          "improvements": {},
+          "inputsKg": {
+            "steel": 250.0,
+            "refined_copper": 50.0,
+            "silicon": 50.0,
+            "formed_ship_structure": 1100.0,
+            "machinery": 450.0,
+            "electronics": 100.0
+          },
+          "outputsKg": {
+            "mod_ship_repair_workshop": 2000.0
+          },
+          "workersPerBatch": 160,
+          "minTier": 1,
+          "powerDrawKw": 160,
+          "extractsDeposit": false,
+          "work": {
+            "applicationId": "ship_repair_workshop",
+            "processType": "PROCESSING",
+            "workPerBatch": 160,
+            "energyKwhPerBatch": 3840,
+            "minimumProcessingDays": 1,
+            "equipment": {
+              "id": "ship_component_fabrication_line_l0",
+              "processType": "PROCESSING",
+              "workUnitsPerDay": 200,
+              "referenceOperators": 200,
+              "operatorProfession": "industrial_worker",
+              "autonomousFraction": 0,
+              "operatorSkill": 1,
+              "parallelLines": 1
+            }
+          },
+          "factory": {
+            "constructionWorkPerTier": 500,
+            "expansionWorkPerTier": 200,
+            "investmentCredits": 8000,
+            "constructionWorkPerDay": 100,
+            "constructionMaterialsKg": {
+              "steel": 600,
+              "refined_aluminum": 150,
+              "refined_copper": 50,
+              "electronics": 20
+            },
+            "tierCapacityMultiplier": 1,
+            "expansionCapacityFraction": 0.5,
+            "complexityOffset": 0,
+            "complexityPerTier": 1,
+            "shedDuringBrownout": true,
+            "environment": "UNIVERSAL",
+            "minimumGravityMs2": 0,
+            "maximumGravityMs2": 100,
+            "byproductMaterialIds": [],
+            "marketOrientations": [
+              "TECHNOLOGY"
+            ]
+          }
+        }
+      }
+    ]
+  }
+]

@@ -27,11 +27,14 @@ public class GameStartDialog extends Dialog<GameStartDialog.GameStartResult> {
     }
 
     public void initializeAfterConstruction() {
-        setTitle("Game start setup");
-        setHeaderText("Configure galaxy generation and starting conditions");
+        setTitle(LocalizationCatalog.text("ui.game_start.title"));
+        setHeaderText(LocalizationCatalog.text("ui.game_start.header"));
 
-        ButtonType startButtonType = new ButtonType("Start game", ButtonBar.ButtonData.OK_DONE);
-        getDialogPane().getButtonTypes().addAll(startButtonType, ButtonType.CANCEL);
+        ButtonType startButtonType = new ButtonType(LocalizationCatalog.text("ui.game_start.start"),
+                ButtonBar.ButtonData.OK_DONE);
+        ButtonType cancelButtonType = new ButtonType(LocalizationCatalog.text("ui.common.cancel"),
+                ButtonBar.ButtonData.CANCEL_CLOSE);
+        getDialogPane().getButtonTypes().addAll(startButtonType, cancelButtonType);
 
         GridPane grid = new GridPane();
         grid.setHgap(12);
@@ -39,10 +42,16 @@ public class GameStartDialog extends Dialog<GameStartDialog.GameStartResult> {
         grid.setPadding(new Insets(20, 20, 10, 20));
 
         TextField systemsField = new TextField(String.valueOf(defaultSystems > 0 ? defaultSystems : 10));
-        systemsField.setPromptText("10");
 
         ComboBox<GameStartScenario> scenarioBox = new ComboBox<>();
         scenarioBox.getItems().addAll(GameStartScenario.values());
+        scenarioBox.setConverter(new javafx.util.StringConverter<>() {
+            @Override public String toString(GameStartScenario item) {
+                return item == null ? "" : LocalizationCatalog.format("ui.campaign.scenario",
+                        item.startTime().getYear(), LocalizationCatalog.text("scenario." + item.name() + ".name"));
+            }
+            @Override public GameStartScenario fromString(String value) { return null; }
+        });
         scenarioBox.setValue(defaultScenario != null ? defaultScenario : GameStartScenario.PRE_SPACE_FLIGHT);
         scenarioBox.setPrefWidth(350);
 
@@ -50,33 +59,35 @@ public class GameStartDialog extends Dialog<GameStartDialog.GameStartResult> {
             @Override
             protected void updateItem(GameStartScenario item, boolean empty) {
                 super.updateItem(item, empty);
-                setText(empty || item == null ? null : item.toString());
+                setText(empty || item == null ? null : LocalizationCatalog.format("ui.campaign.scenario",
+                        item.startTime().getYear(), LocalizationCatalog.text("scenario." + item.name() + ".name")));
             }
         });
         scenarioBox.setButtonCell(new ListCell<>() {
             @Override
             protected void updateItem(GameStartScenario item, boolean empty) {
                 super.updateItem(item, empty);
-                setText(empty || item == null ? null : item.toString());
+                setText(empty || item == null ? null : LocalizationCatalog.format("ui.campaign.scenario",
+                        item.startTime().getYear(), LocalizationCatalog.text("scenario." + item.name() + ".name")));
             }
         });
 
-        Label descriptionLabel = new Label(scenarioBox.getValue().description());
+        Label descriptionLabel = new Label(scenarioDescription(scenarioBox.getValue()));
         descriptionLabel.setWrapText(true);
         descriptionLabel.setMaxWidth(350);
         descriptionLabel.setStyle("-fx-text-fill: #555555; -fx-font-style: italic;");
 
         scenarioBox.valueProperty().addListener((obs, oldVal, newVal) -> {
             if (newVal != null) {
-                descriptionLabel.setText(newVal.description());
+                descriptionLabel.setText(scenarioDescription(newVal));
             }
         });
 
-        grid.add(new Label("Number of stars:"), 0, 0);
+        grid.add(new Label(LocalizationCatalog.text("ui.game_start.star_count")), 0, 0);
         grid.add(systemsField, 1, 0);
-        grid.add(new Label("Starting date / technology:"), 0, 1);
+        grid.add(new Label(LocalizationCatalog.text("ui.campaign.setup.scenario")), 0, 1);
         grid.add(scenarioBox, 1, 1);
-        grid.add(new Label("Details:"), 0, 2);
+        grid.add(new Label(LocalizationCatalog.text("ui.game_start.details")), 0, 2);
         grid.add(descriptionLabel, 1, 2);
 
         getDialogPane().setContent(grid);
@@ -94,5 +105,9 @@ public class GameStartDialog extends Dialog<GameStartDialog.GameStartResult> {
             }
             return null;
         });
+    }
+
+    private static String scenarioDescription(GameStartScenario scenario) {
+        return scenario == null ? "" : LocalizationCatalog.text("scenario." + scenario.name() + ".description");
     }
 }

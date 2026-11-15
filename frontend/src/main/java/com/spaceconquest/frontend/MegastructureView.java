@@ -3,6 +3,7 @@ package com.spaceconquest.frontend;
 import com.spaceconquest.control.HumanController;
 import com.spaceconquest.control.command.BuildMegastructureCommand;
 import com.spaceconquest.engine.megastructure.Megastructure;
+import com.spaceconquest.engine.GameState;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.control.Button;
@@ -20,7 +21,6 @@ import javafx.scene.text.Text;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 
 /**
  * Interactive UI panel displaying stellar megastructures, construction phases, power generation, gateways and commissioning commands.
@@ -34,6 +34,7 @@ public class MegastructureView {
     private HumanController humanController;
     private String playerEmpireId = "terran_confederation";
     private final List<Megastructure> megastructures = new ArrayList<>();
+    private GameState snapshot = new GameState();
 
     public MegastructureView(Menubar menubar) {
         this.menubar = menubar;
@@ -64,11 +65,11 @@ public class MegastructureView {
                 "-fx-border-radius: 10; -fx-background-radius: 10;");
         root.setPrefSize(920, 700);
 
-        Text title = new Text("Stellar engineering and deep-space megastructures");
+        Text title = new Text(LocalizationCatalog.text("ui.megastructure.title"));
         title.setFill(Color.WHITE);
         title.setFont(Font.font("Verdana", FontWeight.BOLD, 22));
 
-        Button closeButton = new Button("Close");
+        Button closeButton = new Button(LocalizationCatalog.text("ui.common.close"));
         closeButton.setStyle("-fx-background-color: #c0392b; -fx-text-fill: white; -fx-font-weight: bold;");
         closeButton.setOnAction(e -> hide());
 
@@ -80,7 +81,7 @@ public class MegastructureView {
         HBox.setHgrow(spacer, Priority.ALWAYS);
         header.getChildren().addAll(spacer, closeButton);
 
-        feedbackLabel = new Label("Ready | Commission stellar engineering macro-projects.");
+        feedbackLabel = new Label(LocalizationCatalog.text("ui.megastructure.ready"));
         feedbackLabel.setTextFill(Color.LIGHTCYAN);
         feedbackLabel.setFont(Font.font("Verdana", 11));
 
@@ -109,9 +110,11 @@ public class MegastructureView {
         }
     }
 
-    public void updateData(List<Megastructure> newMegastructures) {
+    public void updateData(GameState state) {
+        if (state == null) return;
+        snapshot = state;
         megastructures.clear();
-        if (newMegastructures != null) megastructures.addAll(newMegastructures);
+        megastructures.addAll(state.megastructures());
 
         if (root.isVisible()) {
             renderContent();
@@ -129,13 +132,13 @@ public class MegastructureView {
         section.setPadding(new Insets(10));
         section.setStyle("-fx-background-color: rgba(35, 25, 55, 0.7); -fx-background-radius: 8; -fx-border-color: #8e44ad; -fx-border-width: 1; -fx-border-radius: 8;");
 
-        Text header = new Text("Active stellar megastructures, dysons and gateways");
+        Text header = new Text(LocalizationCatalog.text("ui.megastructure.active_header"));
         header.setFill(Color.LIGHTPINK);
         header.setFont(Font.font("Verdana", FontWeight.BOLD, 15));
         section.getChildren().add(header);
 
         if (megastructures.isEmpty()) {
-            Text empty = new Text("No megastructures currently under construction or operation. Construct Dyson swarms, star lifters or hyperlane gateways.");
+            Text empty = new Text(LocalizationCatalog.text("ui.megastructure.empty"));
             empty.setFill(Color.LIGHTGRAY);
             section.getChildren().add(empty);
         } else {
@@ -144,25 +147,27 @@ public class MegastructureView {
                 card.setPadding(new Insets(8));
                 card.setStyle("-fx-background-color: rgba(25, 15, 45, 0.6); -fx-background-radius: 6;");
 
-                Text mTitle = new Text(String.format("Megastructure: %s [%s] (Owner: %s, System: %s)",
-                        mega.name(), mega.type(), mega.ownerEmpireId(), mega.systemId().toUpperCase()));
+                Text mTitle = new Text(LocalizationCatalog.format("ui.megastructure.item_title", mega.name(),
+                        MegastructureDisplayNames.type(mega.type()), EmpireDisplayNames.name(snapshot, mega.ownerEmpireId()),
+                        FleetDisplayNames.system(snapshot, mega.systemId())));
                 mTitle.setFill(Color.LIGHTGREEN);
                 mTitle.setFont(Font.font("Verdana", FontWeight.BOLD, 13));
 
-                Text stageInfo = new Text(String.format("Stage: %d/%d (Progress: %.0f/%.0f turns) | Operational: %s | Energy output: %,.0f kW | Habitation: %,d pop",
+                Text stageInfo = new Text(LocalizationCatalog.format("ui.megastructure.stage_info",
                         mega.currentStage(), mega.totalStages(), mega.currentStageProgress(), mega.requiredStageProgress(),
-                        mega.isOperational() ? "YES" : "NO", mega.energyYieldKw(), mega.habitableCapacity()));
+                        LocalizationCatalog.text(mega.isOperational() ? "ui.common.yes" : "ui.common.no"),
+                        mega.energyYieldKw(), mega.habitableCapacity()));
                 stageInfo.setFill(Color.WHITE);
                 stageInfo.setFont(Font.font("Verdana", 11));
 
                 card.getChildren().addAll(mTitle, stageInfo);
 
                 if (!mega.materialHarvestYieldKgPerTurn().isEmpty()) {
-                    StringBuilder harvest = new StringBuilder("Stellar siphon yields: ");
-                    for (Map.Entry<String, Double> e : mega.materialHarvestYieldKgPerTurn().entrySet()) {
-                        harvest.append(String.format("%s: %,.0f kg/turn  ", e.getKey(), e.getValue()));
-                    }
-                    Text hText = new Text(harvest.toString());
+                    String harvest = mega.materialHarvestYieldKgPerTurn().entrySet().stream()
+                            .map(entry -> LocalizationCatalog.format("ui.megastructure.harvest_item",
+                                    MaterialDisplayNames.name(entry.getKey()), entry.getValue()))
+                            .collect(java.util.stream.Collectors.joining(LocalizationCatalog.text("ui.material.quantity_separator")));
+                    Text hText = new Text(LocalizationCatalog.format("ui.megastructure.harvest", harvest));
                     hText.setFill(Color.GOLD);
                     hText.setFont(Font.font("Verdana", 10));
                     card.getChildren().add(hText);
@@ -180,7 +185,7 @@ public class MegastructureView {
         section.setPadding(new Insets(12));
         section.setStyle("-fx-background-color: rgba(35, 25, 55, 0.75); -fx-background-radius: 8; -fx-border-color: #9b59b6; -fx-border-width: 1; -fx-border-radius: 8;");
 
-        Text title = new Text("Commission stellar megastructure project");
+        Text title = new Text(LocalizationCatalog.text("ui.megastructure.commission_title"));
         title.setFill(Color.LIGHTPINK);
         title.setFont(Font.font("Verdana", FontWeight.BOLD, 15));
 
@@ -188,13 +193,19 @@ public class MegastructureView {
         grid.setHgap(12);
         grid.setVgap(8);
 
-        Label sysLbl = new Label("Target system:");
+        Label sysLbl = new Label(LocalizationCatalog.text("ui.megastructure.target_system"));
         sysLbl.setTextFill(Color.LIGHTCYAN);
         ComboBox<String> sysCombo = new ComboBox<>();
-        sysCombo.getItems().addAll("sol", "alpha_centauri", "sirius", "vega", "proxima");
-        sysCombo.setValue("sol");
+        snapshot.solarSystems().forEach(system -> sysCombo.getItems().add(system.id()));
+        sysCombo.setConverter(new javafx.util.StringConverter<>() {
+            @Override public String toString(String id) { return FleetDisplayNames.system(snapshot, id); }
+            @Override public String fromString(String name) { return snapshot.solarSystems().stream()
+                    .filter(system -> FleetDisplayNames.system(snapshot, system.id()).equals(name))
+                    .map(com.spaceconquest.engine.SolarSystem::id).findFirst().orElse(null); }
+        });
+        if (!sysCombo.getItems().isEmpty()) sysCombo.setValue(sysCombo.getItems().getFirst());
 
-        Label typeLbl = new Label("Megastructure type:");
+        Label typeLbl = new Label(LocalizationCatalog.text("ui.megastructure.type"));
         typeLbl.setTextFill(Color.LIGHTCYAN);
         ComboBox<String> typeCombo = new ComboBox<>();
         typeCombo.getItems().addAll(
@@ -205,16 +216,22 @@ public class MegastructureView {
                 Megastructure.TYPE_HYPERLANE_GATEWAY,
                 Megastructure.TYPE_ORBITAL_HABITAT
         );
+        typeCombo.setConverter(new javafx.util.StringConverter<>() {
+            @Override public String toString(String id) { return MegastructureDisplayNames.type(id); }
+            @Override public String fromString(String name) { return typeCombo.getItems().stream()
+                    .filter(id -> MegastructureDisplayNames.type(id).equals(name)).findFirst().orElse(null); }
+        });
         typeCombo.setValue(Megastructure.TYPE_DYSON_SWARM);
 
-        Button buildBtn = new Button("Authorize megastructure assembly");
+        Button buildBtn = new Button(LocalizationCatalog.text("ui.megastructure.authorize"));
         buildBtn.setStyle("-fx-background-color: #8e44ad; -fx-text-fill: white; -fx-font-weight: bold;");
         buildBtn.setOnAction(e -> {
             if (humanController != null) {
                 humanController.stageCommand(new BuildMegastructureCommand(
                         playerEmpireId, typeCombo.getValue(), sysCombo.getValue(), "star_" + sysCombo.getValue(), "Megastructure " + typeCombo.getValue()
                 ));
-                feedbackLabel.setText("Authorized construction of " + typeCombo.getValue() + " in " + sysCombo.getValue().toUpperCase());
+                feedbackLabel.setText(LocalizationCatalog.format("ui.megastructure.authorized",
+                        MegastructureDisplayNames.type(typeCombo.getValue()), FleetDisplayNames.system(snapshot, sysCombo.getValue())));
                 feedbackLabel.setTextFill(Color.LIGHTGREEN);
             }
         });

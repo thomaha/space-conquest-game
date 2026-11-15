@@ -37,7 +37,9 @@ class IndustryViewTest {
                     tabs.getTabs().stream().map(Tab::getText).toList());
             @SuppressWarnings("unchecked") var list = (ListView<IndustrialFacility>) view.getRoot().lookup("#industry-factory-list");
             assertEquals(200, list.getItems().size());
-            @SuppressWarnings("unchecked") var sites = (ComboBox<String>) view.getRoot().lookup("#industry-location"); sites.setValue("mars");
+            @SuppressWarnings("unchecked") var sites = (ComboBox<String>) view.getRoot().lookup("#industry-location");
+            assertNotEquals("earth", sites.getConverter().toString("earth"));
+            sites.setValue("mars");
             assertEquals(100, list.getItems().size());
             var search = (TextField) view.getRoot().lookup("#industry-search"); search.setText("factory-199");
             assertEquals(1, list.getItems().size()); assertEquals("company", list.getItems().getFirst().ownerEntityId());
@@ -51,15 +53,40 @@ class IndustryViewTest {
         });
     }
     @Test void constructionCatalogDistinguishesResearchAndActualLocalStock() throws Exception {
-        var state = world(); var choices = FactoryBuildBrowser.choices(state, "owner", "earth");
+        var state = world();
+        var hub = state.commercialHubs().getFirst(); var orders = new HashMap<>(hub.activeOrders());
+        for (String material : DataModelLoader.loadMaterials().stream().map(Material::id).toList())
+            orders.put(material, new MarketOrder(material, 1e12, 0, 1, 0));
+        state = state.withCommercialHubs(List.of(hub.withInventory(0,
+                orders.values().stream().mapToDouble(MarketOrder::supplyKg).sum(), orders)));
+        var quote = DevelopedFactory.quote(state, "owner", "earth", "alloy_steel", 1, 1, null);
+        assertTrue(quote.valid(), quote.blocker());
+        var choices = FactoryBuildBrowser.choices(state, "owner", "earth");
         var steel = choices.stream().filter(c -> c.application().id().equals("alloy_steel")).findFirst().orElseThrow();
-        assertTrue(steel.researched()); assertTrue(steel.stocked()); assertEquals("Stock ready", steel.status());
+        assertTrue(steel.researched(), steel.status()); assertTrue(steel.stocked(), steel.status());
+        assertEquals(LocalizationCatalog.text("ui.industry.build.choice.stock_ready"), steel.status());
         var unknown = choices.stream().filter(c -> c.application().id().equals("guided_missile_mfg")).findFirst().orElseThrow();
         assertFalse(unknown.researched()); assertFalse(unknown.stocked());
-        var hub = state.commercialHubs().getFirst(); var orders = new HashMap<>(hub.activeOrders()); orders.remove("refined_iron");
-        var dry = state.withCommercialHubs(List.of(hub.withInventory(0, orders.values().stream().mapToDouble(MarketOrder::supplyKg).sum(), orders)));
+        var missingMaterial = quote.materialsKg().keySet().iterator().next();
+        var stockedHub = state.commercialHubs().getFirst();
+        var dryOrders = new HashMap<>(stockedHub.activeOrders()); dryOrders.remove(missingMaterial);
+        var dry = state.withCommercialHubs(List.of(stockedHub.withInventory(0,
+                dryOrders.values().stream().mapToDouble(MarketOrder::supplyKg).sum(), dryOrders)));
         var missing = FactoryBuildBrowser.choices(dry, "owner", "earth").stream().filter(c -> c.application().id().equals("alloy_steel")).findFirst().orElseThrow();
-        assertTrue(missing.researched()); assertFalse(missing.stocked()); assertEquals("Construction materials needed", missing.status());
+        assertTrue(missing.researched()); assertFalse(missing.stocked());
+        assertEquals(LocalizationCatalog.text("ui.industry.build.choice.materials_needed"), missing.status());
+    }
+    @Test void factoryQuoteBlockersUseLocalizedTypedReasonsAndParameters() {
+        var equipment = new DevelopedFactory.BlockerData(DevelopedFactory.BlockerCode.EQUIPMENT_MISSING,
+                "metalworking", 2, 1234.5);
+        var quote = new DevelopedFactory.Quote("legacy diagnostic", Map.of(), null, 0, equipment);
+        assertEquals(LocalizationCatalog.format("ui.industry.build.blocker.equipment_missing", "metalworking", 2, "1,234.50"),
+                FactoryQuoteBlockerDisplay.text(quote));
+        assertEquals(LocalizationCatalog.text("ui.industry.equipment.type.unknown"),
+                EquipmentTypeDisplayNames.name("FUTURE_INTERNAL_TYPE"));
+        var site = new DevelopedFactory.Quote("legacy diagnostic", Map.of(), null, 0,
+                new DevelopedFactory.BlockerData(DevelopedFactory.BlockerCode.SITE_UNAVAILABLE, "", 0, 0));
+        assertEquals(LocalizationCatalog.text("ui.industry.build.blocker.site_unavailable"), FactoryQuoteBlockerDisplay.text(site));
     }
     @Test void buildBrowserSearchAndScopeExposeOnlyTheSelectedFactory() throws Exception {
         var state = world(); var selection = new FactoryBuildBrowser.Selection(); selection.application = "alloy_steel"; selection.site = "earth";
@@ -77,7 +104,13 @@ class IndustryViewTest {
             assertEquals(1, list.getItems().size());
             @SuppressWarnings("unchecked") var app = (ComboBox<String>) panel.get().lookup("#factory-generation-application");
             assertEquals(List.of("alloy_steel"), app.getItems());
-            @SuppressWarnings("unchecked") var scope = (ComboBox<String>) panel.get().lookup("#factory-build-filter"); scope.setValue("All facilities");
+            @SuppressWarnings("unchecked") var scope = (ComboBox<String>) panel.get().lookup("#factory-build-filter"); scope.setValue("all");
+            assertEquals(LocalizationCatalog.text("ui.industry.build.filter.all"), scope.getConverter().toString(scope.getValue()));
+            assertEquals("all", selection.filter);
+            @SuppressWarnings("unchecked") var type = (ComboBox<String>) panel.get().lookup("#factory-build-type");
+            assertEquals("all", type.getValue());
+            assertEquals(LocalizationCatalog.text("ui.industry.facility_type.all"), type.getConverter().toString(type.getValue()));
+            assertEquals(LocalizationCatalog.text("ui.industry.facility_type.factory"), type.getConverter().toString("factory"));
             ((TextField) panel.get().lookup("#factory-build-search")).setText("guided_missile_mfg");
             assertEquals(1, list.getItems().size()); assertFalse(list.getItems().getFirst().researched());
             assertEquals("guided_missile_mfg", selection.application);
@@ -87,10 +120,11 @@ class IndustryViewTest {
         var state = world(); var facility = factory("steel", "earth", "owner"); state = state.withIndustrialFacilities(List.of(facility));
         var app = DataModelLoader.loadTechnologies().stream().flatMap(t -> t.applications().stream()).filter(a -> a.id().equals("alloy_steel")).findFirst().orElseThrow();
         String text = String.join("\n", FactorySpecificationCard.describe(state, "owner", "earth", app, 1, 2, "steel"));
-        assertTrue(text.contains("Size 2")); assertTrue(text.contains("1.50×")); assertTrue(text.contains("Additional expansion requirements"));
-        assertTrue(text.contains("metalworking equipment, level 0+: 50.00")); assertTrue(text.contains("kWh/batch"));
-        assertTrue(text.contains("Shared local construction crew: 10 industrial worker"));
-        assertTrue(text.contains("Reusable construction-team equipment: 50.00 kg metalworking tools l0"));
+        assertTrue(text.contains("Size 2")); assertTrue(text.contains("1.90×")); assertTrue(text.contains("Additional expansion requirements"));
+        assertTrue(text.contains("metalworking equipment, level 0+: 13,500,000.00"));
+        assertTrue(text.contains("kWh per batch"));
+        assertTrue(text.contains("Shared local construction crew: 1,000 Industrial worker"));
+        assertTrue(text.contains("Reusable construction-team equipment: 100,000.00 kg Bootstrap metalworking tools"));
         assertEquals(1, DevelopedFactory.installation(facility).size());
     }
     private IndustrialFacility factory(String id, String site, String owner) {

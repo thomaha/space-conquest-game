@@ -26,8 +26,11 @@ import javafx.scene.control.Label;
 import javafx.scene.control.ProgressBar;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.Spinner;
+import javafx.scene.control.TextField;
+import com.spaceconquest.control.command.SetResearchEffortCommand;
 import javafx.scene.control.ComboBox;
 import javafx.scene.layout.HBox;
+import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
 import javafx.scene.paint.Color;
@@ -61,9 +64,12 @@ public class TechnologyView {
     private Empire playerEmpire;
     private GameState snapshot = new GameState();
     private List<Technology> technologies = List.of();
-    private List<com.spaceconquest.engine.Material> materials = List.of();
     private com.spaceconquest.engine.technology.ResearchFunding funding;
     private final ResearchHistoryCard researchHistoryCard = new ResearchHistoryCard(Boolean.getBoolean("spaceconquest.debug.research"));
+    private String researchSearch = "";
+    private String researchCategory = "all";
+    private String researchSubject = "all";
+    private final java.util.Map<String, Boolean> expandedResearchSections = new java.util.HashMap<>();
     private long totalScientists = 0;
     private long unassignedScientists = 0;
 
@@ -86,6 +92,8 @@ public class TechnologyView {
         root = new VBox(15);
         content = new VBox(15);
         scrollPane = new ScrollPane(content);
+        root.setMinWidth(0); content.setMinWidth(0); scrollPane.setMinWidth(0);
+        VBox.setVgrow(scrollPane, Priority.ALWAYS);
 
         root.setPadding(new Insets(20));
         root.setStyle("-fx-background-color: rgba(12, 20, 42, 0.95); " +
@@ -93,11 +101,11 @@ public class TechnologyView {
                 "-fx-border-radius: 10; -fx-background-radius: 10;");
         root.setPrefSize(880, 680);
 
-        Text title = new Text("Imperial technology and research laboratory");
+        Text title = new Text(LocalizationCatalog.text("ui.technology.title"));
         title.setFill(Color.WHITE);
         title.setFont(Font.font("Verdana", FontWeight.BOLD, 22));
 
-        Button closeButton = new Button("Close");
+        Button closeButton = new Button(LocalizationCatalog.text("ui.common.close"));
         closeButton.setStyle("-fx-background-color: #c0392b; -fx-text-fill: white; -fx-font-weight: bold;");
         closeButton.setOnAction(e -> {
             root.setVisible(false);
@@ -114,7 +122,8 @@ public class TechnologyView {
         HBox.setHgrow(spacer, Priority.ALWAYS);
         header.getChildren().addAll(spacer, closeButton);
 
-        feedbackLabel = new Label("Ready | Assign imperial scientists to commence research.");
+        feedbackLabel = new Label(LocalizationCatalog.text("ui.technology.ready"));
+        feedbackLabel.setWrapText(true);
         feedbackLabel.setTextFill(Color.LIGHTCYAN);
         feedbackLabel.setFont(Font.font("Verdana", 11));
 
@@ -171,11 +180,14 @@ public class TechnologyView {
     }
 
     private void loadData() {
+        var focusedSearch = root.getScene() != null
+                && root.getScene().getFocusOwner() instanceof TextField field
+                && "research-choice-search".equals(field.getId())
+                && field == content.lookup("#research-choice-search") ? field : null;
         content.getChildren().clear();
         try { technologies = DataModelLoader.loadTechnologies(); }
         catch (IOException failure) { logger.error("Failed to load technology catalog", failure); technologies = List.of(); }
         try {
-            materials = DataModelLoader.loadMaterials();
             funding = playerEmpire == null ? null : com.spaceconquest.engine.technology.ResearchFunding.quote(
                     snapshot, playerEmpire, DataModelLoader.loadRaces(), technologies, new com.spaceconquest.engine.technology.ResearchProcessor());
         } catch (IOException failure) { logger.error("Failed to load research preview data", failure); funding = null; }
@@ -185,46 +197,130 @@ public class TechnologyView {
 
         // 1. Active Research Section
         content.getChildren().add(createActiveResearchSection());
-        content.getChildren().add(researchHistoryCard.create(snapshot, playerEmpireId, technologies));
-
-        // 2. Technology Exchange Accords Section
-        content.getChildren().add(createExchangeAccordsSection());
-
-        // 3. Reverse Engineering Salvage Section
-        content.getChildren().add(createReverseEngineeringSection());
 
         // 4. Foundational Tech Tree Section
         try {
             technologies = DataModelLoader.loadTechnologies();
-            Text techTreeHeader = new Text("Available technologies and practical applications");
+            addPendingResearchDecisions();
+            Text techTreeHeader = new Text(LocalizationCatalog.text("ui.technology.tree_header"));
             techTreeHeader.setFill(Color.LIGHTBLUE);
             techTreeHeader.setFont(Font.font("Verdana", FontWeight.BOLD, 16));
             content.getChildren().add(techTreeHeader);
 
-            for (Technology tech : technologies) {
-                content.getChildren().add(createTechBox(tech));
+            var choices = new ArrayList<ResearchChoiceBrowser.Choice>();
+            boolean canStaffNewProject = scientistsForPercent(maxNewProjectEffort()) > 0;
+            for (Technology tech : canStaffNewProject ? technologies : List.<Technology>of()) {
+                if (researchAvailability(tech.id(), false).isEmpty()) {
+                    choices.add(new ResearchChoiceBrowser.Choice(TechnologyDisplayNames.technology(tech.id()),
+                            LocalizationCatalog.text("technology." + tech.id() + ".description"), createTechBox(tech), false, ResearchChoiceBrowser.group(tech.id(), tech.id())));
+
+                }
+                for (TechnicalApplication app : tech.applications()) {
+                    if (researchAvailability(app.id(), true).isEmpty()) {
+                        choices.add(new ResearchChoiceBrowser.Choice(TechnologyDisplayNames.application(app.id()),
+                                LocalizationCatalog.text("application." + app.id() + ".description"), createAppBox(app), true, ResearchChoiceBrowser.group(tech.id(), app.id())));
+    
+                    }
+                }
+            }
+            var chooser = ResearchChoiceBrowser.create(choices, researchSearch, value -> researchSearch = value,
+                    researchCategory, value -> researchCategory = value,
+                    researchSubject, value -> researchSubject = value);
+            content.getChildren().add(chooser);
+            if (focusedSearch != null && chooser.lookup("#research-choice-search") instanceof TextField search) {
+                search.requestFocus();
+                search.selectRange(focusedSearch.getAnchor(), focusedSearch.getCaretPosition());
             }
         } catch (IOException e) {
             logger.error("Failed to load technologies for visualization", e);
-            Text errorText = new Text("Error loading technology data.");
+            Text errorText = new Text(LocalizationCatalog.text("ui.technology.load_error"));
             errorText.setFill(Color.RED);
             content.getChildren().add(errorText);
         }
+        content.getChildren().addAll(
+                researchSection("insights", "ui.technology.banked_insight", createBankedInsightSection()),
+                researchSection("history", "ui.research_history.title", researchHistoryCard.create(snapshot, playerEmpireId, technologies)),
+                researchSection("exchanges", "ui.technology.exchange_title", createExchangeAccordsSection()),
+                researchSection("salvage", "ui.technology.reverse_engineering.title", createReverseEngineeringSection()));
+    }
+
+    private void addPendingResearchDecisions() {
+        boolean pendingShown = false;
+        for (Technology tech : technologies) for (TechnicalApplication app : tech.applications()) {
+            boolean pending = snapshot.applicationOptimizations().stream().anyMatch(value -> playerEmpireId.equals(value.empireId())
+                    && app.id().equals(value.applicationId()) && value.pendingOutcome() != null);
+            if (!pending) continue;
+            if (!pendingShown) {
+                content.getChildren().add(new Label(LocalizationCatalog.text("ui.technology.pending_decisions")));
+                pendingShown = true;
+            }
+            var decision = new VBox(6, new Label(TechnologyDisplayNames.application(app.id())), createOptimizationBox(app));
+            decision.setId("research-pending-" + app.id());
+            AccessibleUi.apply(decision);
+            content.getChildren().add(decision);
+        }
+    }
+
+    private javafx.scene.control.TitledPane researchSection(String id, String titleField, javafx.scene.Node body) {
+        var pane = new javafx.scene.control.TitledPane(LocalizationCatalog.text(titleField), body);
+        pane.setId("research-section-" + id);
+        pane.setAnimated(false);
+        pane.setExpanded(expandedResearchSections.getOrDefault(id, false));
+        pane.expandedProperty().addListener((observable, oldValue, value) -> expandedResearchSections.put(id, value));
+        AccessibleUi.apply(pane);
+        return pane;
+    }
+
+    private VBox createBankedInsightSection() {
+        VBox section = new VBox(6);
+        section.setId("research-insight-bank");
+        section.setPadding(new Insets(12));
+        section.setStyle("-fx-background-color: rgba(30, 45, 75, 0.7); -fx-background-radius: 8; -fx-border-color: #4a90e2; -fx-border-width: 1; -fx-border-radius: 8;");
+        AccessibleUi.apply(section);
+        Text title = new Text(LocalizationCatalog.text("ui.technology.banked_insight"));
+        title.setFill(Color.LIGHTBLUE);
+        title.setFont(Font.font("Verdana", FontWeight.BOLD, 14));
+        section.getChildren().add(title);
+        var banked = snapshot.researchInsights().stream()
+                .filter(item -> playerEmpireId.equals(item.empireId()))
+                .sorted(java.util.Comparator.comparing(com.spaceconquest.engine.technology.ResearchInsight::applicationId))
+                .toList();
+        if (banked.isEmpty()) {
+            Text empty = new Text(LocalizationCatalog.text("ui.technology.no_banked_insight"));
+            empty.setFill(Color.WHITE);
+            section.getChildren().add(empty);
+        } else {
+            for (var insight : banked) {
+                Text balance = new Text(LocalizationCatalog.format("ui.technology.insight_balance",
+                        applicationName(insight.applicationId()), insight.progressPoints()));
+                balance.setFill(Color.WHITE);
+                section.getChildren().add(balance);
+            }
+        }
+        return section;
+    }
+
+    private String applicationName(String applicationId) {
+        return technologies.stream().flatMap(technology -> technology.applications().stream())
+                .filter(application -> application.id().equals(applicationId))
+                .map(application -> TechnologyDisplayNames.application(application.id(), application.name()))
+                .findFirst().orElse(TechnologyDisplayNames.application(applicationId));
     }
 
     private VBox createActiveResearchSection() {
         VBox section = new VBox(10);
+        section.setMinWidth(0);
         section.setPadding(new Insets(12));
         section.setStyle("-fx-background-color: rgba(30, 45, 75, 0.7); -fx-background-radius: 8; -fx-border-color: #4a90e2; -fx-border-width: 1; -fx-border-radius: 8;");
 
-        Text sectionTitle = new Text("Active research projects and progress vectors");
+        Text sectionTitle = new Text(LocalizationCatalog.text("ui.technology.active_header"));
         sectionTitle.setFill(Color.GOLD);
         sectionTitle.setFont(Font.font("Verdana", FontWeight.BOLD, 15));
         section.getChildren().add(sectionTitle);
 
         var playerProjects = activeResearchProjects.stream().filter(project -> project.empireId().equals(playerEmpireId)).toList();
         if (playerProjects.isEmpty()) {
-            Text emptyText = new Text("No active research project currently in progress. Select a technology below to assign scientists.");
+            Text emptyText = new Text(LocalizationCatalog.text("ui.technology.no_active_projects"));
             emptyText.setFill(Color.LIGHTGRAY);
             emptyText.setFont(Font.font("Verdana", 12));
             section.getChildren().add(emptyText);
@@ -232,39 +328,43 @@ public class TechnologyView {
             for (ResearchProject project : playerProjects) {
 
                 VBox projBox = new VBox(6);
+                projBox.setMinWidth(0);
                 projBox.setPadding(new Insets(8));
                 projBox.setStyle("-fx-background-color: rgba(20, 30, 50, 0.6); -fx-background-radius: 5;");
 
-                HBox header = new HBox(10);
+                FlowPane header = new FlowPane(10, 8);
                 header.setAlignment(Pos.CENTER_LEFT);
-                Text name = new Text("Target: " + com.spaceconquest.engine.technology.ResearchFeedback.name(project.targetTechOrAppId(), technologies)
-                        + (project.isApplication() ? " (Application)" : " (Foundational)"));
+                Text name = new Text(LocalizationCatalog.format("ui.technology.project_target",
+                        project.isApplication() ? TechnologyDisplayNames.application(project.targetTechOrAppId())
+                                : TechnologyDisplayNames.technology(project.targetTechOrAppId()),
+                        LocalizationCatalog.text(project.isApplication() ? "ui.technology.application" : "ui.technology.foundational")));
                 name.setFill(Color.LIGHTCYAN);
                 name.setFont(Font.font("Verdana", FontWeight.BOLD, 13));
 
-                Text scientists = new Text("Requested: " + project.assignedScientists() + " scientists"
-                        + (project.assignedScientists() == 0 ? " (paused)" : ""));
+                Text scientists = new Text(LocalizationCatalog.format("ui.technology.project_scientists",
+                        project.requestedScientists(totalScientists), project.paused()
+                                ? LocalizationCatalog.text("ui.technology.paused") : ""));
                 scientists.setFill(Color.LIGHTGREEN);
                 scientists.setFont(Font.font("Verdana", 11));
 
-                Text speedMod = new Text(String.format("Multiplier: %.2fx", project.speedModifier()));
+                Text speedMod = new Text(LocalizationCatalog.format("ui.technology.project_multiplier", project.speedModifier()));
                 speedMod.setFill(Color.YELLOW);
                 speedMod.setFont(Font.font("Verdana", 11));
 
                 header.getChildren().addAll(name, scientists, speedMod);
 
                 ProgressBar bar = new ProgressBar(project.accumulatedPoints() / Math.max(1.0, project.requiredPoints()));
-                bar.setPrefWidth(400);
+                bar.setMaxWidth(Double.MAX_VALUE);
 
-                Text progressText = new Text(String.format("Progress: %.1f / %.1f pts (%.1f%%)",
+                Text progressText = new Text(LocalizationCatalog.format("ui.technology.project_progress",
                         project.accumulatedPoints(), project.requiredPoints(), project.getProgressPercentage()));
                 progressText.setFill(Color.WHITE);
                 progressText.setFont(Font.font("Verdana", 11));
 
-                HBox barRow = new HBox(10, bar, progressText);
+                VBox barRow = new VBox(5, bar, progressText);
                 barRow.setAlignment(Pos.CENTER_LEFT);
 
-                Text breakthroughText = new Text("Breakthrough variance: Weighted variance roll active for this vector.");
+                Text breakthroughText = new Text(LocalizationCatalog.text("ui.technology.breakthrough_variance"));
                 breakthroughText.setFill(Color.LIGHTSKYBLUE);
                 breakthroughText.setFont(Font.font("Verdana", 9));
 
@@ -280,17 +380,18 @@ public class TechnologyView {
     }
 
     private Text createProjectEstimate(ResearchProject project) {
-        String message = "Estimate unavailable.";
+        String message = LocalizationCatalog.text("ui.technology.estimate_unavailable");
         if (funding != null) {
             var estimate = com.spaceconquest.engine.technology.ResearchFeedback.estimate(playerEmpire, project, technologies, funding);
-            message = String.format("Funded: %.1f scientists | %.2f points/day | Exchange bonus: %.0f%%",
+            message = LocalizationCatalog.format("ui.technology.funding_estimate",
                     estimate.fundedScientists(), estimate.pointsPerDay(), estimate.exchangeBonus() * 100);
-            message += estimate.daysRemaining() == null ? " | No completion estimate" : " | Estimated " + estimate.daysRemaining() + " days remaining";
-            if (!estimate.reason().isEmpty()) message += "\n" + estimate.reason();
-            message += "\nEstimate assumes current staffing, funding and exchange eligibility continue; payroll settles again next tick.";
+            message += estimate.daysRemaining() == null ? LocalizationCatalog.text("ui.technology.no_completion_estimate")
+                    : LocalizationCatalog.format("ui.technology.days_remaining", estimate.daysRemaining());
+            if (!estimate.reason().isEmpty()) message += "\n" + researchMessage(estimate.reason());
+            message += "\n" + LocalizationCatalog.text("ui.technology.estimate_assumption");
         }
         Text text = new Text(message); text.setId("research-estimate-" + project.id());
-        text.setFill(Color.LIGHTSKYBLUE); text.setFont(Font.font("Verdana", 11)); text.setWrappingWidth(740);
+        text.setFill(Color.LIGHTSKYBLUE); text.setFont(Font.font("Verdana", 11)); wrapResearchText(text);
         return text;
     }
 
@@ -300,9 +401,16 @@ public class TechnologyView {
 
     private Text researchStatus(String target, boolean application) {
         String reason = researchAvailability(target, application);
-        Text status = new Text(reason.isEmpty() ? "Ready to assign funded scientists." : reason);
+        String displayReason = reason.isEmpty() ? "" : researchMessage(reason);
+        Text status = new Text(reason.isEmpty() ? LocalizationCatalog.text("ui.technology.ready_to_assign") : displayReason);
         status.setId("research-status-" + target); status.setFill(reason.isEmpty() ? Color.LIGHTGREEN : Color.ORANGE);
-        status.setWrappingWidth(700); status.setFont(Font.font("Verdana", 10)); return status;
+        wrapResearchText(status); status.setFont(Font.font("Verdana", 10)); return status;
+    }
+
+    private void wrapResearchText(Text text) {
+        text.wrappingWidthProperty().bind(javafx.beans.binding.Bindings.createDoubleBinding(
+                () -> Math.max(100, scrollPane.getViewportBounds().getWidth() - 80),
+                scrollPane.viewportBoundsProperty()));
     }
 
     private VBox createScientistSummarySection() {
@@ -310,52 +418,141 @@ public class TechnologyView {
         section.setPadding(new Insets(10));
         section.setStyle("-fx-background-color: rgba(40, 60, 90, 0.6); -fx-background-radius: 8;");
 
-        long totalScientists = playerEmpire == null ? 0 : com.spaceconquest.engine.technology.ResearchWorkforce.capacity(snapshot, playerEmpire);
-        long assignedScientists = activeResearchProjects.stream()
-                .filter(p -> p.empireId().equals(playerEmpireId))
-                .mapToLong(ResearchProject::assignedScientists)
-                .sum();
+        long totalScientists = funding != null ? funding.capacity()
+                : playerEmpire == null ? 0 : com.spaceconquest.engine.technology.ResearchWorkforce.capacity(snapshot, playerEmpire);
+        long assignedScientists = funding == null ? 0 : Math.min(funding.capacity(), funding.requested());
         long unassigned = Math.max(0, totalScientists - assignedScientists);
 
         this.totalScientists = totalScientists;
         this.unassignedScientists = unassigned;
 
-        Text summaryTitle = new Text("Imperial scientific personnel allocation");
+        Text summaryTitle = new Text(LocalizationCatalog.text("ui.technology.scientist_allocation"));
         summaryTitle.setFill(Color.LIGHTBLUE);
         summaryTitle.setFont(Font.font("Verdana", FontWeight.BOLD, 14));
 
-        Text headcount = new Text(String.format("Funded scientists: %d | Requested assignments: %d | Unassigned: %d",
+        Text headcount = new Text(LocalizationCatalog.format("ui.technology.scientist_counts",
                 totalScientists, assignedScientists, unassigned));
         headcount.setId("research-scientists");
         headcount.setFill(Color.WHITE);
         headcount.setFont(Font.font("Verdana", 12));
 
-        section.getChildren().addAll(summaryTitle, headcount);
+        double committed = Math.min(100.0, committedEffort());
+        var effort = new Label(LocalizationCatalog.format("ui.technology.effort_summary",
+                committed, Math.max(0, 100 - committed)));
+        effort.setId("research-effort-summary");
+        effort.setWrapText(true);
+        var explanation = new Label(LocalizationCatalog.text("ui.technology.workforce_explanation"));
+        explanation.setWrapText(true);
+        section.getChildren().addAll(summaryTitle, effort, headcount);
+        if (funding != null && funding.capacity() > 0) {
+            var productivity = new Label(LocalizationCatalog.format("ui.technology.workforce_productivity",
+                    funding.pointsPerScientist()));
+            productivity.setId("research-workforce-productivity");
+            productivity.setWrapText(true);
+            section.getChildren().add(productivity);
+        }
+        section.getChildren().add(explanation);
+        AccessibleUi.apply(section);
         return section;
     }
-    private HBox createResearchAssignmentControls(ResearchProject project) {
-        int limit = (int) Math.min(Integer.MAX_VALUE, Math.max(project.assignedScientists(),
-                unassignedScientists + project.assignedScientists()));
-        var count = new Spinner<Integer>(0, limit, Math.min(limit, Math.max(0, project.assignedScientists())));
+
+    private double committedEffort() {
+        return activeResearchProjects.stream().filter(project -> playerEmpireId.equals(project.empireId()))
+                .mapToDouble(project -> project.effortPercent() != null ? project.effortPercent()
+                        : totalScientists > 0 ? 100.0 * project.assignedScientists() / totalScientists
+                        : project.assignedScientists() > 0 ? 100 : 0).sum();
+    }
+
+    private Spinner<Integer> availableEffort(String targetId) {
+        int available = maxNewProjectEffort();
+        int minimum = (int) Math.ceil(100.0 / totalScientists);
+        var effort = new Spinner<Integer>(minimum, available, available);
+        effort.setId("research-new-effort-" + targetId);
+        return effort;
+    }
+
+    private int maxNewProjectEffort() {
+        return (int) Math.floor(Math.max(0, 100 - committedEffort() + 1e-6));
+    }
+    private Spinner<Integer> allocationPercent(long assigned) {
+        int percent = totalScientists <= 0 ? 0 : (int) Math.min(100, Math.floor(100.0 * assigned / totalScientists));
+        return new Spinner<Integer>(0, 100, percent);
+    }
+
+    private int scientistsForPercent(int percent) {
+        return (int) Math.min(Integer.MAX_VALUE, Math.floor(totalScientists * (double) percent / 100));
+    }
+
+    private VBox allocationDisplay(Spinner<Integer> percent) {
+        percent.setEditable(false);
+        percent.setAccessibleText(LocalizationCatalog.text("ui.technology.effort_percent"));
+        var equivalent = new Label();
+        Runnable refresh = () -> equivalent.setText(LocalizationCatalog.format(
+                "ui.technology.effort_equivalent", scientistsForPercent(percent.getValue())));
+        percent.valueProperty().addListener((observable, oldValue, value) -> refresh.run());
+        refresh.run();
+        var box = new VBox(4, new Label(LocalizationCatalog.text("ui.technology.effort_percent")), percent, equivalent);
+        AccessibleUi.apply(box);
+        return box;
+    }
+
+    private long researchRequestVersion;
+
+    private void submitResearchChange(com.spaceconquest.control.command.GameCommand command, String queuedField, Object... values) {
+        long request = ++researchRequestVersion;
+        String owner = playerEmpireId;
+        feedbackLabel.setId("research-command-feedback");
+        feedbackLabel.setText(LocalizationCatalog.format(queuedField, values));
+        feedbackLabel.setTextFill(Color.WHITE);
+        humanController.stageTrackedCommand(command).whenComplete((outcome, failure) ->
+                javafx.application.Platform.runLater(() -> {
+                    if (request != researchRequestVersion || !java.util.Objects.equals(owner, playerEmpireId)) return;
+                    String field = failure != null ? "failed" : switch (outcome) {
+                        case EXECUTED -> "applied";
+                        case REJECTED -> "rejected";
+                        case CANCELLED -> "cancelled";
+                    };
+                    feedbackLabel.setText(LocalizationCatalog.text("ui.technology.change." + field));
+                    feedbackLabel.setTextFill(Color.WHITE);
+                }));
+    }
+
+    private FlowPane createResearchAssignmentControls(ResearchProject project) {
+        var count = allocationPercent(project.requestedScientists(totalScientists));
+        if (project.effortPercent() != null) count.getValueFactory().setValue(project.effortPercent());
         count.setEditable(true); count.setPrefWidth(90);
-        var assign = new Button("Update assignment"); var pause = new Button("Pause");
-        var cancel = new Button("Cancel and discard progress");
+        var assign = new Button(LocalizationCatalog.text("ui.technology.update_assignment"));
+        var pause = new Button(LocalizationCatalog.text("ui.technology.pause"));
+        var cancel = new Button(LocalizationCatalog.text("ui.technology.cancel_discard_progress"));
         count.setId("research-assignment-" + project.id()); assign.setId("research-update-" + project.id());
         pause.setId("research-pause-" + project.id()); cancel.setId("research-cancel-" + project.id());
         assign.setDisable(humanController == null); pause.setDisable(humanController == null); cancel.setDisable(humanController == null);
+        double ownEffort = project.effortPercent() != null ? project.effortPercent()
+                : totalScientists > 0 ? 100.0 * project.assignedScientists() / totalScientists
+                : project.assignedScientists() > 0 ? 100 : 0;
+        int available = (int) Math.floor(Math.max(0, 100 - committedEffort() + ownEffort) + 1e-9);
+        var budget = new Label(LocalizationCatalog.format("ui.technology.project_effort_budget", available));
+        budget.setWrapText(true);
+        Runnable validateEffort = () -> assign.setDisable(humanController == null || count.getValue() > available);
+        count.valueProperty().addListener((observable, oldValue, value) -> validateEffort.run());
+        validateEffort.run();
         assign.setOnAction(event -> {
-            humanController.stageCommand(new StartResearchCommand(playerEmpireId, project.targetTechOrAppId(), project.isApplication(), count.getValue()));
-            feedbackLabel.setText("Research assignment queued. Funding is checked when the command executes.");
+            submitResearchChange(new SetResearchEffortCommand(playerEmpireId, project.targetTechOrAppId(), project.isApplication(), count.getValue()),
+                    "ui.technology.assignment_queued");
         });
         pause.setOnAction(event -> {
-            humanController.stageCommand(new StartResearchCommand(playerEmpireId, project.targetTechOrAppId(), project.isApplication(), 0));
-            feedbackLabel.setText("Research pause queued; accumulated progress is retained.");
+            submitResearchChange(new SetResearchEffortCommand(playerEmpireId, project.targetTechOrAppId(), project.isApplication(), 0),
+                    "ui.technology.pause_queued");
         });
         cancel.setOnAction(event -> {
-            humanController.stageCommand(new CancelResearchCommand(playerEmpireId, project.id()));
-            feedbackLabel.setText("Research cancellation queued; this project's progress will be discarded.");
+            submitResearchChange(new CancelResearchCommand(playerEmpireId, project.id()), "ui.technology.cancel_queued");
         });
-        return new HBox(8, count, assign, pause, cancel);
+        var allocation = new VBox(4, allocationDisplay(count), budget);
+        AccessibleUi.apply(allocation);
+        allocation.maxWidthProperty().bind(javafx.beans.binding.Bindings.max(100, scrollPane.widthProperty().subtract(100)));
+        var actions = new FlowPane(8, 8, allocation, assign, pause, cancel);
+        actions.setMinWidth(0);
+        return actions;
     }
 
     private VBox createExchangeAccordsSection() {
@@ -363,7 +560,7 @@ public class TechnologyView {
         section.setPadding(new Insets(10));
         section.setStyle("-fx-background-color: rgba(35, 55, 85, 0.65); -fx-background-radius: 8; -fx-border-color: #27ae60; -fx-border-width: 1; -fx-border-radius: 8;");
 
-        Text title = new Text("Technology exchange and bilateral accords");
+        Text title = new Text(LocalizationCatalog.text("ui.technology.exchange_title"));
         title.setFill(Color.LIGHTGREEN);
         title.setFont(Font.font("Verdana", FontWeight.BOLD, 14));
         section.getChildren().add(title);
@@ -373,24 +570,25 @@ public class TechnologyView {
                 .toList();
 
         if (myRoutes.isEmpty()) {
-            Text empty = new Text("No active technology exchange accords established with other empires.");
+            Text empty = new Text(LocalizationCatalog.text("ui.technology.no_exchanges"));
             empty.setFill(Color.LIGHTGRAY);
             empty.setFont(Font.font("Verdana", 11));
             section.getChildren().add(empty);
         } else {
             for (TechnologyExchangeRoute route : myRoutes) {
                 String desc = route.senderEmpireId().equals(playerEmpireId) ?
-                        String.format("Sharing %s with %s (Bonus: %.0f%% training speed)",
-                                route.technologyId(), route.receiverEmpireId(), route.trainingSpeedBonus() * 100) :
-                                String.format("Receiving %s insights from %s (Starting progress offer: %.0f%%)",
-                                route.technologyId(), route.senderEmpireId(), route.prePopulatedPercentage() * 100);
+                        LocalizationCatalog.format("ui.technology.exchange.sending",
+                                TechnologyDisplayNames.technology(route.technologyId()), EmpireDisplayNames.name(snapshot, route.receiverEmpireId()), route.trainingSpeedBonus() * 100) :
+                                LocalizationCatalog.format("ui.technology.exchange.receiving",
+                                TechnologyDisplayNames.technology(route.technologyId()), EmpireDisplayNames.name(snapshot, route.senderEmpireId()), route.prePopulatedPercentage() * 100);
 
-                Text routeText = new Text("• " + desc + (com.spaceconquest.engine.technology.ResearchExchange.eligible(snapshot, route, technologies)
-                        ? " | Active for eligible funded research" : " | Suspended: alliance, source knowledge or prerequisites unavailable"));
+                Text routeText = new Text(LocalizationCatalog.format("ui.technology.exchange.route",
+                        desc, LocalizationCatalog.text(com.spaceconquest.engine.technology.ResearchExchange.eligible(snapshot, route, technologies)
+                                ? "ui.technology.exchange.active" : "ui.technology.exchange.suspended")));
                 routeText.setFill(Color.GAINSBORO);
                 routeText.setFont(Font.font("Verdana", 11));
                 section.getChildren().add(routeText);
-                var revoke = new Button("End exchange"); revoke.setDisable(humanController == null);
+                var revoke = new Button(LocalizationCatalog.text("ui.technology.exchange.end")); revoke.setDisable(humanController == null);
                 revoke.setOnAction(event -> humanController.stageCommand(new RevokeTechnologyExchangeCommand(playerEmpireId, route.routeId())));
                 section.getChildren().add(revoke);
             }
@@ -400,9 +598,20 @@ public class TechnologyView {
         return section;
     }
     private HBox createExchangeControls() {
-        var receiver = new ComboBox<String>(); receiver.setPromptText("Alliance partner");
-        var target = new ComboBox<String>(); target.setPromptText("Knowledge to share");
-        var share = new Button("Share research insights"); share.setDisable(true);
+        var receiver = new ComboBox<String>(); receiver.setPromptText(LocalizationCatalog.text("ui.technology.exchange.partner_prompt"));
+        var target = new ComboBox<String>(); target.setPromptText(LocalizationCatalog.text("ui.technology.exchange.knowledge_prompt"));
+        receiver.setConverter(new javafx.util.StringConverter<>() {
+            @Override public String toString(String id) { return EmpireDisplayNames.name(snapshot, id); }
+            @Override public String fromString(String name) { return snapshot.empires().stream()
+                    .filter(empire -> empire.name().equals(name)).map(Empire::id).findFirst().orElse(null); }
+        });
+        target.setConverter(new javafx.util.StringConverter<>() {
+            @Override public String toString(String id) { return com.spaceconquest.engine.technology.ResearchFeedback.name(id, technologies); }
+            @Override public String fromString(String name) { return playerEmpire == null ? null : playerEmpire.unlockedTechIds().stream()
+                    .filter(id -> com.spaceconquest.engine.technology.ResearchFeedback.name(id, technologies).equals(name))
+                    .findFirst().orElse(null); }
+        });
+        var share = new Button(LocalizationCatalog.text("ui.technology.exchange.share")); share.setDisable(true);
         if (playerEmpire != null) snapshot.empires().stream().filter(empire -> !playerEmpireId.equals(empire.id()))
                 .filter(empire -> snapshot.diplomaticRelations().stream().anyMatch(relation ->
                         (playerEmpireId.equals(relation.empireAId()) && empire.id().equals(relation.empireBId())
@@ -417,7 +626,7 @@ public class TechnologyView {
         target.valueProperty().addListener((observable, old, selected) -> share.setDisable(humanController == null || selected == null));
         share.setOnAction(event -> {
             humanController.stageCommand(new ShareTechnologyCommand(playerEmpireId, receiver.getValue(), target.getValue()));
-            feedbackLabel.setText("Technology sharing queued. The recipient must fund its own research.");
+            feedbackLabel.setText(LocalizationCatalog.text("ui.technology.exchange.queued"));
         });
         return new HBox(8, receiver, target, share);
     }
@@ -427,13 +636,13 @@ public class TechnologyView {
         section.setPadding(new Insets(10));
         section.setStyle("-fx-background-color: rgba(25, 40, 65, 0.65); -fx-background-radius: 8; -fx-border-color: #9b59b6; -fx-border-width: 1; -fx-border-radius: 8;");
 
-        Text title = new Text("Xeno-debris and reverse engineering salvage");
+        Text title = new Text(LocalizationCatalog.text("ui.technology.reverse_engineering.title"));
         title.setFill(Color.VIOLET);
         title.setFont(Font.font("Verdana", FontWeight.BOLD, 14));
         section.getChildren().add(title);
 
         // Display progress of reverse engineering missions if any (mocked for now)
-        Text missionProgress = new Text("Reverse engineering is unavailable until physical salvage ownership and consumption are implemented.");
+        Text missionProgress = new Text(LocalizationCatalog.text("ui.technology.reverse_engineering.unavailable"));
         missionProgress.setFill(Color.LIGHTBLUE);
         missionProgress.setFont(Font.font("Verdana", 11));
         section.getChildren().add(missionProgress);
@@ -441,12 +650,12 @@ public class TechnologyView {
         HBox controls = new HBox(10);
         controls.setAlignment(Pos.CENTER_LEFT);
 
-        Button deconstructBtn = new Button("Analyze wreckage debris (+progress vector)");
+        Button deconstructBtn = new Button(LocalizationCatalog.text("ui.technology.reverse_engineering.analyze"));
         deconstructBtn.setId("research-salvage");
         deconstructBtn.setDisable(true);
         deconstructBtn.setStyle("-fx-background-color: #8e44ad; -fx-text-fill: white; -fx-font-weight: bold; -fx-font-size: 11px;");
 
-        Text desc = new Text("Reverse engineers recovered components accounting for biochemical translation distance.");
+        Text desc = new Text(LocalizationCatalog.text("ui.technology.reverse_engineering.description"));
         desc.setFill(Color.LIGHTGRAY);
         desc.setFont(Font.font("Verdana", 11));
 
@@ -460,35 +669,32 @@ public class TechnologyView {
         techBox.setPadding(new Insets(10));
         techBox.setStyle("-fx-background-color: rgba(60, 80, 120, 0.5); -fx-background-radius: 5;");
 
-        HBox titleRow = new HBox(10);
+        FlowPane titleRow = new FlowPane(10, 8);
         titleRow.setAlignment(Pos.CENTER_LEFT);
 
-        Text techName = new Text(tech.name());
+        Text techName = new Text(TechnologyDisplayNames.technology(tech.id(), tech.name()));
+        techName.wrappingWidthProperty().bind(javafx.beans.binding.Bindings.max(100, scrollPane.widthProperty().subtract(100)));
         techName.setFill(Color.LIGHTBLUE);
         techName.setFont(Font.font("Verdana", FontWeight.BOLD, 16));
 
-        Text techLevel = new Text("Level: 1"); // Placeholder for actual level
-        techLevel.setFill(Color.LIGHTGOLDENRODYELLOW);
-        techLevel.setFont(Font.font("Verdana", FontWeight.BOLD, 12));
-
-        Text techComplexity = new Text("(Complexity: " + tech.complexity() + ")");
+        Text techComplexity = new Text(LocalizationCatalog.format("ui.technology.complexity", tech.complexity()));
         techComplexity.setFill(Color.LIGHTSKYBLUE);
         techComplexity.setFont(Font.font("Verdana", 12));
 
-        Spinner<Integer> scientistSpinner = new Spinner<>(0, (int) Math.min(Integer.MAX_VALUE, totalScientists), (int) Math.min(unassignedScientists, 5));
+        Spinner<Integer> scientistSpinner = availableEffort(tech.id());
         scientistSpinner.setPrefWidth(80);
         scientistSpinner.setEditable(true);
 
-        Button researchBtn = new Button("Start research");
+        Button researchBtn = new Button(LocalizationCatalog.text("ui.technology.start_research"));
         boolean researched = playerEmpire != null && playerEmpire.unlockedTechIds().contains(tech.id());
         researchBtn.setId("research-start-" + tech.id());
         researchBtn.setDisable(!researchAvailability(tech.id(), false).isEmpty() || humanController == null);
-        if (researched) researchBtn.setText("Researched");
+        if (researched) researchBtn.setText(LocalizationCatalog.text("ui.technology.researched"));
         researchBtn.setStyle("-fx-background-color: #2980b9; -fx-text-fill: white; -fx-font-weight: bold; -fx-font-size: 11px;");
         researchBtn.setOnAction(e -> {
-            int count = scientistSpinner.getValue();
+            int count = scientistsForPercent(scientistSpinner.getValue());
             if (count <= 0) {
-                feedbackLabel.setText("Cannot assign zero scientists.");
+                feedbackLabel.setText(LocalizationCatalog.text("ui.technology.zero_scientists"));
                 feedbackLabel.setTextFill(Color.ORANGERED);
                 return;
             }
@@ -497,50 +703,43 @@ public class TechnologyView {
             // Note: if re-assigning to current project, we'd need to account for currently assigned
             // But this UI is for starting/restarting, let's keep it simple for now.
             if (count > unassignedScientists) {
-                feedbackLabel.setText("Insufficient unassigned scientists available.");
+                feedbackLabel.setText(LocalizationCatalog.text("ui.technology.insufficient_scientists"));
                 feedbackLabel.setTextFill(Color.ORANGERED);
                 return;
             }
 
             if (humanController != null) {
-                humanController.stageCommand(new StartResearchCommand(
-                        playerEmpireId, tech.id(), false, count
-                ));
-                feedbackLabel.setText("Research queued for " + tech.name() + ". Assignment is validated on the next tick.");
-                feedbackLabel.setTextFill(Color.LIGHTGREEN);
+                submitResearchChange(new SetResearchEffortCommand(
+                        playerEmpireId, tech.id(), false, scientistSpinner.getValue()
+                ), "ui.technology.queued", TechnologyDisplayNames.technology(tech.id()));
             }
         });
 
-        titleRow.getChildren().addAll(techName, techLevel, techComplexity, scientistSpinner, researchBtn);
+        titleRow.getChildren().addAll(techName, techComplexity, allocationDisplay(scientistSpinner), researchBtn);
 
-        Text techDesc = new Text(tech.description());
+        Text techDesc = new Text(LocalizationCatalog.text("technology." + tech.id() + ".description"));
         techDesc.setFill(Color.WHITE);
         techDesc.setWrappingWidth(740);
 
-        Text bonusText = new Text("Research cost: " + com.spaceconquest.engine.technology.ResearchPolicy.current()
-                .cost(playerEmpire, tech.id(), false, technologies) + " points. Opens research for the applications below; each requires its own discovery.");
+        Text bonusText = new Text(LocalizationCatalog.format("ui.technology.foundational_cost",
+                com.spaceconquest.engine.technology.ResearchPolicy.current().cost(playerEmpire, tech.id(), false, technologies)));
         bonusText.setFill(Color.LIGHTCYAN);
         bonusText.setFont(Font.font("Verdana", 10));
 
-        techBox.getChildren().addAll(titleRow, techDesc, bonusText);
+        var details = new VBox(6, techDesc);
+        techDesc.wrappingWidthProperty().bind(javafx.beans.binding.Bindings.max(100, details.widthProperty().subtract(20)));
+        techBox.getChildren().addAll(titleRow, bonusText);
         techBox.getChildren().add(researchStatus(tech.id(), false));
 
         if (!tech.requiredTechnologies().isEmpty()) {
-            Text reqs = new Text("Requires: " + String.join(", ", tech.requiredTechnologies()));
+            Text reqs = new Text(LocalizationCatalog.format("ui.technology.requires", tech.requiredTechnologies().stream()
+                    .map(TechnologyDisplayNames::technology).collect(java.util.stream.Collectors.joining(", "))));
             reqs.setFill(Color.GOLD);
             reqs.setFont(Font.font("Verdana", 11));
-            techBox.getChildren().add(reqs);
+            reqs.wrappingWidthProperty().bind(techDesc.wrappingWidthProperty());
+            details.getChildren().add(reqs);
         }
-
-        if (!tech.applications().isEmpty()) {
-            VBox appsBox = new VBox(6);
-            appsBox.setPadding(new Insets(5, 0, 0, 15));
-            for (TechnicalApplication app : tech.applications()) {
-                appsBox.getChildren().add(createAppBox(app));
-            }
-            techBox.getChildren().add(appsBox);
-        }
-
+        techBox.getChildren().add(researchSection("technology-details-" + tech.id(), "ui.technology.details", details));
         return techBox;
     }
 
@@ -549,104 +748,117 @@ public class TechnologyView {
         appBox.setPadding(new Insets(6));
         appBox.setStyle("-fx-background-color: rgba(30, 45, 65, 0.4); -fx-background-radius: 4;");
 
-        HBox appHeader = createAppHeader(app);
+        FlowPane appHeader = createAppHeader(app);
 
-        Text appDesc = new Text(app.description());
+        Text appDesc = new Text(LocalizationCatalog.text("application." + app.id() + ".description"));
         appDesc.setFill(Color.GAINSBORO);
         appDesc.setFont(Font.font("Verdana", 11));
         appDesc.setWrappingWidth(700);
 
         VBox optBox = createOptimizationBox(app);
 
-        appBox.getChildren().addAll(appHeader, appDesc);
-        Text benefits = new Text(ResearchBenefitText.describe(app, materials));
+        var details = new VBox(6, appDesc);
+        appDesc.wrappingWidthProperty().bind(javafx.beans.binding.Bindings.max(100, details.widthProperty().subtract(20)));
+        appBox.getChildren().add(appHeader);
+        Text benefits = new Text(ResearchBenefitText.describe(app));
         benefits.setId("application-benefits-" + app.id()); benefits.setFill(Color.LIGHTGREEN);
-        benefits.setFont(Font.font("Verdana", 11)); benefits.setWrappingWidth(700);
+        benefits.setFont(Font.font("Verdana", 11)); wrapResearchText(benefits);
         appBox.getChildren().addAll(benefits, researchStatus(app.id(), true));
         var support = com.spaceconquest.engine.technology.ApplicationIntegration.describe(app);
-        Text integration = new Text(support.status().name().charAt(0)
-                + support.status().name().substring(1).toLowerCase(java.util.Locale.ROOT) + ": " + support.description());
+        Text integration = new Text(LocalizationCatalog.format("ui.technology.integration",
+                LocalizationCatalog.text("ui.technology.integration_status." + support.status().name().toLowerCase(java.util.Locale.ROOT)),
+                LocalizationCatalog.text("ui.technology.integration_detail." + support.status().name().toLowerCase(java.util.Locale.ROOT))));
         integration.setId("application-support-" + app.id());
         integration.setFill(support.status() == com.spaceconquest.engine.technology.ApplicationIntegration.Status.PLANNED
                 ? Color.ORANGE : Color.LIGHTBLUE);
         integration.setFont(Font.font("Verdana", 10)); integration.setWrappingWidth(700);
-        appBox.getChildren().add(integration);
+        integration.wrappingWidthProperty().bind(appDesc.wrappingWidthProperty());
+        details.getChildren().add(integration);
 
         if (!app.requiredTechnologies().isEmpty()) {
-            Text reqs = new Text("  Requires: " + String.join(", ", app.requiredTechnologies()));
+            Text reqs = new Text(LocalizationCatalog.format("ui.technology.application_requires",
+                    app.requiredTechnologies().stream().map(TechnologyDisplayNames::technology)
+                            .collect(java.util.stream.Collectors.joining(", "))));
             reqs.setFill(Color.ORANGE);
             reqs.setFont(Font.font("Verdana", 10));
-            appBox.getChildren().add(reqs);
+            reqs.wrappingWidthProperty().bind(appDesc.wrappingWidthProperty());
+            details.getChildren().add(reqs);
         }
 
         if (!app.affectedFactors().isEmpty()) {
-            Text factors = new Text("  Design factors: " + String.join(", ", app.affectedFactors()));
+            Text factors = new Text(LocalizationCatalog.format("ui.technology.design_factors",
+                    app.affectedFactors().stream().map(TechnologyView::factorName)
+                            .collect(java.util.stream.Collectors.joining(", "))));
             factors.setFill(Color.LIGHTCYAN);
             factors.setFont(Font.font("Verdana", 10));
-            appBox.getChildren().add(factors);
+            factors.wrappingWidthProperty().bind(appDesc.wrappingWidthProperty());
+            details.getChildren().add(factors);
         }
 
         if (!app.requiredMaterials().isEmpty()) {
-            Text materials = new Text("  Materials: " + String.join(", ", app.requiredMaterials()));
+            Text materials = new Text(LocalizationCatalog.format("ui.technology.materials", app.requiredMaterials().stream()
+                    .map(MaterialDisplayNames::name).collect(java.util.stream.Collectors.joining(", "))));
             materials.setFill(Color.KHAKI);
             materials.setFont(Font.font("Verdana", 10));
-            appBox.getChildren().add(materials);
+            materials.wrappingWidthProperty().bind(appDesc.wrappingWidthProperty());
+            details.getChildren().add(materials);
         }
 
-        appBox.getChildren().add(optBox);
+        appBox.getChildren().addAll(researchSection("application-details-" + app.id(), "ui.technology.details", details), optBox);
         return appBox;
     }
 
-    private HBox createAppHeader(TechnicalApplication app) {
-        HBox appHeader = new HBox(10);
+    private FlowPane createAppHeader(TechnicalApplication app) {
+        FlowPane appHeader = new FlowPane(10, 8);
         appHeader.setAlignment(Pos.CENTER_LEFT);
 
         var modifiers = ApplicationProduction.modifiers(snapshot, playerEmpireId, app.id());
-        Text appName = new Text("• " + app.name() + " (Cost: "
-                + String.format("%.1f", app.calculateOptimizedUnitCost(modifiers))
-                + " hrs, Complexity: " + app.calculateOptimizedComplexity(modifiers) + ")");
+        Text appName = new Text(LocalizationCatalog.format("ui.technology.application_header",
+                TechnologyDisplayNames.application(app.id(), app.name()), app.calculateOptimizedUnitCost(modifiers),
+                app.calculateOptimizedComplexity(modifiers)));
+        appName.wrappingWidthProperty().bind(javafx.beans.binding.Bindings.max(100, scrollPane.widthProperty().subtract(100)));
         appName.setFill(Color.LIGHTGREEN);
         appName.setFont(Font.font("Verdana", FontWeight.BOLD, 13));
 
         boolean researched = playerEmpire != null && playerEmpire.unlockedTechIds().contains(app.id());
-        Text appBonus = new Text((researched ? "Refinement" : "Research") + " cost: "
-                + com.spaceconquest.engine.technology.ResearchPolicy.current().cost(playerEmpire, app.id(), true, technologies) + " points");
+        Text appBonus = new Text(LocalizationCatalog.format("ui.technology.application_cost",
+                LocalizationCatalog.text(researched ? "ui.technology.refinement" : "ui.technology.research"),
+                com.spaceconquest.engine.technology.ResearchPolicy.current().cost(playerEmpire, app.id(), true, technologies)));
         appBonus.setFill(Color.KHAKI);
         appBonus.setFont(Font.font("Verdana", 10));
 
-        Spinner<Integer> appScientistSpinner = new Spinner<>(0, (int) Math.min(Integer.MAX_VALUE, totalScientists), (int) Math.min(unassignedScientists, 5));
+        Spinner<Integer> appScientistSpinner = availableEffort(app.id());
         appScientistSpinner.setPrefWidth(80);
         appScientistSpinner.setEditable(true);
 
         var development = ApplicationRefinement.find(snapshot.applicationOptimizations(), playerEmpireId, app.id());
-        Button appResearchBtn = new Button(researched ? "Refine app" : "Research app");
+        Button appResearchBtn = new Button(LocalizationCatalog.text(researched
+                ? "ui.technology.refine_application" : "ui.technology.research_application"));
         appResearchBtn.setId("research-start-" + app.id());
         appResearchBtn.setDisable(humanController == null || !researchAvailability(app.id(), true).isEmpty());
         appResearchBtn.setStyle("-fx-background-color: #16a085; -fx-text-fill: white; -fx-font-size: 10px; -fx-font-weight: bold;");
         appResearchBtn.setOnAction(e -> {
-            int count = appScientistSpinner.getValue();
+            int count = scientistsForPercent(appScientistSpinner.getValue());
             if (count <= 0) {
-                feedbackLabel.setText("Cannot assign zero scientists.");
+                feedbackLabel.setText(LocalizationCatalog.text("ui.technology.zero_scientists"));
                 feedbackLabel.setTextFill(Color.ORANGERED);
                 return;
             }
 
             if (count > unassignedScientists) {
-                feedbackLabel.setText("Insufficient unassigned scientists available.");
+                feedbackLabel.setText(LocalizationCatalog.text("ui.technology.insufficient_scientists"));
                 feedbackLabel.setTextFill(Color.ORANGERED);
                 return;
             }
 
             if (humanController != null) {
-                humanController.stageCommand(new StartResearchCommand(
-                        playerEmpireId, app.id(), true, count
-                ));
-                feedbackLabel.setText("Research queued for " + app.name() + ". Assignment is validated on the next tick.");
-                feedbackLabel.setTextFill(Color.LIGHTGREEN);
+                submitResearchChange(new SetResearchEffortCommand(
+                        playerEmpireId, app.id(), true, appScientistSpinner.getValue()
+                ), "ui.technology.queued", TechnologyDisplayNames.application(app.id()));
             }
         });
 
-        appHeader.getChildren().addAll(appName, appBonus, appScientistSpinner, appResearchBtn);
+        appHeader.getChildren().addAll(appName, appBonus, allocationDisplay(appScientistSpinner), appResearchBtn);
         return appHeader;
     }
 
@@ -657,24 +869,23 @@ public class TechnologyView {
         String selectedPath = snapshot.applicationOptimizations().stream()
                 .filter(selection -> playerEmpireId.equals(selection.empireId()) && app.id().equals(selection.applicationId()))
                 .map(selection -> switch (selection.pathChoice()) {
-                    case "PATH_A" -> "Performance";
-                    case "PATH_B" -> "Miniaturization";
-                    case "RESEARCH" -> "Research improvement";
-                    default -> "None";
+                    case "PATH_A" -> LocalizationCatalog.text("ui.technology.path.performance");
+                    case "PATH_B" -> LocalizationCatalog.text("ui.technology.path.miniaturization");
+                    case "RESEARCH" -> LocalizationCatalog.text("ui.technology.path.research_improvement");
+                    default -> LocalizationCatalog.text("ui.technology.none");
                 })
-                .findFirst().orElse("None");
-        Text optHeader = new Text("Optimization: " + selectedPath
-                + String.format(" | Output: %.0f%% | Material/work cost: %.0f%%",
-                modifiers.effectMultiplier() * 100.0, modifiers.costMultiplier() * 100.0)
-                + " | Refinement cycles: " + (development == null ? 0 : development.completedRefinements()));
+                .findFirst().orElse(LocalizationCatalog.text("ui.technology.none"));
+        Text optHeader = new Text(LocalizationCatalog.format("ui.technology.optimization_header", selectedPath,
+                modifiers.effectMultiplier() * 100.0, modifiers.costMultiplier() * 100.0,
+                development == null ? 0 : development.completedRefinements()));
         optHeader.setFill(Color.LIGHTCORAL);
         optHeader.setFont(Font.font("Verdana", FontWeight.BOLD, 9));
 
-        HBox optControls = new HBox(10);
+        FlowPane optControls = new FlowPane(10, 8);
         optControls.setAlignment(Pos.CENTER_LEFT);
 
         var policy = com.spaceconquest.engine.technology.ResearchPolicy.current();
-        Button pathABtn = new Button(optimizationLabel("Path A: performance", policy.performance()));
+        Button pathABtn = new Button(optimizationLabel("ui.technology.path_a", policy.performance()));
         boolean eligible = humanController != null && ApplicationProduction.canOptimize(playerEmpire, app.id(), technologies);
         eligible = eligible && (development == null || development.canChoosePath());
         pathABtn.setDisable(!eligible);
@@ -684,12 +895,14 @@ public class TechnologyView {
                 humanController.stageCommand(new SelectOptimizationPathCommand(
                         playerEmpireId, app.id(), SelectOptimizationPathCommand.PATH_A_PERFORMANCE
                 ));
-                feedbackLabel.setText("Performance optimization queued for " + app.name() + ". Applies on the next tick.");
+                feedbackLabel.setText(LocalizationCatalog.format("ui.technology.optimization_queued",
+                        LocalizationCatalog.text("ui.technology.path.performance"),
+                        TechnologyDisplayNames.application(app.id(), app.name())));
                 feedbackLabel.setTextFill(Color.LIGHTGREEN);
             }
         });
 
-        Button pathBBtn = new Button(optimizationLabel("Path B: miniaturize", policy.miniaturization()));
+        Button pathBBtn = new Button(optimizationLabel("ui.technology.path_b", policy.miniaturization()));
         pathBBtn.setDisable(!eligible);
         pathBBtn.setStyle("-fx-background-color: #27ae60; -fx-text-fill: white; -fx-font-size: 10px;");
         pathBBtn.setOnAction(e -> {
@@ -697,7 +910,9 @@ public class TechnologyView {
                 humanController.stageCommand(new SelectOptimizationPathCommand(
                         playerEmpireId, app.id(), SelectOptimizationPathCommand.PATH_B_MINIATURIZATION
                 ));
-                feedbackLabel.setText("Miniaturization optimization queued for " + app.name() + ". Applies on the next tick.");
+                feedbackLabel.setText(LocalizationCatalog.format("ui.technology.optimization_queued",
+                        LocalizationCatalog.text("ui.technology.path.miniaturization"),
+                        TechnologyDisplayNames.application(app.id(), app.name())));
                 feedbackLabel.setTextFill(Color.LIGHTGREEN);
             }
         });
@@ -709,31 +924,45 @@ public class TechnologyView {
         return optBox;
     }
 
-    private static String optimizationLabel(String name, ResearchVarianceResult result) {
-        return name + String.format(" (%+.0f%% output, %+.0f%% cost, %+d complexity)",
+    private static String optimizationLabel(String fieldId, ResearchVarianceResult result) {
+        return LocalizationCatalog.format("ui.technology.optimization_option", LocalizationCatalog.text(fieldId),
                 (result.effectMultiplier() - 1) * 100, (result.costMultiplier() - 1) * 100, result.complexityShift());
     }
 
-    private HBox createResearchDecisionControls(TechnicalApplication app, ResearchVarianceResult outcome) {
-        Label result = new Label(outcome.outcomeType().replace('_', ' ')
-                + String.format(" | Output %.0f%% | Cost %.0f%% | Complexity %+d",
+    private FlowPane createResearchDecisionControls(TechnicalApplication app, ResearchVarianceResult outcome) {
+        Label result = new Label(LocalizationCatalog.format("ui.technology.outcome_details",
+                LocalizationCatalog.text("ui.technology.outcome." + outcome.outcomeType().toLowerCase(java.util.Locale.ROOT)),
                 outcome.effectMultiplier() * 100, outcome.costMultiplier() * 100, outcome.complexityShift()));
+        result.setWrapText(true);
+        result.maxWidthProperty().bind(javafx.beans.binding.Bindings.max(100, scrollPane.widthProperty().subtract(100)));
         result.setTextFill(Color.KHAKI);
-        Button accept = new Button("Accept improvement");
+        Button accept = new Button(LocalizationCatalog.text("ui.technology.accept_improvement"));
         accept.setDisable(humanController == null
                 || ResearchVarianceResult.OPTIMIZED_SUCCESS.equals(outcome.outcomeType()));
         accept.setOnAction(event -> {
             humanController.stageCommand(new ResolveApplicationResearchCommand(playerEmpireId, app.id(), true));
-            feedbackLabel.setText("Research improvement queued for " + app.name() + ". Applies on the next tick.");
+            feedbackLabel.setText(LocalizationCatalog.format("ui.technology.decision_queued",
+                    LocalizationCatalog.text("ui.technology.accepted"), TechnologyDisplayNames.application(app.id(), app.name())));
         });
-        Button discard = new Button("Discard prototype");
+        Button discard = new Button(LocalizationCatalog.text("ui.technology.discard_prototype"));
         discard.setDisable(humanController == null);
         discard.setOnAction(event -> {
             humanController.stageCommand(new ResolveApplicationResearchCommand(playerEmpireId, app.id(), false));
-            feedbackLabel.setText("Prototype discard queued for " + app.name() + ". Applies on the next tick.");
+            feedbackLabel.setText(LocalizationCatalog.format("ui.technology.decision_queued",
+                    LocalizationCatalog.text("ui.technology.discarded"), TechnologyDisplayNames.application(app.id(), app.name())));
         });
-        HBox controls = new HBox(10, result, accept, discard);
+        FlowPane controls = new FlowPane(10, 8, result, accept, discard);
         controls.setAlignment(Pos.CENTER_LEFT);
         return controls;
     }
+
+    private static String factorName(String factorId) {
+        String key = "application.factor." + factorId.toLowerCase(java.util.Locale.ROOT).replace('-', '_') + ".name";
+        return LocalizationCatalog.textOr(key, LocalizationCatalog.text("ui.technology.unknown_factor"));
+    }
+
+    private String researchMessage(String message) {
+        return ResearchMessageDisplayText.translate(message, technologies);
+    }
 }
+

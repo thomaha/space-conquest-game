@@ -6,6 +6,7 @@ public record CancelGuardObjectCommand(String ownerEntityId, String fleetId) imp
     @Override public boolean validate(GameState state) {
         return state != null && ownerEntityId != null && fleetId != null && state.fleets().stream()
                 .anyMatch(fleet -> fleetId.equals(fleet.id()) && ownerEntityId.equals(fleet.ownerEntityId())
+                        && com.spaceconquest.engine.galaxy.CommandLinkCoverage.canReceiveOrders(state, fleet)
                         && (fleet.guardOrder() != null || fleet.interceptOrder() != null && fleet.interceptOrder().protection() != null
                             && fleet.interceptOrder().protection().repairIntent() != null
                             && fleet.interceptOrder().protection().repairIntent().guard() != null));

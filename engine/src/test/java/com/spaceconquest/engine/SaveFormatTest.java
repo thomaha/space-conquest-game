@@ -10,11 +10,22 @@ import static org.junit.jupiter.api.Assertions.*;
 class SaveFormatTest {
     @TempDir Path directory;
     @Test void freshFormatStartsAtOneAndCurrentStateRoundTripsWithoutVersionMigrations() throws Exception {
-        var manager = new SaveGameManager(directory); var state = GameState.builder().build();
+        var manager = new SaveGameManager(directory);
+        var industry = com.spaceconquest.engine.industry.IndustryAccount.empty("capture-facility")
+                .withCapturedKg(java.util.Map.of("carbon_dioxide_gas", 12.5));
+        var policy = new com.spaceconquest.engine.governance.EmpirePolicySetting(
+                "terran_confederation", "state_industry_operation", "profitability_first");
+        var empire = new Empire("terran_confederation", "Terran Confederation", "human", "Individualist",
+                100, 0, java.util.List.of(), java.util.List.of(), java.util.Map.of(), java.util.List.of(), java.util.List.of());
+        var state = GameState.builder().empires(java.util.List.of(empire)).industryAccounts(java.util.List.of(industry))
+                .empirePolicySettings(java.util.List.of(policy)).build();
         var file = manager.save("current", state, 2, GameClock.START_TIME.toString());
         assertEquals(1, new ObjectMapper().readTree(file.toFile()).get("version").intValue());
         var save = manager.load(file.toFile()); assertEquals(1, save.version());
         assertEquals(state, save.toGameState(state.turn(), state.status()));
+        assertEquals(12.5, save.toGameState(state.turn(), state.status()).industryAccounts()
+                .getFirst().capturedKg().get("carbon_dioxide_gas"), 1e-9);
+        assertEquals(java.util.List.of(policy), save.toGameState(state.turn(), state.status()).empirePolicySettings());
         assertEquals(GameClock.START_TIME, save.resolvedCampaignStartTime());
     }
     @Test void onlyAnExplicitIntegralCurrentVersionIsAcceptedBeforePayloadDeserialization() throws Exception {
@@ -29,5 +40,34 @@ class SaveFormatTest {
         var mapper = new ObjectMapper(); var json = mapper.valueToTree(SaveGame.fromGameState(GameState.builder().build(), "now", 1, "now"));
         ((com.fasterxml.jackson.databind.node.ObjectNode) json).put("version", 71);
         assertThrows(IOException.class, () -> mapper.treeToValue(json, SaveGame.class));
+    }
+
+    @Test void currentSaveRejectsUnknownOrDuplicateEmpirePolicySettings() throws Exception {
+        var mapper = new ObjectMapper();
+        var policy = new com.spaceconquest.engine.governance.EmpirePolicySetting(
+                "owner", "state_industry_operation", "follow_orders");
+        var empire = new Empire("owner", "Owner", "human", "Individualist", 100, 0,
+                java.util.List.of(), java.util.List.of(), java.util.Map.of(), java.util.List.of(), java.util.List.of());
+        var save = SaveGame.fromGameState(GameState.builder().empires(java.util.List.of(empire))
+                        .empirePolicySettings(java.util.List.of(policy)).build(),
+                "now", 1, "now");
+        var unknown = mapper.valueToTree(save);
+        ((com.fasterxml.jackson.databind.node.ObjectNode) unknown.path("empirePolicySettings").get(0))
+                .put("optionId", "unknown_option");
+        assertThrows(IOException.class, () -> mapper.treeToValue(unknown, SaveGame.class));
+
+        var duplicate = mapper.valueToTree(save);
+        var settings = (com.fasterxml.jackson.databind.node.ArrayNode) duplicate.path("empirePolicySettings");
+        settings.add(settings.get(0).deepCopy());
+        assertThrows(IOException.class, () -> mapper.treeToValue(duplicate, SaveGame.class));
+
+        var invalidStateSettings = java.util.List.of(
+                new com.spaceconquest.engine.governance.EmpirePolicySetting(
+                        "owner", "state_industry_operation", "unknown_option"));
+        assertThrows(IllegalArgumentException.class,
+                () -> GameState.builder().empires(java.util.List.of(empire))
+                        .empirePolicySettings(invalidStateSettings).build());
+        assertThrows(IllegalArgumentException.class,
+                () -> GameState.builder().empirePolicySettings(java.util.List.of(policy)).build());
     }
 }

@@ -6,9 +6,10 @@ import com.spaceconquest.engine.ship.ShipBatteryCharging;
 /** Withdraws paid electricity from a surface or docked station's actual grid storage. */
 public record ChargeShipBatteryCommand(String shipId, String sourceId, double inputKwh) implements GameCommand {
     @Override public boolean validate(GameState state) {
-        return ShipBatteryCharging.charge(state, shipId, sourceId, inputKwh) != state;
+        return com.spaceconquest.engine.galaxy.CommandLinkCoverage.shipCanReceiveOrders(state, shipId)
+                && ShipBatteryCharging.charge(state, shipId, sourceId, inputKwh) != state;
     }
     @Override public GameState apply(GameState state) {
-        return ShipBatteryCharging.charge(state, shipId, sourceId, inputKwh);
+        return validate(state) ? ShipBatteryCharging.charge(state, shipId, sourceId, inputKwh) : state;
     }
 }

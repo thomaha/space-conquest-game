@@ -28,8 +28,37 @@ class LocalSupplyChainViewTest {
         }); done.get(10, TimeUnit.SECONDS);
     }
 
+    @Test void supplyChainShortageLabelsResolveConstraintNamesWithoutShowingUnknownInternalValues() {
+        assertEquals("Material", LocalSupplyChainView.constraintName("Material"));
+        assertEquals("Rated generator fuel", LocalSupplyChainView.constraintName("Rated generator fuel"));
+        assertEquals(LocalizationCatalog.text("ui.industry.constraint.other"),
+                LocalSupplyChainView.constraintName("Future internal constraint"));
+    }
+
+    @Test void supplyChainCountsHigherGradeMarketStockForLowerGradeInputs() throws Exception {
+        var factory = facility("rocket-factory", "methalox_rocket_engines", "earth");
+        var hub = new CommercialHub("earth-market", "earth", 0, 10000, 100, 10,
+                Map.of("electronics_l2", new MarketOrder("electronics_l2", 100, 0, 3, 0)));
+        var secondHub = new CommercialHub("earth-market-two", "earth", 0, 10000, 900, 10,
+                Map.of("electronics_l2", new MarketOrder("electronics_l2", 900, 0, 3, 0)));
+        var state = GameState.builder().industrialFacilities(List.of(factory)).commercialHubs(List.of(hub, secondHub)).build();
+
+        var stage = LocalSupplyChain.build(state, "earth", factory.id()).stages().getFirst();
+        var electronics = stage.inputs().stream().filter(input -> input.material().equals("electronics"))
+                .findFirst().orElseThrow();
+
+        assertEquals(100, electronics.availableKg());
+        assertTrue(electronics.producers().isEmpty());
+    }
+
     @Test void planetSupplyChainShowsLocalCapacityCoverageAndReportedShortagesWithReadOnlyNavigation() throws Exception {
         var state = world(); var model = LocalSupplyChain.build(state, "earth", "finish");
+        var facilityNames = LocalSupplyChain.facilityNames(state.industrialFacilities().stream()
+                .filter(f -> f.planetId().equals("earth"))
+                .sorted(Comparator.comparing(IndustrialFacility::applicationId).thenComparing(IndustrialFacility::id)).toList());
+        assertNotEquals(facilityNames.get("bof"), facilityNames.get("bof-two"));
+        assertFalse(facilityNames.get("bof").contains("bof"));
+        assertFalse(model.stages().stream().anyMatch(s -> s.name().equals(s.facility())));
         assertFalse(model.truncated());
         assertEquals(model.stages().size(), model.stages().stream().map(LocalSupplyChain.Stage::facility).distinct().count());
         assertTrue(model.stages().stream().anyMatch(s -> s.facility().equals("coal")));
@@ -39,8 +68,8 @@ class LocalSupplyChainViewTest {
         assertEquals(125000, scrap.requiredKg()); assertEquals(250000, scrap.localDemandKg());
         assertEquals(1250000, scrap.availableKg()); assertEquals(5, scrap.days());
         assertEquals(20000, scrap.localOutputKg()); assertEquals(List.of("finish"), scrap.producers());
-        assertTrue(stage.capacity().contains("1,000,000.00 kg/day"));
-        assertTrue(stage.report().contains("Material: steel scrap"));
+        assertTrue(stage.capacity().outputs().stream().anyMatch(rate -> rate.kgPerDay() == 1_000_000));
+        assertEquals(List.of(new LocalSupplyChain.Shortage("Material", "steel_scrap")), stage.report().shortages());
         var empty = state.withCommercialHubs(List.of(hub("earth", 0)));
         assertEquals(0, LocalSupplyChain.build(empty, "earth", "bof").stages().getFirst().inputs().stream()
                 .filter(i -> i.material().equals("steel_scrap")).findFirst().orElseThrow().days());
@@ -60,14 +89,21 @@ class LocalSupplyChainViewTest {
         loaded.get(10, TimeUnit.SECONDS);
         fx(() -> {
             var panel = root.get(); panel.applyCss(); panel.layout();
+            assertTrue(((Label) panel.lookup("#supply-chain-note")).getText().contains(
+                    "The same market stock can appear in several facility views and is not reserved"));
             @SuppressWarnings("unchecked") var stages = (ListView<LocalSupplyChain.Stage>) panel.lookup("#supply-chain-stages");
+            @SuppressWarnings("unchecked") var facilitySelector = (ComboBox<IndustrialFacility>) panel.lookup("#supply-chain-root");
+            assertFalse(facilitySelector.getConverter().toString(facilitySelector.getItems().stream()
+                    .filter(f -> f.id().equals("bof")).findFirst().orElseThrow()).contains("bof"));
             stages.getSelectionModel().select(stages.getItems().stream().filter(s -> s.facility().equals("bof")).findFirst().orElseThrow());
             panel.applyCss(); panel.layout();
             @SuppressWarnings("unchecked") var inputs = (TableView<LocalSupplyChain.Input>) panel.lookup("#supply-chain-inputs");
+            assertEquals(LocalizationCatalog.text("ui.planet.supply_chain.column.input_source"), inputs.getColumns().getFirst().getText());
+            assertEquals(LocalizationCatalog.text("ui.planet.supply_chain.column.local_supply"), inputs.getColumns().getLast().getText());
             inputs.getSelectionModel().select(inputs.getItems().stream().filter(i -> i.material().equals("steel_scrap")).findFirst().orElseThrow());
             assertTrue(((Label) panel.lookup("#supply-chain-status")).getText().contains("Waiting for inputs"));
             assertEquals("5.00", inputs.getColumns().get(3).getCellData(inputs.getSelectionModel().getSelectedItem()));
-            assertEquals("Rated production below local demand", inputs.getColumns().get(4).getCellData(inputs.getSelectionModel().getSelectedItem()));
+            assertEquals(LocalizationCatalog.text("ui.planet.supply_chain.below_demand"), inputs.getColumns().get(4).getCellData(inputs.getSelectionModel().getSelectedItem()));
             ((Hyperlink) panel.lookup("#supply-chain-open-commodity")).fire(); panel.applyCss(); panel.layout();
             assertEquals(2, ((TabPane) panel.lookup("#planet-industry-tabs")).getSelectionModel().getSelectedIndex());
             ((Hyperlink) panel.lookup("#planet-commodity-back")).fire(); panel.applyCss(); panel.layout();

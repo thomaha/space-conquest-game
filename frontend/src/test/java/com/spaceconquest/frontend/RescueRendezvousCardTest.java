@@ -66,11 +66,11 @@ class RescueRendezvousCardTest {
             assertEquals(2, next.fleets().getFirst().ships().getFirst().storedCargoKg().get("refined_uranium"));
             assertEquals("receiver", next.fleets().getFirst().flightMotion().trajectory().rescueOrder().receiverShipId());
             var approaching = RescueFeedbackCard.create(next, next.fleets().getLast().ships().getFirst());
-            assertTrue(((Label) approaching.getChildren().getLast()).getText().contains("days to planned contact"));
+            assertTrue(((Label) approaching.getChildren().getLast()).getText().contains("Estimated time to planned contact"));
             for (int day = 0; day < 30 && Fleet.MODE_RECOVERY.equals(next.fleets().getFirst().interstellarMode()); day++)
                 next = next.withFleets(new FleetProcessor().processFleetMovements(ShipPowerProcessor.advanceDay(next), List.of(), List.of()));
             var delivered = RescueFeedbackCard.create(next, next.fleets().getLast().ships().getFirst());
-            assertTrue(((Label) delivered.getChildren().getLast()).getText().contains("delivered the requested supplies"));
+            assertTrue(((Label) delivered.getChildren().getLast()).getText().contains("requested supplies were delivered"));
             var receiverCard = ShipPowerCard.create(next, next.fleets().getLast(), next.fleets().getLast().ships().getFirst(),
                     design, controller, feedback);
             assertTrue(receiverCard.getChildren().stream().filter(Label.class::isInstance).map(Label.class::cast)

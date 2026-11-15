@@ -8,6 +8,14 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ShipyardEconomyCardTest {
+    @Test void constructionPriorityReasonsAreLocalizedAndKeepTheirForecastValues() {
+        assertEquals("Protected waiting order | Wartime threat reduction estimate | Fleet replacement | 4.5 work days remaining",
+                ShipyardEconomyCard.statusText("Protected waiting order; Wartime threat reduction estimate; fleet replacement; 4.5 work days remaining"));
+        assertEquals("Unknown status", ShipyardEconomyCard.statusText("unexpected shipyard diagnostic"));
+        assertEquals("supply", ShipyardEconomyCard.deploymentKind("SUPPLY"));
+        assertEquals("other deployment", ShipyardEconomyCard.deploymentKind("FUTURE_INTERNAL_KIND"));
+    }
+
     private GameState state() {
         var owner = new Empire("owner", "Home", "human", "Individualist", 10000, .2, List.of("a"), List.of(), Map.of(), List.of(), List.of());
         var foreign = new Empire("foreign", "Foreign", "human", "Individualist", 10000, .2, List.of("b"), List.of(), Map.of(), List.of(), List.of());
@@ -34,7 +42,7 @@ class ShipyardEconomyCardTest {
         var state = state(); var ledger = state.shipyardLedger().deployment("new-ship", new ShipDeploymentIntent("corp", ShipDeploymentIntent.Kind.SUPPLY, "destination", "steel", 1, "Waiting for funded supply departure"))
                 .deployment("foreign-ship", new ShipDeploymentIntent("foreign", ShipDeploymentIntent.Kind.DEFENSE, "secret-site", "", 1, "Preparing"));
         state = state.toBuilder().shipyardLedger(ledger).build(); var text = String.join("\n", ShipyardEconomyCard.rows(state, "owner"));
-        assertTrue(text.contains("Pending deployment: new-ship")); assertTrue(text.contains("Waiting for funded supply departure"));
-        assertFalse(text.contains("secret-site")); assertEquals(ledger, state.shipyardLedger());
+        assertTrue(text.contains("Pending deployment 1: supply at")); assertTrue(text.contains("Waiting for funded supply departure"));
+        assertFalse(text.contains("new-ship")); assertFalse(text.contains("secret-site")); assertEquals(ledger, state.shipyardLedger());
     }
 }

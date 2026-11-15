@@ -18,7 +18,8 @@ public record ShipConstructionOrder(
         ShipDeploymentIntent deployment,
         ShipRefitPlan refit,
         ShipReplacementPlan replacement,
-        ShipRetirementPlan retirement
+        ShipRetirementPlan retirement,
+        Map<String, Double> consumedSourcesKg
 ) {
     public ShipConstructionOrder {
         if (refit != null && (replacement != null || deployment != null)) throw new IllegalArgumentException("Refits cannot commission a replacement or deployment");
@@ -26,6 +27,16 @@ public record ShipConstructionOrder(
             throw new IllegalArgumentException("Retirement cannot build hardware or deploy ships");
         requiredMaterialsKg = requiredMaterialsKg == null ? Map.of() : Map.copyOf(requiredMaterialsKg);
         consumedMaterialsKg = consumedMaterialsKg == null ? Map.of() : Map.copyOf(consumedMaterialsKg);
+        consumedSourcesKg = consumedSourcesKg == null ? Map.of() : Map.copyOf(consumedSourcesKg);
+    }
+    public ShipConstructionOrder(String id, String ownerEntityId, String designId, String systemId, String yardBodyId,
+            double accumulatedWorkHours, double requiredWorkHours, Map<String, Double> requiredMaterialsKg,
+            Map<String, Double> consumedMaterialsKg, ShipyardContract yardContract,
+            ShipConstructionPriority priority, ShipDeploymentIntent deployment, ShipRefitPlan refit,
+            ShipReplacementPlan replacement, ShipRetirementPlan retirement) {
+        this(id, ownerEntityId, designId, systemId, yardBodyId, accumulatedWorkHours, requiredWorkHours,
+                requiredMaterialsKg, consumedMaterialsKg, yardContract, priority, deployment, refit, replacement,
+                retirement, Map.of());
     }
     public ShipConstructionOrder(String id, String ownerEntityId, String designId, String systemId, String yardBodyId, double accumulatedWorkHours,
             double requiredWorkHours, Map<String, Double> requiredMaterialsKg, Map<String, Double> consumedMaterialsKg,
@@ -35,7 +46,8 @@ public record ShipConstructionOrder(
     }
     public ShipConstructionOrder withRetirement(ShipRetirementPlan value) {
         return new ShipConstructionOrder(id, ownerEntityId, designId, systemId, yardBodyId, accumulatedWorkHours, requiredWorkHours,
-                requiredMaterialsKg, consumedMaterialsKg, yardContract, priority, deployment, refit, replacement, value);
+                requiredMaterialsKg, consumedMaterialsKg, yardContract, priority, deployment, refit, replacement, value,
+                consumedSourcesKg);
     }
     public ShipConstructionOrder(String id, String ownerEntityId, String designId, String systemId, String yardBodyId, double accumulatedWorkHours,
                                  double requiredWorkHours, Map<String, Double> requiredMaterialsKg, Map<String, Double> consumedMaterialsKg,
@@ -45,7 +57,8 @@ public record ShipConstructionOrder(
     }
     public ShipConstructionOrder withReplacement(ShipReplacementPlan value) {
         return new ShipConstructionOrder(id, ownerEntityId, designId, systemId, yardBodyId, accumulatedWorkHours, requiredWorkHours,
-                requiredMaterialsKg, consumedMaterialsKg, yardContract, priority, deployment, refit, value, retirement);
+                requiredMaterialsKg, consumedMaterialsKg, yardContract, priority, deployment, refit, value, retirement,
+                consumedSourcesKg);
     }
     public ShipConstructionOrder(String id, String ownerEntityId, String designId, String systemId, String yardBodyId, double accumulatedWorkHours,
                                  double requiredWorkHours, Map<String, Double> requiredMaterialsKg, Map<String, Double> consumedMaterialsKg,
@@ -55,7 +68,8 @@ public record ShipConstructionOrder(
     }
     public ShipConstructionOrder withRefit(ShipRefitPlan value) {
         return new ShipConstructionOrder(id, ownerEntityId, designId, systemId, yardBodyId, accumulatedWorkHours, requiredWorkHours,
-                requiredMaterialsKg, consumedMaterialsKg, yardContract, priority, deployment, value, replacement, retirement);
+                requiredMaterialsKg, consumedMaterialsKg, yardContract, priority, deployment, value, replacement, retirement,
+                consumedSourcesKg);
     }
     public ShipConstructionOrder(String id, String ownerEntityId, String designId, String systemId, String yardBodyId, double accumulatedWorkHours,
                                  double requiredWorkHours, Map<String, Double> requiredMaterialsKg, Map<String, Double> consumedMaterialsKg, ShipyardContract yardContract, ShipConstructionPriority priority) {
@@ -69,7 +83,15 @@ public record ShipConstructionOrder(
         this(id, ownerEntityId, designId, systemId, yardBodyId, accumulatedWorkHours, requiredWorkHours, requiredMaterialsKg, consumedMaterialsKg, yardContract, null);
     }
     public ShipConstructionOrder withPriority(ShipConstructionPriority value) {
-        return new ShipConstructionOrder(id, ownerEntityId, designId, systemId, yardBodyId, accumulatedWorkHours, requiredWorkHours, requiredMaterialsKg, consumedMaterialsKg, yardContract, value, deployment, refit, replacement, retirement);
+        return new ShipConstructionOrder(id, ownerEntityId, designId, systemId, yardBodyId, accumulatedWorkHours,
+                requiredWorkHours, requiredMaterialsKg, consumedMaterialsKg, yardContract, value, deployment, refit,
+                replacement, retirement, consumedSourcesKg);
+    }
+    public ShipConstructionOrder withProgress(double workHours, Map<String, Double> consumed,
+            Map<String, Double> sources, ShipyardContract contract, ShipConstructionPriority newPriority) {
+        return new ShipConstructionOrder(id, ownerEntityId, designId, systemId, yardBodyId, workHours,
+                requiredWorkHours, requiredMaterialsKg, consumed, contract, newPriority, deployment, refit,
+                replacement, retirement, sources);
     }
     public ShipConstructionOrder(String id, String ownerEntityId, String designId, String systemId, String yardBodyId, double accumulatedWorkHours,
                                  double requiredWorkHours, Map<String, Double> requiredMaterialsKg, Map<String, Double> consumedMaterialsKg) {

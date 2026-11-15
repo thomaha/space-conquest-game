@@ -149,7 +149,8 @@ final class TradeReturnFuel {
         var orders = new HashMap<String, MarketOrder>();
         reserved.materialsKg().forEach((id, kg) -> orders.put(id, new MarketOrder(id, kg, 0, 0, 0)));
         var temporary = new CommercialHub(port.id(), port.entityId(), port.transactionTariffRate(), port.storageCapacityKg(),
-                port.currentStoredWeightKg(), port.logisticsRangeUnits(), orders, port.stockTargets(), port.stockHistory(), port.reservedTradeFuel());
+                port.currentStoredWeightKg(), port.logisticsRangeUnits(), orders, port.stockTargets(),
+                port.stockHistory(), port.reservedTradeFuel(), port.transactionProfitMarginRate());
         var current = replaceHub(state, temporary);
         current = TradeLegReadiness.buyLargest(current, ship.id(), port.entityId(),
                 design.fuelCapacityKg() - ship.currentFuelKg(), null);

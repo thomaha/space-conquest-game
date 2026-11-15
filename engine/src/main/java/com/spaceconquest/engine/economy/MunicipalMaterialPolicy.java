@@ -54,8 +54,12 @@ public record MunicipalMaterialPolicy(Map<String, Sector> sectors, Map<String, R
         public Map<String, Double> basket(GameState state, String empireId, String bodyId) {
             var owner = state.empires().stream().filter(e -> e.id().equals(empireId)).findFirst().orElseThrow();
             var installed = installedMaterials(state, empireId, bodyId);
+            return basket(owner.unlockedTechIds(), installed);
+        }
+
+        Map<String, Double> basket(Collection<String> unlockedTechnologies, Set<String> installed) {
             var result = new TreeMap<>(basketKg);
-            supplements.stream().filter(s -> owner.unlockedTechIds().containsAll(s.requiredTechnologies())
+            supplements.stream().filter(s -> unlockedTechnologies.containsAll(s.requiredTechnologies())
                     && s.installedMaterialsAnyOf().stream().anyMatch(installed::contains))
                     .forEach(s -> s.basketKg().forEach((id, kg) -> result.merge(id, kg, Double::sum)));
             return Map.copyOf(result);
@@ -63,9 +67,9 @@ public record MunicipalMaterialPolicy(Map<String, Sector> sectors, Map<String, R
     }
 
     /** Reads physical generation bills and captured machinery, never a named factory behavior table. */
-    private static Set<String> installedMaterials(GameState state, String empireId, String bodyId) {
+    static Set<String> installedMaterials(GameState state, String empireId, String bodyId) {
         var owners = new HashSet<String>(); owners.add(empireId);
-        state.corporations().stream().filter(c -> c.empireId().equals(empireId)).forEach(c -> owners.add(c.id()));
+        state.corporations().stream().filter(c -> empireId.equals(c.empireId())).forEach(c -> owners.add(c.id()));
         var materials = new HashSet<String>();
         for (var facility : state.industrialFacilities()) {
             if (!bodyId.equals(facility.planetId()) || !owners.contains(facility.ownerEntityId()) || facility.tier() <= 0) continue;

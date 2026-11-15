@@ -28,6 +28,58 @@ public class MarketProcessorTest {
         // Surplus (high supply, low demand) -> price goes down
         double priceSurplus = marketProcessor.calculateSpotPrice(10.0, 200.0, 10.0);
         assertTrue(priceSurplus < 10.0, "Surplus price should be lower than base price");
+        assertEquals(20.0, marketProcessor.calculateSpotPrice(10.0, 0.0, 1.0e12), 0.01);
+        assertEquals(4.0, marketProcessor.calculateSpotPrice(10.0, 1.0e12, 0.0), 0.01);
+    }
+
+    @Test
+    void spotPriceBalanceIsIndependentOfTheCommodityQuantityScale() {
+        double smallTrade = marketProcessor.calculateSpotPrice(10.0, 0.5, 1.0);
+        double largeTrade = marketProcessor.calculateSpotPrice(10.0, 500.0, 1_000.0);
+
+        assertEquals(13.33, smallTrade, 0.01);
+        assertEquals(smallTrade, largeTrade, 1e-9);
+        assertEquals(10.0, marketProcessor.calculateSpotPrice(10.0, 0.0, 0.0), 0.01);
+    }
+
+    @Test
+    void marketPricesMoveGraduallyTowardShortageAndSurplusTargets() {
+        var policy = com.spaceconquest.engine.market.SupplyPricingPolicy.current();
+        double shortageTarget = marketProcessor.calculateSpotPrice(10.0, 10.0, 100.0);
+        double firstShortageDay = policy.adjustMarketPrice(10.0, shortageTarget);
+        assertTrue(firstShortageDay > 10.0);
+        assertTrue(firstShortageDay < shortageTarget);
+        assertTrue(policy.adjustMarketPrice(firstShortageDay, shortageTarget) > firstShortageDay);
+
+        double surplusTarget = marketProcessor.calculateSpotPrice(10.0, 200.0, 10.0);
+        double firstSurplusDay = policy.adjustMarketPrice(10.0, surplusTarget);
+        assertTrue(firstSurplusDay < 10.0);
+        assertTrue(firstSurplusDay > surplusTarget);
+        assertTrue(policy.adjustMarketPrice(firstSurplusDay, surplusTarget) < firstSurplusDay);
+    }
+
+    @Test
+    void woodChipPriceFallsAgainAfterShortageTurnsIntoSurplus() {
+        String resource = "wood_chips";
+        double basePrice = MarketProcessor.basePricePerKg(resource);
+        var processor = new MarketProcessor();
+        var shortage = new CommercialHub("hub", "earth", 0, 200_000, 10_000, 10,
+                Map.of(resource, new MarketOrder(resource, 10_000, 100_000, basePrice, 0)));
+        for (int day = 0; day < 8; day++) shortage = processor.updateHub(shortage);
+        double shortagePrice = shortage.activeOrders().get(resource).pricePerKg();
+        assertTrue(shortagePrice > basePrice);
+
+        var surplus = new CommercialHub(shortage.id(), shortage.entityId(), shortage.transactionTariffRate(),
+                shortage.storageCapacityKg(), 100_000, shortage.logisticsRangeUnits(),
+                Map.of(resource, new MarketOrder(resource, 100_000, 10_000, shortagePrice, 0)));
+        double previousPrice = shortagePrice;
+        for (int day = 0; day < 8; day++) {
+            surplus = processor.updateHub(surplus);
+            double currentPrice = surplus.activeOrders().get(resource).pricePerKg();
+            assertTrue(currentPrice < previousPrice, "Surplus should push the posted price down each day");
+            previousPrice = currentPrice;
+        }
+        assertTrue(previousPrice < shortagePrice);
     }
 
     @Test
@@ -43,6 +95,14 @@ public class MarketProcessorTest {
     }
 
     @Test
+    void commodityReferencePricesUseDataDefinedValuesAndFallbacks() {
+        assertEquals(0.05, MarketProcessor.basePricePerKg("copper_ore"), 1e-9);
+        assertEquals(30.0, MarketProcessor.basePricePerKg("silver_ore"), 1e-9);
+        assertEquals(2.0, MarketProcessor.basePricePerKg("unlisted_ore"), 1e-9);
+        assertEquals(10.0, MarketProcessor.basePricePerKg("unlisted_commodity"), 1e-9);
+    }
+
+    @Test
     public void testShortcomingScore() {
         // No shortage when supply >= demand
         double zeroShortcoming = marketProcessor.calculateShortcomingScore(100.0, 50.0, 1.0);
@@ -51,7 +111,10 @@ public class MarketProcessorTest {
         // Shortage when demand > supply
         double acuteShortcoming = marketProcessor.calculateShortcomingScore(10.0, 100.0, 1.5);
         assertTrue(acuteShortcoming > 0.0);
-        assertEquals(((100.0 - 10.0) / (10.0 + 0.001)) * 1.5, acuteShortcoming, 0.01);
+        assertEquals(((100.0 - 10.0) / 100.0) * 1.5, acuteShortcoming, 1e-9);
+        assertEquals(1.5, marketProcessor.calculateShortcomingScore(0.0, 100.0, 1.5), 1e-9);
+        assertEquals(1.5, marketProcessor.calculateShortcomingScore(0.0, 0.1, 1.5), 1e-9);
+        assertEquals(0.0, marketProcessor.calculateShortcomingScore(0.0, 0.0, 1.5), 1e-9);
     }
 
     @Test

@@ -1,25 +1,27 @@
 package com.spaceconquest.frontend.empire;
 
+import com.spaceconquest.frontend.LocalizationCatalog;
+
 public enum SortOption {
-    NAME_AZ("Name (A-Z)"),
-    SYSTEM_NAME("Star system name"),
-    POPULATION_DESC("Population (High to Low)"),
-    SIZE_DESC("Diameter / Size"),
-    GRAVITY_DESC("Surface gravity"),
-    RESOURCES_DESC("Resource vein count");
+    NAME_AZ("ui.planet.sort.name_az.name"),
+    SYSTEM_NAME("ui.planet.sort.system_name.name"),
+    POPULATION_DESC("ui.planet.sort.population_desc.name"),
+    SIZE_DESC("ui.planet.sort.size_desc.name"),
+    GRAVITY_DESC("ui.planet.sort.gravity_desc.name"),
+    RESOURCES_DESC("ui.planet.sort.resources_desc.name");
 
-    private final String label;
+    private final String fieldId;
 
-    SortOption(String label) {
-        this.label = label;
+    SortOption(String fieldId) {
+        this.fieldId = fieldId;
     }
 
     public String getLabel() {
-        return label;
+        return LocalizationCatalog.text(fieldId);
     }
 
     @Override
     public String toString() {
-        return label;
+        return getLabel();
     }
 }

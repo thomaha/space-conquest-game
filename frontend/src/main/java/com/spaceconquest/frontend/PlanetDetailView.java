@@ -1,7 +1,6 @@
 package com.spaceconquest.frontend;
 
 import com.spaceconquest.control.HumanController;
-import com.spaceconquest.control.command.BuildFacilityCommand;
 import com.spaceconquest.control.command.PlaceFacilityOnTileCommand;
 import com.spaceconquest.control.command.StartProspectingMissionCommand;
 import com.spaceconquest.engine.GameState;
@@ -73,6 +72,7 @@ public class PlanetDetailView {
 
     private void build() {
         root = new VBox(15);
+        AccessibleUi.apply(root);
         content = new VBox(12);
         scrollPane = new ScrollPane(content);
 
@@ -82,11 +82,11 @@ public class PlanetDetailView {
                 "-fx-border-radius: 10; -fx-background-radius: 10;");
         root.setPrefSize(920, 700);
 
-        Text title = new Text("Planetary geological survey and energy grid matrix");
+        Text title = new Text(LocalizationCatalog.text("ui.planet.detail.title"));
         title.setFill(Color.WHITE);
         title.setFont(Font.font("Verdana", FontWeight.BOLD, 22));
 
-        Button closeButton = new Button("Close");
+        Button closeButton = new Button(LocalizationCatalog.text("ui.common.close"));
         closeButton.setStyle("-fx-background-color: #c0392b; -fx-text-fill: white; -fx-font-weight: bold;");
         closeButton.setOnAction(e -> hide());
 
@@ -98,7 +98,7 @@ public class PlanetDetailView {
         HBox.setHgrow(spacer, Priority.ALWAYS);
         header.getChildren().addAll(spacer, closeButton);
 
-        feedbackLabel = new Label("Ready | Conduct prospecting surveys and manage power infrastructure.");
+        feedbackLabel = new Label(LocalizationCatalog.text("ui.planet.detail.ready"));
         feedbackLabel.setTextFill(Color.LIGHTCYAN);
         feedbackLabel.setFont(Font.font("Verdana", 11));
 
@@ -136,6 +136,10 @@ public class PlanetDetailView {
     public void updateData(GameState state) {
         if (state == null) return;
         snapshot = state;
+        var choices = bodyChoices();
+        selectedBody = choices.stream().filter(c -> selectedBody != null && selectedBody.id().equals(c.id())
+                && selectedBody.systemId().equals(c.system().id())).findFirst()
+                .or(() -> choices.stream().findFirst()).map(c -> c.entry(state)).orElse(null);
         updateData(state.geologicalDeposits(), state.powerGrids(), state.megastructures());
     }
 
@@ -197,7 +201,7 @@ public class PlanetDetailView {
 
     private VBox createSurfaceBiomeGridSection() {
         if (selectedBody == null) {
-            VBox placeholder = new VBox(new Label("No planetary body selected for surface scan."));
+            VBox placeholder = new VBox(new Label(LocalizationCatalog.text("ui.planet.detail.no_body_surface_scan")));
             placeholder.setPadding(new Insets(10));
             return placeholder;
         }
@@ -205,15 +209,46 @@ public class PlanetDetailView {
         SurfaceBiomeGridView gridView = PostConstructionInitializer.initialize(
                 new SurfaceBiomeGridView(selectedBody, humanController, playerEmpireId, (id, tileIdx) -> {
             if (humanController != null) {
-                humanController.stageCommand(new PlaceFacilityOnTileCommand(
-                        id, tileIdx, "solar_power_array", playerEmpireId, "PUBLIC_STATE", 50, "technician"
-                ));
-                feedbackLabel.setText("Commissioned facility on surface tile #" + tileIdx + " (" + selectedBody.name() + ")");
-                feedbackLabel.setTextFill(Color.LIGHTGREEN);
+                var command = new PlaceFacilityOnTileCommand(
+                        id, tileIdx, "solar_power_array", playerEmpireId, "PUBLIC_STATE", 50, "technician");
+                if (snapshot != null && command.validate(snapshot)) {
+                    humanController.stageCommand(command);
+                    feedbackLabel.setText(LocalizationCatalog.format("ui.planet.detail.facility_commissioned",
+                            tileIdx, selectedBody.localizedName()));
+                    feedbackLabel.setTextFill(Color.LIGHTGREEN);
+                } else {
+                    feedbackLabel.setText(LocalizationCatalog.text("ui.planet.detail.actions.requirements_not_met"));
+                    feedbackLabel.setTextFill(Color.SALMON);
+                }
             }
         }), SurfaceBiomeGridView::initializeAfterConstruction);
 
         return gridView;
+    }
+
+    private record BodyChoice(com.spaceconquest.engine.SolarSystem system, com.spaceconquest.engine.Planet planet,
+                              com.spaceconquest.engine.Moon moon) {
+        String id() { return moon == null ? planet.id() : moon.id(); }
+        @Override public String toString() {
+            String bodyId = moon == null ? planet.id() : moon.id();
+            String bodyName = LocalizationCatalog.textOr("body." + bodyId + ".name",
+                    moon == null ? planet.name() : moon.name());
+            String systemName = LocalizationCatalog.textOr("system." + system.id() + ".name", system.name());
+            return bodyName + " (" + systemName + ")";
+        }
+        PlanetaryBodyEntry entry(GameState state) {
+            return moon == null ? PlanetaryBodyEntry.fromPlanet(planet, system, state.geologicalDeposits())
+                    : PlanetaryBodyEntry.fromMoon(moon, planet, system, state.geologicalDeposits());
+        }
+    }
+
+    private List<BodyChoice> bodyChoices() {
+        var choices = new ArrayList<BodyChoice>();
+        if (snapshot != null) for (var system : snapshot.solarSystems()) for (var planet : system.planets()) {
+            choices.add(new BodyChoice(system, planet, null));
+            for (var moon : planet.moons()) choices.add(new BodyChoice(system, planet, moon));
+        }
+        return choices;
     }
 
     private VBox createActionWorkbench() {
@@ -221,42 +256,49 @@ public class PlanetDetailView {
         section.setPadding(new Insets(10));
         section.setStyle("-fx-background-color: rgba(20, 45, 65, 0.75); -fx-background-radius: 8; -fx-border-color: #2ed573; -fx-border-width: 1; -fx-border-radius: 8;");
 
-        Text title = new Text("Planetary development and prospecting actions");
+        Text title = new Text(LocalizationCatalog.text("ui.planet.detail.actions.title"));
         title.setFill(Color.LIGHTGREEN);
         title.setFont(Font.font("Verdana", FontWeight.BOLD, 14));
 
         HBox controls = new HBox(12);
         controls.setAlignment(Pos.CENTER_LEFT);
 
-        ComboBox<String> planetCombo = new ComboBox<>();
-        planetCombo.getItems().addAll("earth", "mars", "luna", "ceres", "titan", "venus");
-        planetCombo.setValue("earth");
+        String bodyId = selectedBody == null ? null : selectedBody.id();
+        String bodyName = selectedBody == null ? LocalizationCatalog.text("ui.planet.detail.actions.select_body")
+                : selectedBody.localizedName();
 
-        Button surveyBtn = new Button("Establish survey team");
+        Button surveyBtn = new Button(LocalizationCatalog.text("ui.planet.detail.actions.survey"));
         surveyBtn.setStyle("-fx-background-color: #2ed573; -fx-text-fill: black; -fx-font-weight: bold;");
+        surveyBtn.setDisable(bodyId == null || humanController == null);
         surveyBtn.setOnAction(e -> {
             if (humanController != null) {
                 humanController.stageCommand(new StartProspectingMissionCommand(
-                        planetCombo.getValue(), playerEmpireId
+                        bodyId, playerEmpireId
                 ));
-                feedbackLabel.setText("Requested a funded standing survey team on " + planetCombo.getValue().toUpperCase());
+                feedbackLabel.setText(LocalizationCatalog.format("ui.planet.detail.actions.survey_requested", bodyName));
                 feedbackLabel.setTextFill(Color.LIGHTGREEN);
             }
         });
 
-        Button buildPowerBtn = new Button("Construct fusion power plant");
-        buildPowerBtn.setStyle("-fx-background-color: #f39c12; -fx-text-fill: white; -fx-font-weight: bold;");
-        buildPowerBtn.setOnAction(e -> {
-            if (humanController != null) {
-                humanController.stageCommand(new BuildFacilityCommand(
-                        playerEmpireId, planetCombo.getValue(), "fusion_reactor", "technician", 1
-                ));
-                feedbackLabel.setText("Commissioned fusion power plant on " + planetCombo.getValue().toUpperCase());
-                feedbackLabel.setTextFill(Color.LIGHTGREEN);
-            }
+        Button industryBtn = new Button(LocalizationCatalog.text("ui.planet.detail.actions.open_industry"));
+        industryBtn.setStyle("-fx-background-color: #f39c12; -fx-text-fill: white; -fx-font-weight: bold;");
+        boolean controlled = selectedBody != null && snapshot != null && snapshot.empires().stream()
+                .filter(empire -> empire.id().equals(playerEmpireId))
+                .anyMatch(empire -> empire.controlledSystemIds().contains(selectedBody.systemId()));
+        industryBtn.setDisable(bodyId == null || menubar == null || !controlled);
+        industryBtn.setOnAction(e -> {
+            if (bodyId != null && menubar != null && controlled) menubar.showIndustryForBody(bodyId);
         });
 
-        controls.getChildren().addAll(new Label("Select planet:"), planetCombo, surveyBtn, buildPowerBtn);
+        var picker = new ComboBox<BodyChoice>();
+        picker.setAccessibleText(LocalizationCatalog.text("ui.planet.detail.actions.body_selector"));
+        picker.getItems().setAll(bodyChoices());
+        picker.getItems().stream().filter(c -> c.id().equals(bodyId) && c.system().id().equals(selectedBody.systemId()))
+                .findFirst().ifPresent(picker::setValue);
+        picker.setOnAction(event -> {
+            if (picker.getValue() != null) setSelectedBody(picker.getValue().entry(snapshot));
+        });
+        controls.getChildren().addAll(new Label(LocalizationCatalog.text("ui.planet.detail.actions.body_selector")), picker, surveyBtn, industryBtn);
         section.getChildren().addAll(title, controls);
         return section;
     }
@@ -266,25 +308,27 @@ public class PlanetDetailView {
         section.setPadding(new Insets(10));
         section.setStyle("-fx-background-color: rgba(20, 35, 60, 0.7); -fx-background-radius: 8; -fx-border-color: #ffa502; -fx-border-width: 1; -fx-border-radius: 8;");
 
-        Text header = new Text("Connected planetary power grids");
+        Text header = new Text(LocalizationCatalog.text("ui.planet.detail.power_grids.title"));
         header.setFill(Color.GOLD);
         header.setFont(Font.font("Verdana", FontWeight.BOLD, 15));
         section.getChildren().add(header);
 
-        if (powerGrids.isEmpty()) {
-            Text empty = new Text("Standard baseline energy grid active (No critical power deficits).");
+        var localGrids = powerGrids.stream().filter(g -> selectedBody != null && selectedBody.id().equals(g.entityId())).toList();
+        if (localGrids.isEmpty()) {
+            Text empty = new Text(LocalizationCatalog.text("ui.planet.detail.power_grids.empty"));
             empty.setFill(Color.LIGHTGRAY);
             section.getChildren().add(empty);
         } else {
-            for (PowerGridState grid : powerGrids) {
+            for (PowerGridState grid : localGrids) {
                 VBox card = new VBox(4);
                 card.setPadding(new Insets(6));
                 card.setStyle("-fx-background-color: rgba(15, 25, 45, 0.6); -fx-background-radius: 6;");
 
-                Text gridInfo = new Text(String.format("Planet [%s] Generation: %.1f kW | Demand: %.1f kW | Net: %.1f kW | Battery: %.1f / %.1f kWh | %s",
-                        grid.entityId().toUpperCase(), grid.totalGenerationKw(), grid.totalDemandKw(), grid.netBalanceKw(),
-                        grid.currentStoredKwh(), grid.batteryCapacityKwh(),
-                        grid.isDeficitBrownoutActive() ? "BROWNOUT ACTIVE" : "STABLE"));
+                Text gridInfo = new Text(LocalizationCatalog.format("ui.planet.detail.power_grids.summary",
+                        selectedBody.localizedName(), String.format("%.1f", grid.totalGenerationKw()),
+                        String.format("%.1f", grid.totalDemandKw()), String.format("%.1f", grid.netBalanceKw()),
+                        String.format("%.1f", grid.currentStoredKwh()), String.format("%.1f", grid.batteryCapacityKwh()),
+                        LocalizationCatalog.text(grid.isDeficitBrownoutActive() ? "ui.planet.detail.power_grids.brownout" : "ui.planet.detail.power_grids.stable")));
                 gridInfo.setFill(grid.isDeficitBrownoutActive() ? Color.RED : (grid.netBalanceKw() >= 0 ? Color.LIGHTGREEN : Color.ORANGE));
                 gridInfo.setFont(Font.font("Verdana", 11));
 
@@ -301,17 +345,18 @@ public class PlanetDetailView {
         section.setPadding(new Insets(10));
         section.setStyle("-fx-background-color: rgba(20, 35, 60, 0.7); -fx-background-radius: 8; -fx-border-color: #f1c40f; -fx-border-width: 1; -fx-border-radius: 8;");
 
-        Text header = new Text("Orbital megastructures and grand engineering (" + megastructures.size() + ")");
+        var local = megastructures.stream().filter(m -> selectedBody != null && selectedBody.id().equals(m.targetCelestialId()) && selectedBody.systemId().equals(m.systemId())).toList();
+        Text header = new Text(LocalizationCatalog.format("ui.planet.detail.megastructures.title", local.size()));
         header.setFill(Color.GOLD);
         header.setFont(Font.font("Verdana", FontWeight.BOLD, 15));
         section.getChildren().add(header);
 
-        if (megastructures.isEmpty()) {
-            Text empty = new Text("No orbital megastructures stationed or under construction at this celestial body.");
+        if (local.isEmpty()) {
+            Text empty = new Text(LocalizationCatalog.text("ui.planet.detail.megastructures.empty"));
             empty.setFill(Color.LIGHTGRAY);
             section.getChildren().add(empty);
         } else {
-            for (Megastructure mega : megastructures) {
+            for (Megastructure mega : local) {
                 VBox card = new VBox(4);
                 card.setPadding(new Insets(6));
                 card.setStyle("-fx-background-color: rgba(15, 25, 45, 0.6); -fx-background-radius: 6; " +
@@ -320,18 +365,23 @@ public class PlanetDetailView {
                 HBox cardHeader = new HBox(8);
                 cardHeader.setAlignment(Pos.CENTER_LEFT);
 
-                Text mName = new Text(mega.name() + " (" + mega.type() + ")");
+                Text mName = new Text(LocalizationCatalog.format("ui.planet.detail.megastructures.name",
+                        mega.name(), MegastructureDisplayNames.type(mega.type())));
                 mName.setFill(Color.WHITE);
                 mName.setFont(Font.font("Verdana", FontWeight.BOLD, 12));
 
-                Label statusBadge = new Label(mega.isOperational() ? "Operational" : "Under construction");
+                Label statusBadge = new Label(LocalizationCatalog.text(mega.isOperational()
+                        ? "ui.planet.detail.megastructures.operational" : "ui.planet.detail.megastructures.under_construction"));
                 statusBadge.setStyle("-fx-background-color: " + (mega.isOperational() ? "#27ae60" : "#d35400") + "; -fx-text-fill: white; -fx-font-weight: bold; -fx-padding: 2 6 2 6; -fx-background-radius: 4; -fx-font-size: 9;");
 
                 cardHeader.getChildren().addAll(mName, statusBadge);
 
-                Text specText = new Text(String.format("Stage: %d / %d | Energy output: %,.0f kW | Habitable capacity: %,d%s",
-                        mega.currentStage(), mega.totalStages(), mega.energyYieldKw(), mega.habitableCapacity(),
-                        mega.isOperational() ? "" : String.format(" | Turns remaining: %.0f", Math.max(0, mega.requiredStageProgress() - mega.currentStageProgress()))));
+                String turnsRemaining = mega.isOperational() ? "" : LocalizationCatalog.format(
+                        "ui.planet.detail.megastructures.turns_remaining",
+                        String.format("%.0f", Math.max(0, mega.requiredStageProgress() - mega.currentStageProgress())));
+                Text specText = new Text(LocalizationCatalog.format("ui.planet.detail.megastructures.summary",
+                        mega.currentStage(), mega.totalStages(), String.format("%,.0f", mega.energyYieldKw()),
+                        String.format("%,d", mega.habitableCapacity()), turnsRemaining));
                 specText.setFill(Color.LIGHTCYAN);
                 specText.setFont(Font.font("Verdana", 10));
 
@@ -348,25 +398,27 @@ public class PlanetDetailView {
         section.setPadding(new Insets(10));
         section.setStyle("-fx-background-color: rgba(20, 35, 60, 0.7); -fx-background-radius: 8; -fx-border-color: #2ed573; -fx-border-width: 1; -fx-border-radius: 8;");
 
-        Text header = new Text("Subterranean geological mineral veins");
+        Text header = new Text(LocalizationCatalog.text("ui.planet.detail.deposits.title"));
         header.setFill(Color.LIGHTGREEN);
         header.setFont(Font.font("Verdana", FontWeight.BOLD, 15));
         section.getChildren().add(header);
 
-        if (deposits.isEmpty()) {
-            Text empty = new Text("No geological veins currently mapped. Conduct prospecting surveys to uncover subterranean deposits.");
+        var surveyed = deposits.stream().filter(d -> selectedBody != null && selectedBody.id().equals(d.planetId()) && d.isDiscovered()).toList();
+        if (surveyed.isEmpty()) {
+            Text empty = new Text(LocalizationCatalog.text("ui.planet.detail.deposits.empty"));
             empty.setFill(Color.LIGHTGRAY);
             section.getChildren().add(empty);
         } else {
-            for (GeologicalDeposit dep : deposits) {
+            for (GeologicalDeposit dep : surveyed) {
                 VBox card = new VBox(4);
                 card.setPadding(new Insets(6));
                 card.setStyle("-fx-background-color: rgba(15, 25, 45, 0.6); -fx-background-radius: 6;");
 
-                Text depInfo = new Text(String.format("• Deposit [%s] Planet: %s | Material: %s | Remaining: %.0f / %.0f kg (%.1f%%) | Purity: %.2fx | Status: %s | Owner: %s",
-                        dep.id(), dep.planetId().toUpperCase(), dep.materialId(), dep.remainingVolumeKg(), dep.initialVolumeKg(),
-                        dep.getDepletionPercentage(), dep.concentrationModifier(),
-                        dep.isDiscovered() ? "DISCOVERED" : "HIDDEN", dep.ownerEntityId()));
+                Text depInfo = new Text(LocalizationCatalog.format("ui.planet.detail.deposits.summary",
+                        selectedBody.localizedName(), MaterialDisplayNames.name(dep.materialId()),
+                        String.format("%.0f", dep.remainingVolumeKg()), String.format("%.0f", dep.initialVolumeKg()),
+                        String.format("%.1f", dep.getDepletionPercentage()), String.format("%.2f", dep.concentrationModifier()),
+                        depositOwnerName(dep.ownerEntityId())));
                 depInfo.setFill(dep.isDiscovered() ? Color.WHITE : Color.GRAY);
                 depInfo.setFont(Font.font("Verdana", 11));
 
@@ -376,5 +428,15 @@ public class PlanetDetailView {
         }
 
         return section;
+    }
+
+    private String depositOwnerName(String ownerId) {
+        if (ownerId == null || ownerId.isBlank()) return LocalizationCatalog.text("ui.planet.detail.deposits.unknown_owner");
+        if ("PUBLIC_STATE".equals(ownerId)) return LocalizationCatalog.text("ui.planet.detail.deposits.public_state");
+        if (snapshot == null) return LocalizationCatalog.text("ui.planet.detail.deposits.unknown_owner");
+        return snapshot.empires().stream().filter(empire -> ownerId.equals(empire.id())).map(com.spaceconquest.engine.Empire::name)
+                .findFirst().or(() -> snapshot.corporations().stream()
+                        .filter(corporation -> ownerId.equals(corporation.id())).map(com.spaceconquest.engine.Corporation::name).findFirst())
+                .orElse(LocalizationCatalog.text("ui.planet.detail.deposits.unknown_owner"));
     }
 }

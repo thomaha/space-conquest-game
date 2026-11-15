@@ -1,6 +1,8 @@
 package com.spaceconquest.frontend.empire;
 
 import com.spaceconquest.engine.megastructure.Megastructure;
+import com.spaceconquest.frontend.LocalizationCatalog;
+import com.spaceconquest.frontend.MegastructureDisplayNames;
 import javafx.geometry.Insets;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.layout.Priority;
@@ -34,13 +36,13 @@ public class MegastructuresTab {
 
         List<Megastructure> megastructures = parent.getMegastructuresForPlayerEmpire();
 
-        Text title = new Text("Imperial megastructures and stellar engineering projects");
+        Text title = new Text(LocalizationCatalog.text("ui.megastructures.title"));
         title.setFill(Color.AQUA);
         title.setFont(Font.font("Verdana", FontWeight.BOLD, 16));
         content.getChildren().add(title);
 
         if (megastructures.isEmpty()) {
-            Text empty = new Text("No active megastructures detected. Mastery of the stars requires monumental engineering.");
+            Text empty = new Text(LocalizationCatalog.text("ui.megastructures.empty"));
             empty.setFill(Color.LIGHTGRAY);
             content.getChildren().add(empty);
         } else {
@@ -58,7 +60,7 @@ public class MegastructuresTab {
         card.setPadding(new Insets(12));
         card.setStyle("-fx-background-color: rgba(60, 40, 80, 0.7); -fx-background-radius: 8; -fx-border-color: #9b59b6; -fx-border-width: 1.5;");
         
-        Text name = new Text(mega.name() + " (" + mega.type() + ")");
+        Text name = new Text(mega.name() + " (" + MegastructureDisplayNames.type(mega.type()) + ")");
         name.setFill(Color.GOLD);
         name.setFont(Font.font("Verdana", FontWeight.BOLD, 14));
         
@@ -70,8 +72,11 @@ public class MegastructuresTab {
                 .mapToDouble(Double::doubleValue).sum();
         double usedKg = mega.consumedMaterialsKg().values().stream()
                 .mapToDouble(Double::doubleValue).sum();
-        Text details = new Text(String.format("System: %s | Progress: %.1f%% | Stage materials: %.0f / %.0f kg",
-                mega.systemId(), progress, usedKg, requiredKg));
+        String systemName = parent.getSystems().stream().filter(system -> system.id().equals(mega.systemId()))
+                .map(system -> LocalizationCatalog.textOr("system." + system.id() + ".name", system.name()))
+                .findFirst().orElse(LocalizationCatalog.text("ui.cabinet.unknown_system"));
+        Text details = new Text(LocalizationCatalog.format("ui.megastructures.system_progress_materials",
+                systemName, String.format("%.1f", progress), String.format("%.0f", usedKg), String.format("%.0f", requiredKg)));
         details.setFill(Color.WHITE);
         
         card.getChildren().addAll(name, details);

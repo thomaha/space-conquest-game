@@ -7,9 +7,10 @@ import com.spaceconquest.engine.ship.ShipPowerResupply;
 public record ResupplyShipPowerCommand(String shipId, String sourceBodyId, String fuelId,
                                        double quantityKg) implements GameCommand {
     @Override public boolean validate(GameState state) {
-        return ShipPowerResupply.buy(state, shipId, sourceBodyId, fuelId, quantityKg) != state;
+        return com.spaceconquest.engine.galaxy.CommandLinkCoverage.shipCanReceiveOrders(state, shipId)
+                && ShipPowerResupply.buy(state, shipId, sourceBodyId, fuelId, quantityKg) != state;
     }
     @Override public GameState apply(GameState state) {
-        return ShipPowerResupply.buy(state, shipId, sourceBodyId, fuelId, quantityKg);
+        return validate(state) ? ShipPowerResupply.buy(state, shipId, sourceBodyId, fuelId, quantityKg) : state;
     }
 }

@@ -103,7 +103,7 @@ public final class EmpireResearchNeeds {
         };
     }
     public boolean canApply(TechnicalApplication app, int shift) {
-        boolean yards = state.shipDesigns().stream().filter(design -> empire.id().equals(design.ownerEntityId()) && EmpireFleetPlanner.combat(design.role()))
+        boolean yards = state.shipDesigns().stream().filter(design -> empire.id().equals(design.ownerEntityId()) && EmpireFleetPlanner.combat(design))
                 .flatMap(design -> design.equippedModuleIds().stream()).filter(module -> app.id().equals(ShipApplicationProduction.applicationId(module)))
                 .allMatch(module -> {
                     var hardware = ShipComponentCatalog.module(module);

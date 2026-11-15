@@ -1,6 +1,7 @@
 package com.spaceconquest.engine.demographics;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.spaceconquest.engine.economy.HouseholdSkills;
 
 import java.util.Objects;
 
@@ -20,7 +21,8 @@ public record CitizenCohort(
         @JsonProperty("raceId") String raceId,
         @JsonProperty("professionId") String professionId,
         @JsonProperty("ageBracket") int ageBracket,
-        @JsonProperty("headcount") long headcount
+        @JsonProperty("headcount") long headcount,
+        HouseholdSkills skills
 ) {
     public static final long STANDARD_COHORT_SIZE = 100_000L;
     public static final long MIN_COHORT_SIZE = 1L;
@@ -38,6 +40,14 @@ public record CitizenCohort(
 
     public CitizenCohort(String raceId, String professionId, int ageBracket, long headcount) {
         this(raceId + "_" + professionId + "_" + ageBracket, raceId, professionId, ageBracket, headcount);
+    }
+
+    public CitizenCohort(String id, String raceId, String professionId, int ageBracket, long headcount) {
+        this(id, raceId, professionId, ageBracket, headcount, null);
+    }
+
+    public CitizenCohort withSkills(HouseholdSkills value) {
+        return new CitizenCohort(id, raceId, professionId, ageBracket, headcount, value);
     }
 
     /**
@@ -111,14 +121,15 @@ public record CitizenCohort(
      * Returns a new cohort fragment with the specified headcount.
      */
     public CitizenCohort withHeadcount(long newHeadcount) {
-        return new CitizenCohort(id, raceId, professionId, ageBracket, newHeadcount);
+        return new CitizenCohort(id, raceId, professionId, ageBracket, newHeadcount, skills);
     }
 
     /**
      * Returns a new cohort fragment with the specified age bracket.
      */
     public CitizenCohort withAgeBracket(int newAgeBracket) {
-        return new CitizenCohort(raceId + "_" + professionId + "_" + newAgeBracket, raceId, professionId, newAgeBracket, headcount);
+        return new CitizenCohort(raceId + "_" + professionId + "_" + newAgeBracket,
+                raceId, professionId, newAgeBracket, headcount, skills);
     }
 
     /**
@@ -140,7 +151,15 @@ public record CitizenCohort(
         if (!canMerge(other)) {
             throw new IllegalArgumentException("Cannot merge incompatible cohorts: " + this + " vs " + other);
         }
-        return new CitizenCohort(id, raceId, professionId, ageBracket, headcount + other.headcount);
+        long combined = headcount + other.headcount;
+        HouseholdSkills merged = skills == null ? other.skills : skills;
+        if (skills != null && other.skills != null && combined > 0) {
+            double share = (double) other.headcount / combined;
+            merged = new HouseholdSkills(
+                    Math.clamp(Math.fma(share, other.skills.education() - skills.education(), skills.education()), 0, 1),
+                    Math.clamp(Math.fma(share, other.skills.proficiency() - skills.proficiency(), skills.proficiency()), 0, 1));
+        }
+        return new CitizenCohort(id, raceId, professionId, ageBracket, combined, merged);
     }
 
     /**

@@ -33,6 +33,32 @@ class AIResearchPlannerTest {
         assertTrue(researching.researchProjects().getFirst().isApplication());
         assertTrue(EmpireResearchPlanner.plan(researching, researching.empires().getFirst()).isEmpty());
     }
+
+    @Test void plannerChoosesAQualifyingMaterialRouteBeforeStationAssemblyDevelopment() throws Exception {
+        var state = new ResearchLifecycleTest().world();
+        var original = state.empires().getFirst();
+        var qualifyingRoutes = com.spaceconquest.engine.ship.StationStructuralMaterial
+                .productionRouteRequirements(110).stream().flatMap(option -> option.keySet().stream())
+                .collect(java.util.stream.Collectors.toSet());
+        var known = new ArrayList<String>();
+        for (var technology : DataModelLoader.loadTechnologies()) {
+            known.add(technology.id());
+            technology.applications().stream().map(TechnicalApplication::id)
+                    .filter(id -> !qualifyingRoutes.contains(id)).forEach(known::add);
+        }
+        var empire = new Empire(original.id(), original.name(), original.raceId(), original.societyStructure(),
+                original.treasuryCredits(), original.corporateTaxRate(), original.controlledSystemIds(),
+                original.ministries(), original.systemGovernorAssignments(), known, original.activeShipDesignIds());
+        state = state.toBuilder().empires(List.of(empire)).developmentKnowledge(DevelopmentKnowledge.empty()
+                .learn(empire.id(), "orbital_station_assembly", 1)).build();
+
+        var start = (StartResearchCommand) EmpireResearchPlanner.plan(state, empire).stream()
+                .filter(command -> command instanceof StartResearchCommand).findFirst().orElseThrow();
+
+        assertTrue(qualifyingRoutes.contains(start.targetTechOrAppId()), start.targetTechOrAppId());
+        assertTrue(start.isApplication());
+        assertTrue(start.validate(state));
+    }
     @Test void pendingOutcomesAreConsumedThroughCommandsAndCannotBeReused() {
         var state = new ResearchLifecycleTest().world();
         var project = new ResearchProject("done", "research", "solar_power", true, 500, 500, 5, 1);

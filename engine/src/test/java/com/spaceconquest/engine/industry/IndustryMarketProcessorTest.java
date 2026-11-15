@@ -37,6 +37,103 @@ class IndustryMarketProcessorTest {
         assertTrue(processor.process(initial, Map.of(), Map.of(), Map.of("farm", 1)).industryAccounts().getFirst().producedKg().isEmpty());
     }
 
+    @Test void supportTankRecipeRunsThroughAutomaticFactoryAndDeliversFinishedModuleStock() {
+        var recipe = IndustryRecipeCatalog.find("fleet_liquid_supply_storage");
+        var plant = com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(new IndustrialFacility(
+                "farm", "earth", recipe.applicationId(), "corp", IndustrialFacility.PRIVATE_CORPORATE,
+                1, 200, recipe.work().equipment().operatorProfession(), false, 0));
+        var hub = new CommercialHub("hub", "earth", 0, 10000, 2500, 10,
+                Map.of("steel", order("steel", 2000, 1), "refined_aluminum", order("refined_aluminum", 500, 1),
+                        "mod_bulk_liquid_supply_tank", order("mod_bulk_liquid_supply_tank", 0, 2)));
+        var initial = state(plant, hub, 10000, List.of(),
+                List.of("rocketry", "industrial_production", "fleet_supply_systems"));
+        initial = requestStock(initial, "mod_bulk_liquid_supply_tank", 2500);
+
+        var result = processor.process(initial, Map.of("farm", 200), Map.of());
+        var account = result.industryAccounts().getFirst();
+        assertEquals(500, account.producedKg().get("mod_bulk_liquid_supply_tank"), 1e-6);
+        assertEquals(500, account.soldKg().get("mod_bulk_liquid_supply_tank"), 1e-6);
+        assertEquals(1600, result.hubs().getFirst().activeOrders().get("steel").supplyKg(), 1e-6);
+        assertEquals(400, result.hubs().getFirst().activeOrders().get("refined_aluminum").supplyKg(), 1e-6);
+        assertEquals(500, result.hubs().getFirst().activeOrders().get("mod_bulk_liquid_supply_tank").supplyKg(), 1e-6);
+    }
+
+    @Test void sharedHubSettlesHigherGradeInputForFirstSubmittedFactoryWithoutDuplicatingStock() throws Exception {
+        String application = "methalox_rocket_engines";
+        var first = generationFacility("first", application, 3);
+        var second = generationFacility("second", application, 2);
+        var firstRecipe = DevelopedFactory.recipe(first);
+        var secondRecipe = DevelopedFactory.recipe(second);
+        assertTrue(firstRecipe.inputsKg().containsKey("electronics_l3"));
+        assertTrue(secondRecipe.inputsKg().containsKey("electronics_l2"));
+        var orders = new java.util.HashMap<String, MarketOrder>();
+        firstRecipe.inputsKg().forEach((id, kg) -> {
+            if (!id.startsWith("electronics_l")) orders.put(id, order(id, kg + secondRecipe.inputsKg().getOrDefault(id, 0.0), 1));
+        });
+        secondRecipe.inputsKg().forEach((id, kg) -> {
+            if (!id.startsWith("electronics_l")) orders.putIfAbsent(id, order(id, kg, 1));
+        });
+        double sharedGradeThreeStock = firstRecipe.inputsKg().get("electronics_l3");
+        orders.put("electronics_l3", order("electronics_l3", sharedGradeThreeStock, 2));
+        firstRecipe.outputsKg().forEach((id, kg) -> orders.put(id, new MarketOrder(id, 0, kg * 2, 5, 0)));
+        secondRecipe.outputsKg().forEach((id, kg) -> orders.putIfAbsent(id, new MarketOrder(id, 0, kg * 2, 5, 0)));
+        var hub = new CommercialHub("hub", "earth", 0, 1e9,
+                orders.values().stream().mapToDouble(MarketOrder::supplyKg).sum(), 10, orders);
+        var known = new java.util.ArrayList<>(List.of("industrial_production", "rocketry", "electricity",
+                "electronics", "electronic_computers", application));
+        var initial = state(first, hub, 1e9, List.of(), known).toBuilder()
+                .industrialFacilities(List.of(first, second))
+                .industryAccounts(List.of(IndustryAccount.empty(first.id()), IndustryAccount.empty(second.id())))
+                .corporations(List.of(new Corporation("corp", "Corp", "empire", "earth", "AGRICULTURE",
+                        1e9, List.of(first.id(), second.id()), List.of(), List.of())))
+                .marketAccounts(List.of(new MarketAccount("hub", 1e9)))
+                .developmentKnowledge(com.spaceconquest.engine.technology.DevelopmentKnowledge.empty()
+                        .learn("empire", application, 3).learn("empire", "electronics", 3)
+                        .learn("empire", "electronic_computers", 1))
+                .build();
+
+        var result = processor.process(initial, Map.of(first.id(), first.allocatedWorkers(),
+                second.id(), second.allocatedWorkers()), Map.of());
+
+        assertTrue(result.industryAccounts().stream().filter(account -> account.facilityId().equals(first.id()))
+                .anyMatch(account -> account.producedKg().getOrDefault("mod_methalox_rocket_l3", 0.0) > 0));
+        assertTrue(result.industryAccounts().stream().filter(account -> account.facilityId().equals(second.id()))
+                .allMatch(account -> account.producedKg().getOrDefault("mod_methalox_rocket_l2", 0.0) == 0));
+        assertEquals(0, result.hubs().getFirst().activeOrders().get("electronics_l3").supplyKg(), 1e-8);
+    }
+
+    @Test void facilityUsesOnlyItsAssignedHubForInputsAndOutputSales() {
+        var plant = facility("kinetic_pd_ammunition_mfg");
+        var recipe = DevelopedFactory.recipe(plant);
+        var localOrders = new java.util.HashMap<String, MarketOrder>();
+        recipe.inputsKg().forEach((id, kg) -> localOrders.put(id, order(id, 0, 1)));
+        recipe.outputsKg().forEach((id, kg) -> localOrders.put(id, new MarketOrder(id, 0, 1000, 2, 0)));
+        var remoteOrders = new java.util.HashMap<String, MarketOrder>();
+        recipe.inputsKg().forEach((id, kg) -> remoteOrders.put(id, order(id, kg * 2, 1)));
+        recipe.outputsKg().forEach((id, kg) -> remoteOrders.put(id, new MarketOrder(id, 0, 1000, 2, 0)));
+        var first = new CommercialHub("market_a", "earth", 0, 1e6, 0, 10, localOrders);
+        var second = new CommercialHub("market_b", "earth", 0, 1e6,
+                remoteOrders.values().stream().mapToDouble(MarketOrder::supplyKg).sum(), 10, remoteOrders);
+        var known = List.of("electricity", "industrial_production", "energy_fields", "electromagnetic_weapons",
+                "mass_drivers", "pd_mass_drivers", plant.applicationId());
+        var initial = state(plant, first, 1000, List.of(), known).toBuilder()
+                .commercialHubs(List.of(first, second))
+                .marketAccounts(List.of(new MarketAccount(first.id(), 1000), new MarketAccount(second.id(), 1000)))
+                .facilityMarketHubIds(Map.of(plant.id(), first.id())).build();
+
+        var blocked = processor.process(initial, Map.of(plant.id(), 1), Map.of());
+        assertTrue(blocked.industryAccounts().getFirst().producedKg().isEmpty());
+        assertEquals(remoteOrders.get(recipe.inputsKg().keySet().iterator().next()).supplyKg(),
+                blocked.hubs().get(1).activeOrders().get(recipe.inputsKg().keySet().iterator().next()).supplyKg());
+
+        var connected = initial.toBuilder().facilityMarketHubIds(Map.of(plant.id(), second.id())).build();
+        var result = processor.process(connected, Map.of(plant.id(), 1), Map.of());
+        assertTrue(!result.industryAccounts().getFirst().producedKg().isEmpty());
+        assertTrue(result.industryAccounts().getFirst().soldKg().values().stream().mapToDouble(Double::doubleValue).sum() > 0);
+        assertEquals(0, result.hubs().getFirst().activeOrders().get(recipe.outputsKg().keySet().iterator().next()).supplyKg());
+        assertTrue(result.hubs().get(1).activeOrders().get(recipe.outputsKg().keySet().iterator().next()).supplyKg() > 0);
+    }
+
     @Test void guidedAmmunitionUsesOwnedResearchPaidInputsWorkersAndPoweredIndustry() {
         var plant = facility("guided_missile_mfg");
         var hub = new CommercialHub("hub", "earth", 0, 10000, 100, 10,
@@ -79,15 +176,15 @@ class IndustryMarketProcessorTest {
         var initial = state(plant, hub, 3000, List.of(), List.of("industrial_production"));
         var result = processor.process(initial, Map.of("farm", 100), Map.of("farm", 50.0));
         var account = result.industryAccounts().getFirst();
-        assertEquals(100, account.inputCostsCredits(), .001);
+        assertEquals(105, account.inputCostsCredits(), .001);
         assertEquals(800, account.producedKg().get("food_matrix"), .001);
         assertEquals(200, account.producedKg().get("agricultural_biomass"), .001);
         assertEquals(800, account.soldKg().get("food_matrix"), .001);
         assertEquals(1600, account.salesCredits(), .001);
         assertEquals(0, account.tariffCredits(), .001);
-        assertEquals(1450, account.realizedResultCredits(), .001);
-        assertEquals(2000, result.corporations().getFirst().liquidCapitalReserves(), .001);
-        assertEquals(1500, result.marketAccounts().getFirst().unsettledSalesCredits(), .001);
+        assertEquals(1445, account.realizedResultCredits(), .001);
+        assertEquals(1995, result.corporations().getFirst().liquidCapitalReserves(), .001);
+        assertEquals(1505, result.marketAccounts().getFirst().unsettledSalesCredits(), .001);
         assertEquals(3500, result.corporations().getFirst().liquidCapitalReserves()
                 + result.marketAccounts().getFirst().unsettledSalesCredits(), .001);
         assertEquals(0, result.hubs().getFirst().activeOrders().get("harvested_crops").supplyKg(), .001);
@@ -172,6 +269,46 @@ class IndustryMarketProcessorTest {
     }
 
     @Test
+    void marketCashFavorsGreaterScarcityAmongExistingOutputOffers() throws IOException {
+        IndustrialFacility mine = new IndustrialFacility("mine", "earth", "water_ice_mining", "corp",
+                IndustrialFacility.PRIVATE_CORPORATE, 1, 100, "miner", false, 0.0);
+        IndustrialFacility treatment = facility("surface_water_treatment");
+        var hub = new CommercialHub("hub", "earth", 0.0, 100_000.0, 0.0, 10.0,
+                Map.of("water_ice", new MarketOrder("water_ice", 0, 1_000, 2, 0),
+                        "purified_water", new MarketOrder("purified_water", 0, 10_000, 2, 2)));
+        var ice = new GeologicalDeposit("ice", "earth", "water_ice", 10_000, 10_000,
+                1.0, true, "corp");
+        var initial = state(mine, hub, 800.0, List.of(ice),
+                List.of("industrial_production", "water_ice_mining", "surface_water_treatment"))
+                .withSolarSystems(DataModelLoader.loadSolarSystems());
+        initial = initial.toBuilder().industrialFacilities(List.of(mine, treatment))
+                .industryAccounts(List.of(
+                        new IndustryAccount(mine.id(), Map.of("water_ice", 1_000.0), Map.of(), Map.of(),
+                                0, 0, 0, 0, 0, 0, 0, false, 0, 0, 0,
+                                RefineryState.empty(), FarmingState.empty()),
+                        new IndustryAccount(treatment.id(), Map.of("purified_water", 1_000.0), Map.of(), Map.of(),
+                                0, 0, 0, 0, 0, 0, 0, false, 0, 0, 0,
+                                RefineryState.empty(), FarmingState.empty())))
+                .corporations(List.of(new Corporation("corp", "Corp", "empire", "earth", "AGRICULTURE",
+                        500.0, List.of(mine.id(), treatment.id()), List.of(), List.of())))
+                .build();
+
+        var result = processor.process(initial, Map.of(mine.id(), 100, treatment.id(), 100), Map.of());
+        var waterAccount = result.industryAccounts().stream()
+                .filter(account -> account.facilityId().equals(treatment.id())).findFirst().orElseThrow();
+        var iceAccount = result.industryAccounts().stream()
+                .filter(account -> account.facilityId().equals(mine.id())).findFirst().orElseThrow();
+
+        double waterSold = waterAccount.soldKg().getOrDefault("purified_water", 0.0);
+        double iceSold = iceAccount.soldKg().getOrDefault("water_ice", 0.0);
+        assertTrue(waterSold > iceSold * 2.0, "water sold=" + waterSold + ", ice sold=" + iceSold
+                + ", water produced=" + waterAccount.producedKg() + ", ice produced=" + iceAccount.producedKg());
+        double remainingAndPaid = result.marketAccounts().getFirst().unsettledSalesCredits()
+                + result.industryAccounts().stream().mapToDouble(IndustryAccount::salesCredits).sum();
+        assertEquals(800.0, remainingAndPaid, 1e-6);
+    }
+
+    @Test
     void scarceGoldMineProducesLittleAndKeepsOutputWithoutBuyer() {
         IndustrialFacility mine = facility("gold_mining");
         CommercialHub hub = new CommercialHub("hub", "earth", 0.0, 10_000.0, 0.0, 10.0, Map.of());
@@ -233,6 +370,7 @@ class IndustryMarketProcessorTest {
                 Map.entry("nitrates", order("nitrates", 2500, 1)),
                 Map.entry("phosphates", order("phosphates", 1250, 1)),
                 Map.entry("potash", order("potash", 1250, 1)),
+                Map.entry("field_crop_seed_stock", order("field_crop_seed_stock", 600, 1)),
                 Map.entry("purified_water", order("purified_water", 12600, 1)),
                 Map.entry("refined_aluminum", order("refined_aluminum", 250, 1)),
                 Map.entry("refined_copper", order("refined_copper", 250, 1)),
@@ -244,7 +382,7 @@ class IndustryMarketProcessorTest {
                 Map.entry("consumer_goods", order("consumer_goods", 0, 2)),
                 Map.entry("luxury_goods", order("luxury_goods", 0, 2)));
         CommercialHub hub = new CommercialHub("hub", "earth", 0.0, 1_000_000.0,
-                18_201.0, 10.0, orders);
+                18_801.0, 10.0, orders);
         Empire empire = new Empire("empire", "Empire", "human", "Individualist", 0.0, 0.05,
                 List.of("sol"), List.of(), Map.of(), List.of("industrial_production", "industrial_soil_cultivation",
                         "biomass_processing", "consumer_goods_mfg", "luxury_goods_mfg"), List.of());
@@ -394,6 +532,14 @@ class IndustryMarketProcessorTest {
         return com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(new IndustrialFacility("farm", "earth", application, "corp",
                 IndustrialFacility.PRIVATE_CORPORATE, 1, 100,
                 work == null ? "farmer" : work.equipment().operatorProfession(), false, 0.0));
+    }
+
+    private IndustrialFacility generationFacility(String id, String application, int generation) {
+        var work = ProductionWork.definition(application);
+        var facility = new IndustrialFacility(id, "earth", application, "corp", IndustrialFacility.PRIVATE_CORPORATE,
+                1, 1000, work.equipment().operatorProfession(), false, 0);
+        return com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(
+                facility, Map.of(), Map.of(), generation, 1);
     }
 
     private GameState requestStock(GameState state, String material, double kg) {

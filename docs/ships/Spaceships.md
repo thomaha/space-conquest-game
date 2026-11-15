@@ -1,59 +1,20 @@
-#### Ship roles
-##### Short-range fighter or bomber
-- **Operational scope:** Designed exclusively for localized system defense, interceptor screens and strike runs during tactical engagements.
-- **Module requirements:** Requires dedicated offensive weapon mounts or strike torpedo arrays. To optimize agility, it cannot equip heavy utility or hyper-dense infrastructure modules.
-- **Systemic constraints:** Lacks long-range life support or interstellar propulsion systems. It possesses 0 sub-system transit range on the galactic map and requires a nearby *Military Hangar Module* on a space station or a *Carrier Ship* for transportation, repair and strategic deployment.
+#### Mission capabilities
 
-##### Explorer
-- **Operational scope:** Engineered for long-range deep-space reconnaissance, hyper-spectral anomaly scanning and system profiling.
-- **Module requirements:** Requires advanced scanning arrays and specialized sensor modules.
-- **Systemic constraints:** Receives a distinct scanner broadcast range bonus on the galactic map. Its high-precision electronics must be shielded from environmental radiation variables using high-purity refined metals like platinum or gold.
+Ship blueprints do not receive a role label. A completed ship can perform any mission supported by its installed modules, available resources and current orders. A single ship may combine cargo, sensors, weapons, troop capacity or other equipment and participate in every compatible activity. Fleet orders and mission commands select what the ship does at a given time; they do not change its design classification.
 
-##### Troop transport
-- **Operational scope:** Functions as the primary tactical vehicle for moving ground forces, executing planetary invasions and reinforcing contested colonies.
-- **Module requirements:** Must equip at least one *Cryogenic Troop Transport Bay*.
-- **Systemic constraints:** The total deployment capacity is strictly limited by the sum of its equipped transport bays. Its heavy dry mass profile makes it highly vulnerable to defensive surface batteries during orbital descent vectors.
+The current role vocabulary describes mission examples rather than exclusive ship classes:
 
-##### Cargo transport
-- **Operational scope:** The logistical lifeblood of the empire, moving massive volume caches of materials across solar networks.
-- **Module requirements:** Must equip at least one *Bulk Cargo Vault*.
-- **Systemic constraints:** Private corporations may manufacture eligible public cargo blueprints or design proprietary cargo blueprints for their own use. The player cannot build from a corporation's proprietary blueprint but may purchase a finished cargo ship from its shipyard. Loaded cargo, passengers and fuel now increase departure mass and lengthen sublight interstellar travel through lower acceleration. Higher launch costs and fuel-limited thrust remain unfinished. Finished-ship procurement from corporate yards remains planned.
+- **Combat and escort:** weapons, point defense, sensors, power and propulsion determine whether a ship can engage, intercept or guard. Fighter and bomber describe short-range tactics and equipment, not a role-only bonus.
+- **Survey:** installed sensors and the relevant survey application enable mapping. No explorer label is required.
+- **Troop transport:** troop capacity and suitable passenger support enable troop movement and invasion actions.
+- **Cargo transport:** installed cargo capacity enables freight, trade and supply work.
+- **Mining:** installed extraction equipment enables asteroid mining.
+- **Hangar host:** hangar capacity allows a station or larger ship to host smaller craft.
+- **Colonization:** a researched and installed colonization module enables colonization on an otherwise suitable ship.
+- **Construction logistics:** a ship with enough cargo capacity can deliver construction materials. A one-shot orbital construction package is consumed to establish a temporary yard for one project. With reusable construction research, a carrier must bring the complete reusable module and remain at the project site while work proceeds in orbit, at an asteroid belt or in deep space; another ship may carry it, so the material freighters can come and go independently. The reusable module stays aboard the carrier or installed at the station and is not consumed by each project. Project materials remain a separate bill and can arrive in partial deliveries from multiple freighters.
+- **Passenger transport:** habitation, life support and cargo capacity support passenger movement. The passenger mission is distinct from troop deployment but does not require a role label.
 
-##### Colony ship
-- **Operational scope:** A massive, single-use ark hull built to expand the empire’s borders by seeding new populations on virgin worlds.
-- **Module requirements:** Requires a *Planetary Colonization Module*.
-- **Systemic constraints:** Due to the immense size slot profile of the colonization structure, these ships are slow-moving, high-mass targets. Upon arriving at a valid celestial body, the module is permanently consumed to unlock a new planetary population registry.
-
-##### Mining ship
-- **Operational scope:** Extracts raw ores and volatile compounds directly from deep-space asteroid fields, comets and mineral-rich planetary rings.
-- **Module requirements:** Requires heavy electromagnetic extraction rays or mining laser arrays.
-- **Systemic constraints:** Can harvest resources continuously without relying on planetary veins. Because it stores raw, unrefined ores (`iron_ore`, `copper_ore`), it relies on nearby *Cargo Transports* or its own limited internal lockers to haul the weight to a refinery.
-
-##### Escort
-- **Operational scope:** A light-to-medium combat platform optimized for rapid positioning, point-defense screening and convoy protection.
-- **Module requirements:** Must equip rapid-tracking *Point-Defense Laser Grids* and agile sub-light propulsion systems.
-- **Systemic constraints:** Highly effective at neutralizing incoming enemy bomber formations, physical torpedoes and particle streams. They lack the heavy structural frame slots required to carry anti-ship orbital batteries.
-
-##### Passenger transport
-- **Operational scope:** Ferries active workforce populations, specialists and migrant cohorts between established planetary colonies and space stations.
-- **Module requirements:** Must equip at least one *Biometric Passenger Cabin Array*.
-- **Systemic constraints:** Because passengers remain conscious during transit, this role requires matching food storage modules to feed the population every game turn, adding a continuous weight-depletion dynamic to the travel path.
-
-##### Combat ship
-- **Operational scope:** The heavy frontline tactical hammer of the fleet, engineered to engage enemy capital warships, destroy space bases and enforce blockades.
-- **Module requirements:** Requires heavy anti-ship weapon mounts (such as spinal mass drivers or continuous lasers) alongside layers of *Ablative Deflection Plating* or *Shield Grids*.
-- **Systemic constraints:** Built for maximum damage output and structural survivability. Their intense dry mass and weapon power draw completely isolate them from carrying commercial cargo vaults or civilian modules.
-
-##### Carrier ship
-- **Operational scope:** Operates as a mobile orbital airbase, deploying and supporting swarms of short-range fighters or bombers directly into active combat theaters.
-- **Module requirements:** Must equip an internal military hangar array or ship deployment launch bays.
-- **Systemic constraints:** Functions as the vital logistics anchor for short-range combat crafts. When a fighter is damaged or destroyed during a fleet engagement, the carrier can rebuild or service the craft over time by pulling refined materials directly from its internal cargo bays.
-
-##### Construction ship
-- **Operational scope:** Engineered to deploy, assemble and repair macro-structures, orbital installations, deep space bases and orbital space stations.
-- **Module requirements:** Requires heavy structural assembly bays, heavy robotic crane arrays or nanite fabrication projectors.
-- **Systemic constraints:** Functions as the vital physical catalyst for space-based empire expansion. To build a space station or an out-post structure, the construction ship must travel to the target coordinates hauling the required foundation modules or raw refined materials inside its internal holds. While deploying a structure, the vessel is locked into a fixed position, rendering it highly vulnerable to hostile fleet interceptors or long-range scanner discovery.
-
+The current capability inventory includes cargo, combat, troop transport, mining, survey, hangar, colonization and fuel storage. Construction logistics use cargo capacity and the actual project materials. Ship blueprints are registered with a neutral internal classification; most mission and logistics checks read installed capabilities. The saved design record still contains that internal field for now, and it should be removed after remaining serialization and fixture uses have been migrated.
 #### Ship modules
 ##### Baseline fission propulsion drive
 - **Description:** Utilizes controlled nuclear fission to superheat a gas propellant, providing steady, long-range propulsion for early interstellar vessels.
@@ -118,12 +79,14 @@
 - **Workforce requirement:** Monitored and calibrated by the `medic` profession.
 
 ##### Planetary colonization module
-- **Size profile:** 30 slots (Super-Heavy Macro-Structure)
-- **Dry mass:** 95,000 kg
-- **Primary material inputs:** `bio_polymers`, `nitrates`, `phosphates`, `potash` (baseline agricultural seed stocks), `refined_silicon` and basic `steel` framing.
-- **Capacity:** 50,000 civilian population cohorts, complete with primitive surface-shelter infrastructure kits and baseline soil cultivation materials.
-- **Systemic factors:** A hyper-dense, single-use module designed to establish a new colony on a terrestrial or barren frontier world. Upon arrival at a destination planet, the module is permanently detached from the ship structure and landed on the surface, consuming 1 empty planetary surface area slot and converting the payload directly into a new planetary population database entry.
-- **Workforce requirement:** Governed during transit by the `bureaucrat` profession to manage demographic records.
+- **Production application:** `planetary_colonization_module_production`, requiring `rocketry` and `rocket_structural_materials`.
+- **Size profile:** 8 large-hull capacity units.
+- **Dry mass:** 100,000 kg.
+- **Production bill:** 80,000 kg `formed_ship_structure`, 6,000 kg each of `steel` and `refined_aluminum`, 2,000 kg `refined_copper` and 3,000 kg each of `electronics` and `electronic_computers`.
+- **Capacity:** 1,000 colonists per installed module. Multiple modules add their capacities.
+- **Manufacturing:** One batch produces one module after 100 minimum processing days at the defined reference production line; larger facilities may provide more parallel capacity.
+- **Systemic factors:** Any ship can colonize if it carries this module and the production application is researched. The current colonization action consumes the host ship and deploys the capacity declared by its installed modules as a new population cohort. Surface shelter, agriculture and settlement infrastructure remain abstracted.
+- **Environment limit:** Race data defines preferred gravity but not survivable gravity bounds. Atmosphere mismatch is handled by artificial-atmosphere housing rules. Colonization does not yet apply a data-defined gravity tolerance or provide initial housing; those need explicit capability data before they can become site restrictions.
 
 ##### Biometric passenger cabin array
 - **Size profile:** 6 slots (Light Utility)
@@ -167,10 +130,19 @@ Every module constructed on a space station requires a specific combination of r
 
 #### Multi-race habitation module
 - **Size profile:** 8 slots (Medium Infrastructure)
-- **Dry mass:** 15,000 kg
-- **Primary material inputs:** `steel`, `bio_polymers`, `lead` and `oxygen_gas`.
-- **Systemic factors:** Dictates the maximum population capacity of the station. Multiple distinct races can live together within the same quarters provided they share compatible breathing atmosphere requirements. Incompatible species utilize atmospheric suits to execute transactions or attend diplomatic meetings.
-- **Workforce requirement:** Constantly monitored and optimized by the `medic` profession to manage health variables and the `bureaucrat` profession to administer life-support resource allocations.
+- **Dry mass:** 15,000 kg.
+- **Construction inputs:** 5,000 kg `formed_ship_structure`, 3,000 kg `steel`, 1,800 kg `refined_aluminum`, 700 kg `refined_copper`, 500 kg `electronics`, 250 kg `electronic_computers`, 500 kg `bio_polymers` and 500 kg `industrial_ceramics`.
+- **Construction work:** 6 work days.
+- **Systemic factors:** Provides six habitat slots for up to 600 residents. It needs online life support modules before residents can be transferred in; usable capacity is the lesser of habitat capacity and installed online life support capacity. Different races can share quarters only when their atmosphere requirements are compatible.
+- **Workforce requirement:** 3 `technicians`; draws 30 kW.
+
+#### Orbital life support module
+- **Size profile:** 4 slots.
+- **Dry mass:** 8,000 kg.
+- **Construction inputs:** 2,500 kg `formed_ship_structure`, 1,200 kg `steel`, 800 kg `refined_aluminum`, 600 kg `refined_copper`, 1,000 kg `electronics`, 500 kg `electronic_computers`, 200 kg `bio_polymers` and 800 kg `industrial_ceramics`.
+- **Construction work:** 4 work days.
+- **Systemic factors:** Supports up to 600 residents while online. Additional habitat capacity requires additional life support capacity. The modeled system combines cabin air circulation, contaminant and carbon dioxide removal, oxygen generation and water recovery; consumables and detailed recycling throughput are not simulated yet.
+- **Workforce requirement:** 6 `technicians`; draws 35 kW.
 
 #### Power module
 - **Size profile:** 10 slots (Heavy Infrastructure)
@@ -186,12 +158,13 @@ Every module constructed on a space station requires a specific combination of r
 - **Systemic factors:** Sets the absolute volume and weight limit (measured in kilograms) for item inventories held on the station. Sub-types include power storage (battery banks), food storage, ore storage, resource storage and industry storage.
 - **Workforce requirement:** Administered and inventory-tracked by the `bureaucrat` profession.
 
-#### Commerce module
-- **Size profile:** 8 slots (Medium Infrastructure)
-- **Dry mass:** 14,000 kg
-- **Primary material inputs:** `silver`, `refined_silicon` and `titanium_aluminide`.
-- **Systemic factors:** Requires a *Civilian Hangar Module* to be present on the station to function. Captures transaction fees from civilian purchases and corporate B2B trading, funneling credits directly into the state treasury based on the active transaction tariff rate.
-- **Workforce requirement:** Requires an active headcount of `bureaucrat` professions to calculate tax tariffs and `technician` professions to maintain localized digital data grids.
+#### Orbital commercial hub module
+- **Size profile:** 8 slots.
+- **Dry mass:** 14,000 kg.
+- **Production inputs:** 3,000 kg `formed_ship_structure`, 1,600 kg `steel`, 900 kg `refined_aluminum`, 500 kg `refined_copper`, 300 kg `electronics` and 150 kg `electronic_computers`.
+- **Construction work:** 4 work days.
+- **Systemic factors:** Installs as part of an orbital station and operates that station's market and tariff service. It does not create a standalone station and has no cargo or fuel capacity. Market goods require a separate external storage module; a civilian hangar supports docked ship transfers.
+- **Workforce requirement:** 3 `bureaucrats`; draws 20 kW.
 
 #### Logistics module
 - **Size profile:** 6 slots (Medium Utility)
@@ -204,14 +177,14 @@ Every module constructed on a space station requires a specific combination of r
 - **Size profile:** 12 slots (Heavy Infrastructure)
 - **Dry mass:** 28,000 kg
 - **Primary material inputs:** `steel`, `refined_aluminum` and `refined_copper`.
-- **Systemic factors:** Functions as an absolute technical prerequisite for the *Commerce Module*. It expands local storage capacity linkages and reduces warehouse delay penalties for private corporate entities trading within the logistics range.
+- **Systemic factors:** Provides docked civilian ship transfer capacity and refueling capacity. It does not provide market ware storage.
 - **Workforce requirement:** Run and managed by the `technician` profession to oversee landing guidance arrays.
 
 #### Military hangar module
 - **Size profile:** 16 slots (Heavy Capital Infrastructure)
 - **Dry mass:** 45,000 kg
 - **Primary material inputs:** `titanium_aluminide`, `silicon_carbide` and `refined_neodymium`.
-- **Systemic factors:** Allows the station to act as a military fleet base. Warships docked inside this module repair hull damage and replenish weapon munitions over time, utilizing resources directly from the station's industrial storage reserves. It does not provide any docking or trading infrastructure for private corporate shipping lanes.
+- **Systemic factors:** Provides hosted fighter and bomber capacity for launch, recovery and service, with capacity defined by its application data. It also supports military fleet basing. Warships docked at the station remain ordinary fleet vessels and are not counted against hosted craft capacity. It does not provide civilian trading infrastructure.
 - **Workforce requirement:** Maintained by the `technician` profession and guarded by an active headcount of the `soldier` profession.
 
 #### Ordnance and fuel resupply depot
@@ -230,11 +203,13 @@ Every module constructed on a space station requires a specific combination of r
 - **Workforce requirement:** Maintained by the `technician` profession and piloted by an active headcount of the `soldier` or `ship_crew` professions.
 
 #### Food production module (hydroponic / organic feed)
-- **Size profile:** 8 slots (Medium Production)
-- **Dry mass:** 11,000 kg
-- **Primary material inputs:** Built from `bio_polymers` and `refined_aluminum`.
-- **Consumables:** Consumes raw `nitrates`, `phosphates`, `potash` and `water_ice` to maintain production outputs.
-- **Workforce requirement:** Run by the `farmer` profession to maximize crop yields and nutrient spread diversity.
+- **Size profile:** 12 slots.
+- **Dry mass:** 24,000 kg.
+- **Construction inputs:** 5,000 kg `formed_ship_structure`, 4,000 kg `steel`, 2,500 kg `refined_aluminum`, 1,200 kg `refined_copper`, 1,800 kg `bio_polymers`, 6,000 kg `industrial_glass`, 700 kg `electronics`, 350 kg `electronic_computers`, 500 kg `silicon`, 1,500 kg `stainless_steel`, 300 kg `industrial_rubber`, 1,000 kg `galvanized_steel` and 1,000 kg `industrial_ceramics`.
+- **Construction work:** 30 work days for orbital integration, utility connections and commissioning of the enclosed grow systems.
+- **Rated food capacity:** 90 kg of `food_matrix` per day, enough for the modeled daily demand of one 600-resident habitation module plus about 300 guest meal equivalents. This rating uses the game's current 0.1 kg per person daily food demand and is a planning target, not a guarantee of harvest.
+- **Systemic factors:** Provides a dedicated enclosed grow area and 12 internal station slots for up to three hydroponic cultivation lines. Those facilities use the research-defined water, carbon dioxide, nitrate, phosphate and potash recipe, power and growing cycle; they sell harvested food automatically through the station market. The module does not create free food stock or double-charge station slots for cultivation facilities placed inside it.
+- **Workforce requirement:** 4 `technicians` for station equipment; the cultivation facilities separately employ `farmers`. Draws 15 kW for the module support systems; crop lighting and cultivation energy are charged by the farm process.
 
 #### Mineral synthesis module (lithotrophic / silicon feed)
 - **Size profile:** 8 slots (Medium Production)
@@ -358,28 +333,9 @@ Every module constructed on a space station requires a specific combination of r
 - **Systemic factors:** Serves as the station's heavy anti-ship combat layer. It bypasses small interceptor screens to deal massive structural and shield damage directly to hostile capital warships within the system. Its firing rate is capped by the station's available energy grid output per combat round.
 - **Workforce requirement:** Calibrated by the `engineer` profession and commanded during combat alerts by the `soldier` profession.
 
-### Space station hull armor options
-Unlike customizable spaceship modules or internal station compartments, Station Armor is not a module slot. Instead, it is treated as an external plating overlay applied directly to the station’s structural starframe. Adding armor layers expands the station's passive hit points and particle resistance, but permanently increases its overall Structural Dry Mass.
+### Draft: Station-wide armor setting
+Armor is a property of the complete station hull, not a module or slot. A design selects one armor material and one plating thickness for the whole structure. The same model applies to ships.
 
-[STATION DAMAGE MITIGATION SPECTRUM]
-Incoming Fire ──> Shield Generator (Energy Drain) ──> Hull Armor (Passive Reduction) ──> Structural Collapse
-Global plating overlay: Armor layers scale their material costs directly with the total number of connected module slots. As a station expands by adding production foundries or laboratories, the surface area increases, requiring a proportional expenditure of refined materials to maintain full armor coverage.
-Passive damage mitigation: Armor acts as the final passive defense layer before a station suffers permanent structural collapse. 
-While shields consume active electrical power from Power Modules to absorb hits, armor requires zero energy grid allocation. It relies purely on material properties to naturally absorb or deflect kinetic energy from mass driver slugs and dissipate thermal energy from continuous beam lasers.
-Mass and engineering logistics: Applying a thicker or higher-tier armor plating increases the space station’s total Structural Dry Mass according to the weight characteristics of the researched material. This added weight penalizes the station's sub-light handling properties, heavily inflating the universal credit cost or thruster fuel requirements if a Construction Ship attempts to tow, position or relocate the station structure across coordinates.
-Technology tree integration: The specific material compositions, manufacturing costs and protective coefficients of armor are governed entirely by applications within the Metallurgy and Advanced Materials technology branches. The station layout simply provides the interface to apply the empire's highest researched plating tier to the starframe shell.
+Armor rating is plating thickness multiplied by the finished plating's effective strength relative to steel. One centimeter of steel-strength plating has a rating of 1. Grade 1 plating inherits its strength from its named base material; later grades follow that plating family's declared progression. Ship and orbital station combat use this rating for armor deflection and weapon-specific absorption or heavy-armor interactions.
 
-#### Heavy composite steel armor plating
-- **Application method:** Global starframe overlay (scales with the total number of connected module slots).
-- **Primary material inputs:** 80% `steel` + 20% `refined_manganese`.
-- **Systemic factors:** A low-complexity (Level 3) basic passive defense layer. It significantly increases the space station's structural damage threshold against mass driver slugs and flak shrapnel. However, its heavy mass composition drastically inflates the station's total dry mass, making it significantly more expensive for *Construction Ships* to position or tow the layout.
-
-#### Ablative ceramic thermal plating
-- **Application method:** Global starframe overlay (scales with the total number of connected module slots).
-- **Primary material inputs:** 70% `silicon_carbide` + 30% `lead` (for radiation dampening).
-- **Systemic factors:** A medium-complexity (Level 6) defense solution engineered explicitly to counter energy weapons. The composite tiles absorb and dissipate the extreme thermal shock of continuous-beam lasers and plasma pulses, completely melting away outward damage loops. It features a moderately lighter dry mass profile than steel armor.
-
-#### Crystalline nanotube armor matrix
-- **Application method:** Global starframe overlay (scales with the total number of connected module slots).
-- **Primary material inputs:** 100% `carbon_nanotubes` or `graphene` structural weaves.
-- **Systemic factors:** The ultimate high-complexity (Level 8+) macro-engineering hull reinforcement. It multiplies the station's absolute structural integrity against both kinetic momentum and thermal energy weapons simultaneously. Due to the incredible strength-to-weight ratio of carbon lattices, it adds almost zero mass to the station frame, keeping the structure's positioning costs fully optimized.
+Station construction scales the blueprint's finished plating quantity with total station slots and thickness. The current reference is the blueprint's listed kilograms per slot at 5 cm. The construction UI lists finished plating products, not raw base materials. The current catalog contains steel armor plate grades 1–10, titanium aluminide armor plate grade 1, nickel-chromium superalloy armor plate grade 1, aluminum-copper armor plate grade 1 and aluminum-lithium 2195 armor plate grade 1; steel grade 1 is explicitly marked as the default. Additional base materials need their own grade 1 plating products and production routes before they become selectable. Thickness is limited by the researched hull application.

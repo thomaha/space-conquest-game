@@ -35,8 +35,9 @@ class FacilityOperatingStatusTest {
         var idle = GameState.builder().industryAccounts(List.of(account(Map.of(), 0, 0))).build();
         idle = idle.toBuilder().businessLedger(idle.businessLedger().withDecisions(Map.of("facility", paused))).build();
         assertEquals("Paused", status(idle, facility("alloy_steel", 1, false)));
+        String localizedReason = LocalizationCatalog.text("ui.industry.operating.decision.unavailable");
         assertTrue(FacilityOperatingStatus.summarize(idle, facility("alloy_steel", 1, false)).details().stream()
-                .anyMatch(text -> text.contains(paused.reason())));
+                .anyMatch(text -> text.contains(localizedReason)));
     }
 
     @Test void growingCropsAreDistinguishedFromMissingOutputAndStaleGrowth() {
@@ -49,17 +50,47 @@ class FacilityOperatingStatusTest {
 
     @Test void explanationKeepsCurrentLocalStockSeparateFromReceiptsAndRemoteInventory() {
         var factory = facility("alloy_steel", 1, false);
-        var local = hub("earth", 7); var remote = hub("mars", 9000); var orbital = hub("earth-port", 5000);
-        var state = withLimit(GameState.builder().commercialHubs(List.of(local, remote, orbital))
+        var local = hub("earth", 7); var secondLocal = new CommercialHub("earth-market-two", "earth", 0,
+                1e15, 9000, 10, Map.of("steel_scrap", new MarketOrder("steel_scrap", 9000, 0, 1, 0)));
+        var remote = hub("mars", 12000); var orbital = hub("earth-port", 5000);
+        var state = withLimit(GameState.builder().commercialHubs(List.of(local, secondLocal, remote, orbital))
                 .industryAccounts(List.of(account(Map.of("steel", 20.0), 0, 10))).build(), "Material");
         var summary = FacilityOperatingStatus.summarize(state, factory);
         var text = String.join("\n", summary.details());
-        assertTrue(text.contains("steel 20.00 kg"));
-        assertTrue(text.contains("refined iron: 7.00 kg in local market"));
+        assertTrue(text.contains(MaterialDisplayNames.name("steel") + " 20.00 kg"));
+        assertTrue(text.contains(MaterialDisplayNames.name("steel_scrap") + ": 7.00 kg of eligible stock locally"));
+        assertTrue(text.contains("shared across facilities and not reserved"));
         assertTrue(text.contains("available 0.00 / required 10.00"));
-        assertFalse(text.contains("9,000")); assertFalse(text.contains("5,000"));
-        assertEquals(7, local.activeOrders().get("refined_iron").supplyKg());
+        assertFalse(text.contains("9,000.00 kg of eligible stock locally"), text);
+        assertFalse(text.contains("12,000.00 kg of eligible stock locally"), text);
+        assertFalse(text.contains("5,000.00 kg of eligible stock locally"), text);
+        assertEquals(7, local.activeOrders().get("steel_scrap").supplyKg());
         assertThrows(UnsupportedOperationException.class, () -> summary.details().add("mutation"));
+    }
+
+    @Test void localInputStockIncludesQualifyingHigherGrades() {
+        var factory = facility("methalox_rocket_engines", 1, false);
+        var required = "electronics";
+        var hub = new CommercialHub("earth-market", "earth", 0, 10000, 100, 10,
+                Map.of("electronics_l2", new MarketOrder("electronics_l2", 100, 0, 3, 0)));
+        var details = FacilityOperatingStatus.summarize(
+                GameState.builder().commercialHubs(List.of(hub)).build(), factory).details();
+
+        assertTrue(details.stream().anyMatch(line -> line.contains(MaterialDisplayNames.name(required))
+                && line.contains("100.00 kg of eligible stock locally")));
+    }
+
+    @Test void localStockExplanationUsesLocalizedBodyNameInsteadOfBodyId() {
+        var state = SpaceConquestEngine.fromSolScenario().getGameState();
+        var earth = state.solarSystems().stream().flatMap(system -> system.planets().stream())
+                .filter(planet -> planet.name().equals("Earth")).findFirst().orElseThrow();
+        var facility = new IndustrialFacility("factory", earth.id(), "alloy_steel", "owner",
+                IndustrialFacility.PUBLIC_STATE, 1, 10, "industrial_worker", false, 0);
+        state = state.toBuilder().commercialHubs(List.of(hub(earth.id(), 7))).build();
+        var details = FacilityOperatingStatus.summarize(state, facility).details();
+        assertTrue(details.contains(LocalizationCatalog.format("ui.industry.status.current_input_stock",
+                LocalizationCatalog.textOr("body." + earth.id() + ".name", earth.name()))));
+        assertFalse(details.stream().anyMatch(line -> line.contains(earth.id())));
     }
 
     @Test void attentionUsesRecordedProblemsAndSeparatesMissingReportsFromNormalProjects() {
@@ -110,6 +141,25 @@ class FacilityOperatingStatusTest {
         assertThrows(UnsupportedOperationException.class, () -> targets.add("mutation"));
     }
 
+    @Test void constraintResourcesUseLocalizedBodyApplicationAndUnitNames() {
+        var state = SpaceConquestEngine.fromSolScenario().getGameState();
+        var earth = state.solarSystems().stream().flatMap(system -> system.planets().stream())
+                .filter(planet -> planet.name().equals("Earth")).findFirst().orElseThrow();
+        assertEquals(LocalizationCatalog.textOr("body." + earth.id() + ".name", earth.name()),
+                FacilityOperatingStatus.resourceName(state,
+                        new ProductionConstraints.Constraint("Local marketplace", earth.id(), 1, 0)));
+        assertEquals(TechnologyDisplayNames.application("alloy_steel"), FacilityOperatingStatus.resourceName(state,
+                new ProductionConstraints.Constraint("Research", "alloy_steel", 1, 0)));
+        assertEquals(LocalizationCatalog.text("ui.industry.resource.electricity"), FacilityOperatingStatus.resourceName(state,
+                new ProductionConstraints.Constraint("Electricity", "kWh", 1, 0)));
+        assertEquals("Incompatible installed equipment or profession", FacilityOperatingStatus.resourceName(state,
+                new ProductionConstraints.Constraint("Work or site", "Incompatible installed equipment or profession", 1, 0)));
+        assertEquals(LocalizationCatalog.text("ui.industry.resource.unknown"), FacilityOperatingStatus.resourceName(state,
+                new ProductionConstraints.Constraint("Future constraint", "private_internal_resource_id", 1, 0)));
+        assertEquals(LocalizationCatalog.text("ui.industry.constraint.other"),
+                FacilityOperatingStatus.constraintName("Future constraint"));
+    }
+
     private static String status(GameState state, IndustrialFacility facility) {
         return FacilityOperatingStatus.summarize(state, facility).status();
     }
@@ -127,6 +177,6 @@ class FacilityOperatingStatusTest {
     }
     private static CommercialHub hub(String body, double stock) {
         return new CommercialHub(body + "-market", body, 0, 100000, stock, 10,
-                Map.of("refined_iron", new MarketOrder("refined_iron", stock, 0, 1, 0)));
+                Map.of("steel_scrap", new MarketOrder("steel_scrap", stock, 0, 1, 0)));
     }
 }

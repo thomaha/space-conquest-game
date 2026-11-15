@@ -51,7 +51,7 @@ The user's 1,500 GJ BF-BOF total-energy estimate remains unverified and is not i
 
 A size-one coal mine supplies 780 tonnes coal daily. Coke ovens consume that coal and produce 585 tonnes coke, 117 tonnes retained coke-oven gas and 78 tonnes ash. The ore mine supplies 1,370 tonnes ore and the quarry supplies 270 tonnes limestone daily.
 
-The blast furnace consumes the ore, coke and 240 tonnes limestone with atmospheric hot blast. It produces about 998.958 tonnes of 4% carbon pig iron, lime-rich slag and retained CO and CO2. The BOF consumes that pig iron, 125 tonnes actual scrap, 30 tonnes limestone and purchased oxygen to produce 1,000 tonnes crude steel, oxide dust, slag and gases. Neither stage consumes mined graphite.
+The blast furnace consumes the ore, coke and 240 tonnes limestone with atmospheric hot blast. It produces about 998.958 tonnes of 4% carbon pig iron, lime-rich slag and retained CO and CO2. The BOF consumes that pig iron, 125 tonnes actual scrap, 30 tonnes limestone and purchased oxygen to produce 1,000 tonnes crude steel, oxide dust, slag and gases. Neither stage consumes mined graphite. `carbon_monoxide_gas` is a simplified pure-CO elemental proxy for recoverable ironmaking gas, not a full blast-furnace or BOF mixture. Captured CO can feed the researched methanol synthesis application; gas cleaning and mixed-stream composition remain future work.
 
 The separate pig-iron refining application remains available for consumers requiring pure refined iron. It competes with steelmaking for actual pig iron rather than receiving a duplicate output grant. Its independent rating remains 980 tonnes pure iron per supplied size-one batch.
 

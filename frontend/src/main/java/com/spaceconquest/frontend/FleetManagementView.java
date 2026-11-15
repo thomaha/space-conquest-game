@@ -13,12 +13,14 @@ import com.spaceconquest.control.command.RefuelShipCommand;
 import com.spaceconquest.engine.CommercialHub;
 import com.spaceconquest.engine.Empire;
 import com.spaceconquest.engine.MarketOrder;
+import com.spaceconquest.engine.market.MarketHubPricing;
 import com.spaceconquest.engine.Population;
 import com.spaceconquest.engine.industry.ConstructionMaterials;
 import com.spaceconquest.engine.habitation.PassengerStasis;
 import com.spaceconquest.engine.habitation.PassengerManifest;
 import com.spaceconquest.engine.governance.DiplomacyProcessor;
 import com.spaceconquest.control.command.SetFleetStanceCommand;
+import com.spaceconquest.control.command.TargetSubsystemCommand;
 import com.spaceconquest.engine.GameState;
 import com.spaceconquest.engine.ship.ShipConstructionOrder;
 import com.spaceconquest.engine.ship.ShipConstructionRequirements;
@@ -32,6 +34,7 @@ import com.spaceconquest.engine.ship.ShipInstance;
 import com.spaceconquest.engine.ship.InterstellarTravel;
 import com.spaceconquest.engine.ship.ShipRole;
 import com.spaceconquest.engine.ship.PropulsionCatalog;
+import com.spaceconquest.engine.combat.TacticalCombatProcessor;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.control.Button;
@@ -105,11 +108,11 @@ public class FleetManagementView {
                 "-fx-border-radius: 10; -fx-background-radius: 10;");
         root.setPrefSize(920, 700);
 
-        Text title = new Text("Imperial fleet command and naval operations");
+        Text title = new Text(LocalizationCatalog.text("ui.fleets.title"));
         title.setFill(Color.WHITE);
         title.setFont(Font.font("Verdana", FontWeight.BOLD, 22));
 
-        Button closeButton = new Button("Close");
+        Button closeButton = new Button(LocalizationCatalog.text("ui.common.close"));
         closeButton.setStyle("-fx-background-color: #c0392b; -fx-text-fill: white; -fx-font-weight: bold;");
         closeButton.setOnAction(e -> hide());
 
@@ -121,7 +124,7 @@ public class FleetManagementView {
         HBox.setHgrow(spacer, Priority.ALWAYS);
         header.getChildren().addAll(spacer, closeButton);
 
-        feedbackLabel = new Label("Ready | Dispatch fleet movement orders or queue starship construction.");
+        feedbackLabel = new Label(LocalizationCatalog.text("ui.fleets.ready"));
         feedbackLabel.setTextFill(Color.LIGHTCYAN);
         feedbackLabel.setFont(Font.font("Verdana", 11));
 
@@ -174,7 +177,7 @@ public class FleetManagementView {
         buildDesigns.clear();
         buildDesigns.addAll(state.shipDesigns().stream()
                 .filter(design -> playerEmpireId.equals(design.ownerEntityId())
-                        && !design.isProprietaryCorporateDesign()).toList());
+                        && !design.isProprietaryCorporateDesign() && !design.isRealizedEquipmentSnapshot()).toList());
         if (root.isVisible()) renderContent();
     }
 
@@ -185,6 +188,8 @@ public class FleetManagementView {
         content.getChildren().add(createShipyardQueueSection());
         content.getChildren().add(createOrbitalCargoSection());
         content.getChildren().add(FleetOrganizationCard.create(snapshot, playerEmpireId, humanController, feedbackLabel));
+        content.getChildren().add(IndependentShipsCard.create(snapshot, playerEmpireId, () -> snapshot,
+                humanController, feedbackLabel));
         content.getChildren().add(FleetFuelSharingCard.create(snapshot, playerEmpireId, humanController, feedbackLabel));
         content.getChildren().add(ShipRefitCard.create(snapshot, playerEmpireId, () -> snapshot, humanController));
 
@@ -197,7 +202,7 @@ public class FleetManagementView {
         section.setPadding(new Insets(12));
         section.setStyle("-fx-background-color: rgba(25, 45, 75, 0.75); -fx-background-radius: 8; -fx-border-color: #e17055; -fx-border-width: 1; -fx-border-radius: 8;");
 
-        Text title = new Text("Ship construction");
+        Text title = new Text(LocalizationCatalog.text("ui.fleets.construction.title"));
         title.setFill(Color.LIGHTCORAL);
         title.setFont(Font.font("Verdana", FontWeight.BOLD, 15));
 
@@ -205,20 +210,26 @@ public class FleetManagementView {
         grid.setHgap(12);
         grid.setVgap(8);
 
-        Label sysLbl = new Label("Shipyard system:");
+        Label sysLbl = new Label(LocalizationCatalog.text("ui.fleets.construction.system"));
         sysLbl.setTextFill(Color.LIGHTCYAN);
         ComboBox<String> sysCombo = new ComboBox<>();
+        sysCombo.setId("shipyard-system");
         sysCombo.getItems().addAll(buildSystemIds);
+        sysCombo.setConverter(new StringConverter<>() {
+            @Override public String toString(String id) { return systemName(id); }
+            @Override public String fromString(String name) { return buildSystemIds.stream()
+                    .filter(id -> systemName(id).equals(name)).findFirst().orElse(null); }
+        });
         if (!buildSystemIds.isEmpty()) sysCombo.setValue(buildSystemIds.getFirst());
 
-        Label designLbl = new Label("Blueprint design:");
+        Label designLbl = new Label(LocalizationCatalog.text("ui.fleets.construction.blueprint"));
         designLbl.setTextFill(Color.LIGHTCYAN);
         ComboBox<ShipDesign> designCombo = new ComboBox<>();
         designCombo.getItems().addAll(buildDesigns);
         designCombo.setConverter(new StringConverter<>() {
             @Override
             public String toString(ShipDesign design) {
-                return design == null ? "" : design.name() + " [" + design.role() + "]";
+                return design == null ? "" : design.name() + " [" + ShipCapabilityDisplayNames.summary(design) + "]";
             }
 
             @Override
@@ -228,7 +239,7 @@ public class FleetManagementView {
         });
         if (!buildDesigns.isEmpty()) designCombo.setValue(buildDesigns.getFirst());
 
-        Button queueBtn = new Button("Queue ship construction");
+        Button queueBtn = new Button(LocalizationCatalog.text("ui.fleets.construction.queue"));
         queueBtn.setStyle("-fx-background-color: #e17055; -fx-text-fill: white; -fx-font-weight: bold;");
         VBox readinessPreview = new VBox(5);
         Runnable refreshReadiness = () -> {
@@ -249,8 +260,8 @@ public class FleetManagementView {
                 humanController.stageCommand(new QueueShipBuildCommand(
                         playerEmpireId, selectedDesign.id(), sysCombo.getValue()
                 ));
-                feedbackLabel.setText("Queued ship construction for " + selectedDesign.name()
-                        + " in " + sysCombo.getValue().toUpperCase());
+                feedbackLabel.setText(LocalizationCatalog.format("ui.fleets.construction_queued",
+                        selectedDesign.name(), systemName(sysCombo.getValue())));
                 feedbackLabel.setTextFill(Color.LIGHTGREEN);
             }
         });
@@ -263,7 +274,7 @@ public class FleetManagementView {
         refreshReadiness.run();
         section.getChildren().addAll(title, grid, readinessPreview, queueBtn);
         if (constructionOrders.isEmpty()) {
-            section.getChildren().add(new Label("No ship construction orders in progress."));
+            section.getChildren().add(new Label(LocalizationCatalog.text("ui.fleets.construction.none")));
         } else {
             for (ShipConstructionOrder order : constructionOrders) {
                 double work = order.requiredWorkHours() <= 0.0 ? 100.0
@@ -273,8 +284,9 @@ public class FleetManagementView {
                 double consumed = order.consumedMaterialsKg().values().stream()
                         .mapToDouble(Double::doubleValue).sum();
                 double materials = required <= 0.0 ? 100.0 : 100.0 * consumed / required;
-                Label progress = new Label(String.format("%s in %s — work %.0f%%, materials %.0f%%",
-                        order.designId(), order.systemId(), work, materials));
+                Label progress = new Label(LocalizationCatalog.format("ui.fleets.ship_construction_progress",
+                        designName(order.designId()), systemName(order.systemId()),
+                        work, materials));
                 progress.setTextFill(Color.LIGHTCYAN);
                 section.getChildren().add(progress);
             }
@@ -285,12 +297,12 @@ public class FleetManagementView {
     private List<javafx.scene.Node> buildReadinessPreview(String systemId,
                                                           ShipDesign design) {
         List<javafx.scene.Node> lines = new ArrayList<>();
-        Text heading = new Text("Build readiness");
+        Text heading = new Text(LocalizationCatalog.text("ui.fleets.construction.readiness"));
         heading.setFill(Color.LIGHTBLUE);
         heading.setFont(Font.font("Verdana", FontWeight.BOLD, 12));
         lines.add(heading);
         if (snapshot == null || systemId == null || design == null) {
-            lines.add(readinessText("Select a controlled system and blueprint to see requirements.",
+            lines.add(readinessText(LocalizationCatalog.text("ui.fleets.readiness.select_prompt"),
                     Color.LIGHTGRAY));
             return lines;
         }
@@ -300,27 +312,28 @@ public class FleetManagementView {
         ShipConstructionRequirements.Estimate estimate =
                 ShipConstructionRequirements.estimate(design);
         String yardEntityId = command.resolveYardEntity(snapshot);
-        lines.add(readinessText("Required manufacturing complexity: "
-                + ShipManufacturingCapacity.requiredComplexity(design), Color.LIGHTCYAN));
+        lines.add(readinessText(LocalizationCatalog.format("ui.fleets.readiness.complexity",
+                ShipManufacturingCapacity.requiredComplexity(design)), Color.LIGHTCYAN));
         if (yardEntityId == null) {
-            lines.add(readinessText("No completed shipyard with a local commercial hub was found in this system. Build a surface_shipyard facility or commission an orbital shipyard module.",
+            lines.add(readinessText(LocalizationCatalog.text("ui.fleets.readiness.no_yard"),
                     Color.SALMON));
         }
         CommercialHub hub = yardEntityId == null ? null : snapshot.commercialHubs().stream()
                 .filter(item -> yardEntityId.equals(item.entityId())).findFirst().orElse(null);
         if (yardEntityId != null && hub == null) {
-            lines.add(readinessText("The selected shipyard has no commercial hub for construction supplies.",
+            lines.add(readinessText(LocalizationCatalog.text("ui.fleets.readiness.no_hub"),
                     Color.SALMON));
         }
 
-        if (yardEntityId != null) lines.add(readinessText("Build site: " + yardEntityId
-                + " | Complexity capacity: " + ShipManufacturingCapacity.forYard(snapshot,
-                playerEmpireId, systemId, yardEntityId), Color.GAINSBORO));
+        if (yardEntityId != null) lines.add(readinessText(LocalizationCatalog.format(
+                "ui.fleets.readiness.build_site", destinationName(yardEntityId),
+                ShipManufacturingCapacity.forYard(snapshot, playerEmpireId, systemId, yardEntityId)),
+                Color.GAINSBORO));
         ShipyardWorkCapacity.Profile profile = yardEntityId == null
                 ? null : ShipyardWorkCapacity.forYard(snapshot, playerEmpireId,
                 systemId, yardEntityId);
         if (profile == null) {
-            lines.add(readinessText(String.format("Production work: %.0f standardized labor-hours.",
+            lines.add(readinessText(LocalizationCatalog.format("ui.fleets.readiness.base_work",
                     estimate.workUnits()), Color.LIGHTCYAN));
         } else {
             appendWorkProfile(lines, profile, estimate, systemId, yardEntityId);
@@ -330,7 +343,7 @@ public class FleetManagementView {
         appendCostReadiness(lines, materials, snapshot.empires().stream()
                 .filter(item -> playerEmpireId.equals(item.id())).findFirst().orElse(null));
         if (!command.validate(snapshot)) {
-            lines.add(readinessText("This design or shipyard is not currently eligible for construction.",
+            lines.add(readinessText(LocalizationCatalog.text("ui.fleets.readiness.ineligible"),
                     Color.SALMON));
         }
         return lines;
@@ -340,55 +353,57 @@ public class FleetManagementView {
                                    ShipyardWorkCapacity.Profile profile,
                                    ShipConstructionRequirements.Estimate estimate,
                                    String systemId, String yardEntityId) {
-        lines.add(readinessText(String.format("Yard type: %s | Base capacity: %.0f work-hours/day",
-                profile.yardType(), profile.baseWorkPerDay()), Color.LIGHTCYAN));
+        lines.add(readinessText(LocalizationCatalog.format("ui.fleets.readiness.yard_profile",
+                yardTypeName(profile.yardType()), profile.baseWorkPerDay()), Color.LIGHTCYAN));
         snapshot.industrialFacilities().stream()
                 .filter(facility -> yardEntityId.equals(facility.planetId())
                         && playerEmpireId.equals(facility.ownerEntityId())
                         && com.spaceconquest.engine.ship.ShipyardTechnology.isSurface(facility.applicationId()))
-                .findFirst().ifPresent(facility -> lines.add(readinessText(String.format(
-                        "Surface shipyard tier: %d%s", facility.tier(),
-                        facility.isUndergoingExpansion() ? " (upgrading; 50% capacity throttle)" : ""),
+                .findFirst().ifPresent(facility -> lines.add(readinessText(
+                        LocalizationCatalog.format("ui.fleets.readiness.surface_tier", facility.tier(),
+                                facility.isUndergoingExpansion()
+                                        ? LocalizationCatalog.text("ui.fleets.readiness.upgrading") : ""),
                         Color.GAINSBORO)));
         snapshot.orbitalStations().stream()
                 .filter(station -> yardEntityId.equals(station.id()))
                 .findFirst().ifPresent(station -> station.modules().stream()
                         .filter(ShipyardWorkCapacity::isYardWorkforceModule)
-                        .forEach(module -> lines.add(readinessText(String.format(
-                                "Module payroll (%s): %,d / %,d workers | %.2f credits/day | %s",
+                        .forEach(module -> lines.add(readinessText(
+                                LocalizationCatalog.format("ui.fleets.readiness.module_payroll",
                                 module.name(), module.paidWorkers(),
                                 ShipyardWorkCapacity.requiredWorkers(snapshot,
                                         station.ownerEntityId(), module),
                                 module.dailyWageCostsCredits(),
-                                module.isOnline() ? "online" : "offline"),
+                                LocalizationCatalog.text(module.isOnline() ? "ui.fleets.readiness.online"
+                                        : "ui.fleets.readiness.offline")),
                                 module.isOnline() ? Color.GAINSBORO : Color.LIGHTYELLOW))));
         if (!profile.installedYardModules().isEmpty()) {
             String installed = profile.installedYardModules().entrySet().stream()
                     .sorted(Map.Entry.comparingByKey())
-                    .map(entry -> entry.getKey().replace('_', ' ') + " × " + entry.getValue())
+                    .map(entry -> ShipyardModuleDisplayNames.name(entry.getKey()) + " × " + entry.getValue())
                     .collect(java.util.stream.Collectors.joining(", "));
-            lines.add(readinessText("Production modules: " + installed, Color.GAINSBORO));
+            lines.add(readinessText(LocalizationCatalog.format("ui.fleets.readiness.modules", installed), Color.GAINSBORO));
         }
-        lines.add(readinessText(String.format(
-                "Technology modifiers: output ×%.2f | staffing requirement ×%.2f",
+        lines.add(readinessText(LocalizationCatalog.format("ui.fleets.readiness.technology_modifiers",
                 profile.technologyMultiplier(), profile.workerRequirementMultiplier()), Color.GAINSBORO));
         boolean surfaceYard = "Surface shipyard".equals(profile.yardType());
         profile.staffingByProfession().values().stream()
                 .sorted(java.util.Comparator.comparing(ShipyardWorkCapacity.Staffing::professionId))
-                .forEach(staff -> lines.add(readinessText(String.format(
-                        "Staffing (%s): %,d / %,d %s (%.0f%%)",
-                        staff.professionId().replace('_', ' '), staff.filledWorkers(),
-                        staff.requiredWorkers(), surfaceYard ? "paid" : "available",
+                .forEach(staff -> lines.add(readinessText(
+                        LocalizationCatalog.format("ui.fleets.readiness.staffing",
+                        PeopleDisplayNames.profession(staff.professionId()), staff.filledWorkers(),
+                        staff.requiredWorkers(), LocalizationCatalog.text(surfaceYard
+                                ? "ui.fleets.readiness.paid" : "ui.fleets.readiness.available"),
                         staff.filledFraction() * 100.0),
                         staff.filledFraction() >= 0.999 ? Color.LIGHTGREEN : Color.LIGHTYELLOW)));
         if (!profile.staffingByProfession().isEmpty()) {
             lines.add(readinessText(profile.isFullyStaffed()
-                            ? "Overall staffing: fully staffed"
-                            : String.format("Overall staffing: understaffed (%.0f%%)",
+                            ? LocalizationCatalog.text("ui.fleets.readiness.fully_staffed")
+                            : LocalizationCatalog.format("ui.fleets.readiness.understaffed",
                             profile.staffingFraction() * 100.0),
                     profile.isFullyStaffed() ? Color.LIGHTGREEN : Color.LIGHTYELLOW));
         }
-        lines.add(readinessText(String.format("Effective work capacity: %.1f work-hours/day",
+        lines.add(readinessText(LocalizationCatalog.format("ui.fleets.readiness.effective_capacity",
                 profile.workPerDay()), profile.workPerDay() > 0.0 ? Color.LIGHTCYAN : Color.SALMON));
         if (profile.workPerDay() > 0.0) {
             double queuedAhead = snapshot.shipConstructionOrders().stream()
@@ -398,11 +413,10 @@ public class FleetManagementView {
                             order.requiredWorkHours() - order.accumulatedWorkHours())).sum();
             long minimumDays = (long) Math.ceil((queuedAhead + estimate.workUnits())
                     / profile.workPerDay());
-            lines.add(readinessText(String.format(
-                    "Production work: %.0f standardized labor-hours; %.0f hours queued ahead; estimated minimum %d days.",
+            lines.add(readinessText(LocalizationCatalog.format("ui.fleets.readiness.production_estimate",
                     estimate.workUnits(), queuedAhead, minimumDays), Color.LIGHTCYAN));
         } else {
-            lines.add(readinessText("No completion time until the yard is operational and staffed.",
+            lines.add(readinessText(LocalizationCatalog.text("ui.fleets.readiness.not_operational"),
                     Color.SALMON));
         }
     }
@@ -420,16 +434,18 @@ public class FleetManagementView {
                     ? 0.0 : Math.max(0.0, quote.supplyKg());
             double shortfallKg = Math.max(0.0, requiredKg - availableKg);
             if (shortfallKg > 0.000001) fullyAvailable = false;
-            String priceText = "price unavailable";
+            String priceText = LocalizationCatalog.text("ui.fleets.readiness.price_unavailable");
             if (quote != null && Double.isFinite(quote.pricePerKg()) && quote.pricePerKg() >= 0.0) {
-                estimatedCost += requiredKg * quote.pricePerKg();
-                priceText = String.format("%.2f cr/kg", quote.pricePerKg());
+                double buyerPrice = MarketHubPricing.buyerPrice(hub, quote.pricePerKg());
+                estimatedCost += requiredKg * buyerPrice;
+                priceText = LocalizationCatalog.format("ui.fleets.readiness.price_per_kg", buyerPrice);
             } else {
                 completePrice = false;
             }
-            String stockText = String.format("%s: %.0f kg required / %.0f kg available",
-                    entry.getKey().replace('_', ' '), requiredKg, availableKg);
-            if (shortfallKg > 0.000001) stockText += String.format(" (%.0f kg short)", shortfallKg);
+            String stockText = LocalizationCatalog.format("ui.fleets.readiness.material_stock",
+                    MaterialDisplayNames.name(entry.getKey()), requiredKg, availableKg);
+            if (shortfallKg > 0.000001) stockText += LocalizationCatalog.format(
+                    "ui.fleets.readiness.shortfall", shortfallKg);
             lines.add(readinessText(stockText + " | " + priceText,
                     shortfallKg > 0.000001 ? Color.LIGHTYELLOW : Color.GAINSBORO));
         }
@@ -439,24 +455,22 @@ public class FleetManagementView {
     private void appendCostReadiness(List<javafx.scene.Node> lines, MaterialReadiness materials,
                                      Empire empire) {
         double treasury = empire == null ? 0.0 : empire.treasuryCredits();
-        lines.add(readinessText(materials.completePrice()
-                        ? String.format("Estimated full-bill cost: %.2f credits | Treasury: %.2f",
-                        materials.estimatedCost(), treasury)
-                        : String.format("Full-bill cost unavailable for one or more materials | Treasury: %.2f",
-                        treasury), Color.LIGHTCYAN));
+        lines.add(readinessText(LocalizationCatalog.format(materials.completePrice()
+                        ? "ui.fleets.readiness.full_cost" : "ui.fleets.readiness.unknown_cost",
+                        materials.estimatedCost(), treasury), Color.LIGHTCYAN));
         if (materials.completePrice() && materials.estimatedCost() > treasury) {
-            lines.add(readinessText(String.format("Treasury is short by %.2f credits at current prices.",
+            lines.add(readinessText(LocalizationCatalog.format("ui.fleets.readiness.treasury_short",
                     materials.estimatedCost() - treasury), Color.SALMON));
         }
         if (materials.fullyAvailable() && materials.completePrice()
                 && materials.estimatedCost() <= treasury) {
-            lines.add(readinessText("Current hub stock can cover the bill at the listed prices.",
+            lines.add(readinessText(LocalizationCatalog.text("ui.fleets.readiness.covered"),
                     Color.LIGHTGREEN));
         } else if (materials.fullyAvailable() && !materials.completePrice()) {
-            lines.add(readinessText("Hub stock covers the bill, but missing market prices prevent a full cost estimate.",
+            lines.add(readinessText(LocalizationCatalog.text("ui.fleets.readiness.covered_unknown_cost"),
                     Color.LIGHTYELLOW));
         } else {
-            lines.add(readinessText("The order may still be queued, but construction can pause until missing materials or funds are available.",
+            lines.add(readinessText(LocalizationCatalog.text("ui.fleets.readiness.may_pause"),
                     Color.LIGHTYELLOW));
         }
     }
@@ -472,7 +486,7 @@ public class FleetManagementView {
         VBox section = new VBox(8);
         section.setPadding(new Insets(12));
         section.setStyle("-fx-background-color: rgba(25, 45, 75, 0.75); -fx-background-radius: 8;");
-        Label title = new Label("Buy supplies and construction materials for a ship");
+        Label title = new Label(LocalizationCatalog.text("ui.fleets.cargo.title"));
         title.setTextFill(Color.LIGHTCYAN);
         ComboBox<String> shipCombo = new ComboBox<>();
         ComboBox<String> bodyCombo = new ComboBox<>();
@@ -480,6 +494,22 @@ public class FleetManagementView {
         bodyCombo.setId("ship-supply-source");
         ComboBox<String> materialCombo = new ComboBox<>();
         ComboBox<String> reactorFuelCombo = new ComboBox<>();
+        shipCombo.setConverter(new javafx.util.StringConverter<>() {
+            @Override public String toString(String id) { return shipDesignName(id); }
+            @Override public String fromString(String value) { return null; }
+        });
+        bodyCombo.setConverter(new javafx.util.StringConverter<>() {
+            @Override public String toString(String id) { return marketName(id); }
+            @Override public String fromString(String value) { return null; }
+        });
+        materialCombo.setConverter(new javafx.util.StringConverter<>() {
+            @Override public String toString(String id) { return MaterialDisplayNames.name(id); }
+            @Override public String fromString(String value) { return null; }
+        });
+        reactorFuelCombo.setConverter(new javafx.util.StringConverter<>() {
+            @Override public String toString(String id) { return MaterialDisplayNames.name(id); }
+            @Override public String fromString(String value) { return null; }
+        });
         Spinner<Integer> quantity = new Spinner<>(1, 100_000, 100, 100);
         quantity.setEditable(true);
         quantity.setPrefWidth(110);
@@ -496,12 +526,14 @@ public class FleetManagementView {
             populateReactorFuelChoices(ship, reactorFuelCombo);
         });
         if (!shipCombo.getItems().isEmpty()) shipCombo.setValue(shipCombo.getItems().getFirst());
-        Button load = new Button("Buy and load cargo");
+        Button load = new Button(LocalizationCatalog.text("ui.fleets.cargo.buy_load"));
         load.setDisable(shipCombo.getItems().isEmpty());
         load.setOnAction(event -> {
             if (humanController == null || snapshot == null || materialCombo.getValue() == null) return;
+            String bodyId = hubEntity(bodyCombo.getValue());
+            if (bodyId == null) return;
             boolean surface = snapshot.fleets().stream().anyMatch(fleet ->
-                    fleet.location().isAt(FleetLocation.Site.surface(bodyCombo.getValue()))
+                    fleet.location().isAt(FleetLocation.Site.surface(bodyId))
                             && fleet.ships().stream().anyMatch(ship ->
                             ship.id().equals(shipCombo.getValue())));
             com.spaceconquest.control.command.GameCommand command = surface
@@ -510,24 +542,27 @@ public class FleetManagementView {
                     : new LoadOrbitalCargoCommand(shipCombo.getValue(), bodyCombo.getValue(),
                     materialCombo.getValue(), quantity.getValue());
             if (!command.validate(snapshot)) {
-                feedbackLabel.setText("Cargo unavailable, unaffordable or over transport capacity.");
+                feedbackLabel.setText(LocalizationCatalog.text("ui.fleets.cargo.unavailable"));
                 feedbackLabel.setTextFill(Color.SALMON);
                 return;
             }
             humanController.stageCommand(command);
-            feedbackLabel.setText("Queued loading of " + quantity.getValue() + " kg "
-                    + materialCombo.getValue() + " to " + shipCombo.getValue());
+            feedbackLabel.setText(LocalizationCatalog.format("ui.fleets.cargo.queued",
+                    quantity.getValue(), MaterialDisplayNames.name(materialCombo.getValue()),
+                    shipDesignName(shipCombo.getValue())));
             feedbackLabel.setTextFill(Color.LIGHTGREEN);
         });
-        Button refuel = new Button("Buy and refuel");
+        Button refuel = new Button(LocalizationCatalog.text("ui.fleets.cargo.buy_refuel"));
         refuel.setId("buy-main-propellant");
         refuel.setDisable(shipCombo.getItems().isEmpty());
         refuel.setOnAction(event -> refuelShip(shipCombo.getValue(), bodyCombo.getValue(),
                 quantity.getValue(), reactorFuelCombo.getValue()));
-        section.getChildren().addAll(title, new HBox(8, new Label("Ship:"), shipCombo,
-                new Label("Surface hub:"), bodyCombo, new Label("Material:"), materialCombo,
-                new Label("kg:"), quantity, load),
-                new HBox(8, new Label("Reactor fuel:"), reactorFuelCombo, refuel));
+        section.getChildren().addAll(title, new HBox(8,
+                new Label(LocalizationCatalog.text("ui.fleets.cargo.ship")), shipCombo,
+                new Label(LocalizationCatalog.text("ui.fleets.cargo.hub")), bodyCombo,
+                new Label(LocalizationCatalog.text("ui.fleets.cargo.material")), materialCombo,
+                new Label(LocalizationCatalog.text("ui.fleets.cargo.kg")), quantity, load),
+                new HBox(8, new Label(LocalizationCatalog.text("ui.fleets.cargo.reactor_fuel")), reactorFuelCombo, refuel));
         return section;
     }
 
@@ -553,33 +588,20 @@ public class FleetManagementView {
         RefuelShipCommand command = new RefuelShipCommand(shipId, bodyId,
                 quantityKg, reactorFuelId);
         if (!command.validate(snapshot)) {
-            String stationHub = snapshot.fleets().stream()
-                    .filter(fleet -> fleet.ships().stream().anyMatch(ship -> shipId.equals(ship.id())))
-                    .map(fleet -> fleet.location().current())
-                    .filter(site -> site.kind() == FleetLocation.Kind.DOCKED)
-                    .map(FleetLocation.Site::entityId)
-                    .filter(id -> snapshot.commercialHubs().stream()
-                            .anyMatch(hub -> id.equals(hub.entityId())))
-                    .findFirst().orElse(null);
-            if (stationHub != null)
-                command = new RefuelShipCommand(shipId, stationHub,
-                        quantityKg, reactorFuelId);
-        }
-        if (!command.validate(snapshot)) {
-            feedbackLabel.setText("Fuel unavailable, unaffordable or beyond tank capacity.");
+            feedbackLabel.setText(LocalizationCatalog.text("ui.fleets.cargo.fuel_unavailable"));
             feedbackLabel.setTextFill(Color.SALMON);
             return;
         }
         humanController.stageCommand(command);
-        feedbackLabel.setText(String.format("Queued %.0f kg of propellant for %s.",
-                quantityKg, shipId));
+        feedbackLabel.setText(LocalizationCatalog.format("ui.fleets.cargo.refuel_queued",
+                quantityKg, shipDesignName(shipId)));
         feedbackLabel.setTextFill(Color.LIGHTGREEN);
     }
 
     private void populateMaterialChoices(String body, ComboBox<String> materialCombo) {
         materialCombo.getItems().clear();
         if (snapshot == null || body == null) return;
-        snapshot.commercialHubs().stream().filter(hub -> body.equals(hub.entityId()))
+        snapshot.commercialHubs().stream().filter(hub -> body.equals(hub.id()))
                 .findFirst().ifPresent(hub -> hub.activeOrders().values().stream()
                 .filter(order -> order.supplyKg() > 0.0).map(order -> order.resourceId())
                 .sorted().forEach(materialCombo.getItems()::add));
@@ -595,15 +617,34 @@ public class FleetManagementView {
         String systemId = fleet == null ? null : fleet.currentSystemId();
         snapshot.commercialHubs().stream()
                 .filter(hub -> systemId != null && systemId.equals(FleetPositioning.systemForHub(snapshot, hub)))
-                .map(CommercialHub::entityId)
-                .filter(body -> fleet.location().stationaryAt(FleetLocation.Site.surface(body))
+                .filter(hub -> {
+                    String body = hub.entityId();
+                    return fleet.location().stationaryAt(FleetLocation.Site.surface(body))
                         || fleet.location().stationaryAt(FleetLocation.Site.orbit(body))
                         || fleet.location().stationaryAt(FleetLocation.Site.docked(body))
                         || snapshot.orbitalStations().stream().anyMatch(station ->
                         body.equals(station.planetOrbitId())
-                                && fleet.location().stationaryAt(FleetLocation.Site.docked(station.id()))))
-                .distinct().forEach(bodyCombo.getItems()::add);
+                                && fleet.location().stationaryAt(FleetLocation.Site.docked(station.id())));
+                })
+                .map(CommercialHub::id).sorted().forEach(bodyCombo.getItems()::add);
         if (!bodyCombo.getItems().isEmpty()) bodyCombo.setValue(bodyCombo.getItems().getFirst());
+    }
+
+    private String hubEntity(String hubId) {
+        return snapshot == null || hubId == null ? null : snapshot.commercialHubs().stream()
+                .filter(hub -> hubId.equals(hub.id())).map(CommercialHub::entityId).findFirst().orElse(null);
+    }
+
+    private String marketName(String hubId) {
+        CommercialHub selected = snapshot == null ? null : snapshot.commercialHubs().stream()
+                .filter(hub -> hubId != null && hubId.equals(hub.id())).findFirst().orElse(null);
+        if (selected == null) return "";
+        int ordinal = (int) snapshot.commercialHubs().stream()
+                .filter(hub -> selected.entityId().equals(hub.entityId()))
+                .sorted(java.util.Comparator.comparing(CommercialHub::id))
+                .takeWhile(hub -> !hub.id().equals(selected.id())).count() + 1;
+        return bodyName(selected.entityId()) + " · "
+                + LocalizationCatalog.format("ui.ship.power.market_number", ordinal);
     }
 
     private VBox createActiveFleetsSection() {
@@ -611,13 +652,13 @@ public class FleetManagementView {
         section.setPadding(new Insets(10));
         section.setStyle("-fx-background-color: rgba(20, 35, 60, 0.7); -fx-background-radius: 8;");
 
-        Text summary = new Text("Active fleets under command: " + activeFleets.size());
+        Text summary = new Text(LocalizationCatalog.format("ui.fleets.active.summary", activeFleets.size()));
         summary.setFill(Color.LIGHTSKYBLUE);
         summary.setFont(Font.font("Verdana", FontWeight.BOLD, 15));
         section.getChildren().add(summary);
 
         if (activeFleets.isEmpty()) {
-            Text empty = new Text("No active military, cargo or mining fleets currently deployed.");
+            Text empty = new Text(LocalizationCatalog.text("ui.fleets.active.empty"));
             empty.setFill(Color.LIGHTGRAY);
             section.getChildren().add(empty);
         } else {
@@ -637,7 +678,8 @@ public class FleetManagementView {
         HBox topRow = new HBox(12);
         topRow.setAlignment(Pos.CENTER_LEFT);
 
-        Text nameText = new Text(fleet.name() + " (" + fleet.ships().size() + " ships)");
+        Text nameText = new Text(LocalizationCatalog.format("ui.fleets.active.fleet_heading",
+                fleet.name(), fleet.ships().size()));
         nameText.setFill(Color.WHITE);
         nameText.setFont(Font.font("Verdana", FontWeight.BOLD, 14));
 
@@ -653,18 +695,22 @@ public class FleetManagementView {
         VBox shipList = new VBox(4);
         shipList.setPadding(new Insets(4, 0, 0, 10));
         for (ShipInstance ship : fleet.ships()) {
-            Text shipText = new Text(String.format("• Ship [%s] Design: %s | Hull: %.0f HP | Shield: %.0f HP | Fuel: %.1f kg",
-                    ship.id(), ship.designId(), ship.currentHullHealth(), ship.currentShieldHealth(), ship.currentFuelKg()));
+            Text shipText = new Text(LocalizationCatalog.format("ui.fleets.active.ship_summary",
+                    designName(ship.designId()), ship.currentHullHealth(), ship.currentShieldHealth(),
+                    ship.currentFuelKg()));
             shipText.setFill(Color.GAINSBORO);
             shipText.setFont(Font.font("Verdana", 11));
             shipList.getChildren().add(shipText);
             ShipDesign design = snapshot == null ? null : snapshot.shipDesigns().stream()
                     .filter(item -> item.id().equals(ship.designId())).findFirst().orElse(null);
-            shipList.getChildren().add(ShipPowerCard.create(snapshot, fleet, ship, design, humanController, feedbackLabel));
+            var shipPower = ShipPowerCard.create(snapshot, fleet, ship, design, humanController, feedbackLabel);
+            var shipCargo = ShipCargoDeliveryCard.create(snapshot, ship, fleet.location(), humanController, feedbackLabel);
+            CommandLinkStatus.gateFleet(snapshot, fleet, List.of(shipPower, shipCargo));
+            shipList.getChildren().addAll(shipPower, shipCargo);
             PropulsionCatalog.Drive drive = design == null ? null
                     : PropulsionCatalog.mainDrive(design.equippedModuleIds());
             if (drive != null) {
-                Label fuelDetail = new Label(String.format("Tank: %.0f/%.0f kg %s",
+                Label fuelDetail = new Label(LocalizationCatalog.format("ui.fleets.active.tank",
                         ship.currentFuelKg(), design.fuelCapacityKg(), drive.propellantLabel()));
                 fuelDetail.setTextFill(Color.LIGHTCYAN);
                 shipList.getChildren().add(fuelDetail);
@@ -674,33 +720,54 @@ public class FleetManagementView {
                     double stocked = ship.storedCargoKg().getOrDefault(
                             reactorFuel.materialId(), 0.0);
                     if (stocked <= 0.0) continue;
-                    Label reserve = new Label(String.format("Reactor fuel: %.3f kg %s",
-                            stocked, reactorFuel.materialId()));
+                    Label reserve = new Label(LocalizationCatalog.format("ui.fleets.active.reactor_fuel",
+                            stocked, MaterialDisplayNames.name(reactorFuel.materialId())));
                     reserve.setTextFill(Color.LIGHTCYAN);
                     shipList.getChildren().add(reserve);
                 }
             }
             if (ship.passengerCount() > 0) {
-                Label passengers = new Label("Passengers: " + ship.passengerCount() + " "
-                        + ship.passengerRaceId() + " | " + ship.transitMode()
-                        + " | Supplies: " + ship.storedCargoKg());
+                Label passengers = new Label(LocalizationCatalog.format("ui.fleets.active.passengers",
+                        ship.passengerCount(), PeopleDisplayNames.race(ship.passengerRaceId()),
+                        transitModeName(ship.transitMode()), cargoSummary(ship.storedCargoKg())));
                 passengers.setTextFill(Color.LIGHTCYAN);
                 passengers.setWrapText(true);
                 shipList.getChildren().add(passengers);
             }
         }
 
-        card.getChildren().addAll(topRow, OrbitalTravelCard.status(fleet, humanController, feedbackLabel), FleetFuelReserveCard.create(snapshot, fleet, humanController, feedbackLabel), orderRow, departurePreview, createLocalOrders(fleet),
-                FleetGuardCard.create(snapshot, fleet, playerEmpireId, humanController, feedbackLabel),
-                FleetShieldPolicyCard.create(snapshot, fleet, playerEmpireId, humanController, feedbackLabel, () -> snapshot),
-                FleetInterceptCard.create(snapshot, fleet, playerEmpireId, humanController, feedbackLabel),
-                FleetEscortCard.create(snapshot, fleet, playerEmpireId, humanController, feedbackLabel), createPassengerOrders(fleet), createTroopOrders(fleet),
-                createInvasionOrders(fleet), FleetRepairStatusCard.create(snapshot, fleet, () -> snapshot, expandedRepairFleets),
+        var localOrders = FleetLocalOrdersCard.create(snapshot, fleet, humanController, feedbackLabel);
+        var salvageOrders = FleetDebrisSalvageCard.create(snapshot, fleet, humanController, feedbackLabel);
+        var combatOrders = createCombatTargetOrders(fleet);
+        var guardOrders = FleetGuardCard.create(snapshot, fleet, playerEmpireId, humanController, feedbackLabel);
+        var shieldOrders = FleetShieldPolicyCard.create(snapshot, fleet, playerEmpireId, humanController, feedbackLabel, () -> snapshot);
+        var interceptOrders = FleetInterceptCard.create(snapshot, fleet, playerEmpireId, humanController, feedbackLabel);
+        var escortOrders = FleetEscortCard.create(snapshot, fleet, playerEmpireId, humanController, feedbackLabel);
+        var passengerOrders = createPassengerOrders(fleet);
+        var troopOrders = createTroopOrders(fleet);
+        var invasionOrders = createInvasionOrders(fleet);
+        var fuelReserve = FleetFuelReserveCard.create(snapshot, fleet, humanController, feedbackLabel);
+        var orbitalStatus = OrbitalTravelCard.status(snapshot, fleet, humanController, feedbackLabel);
+        List<javafx.scene.Node> orderControls = List.of(orderRow, localOrders, salvageOrders, combatOrders,
+                guardOrders, shieldOrders, interceptOrders, escortOrders, passengerOrders, troopOrders, invasionOrders,
+                fuelReserve, orbitalStatus);
+        CommandLinkStatus.gateFleet(snapshot, fleet, orderControls);
+        card.getChildren().addAll(topRow, orbitalStatus, fuelReserve, orderRow, departurePreview, localOrders,
+                salvageOrders, combatOrders, guardOrders, shieldOrders, interceptOrders, escortOrders, passengerOrders, troopOrders,
+                invasionOrders, FleetRepairStatusCard.create(snapshot, fleet, () -> snapshot, expandedRepairFleets),
                 FleetWeaponStatusCard.create(snapshot, fleet, playerEmpireId, humanController, feedbackLabel, () -> snapshot, expandedWeaponFleets),
                 FleetServiceStatusCard.create(snapshot, fleet, playerEmpireId, () -> snapshot, expandedWeaponFleets),
                 CombatTargetingHistoryCard.create(snapshot, fleet, playerEmpireId, expandedWeaponFleets),
                 AuxiliarySupplyCard.create(snapshot, fleet, playerEmpireId, humanController, feedbackLabel, () -> snapshot, expandedWeaponFleets),
                 SensorContactCard.create(snapshot, playerEmpireId, fleet.currentSystemId(), fleet, () -> snapshot, expandedSensorFleets, fleet.id()), shipList);
+        var commandLink = CommandLinkStatus.label(CommandLinkStatus.forFleet(snapshot, fleet));
+        if (commandLink != null) card.getChildren().add(1, commandLink);
+        var asteroidBaseCard = AsteroidMiningBaseCard.create(snapshot, fleet, playerEmpireId, () -> snapshot,
+                humanController, feedbackLabel);
+        if (asteroidBaseCard != null) {
+            CommandLinkStatus.gateFleet(snapshot, fleet, asteroidBaseCard);
+            card.getChildren().add(card.getChildren().size() - 1, asteroidBaseCard);
+        }
         return card;
     }
 
@@ -708,27 +775,32 @@ public class FleetManagementView {
         if (fleet.location().localFlight() != null && fleet.location().localFlight().vectorFlight() != null) {
             var gravity = fleet.location().localFlight().vectorFlight().trajectory().gravity();
             String frame = gravity == null || gravity.frame().kind() == com.spaceconquest.engine.ship.OrbitalFlight.CenterKind.STELLAR
-                    ? "System-space" : gravity.frame().centerBodyId() + " orbit";
-            return String.format("%s maneuver | %.1f m/s%s", frame, fleet.location().localFlight().motion().velocityMps(),
-                    fleet.location().localFlight().interrupted() ? " | Drifting" : "");
+                    ? LocalizationCatalog.text("ui.fleets.system_space")
+                    : LocalizationCatalog.format("ui.fleets.body_orbit", bodyName(gravity.frame().centerBodyId()));
+            return LocalizationCatalog.format("ui.fleets.location.maneuver", frame,
+                    fleet.location().localFlight().motion().velocityMps(),
+                    LocalizationCatalog.text(fleet.location().localFlight().interrupted()
+                            ? "ui.fleets.location.drifting" : "ui.fleets.location.stable"));
         }
-        if (fleet.location().orbitalFlight() != null) return "Orbital " + fleet.location().orbitalFlight().status();
+        if (fleet.location().orbitalFlight() != null) return LocalizationCatalog.format(
+                "ui.fleets.location.orbital", OrbitalTravelText.fleetStatus(fleet.location().orbitalFlight().status()));
         if (fleet.location().localFlight() != null && fleet.location().localFlight().interrupted())
-            return String.format("Local flight interrupted | Coasting at %.1f m/s | %.1f%% along route",
+            return LocalizationCatalog.format("ui.fleets.location.local_interrupted",
                     fleet.location().localFlight().motion().velocityMps(), fleet.location().progress() * 100);
         if (Fleet.MODE_POWER_INTERRUPTED.equals(fleet.interstellarMode()))
-            return "Power interrupted | " + (fleet.location().inTransit()
-                    ? String.format("Local transfer %.1f%% complete", fleet.location().progress() * 100)
+            return LocalizationCatalog.format("ui.fleets.location.power_interrupted", fleet.location().inTransit()
+                    ? LocalizationCatalog.format("ui.fleets.location.local_transfer", fleet.location().progress() * 100)
                     : fleet.interstellarDistanceMeters() <= 0 && fleet.hasInterstellarOrder()
-                    ? String.format("Warp corridor %.1f%% complete", fleet.transitProgress() * 100)
-                    : fleet.flightMotion() == null ? "Awaiting assistance"
-                    : String.format("Coasting at %.1f m/s", fleet.flightMotion().velocityMps()));
+                    ? LocalizationCatalog.format("ui.fleets.location.warp_corridor", fleet.transitProgress() * 100)
+                    : fleet.flightMotion() == null ? LocalizationCatalog.text("ui.fleets.location.awaiting_assistance")
+                    : LocalizationCatalog.format("ui.fleets.location.coasting", fleet.flightMotion().velocityMps()));
         if (Fleet.MODE_RECOVERY.equals(fleet.interstellarMode()) && fleet.flightMotion().trajectory().rescueOrder() != null)
-            return String.format("Rescue to %s | %.1f m/s | %.1f days remaining",
-                    fleet.flightMotion().trajectory().rescueOrder().targetFleetId(), fleet.flightMotion().velocityMps(),
+            return LocalizationCatalog.format("ui.fleets.location.rescue_active",
+                    fleet.flightMotion().velocityMps(),
                     (fleet.flightMotion().trajectory().totalSeconds() - fleet.flightMotion().elapsedSeconds()) / 86400);
         if (Fleet.MODE_RECOVERY.equals(fleet.interstellarMode()))
-            return String.format("Recovery to %s: %.1f%% | %.1f m/s", fleet.targetSystemId(),
+            return LocalizationCatalog.format("ui.fleets.location.recovery",
+                    systemName(fleet.targetSystemId()),
                     fleet.transitProgress() * 100, fleet.flightMotion().velocityMps());
         if (fleet.isInterstellarTransit()) {
             if (Fleet.MODE_SUBLIGHT.equals(fleet.interstellarMode())
@@ -738,23 +810,112 @@ public class FleetManagementView {
                         fleet.interstellarPeakSpeedMps() > 0.0
                                 ? fleet.interstellarPeakSpeedMps() : InterstellarTravel.MAX_CRUISE_MPS,
                         fleet.interstellarElapsedDays() * InterstellarTravel.SECONDS_PER_DAY) / 1000.0;
-                return String.format("Sublight to %s: %.1f%% | %.0f km/s | %.0f days remaining",
-                        fleet.targetSystemId(), fleet.transitProgress() * 100.0,
+                return LocalizationCatalog.format("ui.fleets.location.sublight",
+                        systemName(fleet.targetSystemId()), fleet.transitProgress() * 100.0,
                         speedKmS, Math.max(0.0,
                                 Math.ceil(fleet.interstellarTravelDays() - fleet.interstellarElapsedDays())));
             }
-            return String.format("Warp to %s: %.0f%% (%.0f days total)",
-                    fleet.targetSystemId(), fleet.transitProgress() * 100.0,
+            return LocalizationCatalog.format("ui.fleets.location.warp",
+                    systemName(fleet.targetSystemId()), fleet.transitProgress() * 100.0,
                     fleet.interstellarTravelDays());
         }
         FleetLocation location = fleet.location();
-        String current = location.current().kind() + " " + location.current().entityId();
-        if (location.inTransit()) return String.format("%s → %s %s: %.0f%%",
-                current, location.destination().kind(), location.destination().entityId(),
+        String current = siteName(location.current());
+        if (location.inTransit()) return LocalizationCatalog.format("ui.fleets.location.local_transfer_progress",
+                current, siteName(location.destination()),
                 location.progress() * 100.0);
         if (fleet.targetSystemId() != null && !fleet.targetSystemId().isBlank())
-            return current + " → departure for " + fleet.targetSystemId();
-        return fleet.currentSystemId() + ": " + current;
+            return LocalizationCatalog.format("ui.fleets.location.departure", current,
+                    systemName(fleet.targetSystemId()));
+        return LocalizationCatalog.format("ui.fleets.location.current", systemName(fleet.currentSystemId()), current);
+    }
+
+    private String systemName(String systemId) {
+        if (systemId == null || systemId.isBlank()) return LocalizationCatalog.text("ui.fleets.unknown_system");
+        return snapshot == null ? LocalizationCatalog.text("ui.fleets.unknown_system")
+                : snapshot.solarSystems().stream().filter(system -> system.id().equals(systemId))
+                .map(system -> LocalizationCatalog.textOr("system." + system.id() + ".name", system.name()))
+                .findFirst().orElse(LocalizationCatalog.text("ui.fleets.unknown_system"));
+    }
+
+    private String bodyName(String bodyId) {
+        return CorporateDisplayNames.headquarters(snapshot, bodyId);
+    }
+
+    private String designName(String designId) {
+        if (snapshot == null) return LocalizationCatalog.text("ui.fleets.unknown_blueprint");
+        return snapshot.shipDesigns().stream().filter(design -> design.id().equals(designId))
+                .map(ShipDesign::name).findFirst().orElse(LocalizationCatalog.text("ui.fleets.unknown_blueprint"));
+    }
+
+    private String shipDesignName(String shipId) {
+        if (snapshot == null || shipId == null) return LocalizationCatalog.text("ui.fleets.unknown_blueprint");
+        String designId = snapshot.fleets().stream().flatMap(fleet -> fleet.ships().stream())
+                .filter(ship -> ship.id().equals(shipId)).map(ShipInstance::designId).findFirst().orElse(null);
+        return designName(designId);
+    }
+
+    private String transitModeName(String mode) {
+        String key = ShipInstance.MODE_CRYOGENIC_STASIS.equals(mode) ? "cryogenic_stasis" : "conscious";
+        return LocalizationCatalog.text("ui.fleets.active.transit_mode." + key);
+    }
+
+    private String cargoSummary(java.util.Map<String, Double> cargoKg) {
+        if (cargoKg == null || cargoKg.isEmpty())
+            return LocalizationCatalog.text("ui.fleets.active.no_supplies");
+        return cargoKg.entrySet().stream().filter(entry -> entry.getValue() > 0.0)
+                .sorted(java.util.Map.Entry.comparingByKey())
+                .map(entry -> LocalizationCatalog.format("ui.fleets.active.cargo_item",
+                        entry.getValue(), MaterialDisplayNames.name(entry.getKey())))
+                .collect(java.util.stream.Collectors.joining(" · "));
+    }
+
+    private String destinationName(String entityId) {
+        if (snapshot == null || entityId == null) return LocalizationCatalog.text("ui.fleets.unknown_site");
+        String bodyName = snapshot.solarSystems().stream().flatMap(system -> system.planets().stream())
+                .filter(planet -> planet.id().equals(entityId)).map(planet -> LocalizationCatalog.textOr(
+                        "body." + planet.id() + ".name", planet.name())).findFirst()
+                .orElseGet(() -> snapshot.solarSystems().stream().flatMap(system -> system.planets().stream())
+                        .flatMap(planet -> planet.moons().stream()).filter(moon -> moon.id().equals(entityId))
+                        .map(moon -> LocalizationCatalog.textOr("body." + moon.id() + ".name", moon.name()))
+                        .findFirst().orElse(null));
+        if (bodyName != null) return bodyName;
+        return snapshot.orbitalStations().stream().filter(station -> station.id().equals(entityId))
+                .map(com.spaceconquest.engine.macrostructure.OrbitalStation::name).findFirst()
+                .orElse(LocalizationCatalog.text("ui.fleets.unknown_site"));
+    }
+
+    private String yardTypeName(String type) {
+        String key = switch (type) {
+            case "Surface shipyard" -> "surface";
+            case "Orbital shipyard" -> "orbital";
+            default -> "unavailable";
+        };
+        return LocalizationCatalog.text("ui.fleets.yard_type." + key);
+    }
+
+    private String siteName(FleetLocation.Site site) {
+        if (site == null) return LocalizationCatalog.text("ui.fleets.unknown_site");
+        String location = switch (site.kind()) {
+            case SURFACE, ORBIT -> bodyName(site.entityId());
+            case DOCKED -> snapshot == null ? LocalizationCatalog.text("ui.fleets.unknown_site")
+                    : snapshot.orbitalStations().stream().filter(station -> station.id().equals(site.entityId()))
+                    .map(com.spaceconquest.engine.macrostructure.OrbitalStation::name).findFirst()
+                    .orElse(LocalizationCatalog.text("ui.fleets.unknown_site"));
+            case DEEP_SPACE -> deepSpaceSiteName(site.entityId());
+        };
+        String kind = LocalizationCatalog.text("ui.fleets.site_kind." + site.kind().name().toLowerCase(java.util.Locale.ROOT));
+        return LocalizationCatalog.format("ui.fleets.site_location", kind, location);
+    }
+
+    private String deepSpaceSiteName(String entityId) {
+        if (snapshot == null) return LocalizationCatalog.text("ui.fleets.deep_space");
+        var base = snapshot.asteroidMiningBases().stream().filter(item -> item.beltId().equals(entityId)).findFirst().orElse(null);
+        if (base != null) return base.name();
+        var belt = snapshot.solarSystems().stream().flatMap(system -> system.asteroidBelts().stream())
+                .filter(item -> item.id().equals(entityId)).findFirst().orElse(null);
+        if (belt != null) return AsteroidBeltDisplayNames.name(belt);
+        return LocalizationCatalog.text("ui.fleets.deep_space");
     }
 
     private HBox createInterstellarOrders(Fleet fleet, VBox departurePreview) {
@@ -762,15 +923,20 @@ public class FleetManagementView {
         orderRow.setAlignment(Pos.CENTER_LEFT);
 
         ComboBox<String> targetCombo = new ComboBox<>();
+        targetCombo.setConverter(new StringConverter<>() {
+            @Override public String toString(String id) { return systemName(id); }
+            @Override public String fromString(String name) { return null; }
+        });
         if (snapshot != null) snapshot.solarSystems().stream().map(system -> system.id())
                 .filter(id -> !id.equals(fleet.currentSystemId()))
                 .forEach(targetCombo.getItems()::add);
         if (!targetCombo.getItems().isEmpty()) targetCombo.setValue(targetCombo.getItems().getFirst());
 
-        Button moveBtn = new Button("Move fleet");
+        Button moveBtn = new Button(LocalizationCatalog.text("ui.fleets.orders.move"));
         moveBtn.setStyle("-fx-background-color: #0984e3; -fx-text-fill: white; -fx-font-weight: bold; -fx-font-size: 11px;");
 
-        javafx.scene.control.CheckBox emergency = new javafx.scene.control.CheckBox("Emergency: use contingency fuel");
+        javafx.scene.control.CheckBox emergency = new javafx.scene.control.CheckBox(
+                LocalizationCatalog.text("ui.fleet.local_orders.emergency"));
         Runnable refreshDeparture = () -> FleetDeparturePreviewCard.refresh(departurePreview, moveBtn,
                 snapshot, fleet, targetCombo.getValue(), emergency.isSelected());
         targetCombo.valueProperty().addListener((observable, old, selected) -> refreshDeparture.run());
@@ -780,80 +946,81 @@ public class FleetManagementView {
             if (humanController != null && snapshot != null) {
                 MoveFleetCommand command = new MoveFleetCommand(fleet.id(), targetCombo.getValue(), emergency.isSelected());
                 if (!com.spaceconquest.engine.ship.FleetSupplySimulation.hasOrders(fleet) && !command.validate(snapshot)) {
-                    feedbackLabel.setText("Departure unavailable. Check orders, propellant, launch service and passenger supplies.");
+                    feedbackLabel.setText(LocalizationCatalog.text("ui.fleets.orders.departure_unavailable"));
                     feedbackLabel.setTextFill(Color.SALMON);
                     return;
                 }
                 humanController.stageCommand(command);
-                feedbackLabel.setText("Queued interstellar departure of " + fleet.name()
-                        + " to " + targetCombo.getValue().toUpperCase());
+                feedbackLabel.setText(LocalizationCatalog.format("ui.fleets.orders.departure_queued",
+                        fleet.name(), systemName(targetCombo.getValue())));
                 feedbackLabel.setTextFill(Color.LIGHTGREEN);
             }
         });
 
         ComboBox<String> stanceCombo = new ComboBox<>();
         stanceCombo.getItems().addAll("PASSIVE", "AGGRESSIVE", "PATROL", "ESCORT");
+        stanceCombo.setConverter(new StringConverter<>() {
+            @Override public String toString(String value) {
+                return value == null ? "" : LocalizationCatalog.text("ui.fleets.orders.stance." + value.toLowerCase(java.util.Locale.ROOT));
+            }
+            @Override public String fromString(String value) { return value; }
+        });
         stanceCombo.setValue(fleet.fleetStance() != null ? fleet.fleetStance() : "PASSIVE");
 
-        Button stanceBtn = new Button("Set stance");
+        Button stanceBtn = new Button(LocalizationCatalog.text("ui.fleets.orders.set_stance"));
         stanceBtn.setStyle("-fx-background-color: #00b894; -fx-text-fill: white; -fx-font-weight: bold; -fx-font-size: 11px;");
         stanceBtn.setOnAction(e -> {
             if (humanController != null) {
                 humanController.stageCommand(new SetFleetStanceCommand(
                         fleet.id(), stanceCombo.getValue()
                 ));
-                feedbackLabel.setText("Updated operational stance for fleet " + fleet.name() + " to " + stanceCombo.getValue());
+                feedbackLabel.setText(LocalizationCatalog.format("ui.fleets.orders.stance_updated",
+                        fleet.name(), LocalizationCatalog.text("ui.fleets.orders.stance."
+                                + stanceCombo.getValue().toLowerCase(java.util.Locale.ROOT))));
                 feedbackLabel.setTextFill(Color.LIGHTGREEN);
             }
         });
 
-        orderRow.getChildren().addAll(new Label("Travel to:"), targetCombo, moveBtn, emergency, new Label("Stance:"), stanceCombo, stanceBtn);
+        orderRow.getChildren().addAll(new Label(LocalizationCatalog.text("ui.fleets.orders.travel_to")), targetCombo, moveBtn, emergency,
+                new Label(LocalizationCatalog.text("ui.fleets.orders.stance_label")), stanceCombo, stanceBtn);
 
         return orderRow;
     }
 
-    private HBox createLocalOrders(Fleet fleet) {
-        ComboBox<FleetLocation.Site> sites = new ComboBox<>();
-        if (snapshot != null) {
-            snapshot.solarSystems().stream().filter(system ->
-                    system.id().equals(fleet.currentSystemId())).findFirst().ifPresent(system ->
-                    system.planets().forEach(planet -> {
-                        sites.getItems().add(FleetLocation.Site.surface(planet.id()));
-                        sites.getItems().add(FleetLocation.Site.orbit(planet.id(), 500));
-                        planet.moons().forEach(moon -> {
-                            sites.getItems().add(FleetLocation.Site.surface(moon.id()));
-                            sites.getItems().add(FleetLocation.Site.orbit(moon.id()));
-                        });
-                    }));
-            snapshot.orbitalStations().stream().filter(station ->
-                    station.systemId().equals(fleet.currentSystemId()))
-                    .forEach(station -> sites.getItems().add(FleetLocation.Site.docked(station.id())));
-        }
-        sites.getItems().add(FleetLocation.Site.deepSpace());
-        sites.getItems().add(FleetLocation.Site.deepSpace(fleet.currentSystemId() + "_star"));
-        if (snapshot != null) snapshot.megastructures().stream().filter(mega ->
-                fleet.currentSystemId().equals(mega.systemId()))
-                .map(mega -> FleetLocation.Site.deepSpace(mega.targetCelestialId()))
-                .filter(site -> !sites.getItems().contains(site))
-                .forEach(sites.getItems()::add);
-        if (!sites.getItems().isEmpty()) sites.setValue(sites.getItems().getFirst());
-        javafx.scene.control.CheckBox emergency = new javafx.scene.control.CheckBox("Emergency: use contingency fuel");
-        Label fuelPreview = new Label();
-        fuelPreview.setWrapText(true);
-        Button move = new Button("Move locally");
-        Runnable refreshFuel = () -> OrbitalTravelCard.refresh(fuelPreview, move, snapshot, fleet, sites.getValue(), emergency.isSelected());
-        sites.valueProperty().addListener((observable, old, selected) -> refreshFuel.run());
-        emergency.selectedProperty().addListener((observable, old, selected) -> refreshFuel.run());
-        refreshFuel.run();
-        move.setOnAction(event -> {
-            if (humanController == null || sites.getValue() == null) return;
-            FleetLocation.Site site = sites.getValue();
-            humanController.stageCommand(new MoveFleetLocalCommand(fleet.id(), site.kind(),
-                    site.entityId(), emergency.isSelected(), site.parkingAltitudeKm()));
-            feedbackLabel.setText("Queued local movement to " + site.kind() + " " + site.entityId());
+    private HBox createCombatTargetOrders(Fleet fleet) {
+        ComboBox<String> target = new ComboBox<>();
+        target.getItems().addAll(TacticalCombatProcessor.TARGET_SUBSYSTEM_ALL,
+                TacticalCombatProcessor.TARGET_SUBSYSTEM_WARP, TacticalCombatProcessor.TARGET_SUBSYSTEM_WEAPONS,
+                TacticalCombatProcessor.TARGET_SUBSYSTEM_SHIELDS, TacticalCombatProcessor.TARGET_SUBSYSTEM_ENGINES);
+        target.setConverter(new StringConverter<>() {
+            @Override public String toString(String value) {
+                if (value == null) return "";
+                return switch (value) {
+                    case TacticalCombatProcessor.TARGET_SUBSYSTEM_WARP -> LocalizationCatalog.text("ui.independent_ships.target.warp");
+                    case TacticalCombatProcessor.TARGET_SUBSYSTEM_WEAPONS -> LocalizationCatalog.text("ui.independent_ships.target.weapons");
+                    case TacticalCombatProcessor.TARGET_SUBSYSTEM_SHIELDS -> LocalizationCatalog.text("ui.independent_ships.target.shields");
+                    case TacticalCombatProcessor.TARGET_SUBSYSTEM_ENGINES -> LocalizationCatalog.text("ui.independent_ships.target.engines");
+                    default -> LocalizationCatalog.text("ui.independent_ships.target.any");
+                };
+            }
+            @Override public String fromString(String value) { return value; }
+        });
+        target.setValue(fleet.combatTargetSubsystem());
+        Button apply = new Button(LocalizationCatalog.text("ui.fleets.orders.set_combat_target"));
+        apply.setOnAction(event -> {
+            if (humanController == null || snapshot == null || target.getValue() == null) return;
+            TargetSubsystemCommand command = new TargetSubsystemCommand(fleet.id(), target.getValue());
+            if (!command.validate(snapshot)) {
+                feedbackLabel.setText(LocalizationCatalog.text("ui.fleets.orders.combat_target_unavailable"));
+                feedbackLabel.setTextFill(Color.SALMON);
+                return;
+            }
+            humanController.stageCommand(command);
+            feedbackLabel.setText(LocalizationCatalog.format("ui.independent_ships.target_queued",
+                    target.getConverter().toString(target.getValue()), fleet.name()));
             feedbackLabel.setTextFill(Color.LIGHTGREEN);
         });
-        return new HBox(8, new Label("Local destination:"), sites, move, emergency, fuelPreview);
+        return new HBox(8, new Label(LocalizationCatalog.text("ui.fleets.orders.combat_priority")), target, apply);
     }
 
     private HBox createPassengerOrders(Fleet fleet) {
@@ -866,10 +1033,18 @@ public class FleetManagementView {
                 && station.hasModuleType(com.spaceconquest.engine.macrostructure.StationModule.TYPE_HABITATION));
         if (!surfaceSource && !stationSource) return row;
         ComboBox<String> ships = new ComboBox<>();
+        ships.setConverter(new javafx.util.StringConverter<>() {
+            @Override public String toString(String id) { return shipDesignName(id); }
+            @Override public String fromString(String value) { return null; }
+        });
         fleet.ships().stream().filter(ship -> ship.passengerCount() == 0)
                 .forEach(ship -> ships.getItems().add(ship.id()));
-        ships.setPromptText("Passenger ship");
+        ships.setPromptText(LocalizationCatalog.text("ui.fleets.passengers.ship_prompt"));
         ComboBox<String> races = new ComboBox<>();
+        races.setConverter(new javafx.util.StringConverter<>() {
+            @Override public String toString(String id) { return PeopleDisplayNames.race(id); }
+            @Override public String fromString(String text) { return text; }
+        });
         snapshot.solarSystems().forEach(system -> system.planets().forEach(planet -> {
             List<Population> sourceGroups = source.equals(planet.id()) ? planet.populations()
                     : planet.moons().stream().filter(moon -> source.equals(moon.id()))
@@ -880,8 +1055,12 @@ public class FleetManagementView {
         snapshot.orbitalStations().stream().filter(station -> source.equals(station.id()))
                 .flatMap(station -> station.populations().stream())
                 .filter(group -> group.totalCount() > 0).forEach(group -> races.getItems().add(group.raceId()));
-        races.setPromptText("Residents");
+        races.setPromptText(LocalizationCatalog.text("ui.fleets.passengers.residents_prompt"));
         ComboBox<String> destinations = new ComboBox<>();
+        destinations.setConverter(new javafx.util.StringConverter<>() {
+            @Override public String toString(String id) { return destinationName(id); }
+            @Override public String fromString(String value) { return null; }
+        });
         snapshot.solarSystems().forEach(system -> system.planets().forEach(planet -> {
             if (!source.equals(planet.id())) destinations.getItems().add(planet.id());
             planet.moons().forEach(moon -> {
@@ -891,7 +1070,7 @@ public class FleetManagementView {
         snapshot.orbitalStations().stream().filter(station -> !source.equals(station.id())
                 && station.hasModuleType(com.spaceconquest.engine.macrostructure.StationModule.TYPE_HABITATION))
                 .forEach(station -> destinations.getItems().add(station.id()));
-        destinations.setPromptText("Offworld destination");
+        destinations.setPromptText(LocalizationCatalog.text("ui.fleets.passengers.destination_prompt"));
         Spinner<Integer> count = new Spinner<>(1, 100_000, 1, 1);
         count.setEditable(true);
         ComboBox<String> mode = new ComboBox<>();
@@ -905,7 +1084,7 @@ public class FleetManagementView {
                 mode.getItems().add(ShipInstance.MODE_CRYOGENIC_STASIS);
             mode.setValue(ShipInstance.MODE_CONSCIOUS);
         });
-        Button book = new Button("Book passengers");
+        Button book = new Button(LocalizationCatalog.text("ui.fleets.passengers.book"));
         book.disableProperty().bind(ships.valueProperty().isNull()
                 .or(races.valueProperty().isNull()).or(destinations.valueProperty().isNull()));
         book.setOnAction(event -> {
@@ -913,11 +1092,11 @@ public class FleetManagementView {
             humanController.stageCommand(new LoadPassengersCommand(fleet.id(),
                     ships.getValue(), races.getValue(), count.getValue(),
                     mode.getValue(), destinations.getValue()));
-            feedbackLabel.setText("Passenger booking queued for " + destinations.getValue()
-                    + "; residents board only if capacity remains available on the next tick.");
+            feedbackLabel.setText(LocalizationCatalog.format("ui.fleets.passengers.queued",
+                    destinationName(destinations.getValue())));
             feedbackLabel.setTextFill(Color.LIGHTGREEN);
         });
-        row.getChildren().addAll(new Label("Offworld passengers:"), ships, races,
+        row.getChildren().addAll(new Label(LocalizationCatalog.text("ui.fleets.passengers.title")), ships, races,
                 destinations, count, mode, book);
         return row;
     }
@@ -928,20 +1107,32 @@ public class FleetManagementView {
                 || fleet.location().current().kind() != FleetLocation.Kind.SURFACE) return row;
         String sourceBodyId = fleet.location().current().entityId();
         ComboBox<String> ships = new ComboBox<>();
+        ships.setConverter(new javafx.util.StringConverter<>() {
+            @Override public String toString(String id) { return shipDesignName(id); }
+            @Override public String fromString(String value) { return null; }
+        });
         fleet.ships().stream().filter(ship -> ship.passengerCount() == 0)
                 .filter(ship -> snapshot.shipDesigns().stream().anyMatch(design ->
                         design.id().equals(ship.designId())
-                                && ShipRole.TROOP_TRANSPORT.equalsIgnoreCase(design.role())))
+                                && com.spaceconquest.engine.ship.ShipCapabilities.troopTransport(design)))
                 .map(ShipInstance::id).forEach(ships.getItems()::add);
-        ships.setPromptText("Troop transport");
+        ships.setPromptText(LocalizationCatalog.text("ui.fleets.troops.ship_prompt"));
         ComboBox<String> races = new ComboBox<>();
+        races.setConverter(new javafx.util.StringConverter<>() {
+            @Override public String toString(String id) { return PeopleDisplayNames.race(id); }
+            @Override public String fromString(String text) { return text; }
+        });
         snapshot.householdAccounts().stream().filter(account -> sourceBodyId.equals(account.bodyId())
                 && fleet.ownerEntityId().equals(account.empireId())
                 && "soldier".equalsIgnoreCase(account.professionId())
                 && account.employment().publicWorkers() > 0)
                 .map(account -> account.raceId()).distinct().forEach(races.getItems()::add);
-        races.setPromptText("Soldier cohort");
+        races.setPromptText(LocalizationCatalog.text("ui.fleets.troops.cohort_prompt"));
         ComboBox<String> destinations = new ComboBox<>();
+        destinations.setConverter(new javafx.util.StringConverter<>() {
+            @Override public String toString(String id) { return destinationName(id); }
+            @Override public String fromString(String value) { return null; }
+        });
         snapshot.solarSystems().forEach(system -> {
             String controllerId = snapshot.empires().stream()
                     .filter(empire -> empire.controlledSystemIds().contains(system.id()))
@@ -952,20 +1143,21 @@ public class FleetManagementView {
                             snapshot.diplomaticRelations()))) return;
             system.planets().stream().map(planet -> planet.id()).forEach(destinations.getItems()::add);
         });
-        destinations.setPromptText("Enemy planet");
+        destinations.setPromptText(LocalizationCatalog.text("ui.fleets.troops.destination_prompt"));
         Spinner<Integer> count = new Spinner<>(1, 1_000_000, 1, 1);
         count.setEditable(true);
-        Button load = new Button("Load troops");
+        Button load = new Button(LocalizationCatalog.text("ui.fleets.troops.load"));
         load.disableProperty().bind(ships.valueProperty().isNull().or(races.valueProperty().isNull())
                 .or(destinations.valueProperty().isNull()));
         load.setOnAction(event -> {
             if (humanController == null) return;
             humanController.stageCommand(new LoadTroopsCommand(fleet.id(), ships.getValue(),
                     races.getValue(), count.getValue(), destinations.getValue()));
-            feedbackLabel.setText("Troop deployment queued for " + destinations.getValue());
+            feedbackLabel.setText(LocalizationCatalog.format("ui.fleets.troops.queued",
+                    destinationName(destinations.getValue())));
             feedbackLabel.setTextFill(Color.LIGHTGREEN);
         });
-        row.getChildren().addAll(new Label("Deploy soldiers:"), ships, races,
+        row.getChildren().addAll(new Label(LocalizationCatalog.text("ui.fleets.troops.title")), ships, races,
                 destinations, count, load);
         return row;
     }
@@ -984,12 +1176,14 @@ public class FleetManagementView {
                             .filter(system -> system.planets().stream().anyMatch(planet -> bodyId.equals(planet.id())))
                             .map(system -> system.id()).findFirst().orElse(null);
                     if (systemId == null) return;
-                    Button invade = new Button("Invade " + bodyId + " (" + manifest.headcount() + " troops)");
+                    Button invade = new Button(LocalizationCatalog.format("ui.fleets.invasion.action",
+                            bodyName(bodyId), manifest.headcount()));
                     invade.setOnAction(event -> {
                         if (humanController == null) return;
                         humanController.stageCommand(new InvadePlanetCommand(fleet.ownerEntityId(),
                                 systemId, bodyId, fleet.id(), manifest.shipId()));
-                        feedbackLabel.setText("Invasion queued for " + bodyId);
+                        feedbackLabel.setText(LocalizationCatalog.format("ui.fleets.invasion.queued",
+                                bodyName(bodyId)));
                         feedbackLabel.setTextFill(Color.LIGHTGOLDENRODYELLOW);
                     });
                     row.getChildren().add(invade);

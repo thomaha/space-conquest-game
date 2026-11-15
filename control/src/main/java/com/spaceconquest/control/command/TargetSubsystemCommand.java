@@ -3,7 +3,7 @@ package com.spaceconquest.control.command;
 import com.spaceconquest.engine.GameState;
 import com.spaceconquest.engine.ship.Fleet;
 
-import java.util.ArrayList;
+import com.spaceconquest.engine.combat.TacticalCombatProcessor;
 import java.util.List;
 
 /**
@@ -19,7 +19,13 @@ public record TargetSubsystemCommand(
         if (state == null || fleetId == null || targetedSubsystem == null) {
             return false;
         }
-        return state.fleets().stream().anyMatch(f -> f.id().equals(fleetId));
+        boolean supportedTarget = List.of(TacticalCombatProcessor.TARGET_SUBSYSTEM_ALL,
+                TacticalCombatProcessor.TARGET_SUBSYSTEM_WARP, TacticalCombatProcessor.TARGET_SUBSYSTEM_WEAPONS,
+                TacticalCombatProcessor.TARGET_SUBSYSTEM_SHIELDS, TacticalCombatProcessor.TARGET_SUBSYSTEM_ENGINES)
+                .contains(targetedSubsystem.toUpperCase(java.util.Locale.ROOT));
+        return supportedTarget && (state.fleets().stream().anyMatch(f -> f.id().equals(fleetId))
+                || state.independentShips().stream().anyMatch(ship -> ship.id().equals(fleetId)))
+                && com.spaceconquest.engine.galaxy.CommandLinkCoverage.shipCanReceiveOrders(state, fleetId);
     }
 
     @Override
@@ -28,18 +34,11 @@ public record TargetSubsystemCommand(
             return state;
         }
 
-        List<Fleet> updatedFleets = new ArrayList<>(state.fleets());
-        for (int i = 0; i < updatedFleets.size(); i++) {
-            Fleet f = updatedFleets.get(i);
-            if (f.id().equals(fleetId)) {
-                // Tactical stance remains or can encode subsystem targeting
-                updatedFleets.set(i, f);
-                break;
-            }
-        }
-
-        return state.toBuilder()
-                .fleets(updatedFleets)
-                .build();
+        List<Fleet> updatedFleets = state.fleets().stream().map(fleet -> fleet.id().equals(fleetId)
+                ? fleet.withCombatTargetSubsystem(targetedSubsystem.toUpperCase(java.util.Locale.ROOT)) : fleet).toList();
+        List<com.spaceconquest.engine.ship.IndependentShip> updatedShips = state.independentShips().stream()
+                .map(ship -> ship.id().equals(fleetId)
+                        ? ship.withCombatTargetSubsystem(targetedSubsystem.toUpperCase(java.util.Locale.ROOT)) : ship).toList();
+        return state.toBuilder().fleets(updatedFleets).independentShips(updatedShips).build();
     }
 }

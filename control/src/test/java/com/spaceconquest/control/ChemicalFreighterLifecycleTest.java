@@ -21,7 +21,8 @@ class ChemicalFreighterLifecycleTest {
 
     private GameState state(String drive) throws Exception {
         var owner = new Empire("owner", "Owner", "human", "Individualist", 1e6, 0, List.of("sol"), List.of(), Map.of(),
-                List.of("rocketry", "methalox_propulsion", "hydrolox_propulsion", "electricity", "solar_power", "industrial_production"), List.of());
+                List.of("rocketry", "methalox_propulsion", "hydrolox_propulsion", "electricity", "solar_power", "industrial_production",
+                        "electronics", "electronic_computers"), List.of());
         var yard = new IndustrialFacility("yard", "earth", "surface_shipyard", "owner", IndustrialFacility.PUBLIC_STATE,
                 3, 0, "engineer", false, 0);
         var module = new StationModule("slipway", "Slipway", StationModule.TYPE_CAPITAL_SLIPWAY, 4, 10000, 10, 0,
@@ -34,9 +35,13 @@ class ChemicalFreighterLifecycleTest {
         var hub = new CommercialHub("hub", "port", 0, 1e6, 120000, 10, orders);
         var initial = GameState.builder().solarSystems(DataModelLoader.loadSolarSystems()).empires(List.of(owner))
                 .industrialFacilities(List.of(yard)).orbitalStations(List.of(port)).commercialHubs(List.of(hub)).build();
-        var command = new DesignShipCommand(new ShipDesignSpecification("design", "Freighter", "owner", ShipRole.CARGO_TRANSPORT,
-                "steel", ChemicalFreighterCatalog.modules(drive), "steel", .5));
-        assertTrue(command.validate(initial));
+        var development = initial.developmentKnowledge().learn("owner", "electronics", 2)
+                .learn("owner", "electronic_computers", 2);
+        initial = initial.toBuilder().developmentKnowledge(development).build();
+        var specification = new ShipDesignSpecification("design", "Freighter", "owner", ShipRole.CARGO_TRANSPORT,
+                "steel", ChemicalFreighterCatalog.modules(drive), "steel", .5);
+        var command = new DesignShipCommand(specification);
+        assertTrue(command.validate(initial), ShipBlueprintFactory.evaluate(initial, specification).errors().toString());
         return command.apply(initial);
     }
 
@@ -47,6 +52,10 @@ class ChemicalFreighterLifecycleTest {
         var fleet = new Fleet("fleet", "Freighter", "owner", "sol", "", 0, 0, 0, false, "PASSIVE", List.of(ship),
                 FleetLocation.at(FleetLocation.Site.docked("port")));
         return state.withFleets(List.of(fleet));
+    }
+
+    @Test void dedicatedLongRangeTankPassesPropellantConfigurationValidation() {
+        assertTrue(PropulsionCatalog.validConfiguration(ChemicalFreighterCatalog.modules("mod_chemical_rocket"), 120000));
     }
 
     @Test void presetsCaptureTheMeasuredComponentsAndDeclaredVolume() throws Exception {

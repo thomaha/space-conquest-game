@@ -3,6 +3,7 @@ package com.spaceconquest.engine.ship;
 import com.spaceconquest.engine.GameState;
 import com.spaceconquest.engine.industry.ConstructionMaterials;
 import com.spaceconquest.engine.logistics.LaunchService;
+import com.spaceconquest.engine.market.MarketPurchaseQueue;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -11,11 +12,19 @@ public final class ShipPowerResupply {
     private ShipPowerResupply() {}
 
     public static GameState buy(GameState state, String shipId, String bodyId, String fuelId, double kg) {
+        return buy(state, shipId, bodyId, fuelId, kg, null);
+    }
+
+    public static GameState buy(GameState state, String shipId, String bodyId, String fuelId, double kg,
+                                MarketPurchaseQueue sharedPurchases) {
         if (ShipRefitPlan.reserved(state, shipId)) return state;
         if (state == null || shipId == null || bodyId == null || fuelId == null || !Double.isFinite(kg) || kg <= 0)
             return state;
-        Fleet fleet = state.fleets().stream().filter(item -> item.ships().stream().anyMatch(ship -> ship.id().equals(shipId)))
-                .findFirst().orElse(null);
+        var selectedHub = state.commercialHubs().stream()
+                .filter(hub -> bodyId.equals(hub.id())).findFirst().orElse(null);
+        String hubId = selectedHub == null ? null : selectedHub.id();
+        String locationBodyId = selectedHub == null ? bodyId : selectedHub.entityId();
+        Fleet fleet = ShipMiningProcessor.fleet(state, shipId);
         if (fleet == null || fleet.hasInterstellarOrder() || fleet.location().underway()) return state;
         ShipInstance ship = fleet.ships().stream().filter(item -> item.id().equals(shipId)).findFirst().orElseThrow();
         ShipDesign design = state.shipDesigns().stream().filter(item -> item.id().equals(ship.designId())).findFirst().orElse(null);
@@ -32,24 +41,34 @@ public final class ShipPowerResupply {
         double occupied = compartmentMass(profile, power, reactor);
         if (!fuelId.equals(selected) && occupied > .000001) return state;
         if (occupied + kg > (reactor ? profile.reactorTankKg() : profile.generatorTankKg()) + .000001) return state;
-        String sourceSystem = ConstructionMaterials.systemForBody(state, bodyId);
-        if (sourceSystem == null) sourceSystem = state.orbitalStations().stream().filter(station -> station.id().equals(bodyId))
+        String sourceSystem = ConstructionMaterials.systemForBody(state, locationBodyId);
+        if (sourceSystem == null) sourceSystem = state.orbitalStations().stream().filter(station -> station.id().equals(locationBodyId))
                 .map(station -> station.systemId()).findFirst().orElse(null);
         if (!fleet.currentSystemId().equals(sourceSystem)) return state;
-        boolean surface = fleet.location().stationaryAt(FleetLocation.Site.surface(bodyId));
-        boolean dock = fleet.location().stationaryAt(FleetLocation.Site.docked(bodyId));
-        boolean orbit = fleet.location().stationaryAt(FleetLocation.Site.orbit(bodyId))
-                || state.orbitalStations().stream().anyMatch(station -> bodyId.equals(station.planetOrbitId())
+        boolean surface = fleet.location().stationaryAt(FleetLocation.Site.surface(locationBodyId));
+        boolean dock = fleet.location().stationaryAt(FleetLocation.Site.docked(locationBodyId));
+        boolean orbit = fleet.location().stationaryAt(FleetLocation.Site.orbit(locationBodyId))
+                || state.orbitalStations().stream().anyMatch(station -> locationBodyId.equals(station.planetOrbitId())
                 && fleet.location().stationaryAt(FleetLocation.Site.docked(station.id())));
         if (!surface && !dock && !orbit) return state;
         var request = fuel.materials(kg);
-        var purchase = ConstructionMaterials.buyUpTo(state, bodyId, ship.ownerEntityId(), request);
+        var purchase = hubId == null
+                ? sharedPurchases == null
+                    ? ConstructionMaterials.buyUpTo(state, locationBodyId, ship.ownerEntityId(), request)
+                    : ConstructionMaterials.buyComplete(state, locationBodyId, ship.ownerEntityId(), request, sharedPurchases)
+                : sharedPurchases == null
+                    ? ConstructionMaterials.buyUpToAtHub(state, hubId, ship.ownerEntityId(), request,
+                            Double.POSITIVE_INFINITY, null)
+                    : ConstructionMaterials.buyCompleteAtHub(state, hubId, ship.ownerEntityId(), request,
+                            sharedPurchases);
         if (!purchase.covers(request)) return state;
         GameState paid = purchase.state();
         if (orbit) {
-            var launch = LaunchService.choose(paid, bodyId, ship.ownerEntityId(), kg, false, false, 0);
+            var launch = LaunchService.choose(paid, locationBodyId, ship.ownerEntityId(), kg, false, false, 0);
             if (launch == null) return state;
-            paid = LaunchService.settle(paid, ship.ownerEntityId(), launch);
+            GameState beforeLaunch = paid;
+            paid = LaunchService.settle(paid, ship.ownerEntityId(), launch, sharedPurchases);
+            if (paid == beforeLaunch) return state;
         }
         request.forEach((material, amount) -> stored.merge(material, amount, Double::sum));
         var next = new ShipPowerState(stored, reactor ? power.chemicalMixture() : fuelId,
@@ -68,8 +87,10 @@ public final class ShipPowerResupply {
     }
 
     public static GameState replace(GameState state, ShipInstance updated) {
-        return state.withFleets(state.fleets().stream().map(fleet -> fleet.withShips(fleet.ships().stream()
-                .map(ship -> ship.id().equals(updated.id()) ? updated : ship).toList())).toList());
+        var fleet = ShipMiningProcessor.fleet(state, updated.id());
+        if (fleet == null) return state;
+        return FleetReturnTravel.replace(state, fleet.withShips(fleet.ships().stream()
+                .map(ship -> ship.id().equals(updated.id()) ? updated : ship).toList()));
     }
 
     /** Route automation pays for a conservative maneuver and arrival reserve before leaving its local hub. */

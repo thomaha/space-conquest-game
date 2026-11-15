@@ -63,7 +63,8 @@ class ReplenishmentQuoteTest {
         double stock = orders.values().stream().mapToDouble(MarketOrder::supplyKg).sum();
         return GameState.builder().empires(List.of(owner)).solarSystems(DataModelLoader.loadSolarSystems()).industrialFacilities(List.of(factory))
                 .industryAccounts(List.of(IndustryAccount.empty(factory.id()).withOperatingCash(1e9)))
-                .commercialHubs(List.of(new CommercialHub("hub", "earth", 0, 1e12, stock, 10, orders)))
+                .commercialHubs(List.of(new CommercialHub("hub", "earth", 0, 1e12, stock, 10, orders)
+                        .withTransactionProfitMarginRate(0)))
                 .marketAccounts(List.of(new MarketAccount("hub", 1e9)))
                 .powerGrids(List.of(new PowerGridState("earth", 0, 0, 0, 1e12, 1e12, false))).build();
     }

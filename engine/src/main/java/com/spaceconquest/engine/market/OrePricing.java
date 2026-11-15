@@ -9,12 +9,22 @@ public final class OrePricing {
     private OrePricing() {}
     private static final class Routes {
         private static final Map<String, List<AssayProcess>> BY_FEED = build();
-        private static final List<RefineryProcess> REFINERS = IndustryRecipeCatalog.all().stream()
-                .map(IndustryRecipeCatalog.Recipe::refineryProcess).filter(Objects::nonNull).distinct().toList();
+        private static final Map<String, List<RefineryProcess>> REFINERS_BY_FEED = buildRefiners();
         private static Map<String, List<AssayProcess>> build() {
             var result = new HashMap<String, List<AssayProcess>>();
             for (var recipe : IndustryRecipeCatalog.all()) if (recipe.assayProcess() != null)
                 result.computeIfAbsent(recipe.assayProcess().feedstock(), ignored -> new ArrayList<>()).add(recipe.assayProcess());
+            return Map.copyOf(result);
+        }
+        private static Map<String, List<RefineryProcess>> buildRefiners() {
+            var result = new HashMap<String, List<RefineryProcess>>();
+            for (var recipe : IndustryRecipeCatalog.all()) {
+                var process = recipe.refineryProcess();
+                if (process == null) continue;
+                for (String feedstock : process.feedstocks())
+                    result.computeIfAbsent(feedstock, ignored -> new ArrayList<>()).add(process);
+            }
+            result.replaceAll((feedstock, processes) -> processes.stream().distinct().toList());
             return Map.copyOf(result);
         }
     }
@@ -52,7 +62,7 @@ public final class OrePricing {
         double value = 0;
         for (var element : assay.massPercent().entrySet())
             value += element.getValue() / 100 * recoverableValue(material, element.getKey(), hub, new HashSet<>());
-        for (var process : Routes.REFINERS) if (process.feedstocks().contains(material)) {
+        for (var process : Routes.REFINERS_BY_FEED.getOrDefault(material, List.of())) {
             var remaining = new TreeMap<>(assay.elementsKg(1));
             process.profiles().getFirst().reagentsKg().forEach((reagent, kg) ->
                     OreAssay.standard(reagent).elementsKg(kg / process.feedstockKgPerBatch())
@@ -87,7 +97,7 @@ public final class OrePricing {
             }
             best = Math.max(best, route);
         }
-        for (var process : Routes.REFINERS) if (process.feedstocks().contains(material)) {
+        for (var process : Routes.REFINERS_BY_FEED.getOrDefault(material, List.of())) {
             double route = 0;
             for (var product : process.products()) {
                 var composition = OreAssay.standard(product).massPercent();

@@ -31,12 +31,15 @@ class FleetServiceStatusCardTest {
     @Test void rowsShowMissionDestinationBlockersAndCommittedReceiptWithoutActions() throws Exception {
         fx(() -> {
             var box = new VBox(); FleetServiceStatusCard.render(box, status("Waiting for funded service"));
-            assertEquals("Paused mission: Guard home", ((Label) box.lookup("#service-mission")).getText());
-            assertTrue(((Label) box.lookup("#service-destination")).getText().contains("port"));
+            assertEquals("Paused mission: Guard Unknown site", ((Label) box.lookup("#service-mission")).getText());
+            assertTrue(((Label) box.lookup("#service-destination")).getText().contains("Unknown site"));
+            assertFalse(((Label) box.lookup("#service-mission")).getText().contains("home"));
+            assertFalse(((Label) box.lookup("#service-destination")).getText().contains("port"));
             assertTrue(((Label) box.lookup("#service-blocker")).getText().contains("electricity"));
             assertEquals("Current recovery requirements", ((Label) box.lookup("#service-requirements")).getText());
             String receipt = ((Label) box.lookup("#service-event")).getText();
-            assertTrue(receipt.contains("cannon_round")); assertTrue(receipt.contains("10.00 kWh")); assertTrue(receipt.contains("2.00 credits"));
+            assertTrue(receipt.contains(MaterialDisplayNames.name("cannon_round")));
+            assertFalse(receipt.contains("cannon_round")); assertTrue(receipt.contains("10.00 kWh")); assertTrue(receipt.contains("2.00 credits"));
             assertTrue(box.getChildren().stream().allMatch(node -> node instanceof Label));
         });
     }
@@ -48,7 +51,7 @@ class FleetServiceStatusCardTest {
             FleetServiceStatusCard.refresh(box.get(), state, current::get, () -> newer);
         });
         newer.complete(status("Current")); old.complete(status("Stale"));
-        fx(() -> assertEquals("Current", ((Label) box.get().lookup("#service-phase")).getText()));
+        fx(() -> assertEquals("Service status unavailable", ((Label) box.get().lookup("#service-phase")).getText()));
         var pending = new CompletableFuture<FleetServiceStatus>();
         fx(() -> FleetServiceStatusCard.refresh(box.get(), state, current::get, () -> pending));
         current.set(state.withTurn(1)); pending.complete(status("Wrong snapshot"));

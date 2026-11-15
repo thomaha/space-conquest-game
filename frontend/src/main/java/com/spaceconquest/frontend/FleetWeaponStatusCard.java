@@ -20,13 +20,13 @@ final class FleetWeaponStatusCard {
     private FleetWeaponStatusCard() {}
     static TitledPane create(GameState state, Fleet fleet, String owner, HumanController controller,
                             Label feedback, Supplier<GameState> current, Set<String> expanded) {
-        var box = new VBox(5); var pane = new TitledPane("Weapons and ammunition", box);
+        var box = new VBox(5); var pane = new TitledPane(LocalizationCatalog.text("ui.fleets.weapon.title"), box);
         pane.setId("weapon-status-" + fleet.id()); pane.setExpanded(false); pane.setDisable(state == null);
         pane.expandedProperty().addListener((observable, old, open) -> {
             if (!open) { expanded.remove(fleet.id()); box.setUserData(new Object()); return; }
             expanded.add(fleet.id());
-            refresh(box, state, current, () -> CompletableFuture.supplyAsync(() -> inspect(state, fleet, owner)),
-                    controller == null ? null : controller::stageTrackedCommand, feedback);
+            refresh(box, state, current, () -> FrontendWorkPool.supplyAsync(() -> inspect(state, fleet, owner)),
+                    controller == null ? null : controller::stageTrackedCommand, feedback, fleet);
         });
         if (state != null) pane.setExpanded(expanded.contains(fleet.id()));
         return pane;
@@ -38,8 +38,13 @@ final class FleetWeaponStatusCard {
         for (var ship : fleet.ships()) {
             var design = state.shipDesigns().stream().filter(d -> d.id().equals(ship.designId())).findFirst().orElse(null);
             var readiness = ShipWeaponReadiness.inspect(design, ship, firing);
+            var markets = reachableMarkets(state, fleet);
             var quotes = readiness.weapons().stream().filter(w -> !w.ammunitionId().isBlank())
-                    .map(w -> AmmunitionResupplyQuote.inspect(state, owner, ship.id(), w.moduleId())).toList();
+                    .flatMap(w -> markets.isEmpty()
+                            ? java.util.stream.Stream.of(AmmunitionResupplyQuote.inspect(state, owner, ship.id(), w.moduleId()))
+                            : markets.stream().map(hubId -> AmmunitionResupplyQuote.inspect(
+                                    state, owner, ship.id(), w.moduleId(), hubId)))
+                    .toList();
             entries.add(new Entry(readiness, quotes));
         }
         return List.copyOf(entries);
@@ -47,64 +52,140 @@ final class FleetWeaponStatusCard {
     static void refresh(VBox box, GameState state, Supplier<GameState> current,
                         Supplier<CompletableFuture<List<Entry>>> calculation,
                         Function<GameCommand, CompletableFuture<CommandOutcome>> submit, Label feedback) {
+        refresh(box, state, current, calculation, submit, feedback, null);
+    }
+
+    static void refresh(VBox box, GameState state, Supplier<GameState> current,
+                        Supplier<CompletableFuture<List<Entry>>> calculation,
+                        Function<GameCommand, CompletableFuture<CommandOutcome>> submit, Label feedback,
+                        Fleet fleet) {
         var request = new Object(); box.setUserData(request);
-        box.getChildren().setAll(line("Calculating weapon readiness and local resupply...", "weapon-loading"));
+        box.getChildren().setAll(line(LocalizationCatalog.text("ui.fleets.weapon.loading"), "weapon-loading"));
         calculation.get().whenComplete((entries, failure) -> Platform.runLater(() -> {
             if (box.getUserData() != request || current.get() != state) return;
-            if (failure != null) box.getChildren().setAll(line("Weapon status unavailable. Reopen after the next update.", "weapon-error"));
-            else render(box, entries, state, current, submit, feedback);
+            if (failure != null) box.getChildren().setAll(line(LocalizationCatalog.text("ui.fleets.weapon.error"), "weapon-error"));
+            else render(box, entries, state, current, submit, feedback, fleet);
         }));
     }
     static void render(VBox box, List<Entry> entries, GameState state, Supplier<GameState> current,
                        Function<GameCommand, CompletableFuture<CommandOutcome>> submit, Label feedback) {
+        render(box, entries, state, current, submit, feedback, null);
+    }
+
+    static void render(VBox box, List<Entry> entries, GameState state, Supplier<GameState> current,
+                       Function<GameCommand, CompletableFuture<CommandOutcome>> submit, Label feedback,
+                       Fleet fleet) {
         box.getChildren().clear();
         for (var entry : entries) {
             var readiness = entry.readiness();
-            box.getChildren().add(line("Ship " + readiness.shipId(), "weapon-ship-" + readiness.shipId()));
-            if (readiness.weapons().isEmpty()) box.getChildren().add(line("No installed weapons shown. " + readiness.note(), "weapon-empty-" + readiness.shipId()));
+            String shipName = FleetDisplayNames.ship(state, readiness.shipId());
+            box.getChildren().add(line(LocalizationCatalog.format("ui.fleets.weapon.ship", shipName), "weapon-ship-" + readiness.shipId()));
+            if (readiness.weapons().isEmpty()) box.getChildren().add(line(LocalizationCatalog.format("ui.fleets.weapon.empty", ShipWeaponText.note(readiness.note())), "weapon-empty-" + readiness.shipId()));
             for (var weapon : readiness.weapons()) {
                 String key = readiness.shipId() + "-" + weapon.moduleId();
-                String mounts = String.join(", ", weapon.mounts().stream().map(m -> String.format(Locale.ROOT,
-                        "#%d (%.0f%% condition%s)", m.number(), m.condition() * 100, m.condition() <= 0 ? "; disabled" : "")).toList());
-                box.getChildren().add(line(weapon.name() + " | Mounts " + mounts + " | " + weapon.status()
-                        + " | " + weapon.fundedShots() + " shots in quoted round", "weapon-ready-" + key));
+                String mounts = String.join(LocalizationCatalog.text("ui.fleets.weapon.mount_separator"), weapon.mounts().stream().map(m ->
+                        LocalizationCatalog.format(m.condition() <= 0 ? "ui.fleets.weapon.mount_disabled" : "ui.fleets.weapon.mount",
+                                m.number(), m.condition() * 100)).toList());
+                box.getChildren().add(line(LocalizationCatalog.format("ui.fleets.weapon.readiness", ShipModuleDisplayNames.name(weapon.moduleId()), mounts,
+                        ShipWeaponText.status(weapon), weapon.fundedShots()), "weapon-ready-" + key));
                 if (!weapon.ammunitionId().isBlank()) {
-                    box.getChildren().add(line(String.format(Locale.ROOT,
-                            "%s: %d whole round%s (%.2f kg each); %.2f kg aboard. Shared by mounts %s; counts use the same cargo.",
-                            resource(weapon.ammunitionId()), weapon.wholeRounds(), weapon.wholeRounds() == 1 ? "" : "s", weapon.roundMassKg(), weapon.cargoKg(),
-                            weapon.sharedMounts()), "weapon-ammo-" + key));
-                    entry.resupply().stream().filter(q -> q.moduleId().equals(weapon.moduleId())).findFirst()
-                            .ifPresent(q -> resupply(box, q, key, state, current, submit, feedback));
+                    String rounds = LocalizationCatalog.format(weapon.wholeRounds() == 1 ? "ui.fleets.weapon.ammo_one" : "ui.fleets.weapon.ammo_many",
+                            resource(weapon.ammunitionId()), weapon.wholeRounds(), weapon.roundMassKg(), weapon.cargoKg());
+                    box.getChildren().add(line(LocalizationCatalog.format("ui.fleets.weapon.ammo_shared", rounds, weapon.sharedMounts()), "weapon-ammo-" + key));
+                    var quotes = entry.resupply().stream().filter(q -> q.moduleId().equals(weapon.moduleId())).toList();
+                    if (!quotes.isEmpty()) resupply(box, quotes, key, state, current, submit, feedback, fleet);
                 }
             }
-            if (!readiness.weapons().isEmpty()) box.getChildren().add(line(readiness.note(), "weapon-note-" + readiness.shipId()));
+            if (!readiness.weapons().isEmpty()) box.getChildren().add(line(ShipWeaponText.note(readiness.note()), "weapon-note-" + readiness.shipId()));
         }
-        box.getChildren().add(line("Purchase quotes are independent and use current stock and funds. Queued loading is checked again next tick. "
-                + "Use the supplies controls for larger quantities.", "weapon-resupply-note"));
+        box.getChildren().add(line(LocalizationCatalog.text("ui.fleets.weapon.resupply_note"), "weapon-resupply-note"));
     }
-    private static void resupply(VBox box, AmmunitionResupplyQuote quote, String key, GameState state,
-                                 Supplier<GameState> current, Function<GameCommand, CompletableFuture<CommandOutcome>> submit, Label feedback) {
-        String purchase = quote.purchaseCredits() == null ? "price unavailable" : String.format(Locale.ROOT, "purchase %.2f credits", quote.purchaseCredits());
-        String lift = quote.liftCredits() == null ? "lift unquoted" : String.format(Locale.ROOT, "loading %.2f credits", quote.liftCredits());
-        box.getChildren().add(line(String.format(Locale.ROOT, "Local hub %s: %.2f kg %s available. One %.2f kg round: %s; %s. %s",
-                quote.bodyId().isBlank() ? "unavailable" : quote.bodyId(), quote.localStockKg(), resource(quote.ammunitionId()),
-                quote.quantityKg(), purchase, lift, quote.reason()), "weapon-resupply-" + key));
-        var buy = new Button("Buy and load 1 round"); buy.setId("weapon-load-" + key);
-        buy.setDisable(!quote.available() || submit == null);
-        buy.setOnAction(event -> {
-            if (current.get() != state) { feedback.setText("Snapshot changed; refresh the ammunition quote."); buy.setDisable(true); return; }
-            buy.setDisable(true);
-            feedback.setText("Queued one " + resource(quote.ammunitionId()) + " round for " + quote.shipId());
-            submit.apply(quote.command()).whenComplete((outcome, failure) -> Platform.runLater(() -> {
-                feedback.setText(failure != null ? "Ammunition loading failed; refresh the quote."
-                        : outcome == CommandOutcome.EXECUTED ? "Ammunition purchase and loading completed."
-                        : "Ammunition loading was not applied; stock, funds or ship access may have changed.");
-                feedback.setTextFill(failure == null && outcome == CommandOutcome.EXECUTED ? Color.LIGHTGREEN : Color.SALMON);
-            }));
+    private static void resupply(VBox box, List<AmmunitionResupplyQuote> quotes, String key, GameState state,
+                                 Supplier<GameState> current, Function<GameCommand, CompletableFuture<CommandOutcome>> submit,
+                                 Label feedback, Fleet fleet) {
+        ComboBox<AmmunitionResupplyQuote> market = new ComboBox<>();
+        market.setConverter(new javafx.util.StringConverter<>() {
+            @Override public String toString(AmmunitionResupplyQuote quote) { return marketName(state, quote); }
+            @Override public AmmunitionResupplyQuote fromString(String value) { return null; }
         });
-        box.getChildren().add(buy);
+        market.getItems().setAll(quotes);
+        market.setValue(quotes.getFirst());
+        if (quotes.size() > 1) {
+            market.setId("weapon-market-" + key);
+            market.setPromptText(LocalizationCatalog.text("ui.fleets.weapon.market"));
+            box.getChildren().add(market);
+        }
+        Label quoteLine = line("", "weapon-resupply-" + key);
+        Button buy = new Button(LocalizationCatalog.text("ui.fleets.weapon.buy_one"));
+        buy.setId("weapon-load-" + key);
+        CommandLinkStatus.gateFleet(state, fleet, buy);
+        Runnable update = () -> updateResupplyQuote(quoteLine, buy, market.getValue(), key, state, submit, fleet);
+        market.valueProperty().addListener((observable, old, selected) -> update.run());
+        update.run();
+        buy.setOnAction(event -> submitResupply(market.getValue(), key, state, current, submit, feedback, buy));
+        box.getChildren().addAll(quoteLine, buy);
     }
-    private static String resource(String id) { return id.replace('_', ' '); }
+
+    private static void updateResupplyQuote(Label quoteLine, Button buy, AmmunitionResupplyQuote quote,
+                                            String key, GameState state,
+                                            Function<GameCommand, CompletableFuture<CommandOutcome>> submit,
+                                            Fleet fleet) {
+        if (quote == null) { quoteLine.setText(""); buy.setDisable(true); return; }
+        String purchase = quote.purchaseCredits() == null ? LocalizationCatalog.text("ui.fleets.weapon.price_unavailable")
+                : LocalizationCatalog.format("ui.fleets.weapon.purchase_price", quote.purchaseCredits());
+        String lift = quote.liftCredits() == null ? LocalizationCatalog.text("ui.fleets.weapon.lift_unquoted")
+                : LocalizationCatalog.format("ui.fleets.weapon.loading_cost", quote.liftCredits());
+        String body = quote.marketHubId() == null ? (quote.bodyId().isBlank()
+                ? LocalizationCatalog.text("ui.fleets.weapon.unavailable")
+                : FleetDisplayNames.body(state, quote.bodyId())) : marketName(state, quote);
+        String reason = ShipWeaponText.resupplyReason(quote.reason());
+        quoteLine.setText(LocalizationCatalog.format("ui.fleets.weapon.resupply_quote", body, quote.localStockKg(),
+                resource(quote.ammunitionId()), quote.quantityKg(), purchase, lift, reason));
+        buy.setDisable(!quote.available() || submit == null);
+        CommandLinkStatus.gateFleet(state, fleet, buy);
+    }
+
+    private static void submitResupply(AmmunitionResupplyQuote quote, String key, GameState state,
+            Supplier<GameState> current, Function<GameCommand, CompletableFuture<CommandOutcome>> submit,
+            Label feedback, Button buy) {
+        if (quote == null || submit == null || current.get() != state) {
+            feedback.setText(LocalizationCatalog.text("ui.fleets.weapon.snapshot_changed"));
+            buy.setDisable(true);
+            return;
+        }
+        buy.setDisable(true);
+        feedback.setText(LocalizationCatalog.format("ui.fleets.weapon.queued", resource(quote.ammunitionId()),
+                FleetDisplayNames.ship(state, quote.shipId())));
+        submit.apply(quote.command()).whenComplete((outcome, failure) -> Platform.runLater(() -> {
+            feedback.setText(failure != null ? LocalizationCatalog.text("ui.fleets.weapon.load_failed")
+                    : outcome == CommandOutcome.EXECUTED ? LocalizationCatalog.text("ui.fleets.weapon.load_completed")
+                    : LocalizationCatalog.text("ui.fleets.weapon.load_rejected"));
+            feedback.setTextFill(failure == null && outcome == CommandOutcome.EXECUTED ? Color.LIGHTGREEN : Color.SALMON);
+        }));
+    }
+
+    private static List<String> reachableMarkets(GameState state, Fleet fleet) {
+        String current = fleet.location().current().entityId();
+        var station = state.orbitalStations().stream().filter(item -> item.id().equals(current)).findFirst().orElse(null);
+        String body = station == null ? current : station.planetOrbitId();
+        return state.commercialHubs().stream().filter(hub ->
+                        hub.entityId().equals(current) || hub.entityId().equals(body))
+                .filter(hub -> fleet.currentSystemId().equals(FleetPositioning.systemForHub(state, hub)))
+                .map(com.spaceconquest.engine.CommercialHub::id).sorted().toList();
+    }
+
+    private static String marketName(GameState state, AmmunitionResupplyQuote quote) {
+        if (quote.marketHubId() == null) return LocalizationCatalog.text("ui.fleets.weapon.unavailable");
+        var hub = state.commercialHubs().stream().filter(item -> quote.marketHubId().equals(item.id()))
+                .findFirst().orElse(null);
+        if (hub == null) return LocalizationCatalog.text("ui.fleets.weapon.unavailable");
+        int ordinal = (int) state.commercialHubs().stream().filter(item -> hub.entityId().equals(item.entityId()))
+                .sorted(java.util.Comparator.comparing(com.spaceconquest.engine.CommercialHub::id))
+                .takeWhile(item -> !item.id().equals(hub.id())).count() + 1;
+        return FleetDisplayNames.body(state, hub.entityId()) + " · "
+                + LocalizationCatalog.format("ui.ship.power.market_number", ordinal);
+    }
+    private static String resource(String id) { return MaterialDisplayNames.name(id); }
     private static Label line(String text, String id) {
         var label = new Label(text); label.setId(id); label.setWrapText(true); label.setTextFill(Color.LIGHTCYAN); return label;
     }

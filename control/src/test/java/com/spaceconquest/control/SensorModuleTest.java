@@ -24,7 +24,7 @@ class SensorModuleTest {
         var system = new SolarSystem("sol", "Sol", "", 0, 0, 0, 1.989e30, 1392700, "yellow", List.of(earth, mars), List.of());
         return GameState.builder().empires(List.of(owner)).solarSystems(List.of(system)).orbitalStations(List.of(yard)).build();
     }
-    private List<String> research() { return List.of("rocketry", "electricity", "space_stations", "energy_fields", "scanners"); }
+    private List<String> research() { return List.of("rocketry", "electricity", "electronics", "space_stations", "energy_fields", "scanners"); }
     private ShipDesignSpecification specification(String id, String sensor) {
         var modules = new ArrayList<>(ShipComponentCatalog.workbenchModules("mod_chemical_rocket", false));
         if (sensor != null) modules.add(sensor);
@@ -41,16 +41,38 @@ class SensorModuleTest {
                 FleetLocation.at(FleetLocation.Site.orbit(body, 500)));
     }
 
+    @Test void civilianAndMilitaryGradesUseApplicationDefinedCapabilitiesAndMaterialBills() {
+        var civilian = SensorModuleCatalog.module(SensorModuleCatalog.CIVILIAN);
+        var military = SensorModuleCatalog.module(SensorModuleCatalog.MILITARY);
+        assertEquals("Civilian-grade sensor array", civilian.name());
+        assertEquals("Military-grade sensor array", military.name());
+        assertEquals("civilian_sensor_arrays", ShipApplicationProduction.applicationId(civilian.id()));
+        assertEquals("scanners", ShipApplicationProduction.applicationId(military.id()));
+        assertTrue(military.operationalStats().get("sensorRangeKm") > civilian.operationalStats().get("sensorRangeKm"));
+        assertTrue(military.operationalStats().get("scanStrength") > civilian.operationalStats().get("scanStrength"));
+        assertFalse(SensorModuleCatalog.researched(List.of(SensorModuleCatalog.CIVILIAN), List.of("electricity")));
+        assertTrue(SensorModuleCatalog.researched(List.of(SensorModuleCatalog.CIVILIAN), List.of("electronics")));
+        assertFalse(SensorModuleCatalog.researched(List.of(SensorModuleCatalog.MILITARY), List.of("electricity", "scanners")));
+        assertTrue(SensorModuleCatalog.researched(List.of(SensorModuleCatalog.MILITARY),
+                List.of("electricity", "energy_fields", "scanners")));
+        for (var module : List.of(civilian, military)) {
+            assertEquals(module.dryMassKg(), module.materialCostsKg().values().stream().mapToDouble(Double::doubleValue).sum());
+            assertFalse(module.materialCostsKg().isEmpty());
+        }
+    }
+
     @Test void researchUnlocksInstalledHardwareAndRoleAloneHasNoSensors() {
         var primitive = world(List.of("rocketry"));
         assertFalse(ShipBlueprintFactory.evaluate(primitive, specification("basic", SensorModuleCatalog.BASIC)).valid());
         var electric = world(List.of("rocketry", "electricity"));
-        var basic = blueprint(electric, "basic", SensorModuleCatalog.BASIC);
+        assertFalse(ShipBlueprintFactory.evaluate(electric, specification("basic", SensorModuleCatalog.BASIC)).valid());
+        var electronics = world(List.of("rocketry", "electricity", "electronics"));
+        var basic = blueprint(electronics, "basic", SensorModuleCatalog.BASIC);
         assertEquals(2_000_000, basic.sensorProfile().rangeKm());
-        assertFalse(ShipBlueprintFactory.evaluate(electric, specification("advanced", SensorModuleCatalog.ADVANCED)).valid());
+        assertFalse(ShipBlueprintFactory.evaluate(electronics, specification("advanced", SensorModuleCatalog.ADVANCED)).valid());
         var advanced = blueprint(world(research()), "advanced", SensorModuleCatalog.ADVANCED);
         assertTrue(advanced.sensorProfile().rangeKm() > basic.sensorProfile().rangeKm());
-        var none = blueprint(electric, "none", null);
+        var none = blueprint(electronics, "none", null);
         assertEquals(0, none.sensorProfile().rangeKm());
         assertEquals(0, new FleetProcessor().calculateFleetScannerRange(fleet("empty", "owner", none, "earth"), List.of(none)));
         assertTrue(basic.totalDryMassKg() > none.totalDryMassKg());
@@ -96,8 +118,10 @@ class SensorModuleTest {
     @Test void stationSensorConstructionUsesResearchedCatalogCostsAndSlots() {
         var electric = world(List.of("electricity", "space_stations"));
         var basic = new AddStationModuleCommand("yard", "Override", SensorModuleCatalog.BASIC, 0, 0, 0, 100000, "none", 0);
-        assertTrue(basic.validate(electric));
-        var built = basic.apply(electric);
+        assertFalse(basic.validate(electric));
+        var electronics = world(List.of("electricity", "electronics", "space_stations"));
+        assertTrue(basic.validate(electronics));
+        var built = basic.apply(electronics);
         var module = built.constructionProjects().getFirst().plannedModule();
         assertEquals(SensorModuleCatalog.BASIC, module.type());
         assertEquals(200, module.dryMassKg());

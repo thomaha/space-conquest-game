@@ -18,6 +18,9 @@ public record BuildAuxiliaryWeaponCommand(String ownerId, String systemId, Strin
             var weapon = CombatModuleCatalog.moduleForApplication(weaponApplicationId);
             if (owner == null || app == null || !AuxiliaryApplicationCatalog.researched(state, ownerId, chassisApplicationId)
                     || !CombatModuleCatalog.researched(java.util.List.of(weapon.id()), owner.unlockedTechIds())
+                    || !ShipApplicationProduction.requirementsMet(state, ownerId, weaponApplicationId)
+                    || carrierShipId != null && !com.spaceconquest.engine.galaxy.CommandLinkCoverage
+                    .shipCanReceiveOrders(state, carrierShipId)
                     || !weapon.operationalStats().containsKey("weaponDamage")) return false;
             var order = AuxiliaryConstruction.order(state, ownerId, systemId, bodyId, carrierShipId, chassisApplicationId, weaponApplicationId, units);
             return AuxiliaryConstruction.available(state, ownerId, systemId, bodyId, carrierShipId, order.hardware(), units)

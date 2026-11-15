@@ -7,6 +7,12 @@ import java.util.*;
 
 /** Prices actual installed application-defined capacity without selling imaginary coproducts. */
 public final class FacilitySupplyPricing {
+    private record LocalSupply(Map<String, Double> committedDemandKgPerDay,
+                               Map<String, Double> contractedKgByMaterial,
+                               IndustryAccount account) {}
+    record QuoteIndexes(Map<String, Empire> empiresById, Map<String, String> empireByOwnerId,
+                        Map<String, Double> taxRatesByOwner, Map<String, Double> cashByFacility) {}
+
     private FacilitySupplyPricing() {}
     public static List<SupplyOffer> offers(GameState state, CommercialHub hub, double electricityPrice) {
         return offers(state, hub, electricityPrice, GridSupplyPricing.forecast(state).productionEnergyKwh());
@@ -20,90 +26,192 @@ public final class FacilitySupplyPricing {
     }
     public static List<SupplyOffer> offers(GameState state, CommercialHub hub, double electricityPrice,
                                            Map<String, Double> energyBudgets, String onlyFacilityId, String requestedMaterial) {
+        return offers(state, hub, electricityPrice, energyBudgets, onlyFacilityId, requestedMaterial,
+                quoteIndexes(state));
+    }
+
+    static List<SupplyOffer> offers(GameState state, CommercialHub hub, double electricityPrice,
+                                    Map<String, Double> energyBudgets, String onlyFacilityId,
+                                    String requestedMaterial, QuoteIndexes indexes) {
+        var assignedFacilities = state.industrialFacilities().stream()
+                .filter(f -> onlyFacilityId == null || onlyFacilityId.equals(f.id()))
+                .filter(f -> hub.id().equals(state.facilityMarketHubIds().get(f.id()))
+                        && hub.entityId().equals(f.planetId()) && f.tier() > 0 && !f.isUndergoingExpansion()
+                        && !IndustrialFacility.HIVE_GRID.equals(f.ownershipType())).toList();
+        return offers(state, hub, electricityPrice, energyBudgets, assignedFacilities, requestedMaterial, indexes);
+    }
+
+    static List<SupplyOffer> offers(GameState state, CommercialHub hub, double electricityPrice,
+                                    Map<String, Double> energyBudgets, List<IndustrialFacility> hubFacilities,
+                                    String requestedMaterial) {
+        return offers(state, hub, electricityPrice, energyBudgets, hubFacilities, requestedMaterial,
+                quoteIndexes(state));
+    }
+
+    static QuoteIndexes quoteIndexes(GameState state) {
+        Map<String, Empire> empiresById = new HashMap<>();
+        state.empires().forEach(empire -> empiresById.putIfAbsent(empire.id(), empire));
+        Map<String, String> empireByOwnerId = new HashMap<>();
+        empiresById.keySet().forEach(empireId -> empireByOwnerId.put(empireId, empireId));
+        state.corporations().forEach(corporation -> empireByOwnerId.putIfAbsent(
+                corporation.id(), corporation.empireId()));
+        return new QuoteIndexes(Map.copyOf(empiresById), Map.copyOf(empireByOwnerId),
+                SupplyPricingPolicy.taxRatesByOwner(state), cashByFacility(state));
+    }
+
+    static List<SupplyOffer> offers(GameState state, CommercialHub hub, double electricityPrice,
+                                    Map<String, Double> energyBudgets, List<IndustrialFacility> hubFacilities,
+                                    String requestedMaterial, QuoteIndexes indexes) {
+        var assignedFacilities = hubFacilities.stream().filter(f -> f.tier() > 0 && !f.isUndergoingExpansion()
+                && !IndustrialFacility.HIVE_GRID.equals(f.ownershipType())).toList();
+        long timingStart = MarketPerformanceDiagnostics.start();
+        var offers = MarketWorkPool.invoke(() -> {
+            var work = assignedFacilities.size() >= 2
+                    ? assignedFacilities.parallelStream() : assignedFacilities.stream();
+            return work.flatMap(facility -> quoteFacility(state, hub, electricityPrice, energyBudgets,
+                    facility, requestedMaterial, indexes.empireByOwnerId(), indexes.empiresById(),
+                    indexes.taxRatesByOwner(), indexes.cashByFacility()).stream()).toList();
+        });
+        MarketPerformanceDiagnostics.finish("facility_supply_quotes", assignedFacilities.size(), timingStart);
+        return offers;
+    }
+
+    private static List<SupplyOffer> quoteFacility(GameState state, CommercialHub hub, double electricityPrice,
+                                                   Map<String, Double> energyBudgets, IndustrialFacility assigned,
+                                                   String requestedMaterial, Map<String, String> empireByOwnerId,
+                                                   Map<String, Empire> empiresById,
+                                                   Map<String, Double> taxRatesByOwner,
+                                                   Map<String, Double> cashByFacility) {
+        var localSupply = localSupply(state, hub, assigned);
+        var initialPlan = IndustryRecipeCatalog.planForFacility(state, assigned);
+        var facility = FactoryStaffing.forAvailableWork(state, assigned,
+                energyBudgets.getOrDefault(assigned.id(), 0.0), requestedMaterial, initialPlan);
+        var facilityPlan = facility.equals(assigned) ? initialPlan : IndustryRecipeCatalog.planForFacility(state, facility);
+        var recipe = facilityPlan.recipe();
+        if (recipe == null || !FacilityManufacturingCapacity.canOperate(state, facility)) return List.of();
+        var ownerId = empireByOwnerId.getOrDefault(facility.ownerEntityId(), facility.ownerEntityId());
+        var owner = empiresById.get(ownerId);
+        if (!IndustryRecipeCatalog.isUnlocked(state, facility, owner) || facility.tier() < recipe.minTier()) return List.of();
+        boolean typed = ProductionWork.definition(facility.applicationId()) != null;
+        double rated = ratedBatches(state, facility, owner, facilityPlan, recipe, typed);
+        if (rated <= 0) return List.of();
+        double energyPerBatch = typed ? ProductionWork.definition(facilityPlan).energyKwhPerBatch()
+                : PowerProcessor.requestedIndustryKw(facility, facility.allocatedWorkers()) * 24 / rated;
+        double batches = capacityBatches(state, facility, recipe, hub, requestedMaterial, energyBudgets,
+                energyPerBatch, rated);
+        var inputs = MaterialGradePolicy.planMarketInputs(recipe.inputsKg(), batches,
+                MaterialGradePolicy.marketStock(state, facility, hub), MaterialGradePolicy.catalog());
+        batches = Math.min(batches, inputs.batches());
+        if (batches <= 0) return List.of();
+        double materials = inputs.costCredits() / inputs.batches();
+        double payroll = facility.allocatedWorkers() * Profession.getBaseWageForProfession(facility.workerProfessionId());
+        double maintenance = declaredMaintenance(facility);
+        double variable = materials + energyPerBatch * electricityPrice;
+        double funds = cashByFacility.getOrDefault(facility.id(), 0.0);
+        if (variable > 0) batches = Math.min(batches, Math.max(0, funds - payroll - maintenance) / variable);
+        if (batches <= rated * 1e-9 || funds < payroll + maintenance) return List.of();
+        double capital = capital(state, hub, facility) / SupplyPricingPolicy.current().capitalRecoveryDays();
         var offers = new ArrayList<SupplyOffer>();
-        for (var assigned : state.industrialFacilities()) {
-            if (onlyFacilityId != null && !onlyFacilityId.equals(assigned.id())) continue;
-            var facility = FactoryStaffing.forAvailableWork(state, assigned, energyBudgets.getOrDefault(assigned.id(), 0.0), requestedMaterial);
-            if (!facility.planetId().equals(hub.entityId()) || facility.tier() <= 0 || facility.isUndergoingExpansion()
-                    || IndustrialFacility.HIVE_GRID.equals(facility.ownershipType())) continue;
-            var recipe = IndustryRecipeCatalog.forFacility(state, facility);
-            if (recipe == null || !FacilityManufacturingCapacity.canOperate(state, facility)) continue;
-            var ownerId = state.corporations().stream().filter(c -> c.id().equals(facility.ownerEntityId())).map(Corporation::empireId).findFirst().orElse(facility.ownerEntityId());
-            var owner = state.empires().stream().filter(e -> e.id().equals(ownerId)).findFirst().orElse(null);
-            if (!IndustryRecipeCatalog.isUnlocked(state, facility, owner) || facility.tier() < recipe.minTier()) continue;
-            boolean typed = ProductionWork.definition(facility.applicationId()) != null;
-            double rated = typed ? ProductionWork.quote(state, facility, facility.allocatedWorkers()).batchesPerDay()
-                    : facility.allocatedWorkers() * facility.getEffectiveThroughputMultiplier()
-                    * ApplicationProduction.modifiersForOwner(state, facility.ownerEntityId(), facility.applicationId()).effectMultiplier()
-                    * recipe.technologyMultiplier(owner) / recipe.workersPerBatch();
-            if (rated <= 0) continue;
-            double energyPerBatch = typed ? ProductionWork.definition(state, facility).energyKwhPerBatch()
-                    : PowerProcessor.requestedIndustryKw(facility, facility.allocatedWorkers()) * 24 / rated;
-            double batches = Math.min(rated, ProcessInput.maximumBatches(state, facility.planetId(), recipe.inputSources(), state.geologicalDeposits()));
-            batches = Math.min(batches, FactoryOutputStorage.maximumBatches(state, facility, recipe));
-            batches = Math.min(batches, FactoryStaffing.replenishmentBatches(state, facility, recipe, hub, requestedMaterial));
-            if (energyPerBatch > 0) batches = Math.min(batches, energyBudgets.getOrDefault(facility.id(), 0.0) / energyPerBatch);
-            double materials = 0;
-            for (var input : recipe.inputsKg().entrySet()) {
-                var order = hub.activeOrders().get(input.getKey());
-                if (order == null || order.supplyKg() <= 0) { batches = 0; break; }
-                batches = Math.min(batches, order.supplyKg() / input.getValue());
-                materials += input.getValue() * order.pricePerKg();
-            }
-            if (batches <= 0) continue;
-            double payroll = facility.allocatedWorkers() * Profession.getBaseWageForProfession(facility.workerProfessionId());
-            double maintenance = declaredMaintenance(facility);
-            double variable = materials + energyPerBatch * electricityPrice;
-            double funds = cash(state, facility);
-            if (variable > 0) batches = Math.min(batches, Math.max(0, funds - payroll - maintenance) / variable);
-            if (batches <= rated * 1e-9 || funds < payroll + maintenance) continue;
-            double capital = capital(state, hub, facility) / SupplyPricingPolicy.current().capitalRecoveryDays();
-            addOffers(state, hub, facility, recipe, batches, payroll + maintenance + batches * variable, capital, offers, requestedMaterial);
-        }
-        return List.copyOf(offers);
+        addOffers(state, hub, facility, recipe, batches, payroll + maintenance + batches * variable,
+                capital, offers, requestedMaterial, localSupply,
+                taxRatesByOwner.getOrDefault(facility.ownerEntityId(), 0.0));
+        return offers;
+    }
+
+    private static double ratedBatches(GameState state, IndustrialFacility facility, Empire owner,
+                                       IndustryRecipeCatalog.FacilityPlan facilityPlan,
+                                       IndustryRecipeCatalog.Recipe recipe, boolean typed) {
+        if (typed) return ProductionWork.quote(state, facility, facility.allocatedWorkers(), facilityPlan).batchesPerDay();
+        return facility.allocatedWorkers() * facility.getEffectiveThroughputMultiplier()
+                * ApplicationProduction.modifiersForOwner(state, facility.ownerEntityId(), facility.applicationId()).effectMultiplier()
+                * recipe.technologyMultiplier(owner) / recipe.workersPerBatch();
+    }
+
+    private static double capacityBatches(GameState state, IndustrialFacility facility,
+                                          IndustryRecipeCatalog.Recipe recipe, CommercialHub hub,
+                                          String requestedMaterial, Map<String, Double> energyBudgets,
+                                          double energyPerBatch, double rated) {
+        double batches = Math.min(rated, ProcessInput.maximumBatches(state, facility.planetId(),
+                recipe.inputSources(), state.geologicalDeposits()));
+        batches = Math.min(batches, FactoryOutputStorage.maximumBatches(state, facility, recipe));
+        batches = Math.min(batches, FactoryStaffing.replenishmentBatches(state, facility, recipe, hub, requestedMaterial));
+        return energyPerBatch > 0 ? Math.min(batches,
+                energyBudgets.getOrDefault(facility.id(), 0.0) / energyPerBatch) : batches;
     }
     private static void addOffers(GameState state, CommercialHub hub, IndustrialFacility facility,
                                   IndustryRecipeCatalog.Recipe recipe, double batches, double costs, double capital,
-                                  List<SupplyOffer> offers, String requestedMaterial) {
-        double tax = SupplyPricingPolicy.taxRate(state, facility.ownerEntityId());
+                                  List<SupplyOffer> offers, String requestedMaterial, LocalSupply local, double tax) {
         double receipts = SupplyPricingPolicy.current().requiredReceipts(costs, capital, tax);
         if (!Double.isFinite(receipts)) return;
-        var primary = recipe.outputsKg().entrySet().stream().filter(e -> recipe.infrastructure() == null || !recipe.infrastructure().byproductMaterialIds().contains(e.getKey())
-                        || e.getKey().equals(requestedMaterial) || committedDemand(state, facility, e.getKey()) > 0)
-                .filter(e -> FactoryStaffing.replenishmentKg(state, facility, recipe, hub, e.getKey(), requestedMaterial) > 0).toList();
-        double weight = primary.stream().mapToDouble(e -> Math.min(e.getValue() * batches,
-                        FactoryStaffing.replenishmentKg(state, facility, recipe, hub, e.getKey(), requestedMaterial))
-                * MarketProcessor.basePricePerKg(e.getKey())).sum();
+        Map<String, Double> quantities = new LinkedHashMap<>();
+        for (var output : recipe.outputsKg().entrySet()) {
+            String material = output.getKey();
+            boolean primary = recipe.infrastructure() == null
+                    || !recipe.infrastructure().byproductMaterialIds().contains(material)
+                    || material.equals(requestedMaterial)
+                    || local.committedDemandKgPerDay().getOrDefault(material, 0.0) > 0;
+            if (!primary) continue;
+            double replenishment = FactoryStaffing.replenishmentKg(state, facility, recipe, hub,
+                    material, requestedMaterial, local.account(),
+                    local.contractedKgByMaterial().getOrDefault(material, 0.0));
+            double quantity = Math.min(output.getValue() * batches, replenishment);
+            if (quantity > 0) quantities.put(material, quantity);
+        }
+        double weight = quantities.entrySet().stream()
+                .mapToDouble(output -> output.getValue() * MarketProcessor.basePricePerKg(output.getKey())).sum();
         if (weight <= 0) return;
         double delay = recipe.farming() == null ? recipe.work() == null ? 1 : Math.max(1, recipe.work().minimumProcessingDays()) : recipe.farming().growingDays();
         if (recipe.farming() != null) {
-            var growth = state.industryAccounts().stream().filter(a -> a.facilityId().equals(facility.id()))
-                    .map(IndustryAccount::farmingState).findFirst().orElse(FarmingState.empty());
+            var growth = local.account() == null ? FarmingState.empty() : local.account().farmingState();
             if (growth.cultivatedBatches() > 0) delay = Math.max(1, delay - (state.turn() - growth.startedTurn() + 1));
         }
         // Allocate the complete bill once across demanded primary products. Unsold byproducts earn no forecast credit.
-        for (var output : primary) {
-            double quantity = Math.min(output.getValue() * batches,
-                    FactoryStaffing.replenishmentKg(state, facility, recipe, hub, output.getKey(), requestedMaterial));
+        for (var output : quantities.entrySet()) {
+            double quantity = output.getValue();
             double allocation = quantity * MarketProcessor.basePricePerKg(output.getKey()) / weight;
             double price = receipts * allocation / quantity / IndustryMarketProcessor.WHOLESALE_SHARE;
             if (Double.isFinite(price) && price > 0) offers.add(new SupplyOffer(facility.id(), output.getKey(), quantity, price, delay, costs * allocation, capital * allocation, tax));
         }
     }
-    private static double committedDemand(GameState state, IndustrialFacility facility, String material) {
-        return state.businessLedger().contracts().stream().filter(c -> c.openAt(state.turn()) && c.facilityId().equals(facility.id())
-                && c.supplierOwnerId().equals(facility.ownerEntityId()) && c.materialId().equals(material))
-                .mapToDouble(c -> c.remainingKg() / Math.max(1, c.deadlineTurn() - state.turn() + 1)).sum();
-    }
-    private static double demand(GameState state, CommercialHub hub, IndustrialFacility facility, String material) {
-        var order = hub.activeOrders().get(material);
-        return Math.max(order == null ? 0 : order.demandKg(), committedDemand(state, facility, material));
+
+    private static LocalSupply localSupply(GameState state, CommercialHub hub, IndustrialFacility facility) {
+        var account = state.industryAccounts().stream()
+                .filter(candidate -> candidate.facilityId().equals(facility.id())).findFirst().orElse(null);
+        Map<String, Double> committed = new HashMap<>();
+        Map<String, Double> contracted = new HashMap<>();
+        for (var contract : state.businessLedger().contracts()) {
+            if (!contract.openAt(state.turn()) || !contract.facilityId().equals(facility.id())
+                    || !contract.supplierOwnerId().equals(facility.ownerEntityId())) continue;
+            String material = contract.materialId();
+            committed.merge(material, contract.remainingKg()
+                    / Math.max(1, contract.deadlineTurn() - state.turn() + 1), Double::sum);
+            if (hub.id().equals(contract.hubId()))
+                contracted.merge(material, contract.remainingKg(), Double::sum);
+        }
+        return new LocalSupply(Map.copyOf(committed), Map.copyOf(contracted), account);
     }
     public static double cash(GameState state, IndustrialFacility facility) {
         if (IndustrialFacility.PRIVATE_CORPORATE.equals(facility.ownershipType())) return state.corporations().stream()
                 .filter(c -> c.id().equals(facility.ownerEntityId())).mapToDouble(Corporation::liquidCapitalReserves).findFirst().orElse(0);
         return state.industryAccounts().stream().filter(a -> a.facilityId().equals(facility.id()))
                 .mapToDouble(IndustryAccount::operatingCashCredits).findFirst().orElse(0);
+    }
+
+    public static Map<String, Double> cashByFacility(GameState state) {
+        var accountCash = new HashMap<String, Double>();
+        state.industryAccounts().forEach(account -> accountCash.putIfAbsent(account.facilityId(),
+                account.operatingCashCredits()));
+        var corporateCash = new HashMap<String, Double>();
+        state.corporations().forEach(corporation -> corporateCash.putIfAbsent(corporation.id(),
+                corporation.liquidCapitalReserves()));
+        var balances = new HashMap<String, Double>();
+        for (var facility : state.industrialFacilities()) {
+            double balance = IndustrialFacility.PRIVATE_CORPORATE.equals(facility.ownershipType())
+                    ? corporateCash.getOrDefault(facility.ownerEntityId(), 0.0)
+                    : accountCash.getOrDefault(facility.id(), 0.0);
+            balances.put(facility.id(), balance);
+        }
+        return Map.copyOf(balances);
     }
     public static double declaredMaintenance(IndustrialFacility facility) {
         var policy = OperatingReservePolicy.forApplication(facility.applicationId());
@@ -112,6 +220,10 @@ public final class FacilitySupplyPricing {
     }
     /** Stable engineering replacement basis, not today's purchase quote or a revaluation of paid inputs. */
     public static double capital(GameState state, CommercialHub hub, IndustrialFacility facility) {
+        return capital(state, facility);
+    }
+
+    public static double capital(GameState state, IndustrialFacility facility) {
         var installed = DevelopedFactory.installation(facility);
         if (installed != null) {
             var size = com.spaceconquest.engine.technology.DevelopmentKnowledge.definition(facility.applicationId())

@@ -3,6 +3,7 @@ package com.spaceconquest.engine.terraforming;
 import com.spaceconquest.engine.GameState;
 import com.spaceconquest.engine.industry.ConstructionMaterials;
 import com.spaceconquest.engine.industry.ConstructionProgress;
+import com.spaceconquest.engine.market.MarketPurchaseQueue;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -17,6 +18,11 @@ public class TerraformingProcessor {
 
     /** Applies only the daily terraforming work supported by purchased inputs. */
     public GameState processConstruction(GameState state) {
+        return processConstruction(state, null);
+    }
+
+    /** Applies daily terraforming work using the turn's shared market purchase order. */
+    public GameState processConstruction(GameState state, MarketPurchaseQueue sharedPurchases) {
         GameState current = state;
         List<GeoengineeringProject> updated = new ArrayList<>();
         for (GeoengineeringProject project : state.terraformingProjects()) {
@@ -29,7 +35,7 @@ public class TerraformingProcessor {
             ConstructionProgress.Step step = ConstructionProgress.advance(current, body,
                     project.ownerEmpireId(), project.requiredMaterialsKg(),
                     project.consumedMaterialsKg(), project.accumulatedProgress(),
-                    project.requiredProgress(), 1.0);
+                    project.requiredProgress(), 1.0, sharedPurchases);
             current = step.state();
             GeoengineeringProject supplied = new GeoengineeringProject(project.id(),
                     project.planetId(), project.ownerEmpireId(), project.projectType(),

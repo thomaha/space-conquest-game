@@ -51,7 +51,8 @@ class OrbitalJourneyDiagramTest {
             fx(() -> {
                 var diagram = OrbitalJourneyDiagram.create(flight);
                 var legend = (Label) diagram.getChildren().getLast();
-                assertTrue(legend.getText().contains(parking ? "Moon-centered" : "Planet-centered lunar"));
+                assertTrue(legend.getText().contains(LocalizationCatalog.text(parking
+                        ? "ui.orbital_journey.legend.lunar_parking" : "ui.orbital_journey.legend.lunar_transfer")));
                 return null;
             });
         }
@@ -80,8 +81,7 @@ class OrbitalJourneyDiagramTest {
         var image = fx(() -> {
             var canvas = (Canvas) diagram.lookup("#orbital-journey-canvas");
             assertTrue(((Label) diagram.lookup("#orbital-maneuver-timing")).getText().contains("Capture: not executed"));
-            assertTrue(canvas.getAccessibleText().contains("MISSED"));
-            assertTrue(canvas.getAccessibleText().contains("ballistic coast continues"));
+            assertTrue(canvas.getAccessibleText().contains(LocalizationCatalog.text("ui.orbital_travel.status.missed")));
             var parent = (VBox) diagram.getParent();
             parent.resize(320, 420); parent.layout();
             assertTrue(canvas.getWidth() <= 320);

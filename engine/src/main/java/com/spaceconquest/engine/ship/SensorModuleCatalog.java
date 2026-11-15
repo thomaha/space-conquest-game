@@ -4,26 +4,26 @@ import com.spaceconquest.engine.macrostructure.StationModule;
 import java.util.List;
 import java.util.Map;
 
-/** Provisional sensor hardware tiers. Technology unlocks construction, never retroactive upgrades. */
+/** Sensor hardware grades. Technology unlocks construction, never retroactive upgrades. */
 public final class SensorModuleCatalog {
     public static final String BASIC = "mod_basic_sensors";
     public static final String ADVANCED = "mod_advanced_sensors";
-    public static final List<String> IDS = List.of(BASIC, ADVANCED);
+    public static final String CIVILIAN = BASIC;
+    public static final String MILITARY = ADVANCED;
+    public static final List<String> IDS = java.util.stream.Stream.of("civilian_sensor_arrays", "scanners")
+            .flatMap(applicationId -> ShipApplicationProduction.moduleIdsForApplication(applicationId).stream())
+            .distinct().sorted().toList();
     private SensorModuleCatalog() {}
 
     public static ShipModule module(String id) {
-        boolean advanced = ADVANCED.equals(id) || "scanner_array_01".equals(id);
-        if (!advanced && !BASIC.equals(id)) return null;
-        return new ShipModule(id, advanced ? "Advanced sensor array" : "Basic sensor array", "SMALL", advanced ? 2 : 1,
-                advanced ? 500 : 200, advanced ? 40 : 10, 0, 0, advanced ? 6 : 2,
-                Map.of("refined_copper", advanced ? 100.0 : 40.0),
-                Map.of("sensorRangeKm", advanced ? 200_000_000.0 : 2_000_000.0, "scanStrength", advanced ? 25.0 : 10.0));
+        var module = ShipApplicationProduction.technologyModule(id);
+        return module != null && module.operationalStats().getOrDefault("sensorRangeKm", 0.0) > 0
+                ? module : null;
     }
 
     public static boolean researched(List<String> modules, List<String> technologies) {
-        return modules.stream().allMatch(id -> module(id) == null || technologies.contains("electricity")
-                && (!ADVANCED.equals(id) && !"scanner_array_01".equals(id)
-                || technologies.contains("energy_fields") && technologies.contains("scanners")));
+        return modules.stream().allMatch(id -> module(id) == null
+                || technologies.containsAll(ShipApplicationProduction.moduleRequiredTechnologies(id)));
     }
 
     public static ShipSensorProfile profile(ShipDesign design) {

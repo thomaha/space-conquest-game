@@ -114,7 +114,7 @@ public class FleetProcessor {
                 targetSys.isEmpty() ? 0.0 : fleet.interstellarPeakSpeedMps(),
                 targetSys.isEmpty() ? java.util.Map.of() : fleet.interstellarFuelBudgetKg(),
                 null, targetSys.isEmpty() ? java.util.Map.of() : fleet.journeyPropulsion()
-        ).withFuelPolicy(fleet.fuelPolicy()).withShieldPolicy(fleet.shieldPolicy()).withGuardOrder(fleet.guardOrder()).withEscortOrder(fleet.escortOrder()).withInterceptOrder(fleet.interceptOrder());
+        ).withFuelPolicy(fleet.fuelPolicy()).withShieldPolicy(fleet.shieldPolicy()).withGuardOrder(fleet.guardOrder()).withEscortOrder(fleet.escortOrder()).withInterceptOrder(fleet.interceptOrder()).withCombatTargetSubsystem(fleet.combatTargetSubsystem());
     }
 
     private List<ShipInstance> burnSublightFuel(Fleet fleet, List<ShipInstance> ships,

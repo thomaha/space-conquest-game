@@ -20,7 +20,7 @@ class CommodityProducersTest {
         var state = GameState.builder().industrialFacilities(facilities).industryAccounts(List.of(account("healthy", 20),
                 account("blocked", 0), account("byproduct", 3), account("remote", 9000), account("orbital", 5000))).build();
         state = state.toBuilder().businessLedger(state.businessLedger().withDecisions(Map.of("blocked", decision))).build();
-        var rows = CommodityProducers.rows(state, "earth", "steel");
+        var rows = CommodityProducers.rows(state, "earth", "crude_steel");
         assertEquals(Set.of("healthy", "blocked", "new", "byproduct"), rows.stream().map(CommodityProducers.Producer::facility)
                 .collect(java.util.stream.Collectors.toSet()));
         var healthy = rows.stream().filter(p -> p.facility().equals("healthy")).findFirst().orElseThrow();
@@ -36,7 +36,7 @@ class CommodityProducersTest {
         return new IndustrialFacility(id, body, application, "owner", ownership, tier, 10, "industrial_worker", false, 0);
     }
     private IndustryAccount account(String id, double output) {
-        return new IndustryAccount(id, Map.of(), output > 0 ? Map.of("steel", output) : Map.of(), Map.of(),
+        return new IndustryAccount(id, Map.of(), output > 0 ? Map.of("crude_steel", output) : Map.of(), Map.of(),
                 0, 0, 0, 0, 0, 0, 0, false, 0, 0, 10);
     }
 }

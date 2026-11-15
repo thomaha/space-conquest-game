@@ -1,6 +1,7 @@
 package com.spaceconquest.engine.habitation;
 
 import com.spaceconquest.engine.GameState;
+import com.spaceconquest.engine.DataModelLoader;
 import com.spaceconquest.engine.Moon;
 import com.spaceconquest.engine.Planet;
 import com.spaceconquest.engine.Population;
@@ -15,6 +16,7 @@ import com.spaceconquest.engine.economy.HouseholdAccount;
 import com.spaceconquest.engine.economy.HouseholdEmployment;
 import com.spaceconquest.engine.governance.DiplomacyProcessor;
 import com.spaceconquest.engine.ship.ShipDesign;
+import com.spaceconquest.engine.ship.ShipCapabilities;
 import com.spaceconquest.engine.ship.ShipRole;
 import com.spaceconquest.engine.macrostructure.OrbitalStation;
 import com.spaceconquest.engine.macrostructure.StationModule;
@@ -31,6 +33,11 @@ public final class PassengerTransitProcessor {
 
     public static boolean canBoard(GameState state, String shipId, String raceId,
                                    int count, String destinationBodyId) {
+        return canBoard(state, shipId, raceId, count, destinationBodyId, null);
+    }
+
+    public static boolean canBoard(GameState state, String shipId, String raceId,
+                                   int count, String destinationBodyId, String requestedTransitMode) {
         if (state == null || shipId == null || raceId == null || count <= 0
                 || destinationBodyId == null || !bodyExists(state, destinationBodyId)
                 || !hasDestinationCapacity(state, destinationBodyId, count)
@@ -39,9 +46,14 @@ public final class PassengerTransitProcessor {
         for (Fleet fleet : state.fleets()) {
             ShipInstance ship = fleet.ships().stream().filter(item -> shipId.equals(item.id()))
                     .findFirst().orElse(null);
+            String mode = requestedTransitMode == null || requestedTransitMode.isBlank()
+                    ? ship == null ? ShipInstance.MODE_CONSCIOUS : ship.transitMode()
+                    : requestedTransitMode;
             if (ship == null || fleet.location().inTransit() || fleet.hasInterstellarOrder()
                     || !isHabitablePopulationSite(state, fleet.location().current())
                     || ship.passengerCount() != 0) continue;
+            if (!ShipInstance.MODE_CRYOGENIC_STASIS.equalsIgnoreCase(mode)
+                    && !hasHabitationCapacity(state, ship, raceId, count)) return false;
             String source = fleet.location().current().entityId();
             Population population = population(state, source, raceId);
             return !source.equals(destinationBodyId) && population != null
@@ -50,9 +62,27 @@ public final class PassengerTransitProcessor {
         return false;
     }
 
+    private static boolean hasHabitationCapacity(GameState state, ShipInstance ship, String raceId, int count) {
+        ShipDesign design = state.shipDesigns().stream()
+                .filter(item -> ship.designId().equals(item.id())).findFirst().orElse(null);
+        if (design == null) return false;
+        Race race;
+        try {
+            race = DataModelLoader.loadRaces().stream().filter(item -> raceId.equals(item.id()))
+                    .findFirst().orElse(null);
+        } catch (java.io.IOException failure) {
+            throw new java.io.UncheckedIOException(failure);
+        }
+        if (race == null) return false;
+        String atmosphereProfile = com.spaceconquest.engine.RespirationPolicy.load().profileIdForRace(race);
+        long accommodation = design.habitationCapacityByAtmosphereProfile().getOrDefault(atmosphereProfile, 0L);
+        long lifeSupport = design.lifeSupportCapacityByAtmosphereProfile().getOrDefault(atmosphereProfile, 0L);
+        return Math.min(accommodation, lifeSupport) >= count;
+    }
+
     public static GameState board(GameState state, String shipId, String raceId,
                                   int count, String destinationBodyId, String transitMode) {
-        if (!canBoard(state, shipId, raceId, count, destinationBodyId)) return state;
+        if (!canBoard(state, shipId, raceId, count, destinationBodyId, transitMode)) return state;
         Fleet fleet = state.fleets().stream().filter(item -> item.ships().stream()
                 .anyMatch(ship -> shipId.equals(ship.id()))).findFirst().orElseThrow();
         String source = fleet.location().current().entityId();
@@ -80,11 +110,13 @@ public final class PassengerTransitProcessor {
         ShipInstance ship = fleet.ships().stream().filter(item -> shipId.equals(item.id())).findFirst().orElse(null);
         ShipDesign design = ship == null ? null : state.shipDesigns().stream()
                 .filter(item -> ship.designId().equals(item.id())).findFirst().orElse(null);
-        if (ship == null || design == null || !ShipRole.TROOP_TRANSPORT.equalsIgnoreCase(design.role())
+        if (ship == null || !ShipCapabilities.troopTransport(design)
                 || ship.passengerCount() != 0 || state.passengerManifests().stream()
                 .anyMatch(manifest -> shipId.equals(manifest.shipId()))) return false;
         if (ShipInstance.MODE_CRYOGENIC_STASIS.equalsIgnoreCase(ship.transitMode())
                 && !PassengerStasis.availableFor(state, ship, count)) return false;
+        if (!ShipInstance.MODE_CRYOGENIC_STASIS.equalsIgnoreCase(ship.transitMode())
+                && !hasHabitationCapacity(state, ship, raceId, count)) return false;
         String originBodyId = fleet.location().current().entityId();
         if (originBodyId.equals(destinationBodyId)) return false;
         HouseholdAccount soldiers = availableSoldierAccount(state, originBodyId, fleet.ownerEntityId(), raceId);
@@ -127,7 +159,7 @@ public final class PassengerTransitProcessor {
                     current.electricitySpendingCredits(), current.unmetBasicElectricityKwh(),
                     current.wellbeing(), new HouseholdEmployment(employment.workingAge() - count,
                     employment.publicWorkers() - count, employment.industryWorkers(),
-                    employment.unemploymentPressure()), current.durables(), current.water());
+                    employment.unemploymentPressure()), current.durables(), current.water(), current.skills());
         }).toList();
         GameState reduced = changePopulation(state, sourceBodyId, raceId, ages, -1);
         return reduced.toBuilder().fleets(fleets).passengerManifests(manifests)
@@ -294,9 +326,7 @@ public final class PassengerTransitProcessor {
         if (site.kind() == FleetLocation.Kind.SURFACE) return bodyExists(state, site.entityId());
         if (site.kind() != FleetLocation.Kind.DOCKED) return false;
         return state.orbitalStations().stream().anyMatch(station ->
-                station.id().equals(site.entityId()) && station.modules().stream()
-                        .anyMatch(module -> module.isOnline()
-                                && StationModule.TYPE_HABITATION.equalsIgnoreCase(module.type())));
+                station.id().equals(site.entityId()) && station.habitationCapacity() > 0);
     }
 
     private static boolean arrivedAtDestination(GameState state, Fleet fleet, String destination) {

@@ -62,8 +62,10 @@ public record SaveGame(
         List<Fleet> fleets,
         List<PassengerManifest> passengerManifests,
         List<GeologicalDeposit> geologicalDeposits,
+        List<AsteroidMiningBase> asteroidMiningBases,
         List<PowerGridState> powerGrids,
         List<IndustrialFacility> industrialFacilities,
+        Map<String, String> facilityMarketHubIds,
         List<FacilityExpansionProject> expansionProjects,
         List<OrbitalStation> orbitalStations,
         List<SpaceElevator> spaceElevators,
@@ -98,7 +100,11 @@ public record SaveGame(
         com.spaceconquest.engine.economy.BusinessLedger businessLedger,
         List<com.spaceconquest.engine.logistics.SupplyDevelopmentPlan> supplyDevelopmentPlans,
         List<com.spaceconquest.engine.industry.SurveyTeam> surveyTeams,
-        com.spaceconquest.engine.technology.DevelopmentKnowledge developmentKnowledge
+        com.spaceconquest.engine.technology.DevelopmentKnowledge developmentKnowledge,
+        List<com.spaceconquest.engine.ship.IndependentShip> independentShips,
+        List<com.spaceconquest.engine.ship.ShipSalvageOrder> shipSalvageOrders,
+        List<com.spaceconquest.engine.technology.ResearchInsight> researchInsights,
+        List<com.spaceconquest.engine.governance.EmpirePolicySetting> empirePolicySettings
 ) {
     public static final int CURRENT_VERSION = 1;
 
@@ -106,6 +112,11 @@ public record SaveGame(
         if (developmentKnowledge == null) developmentKnowledge = com.spaceconquest.engine.technology.DevelopmentKnowledge.empty();
         supplyDevelopmentPlans = supplyDevelopmentPlans == null ? List.of() : List.copyOf(supplyDevelopmentPlans);
         surveyTeams = surveyTeams == null ? List.of() : List.copyOf(surveyTeams);
+        independentShips = independentShips == null ? List.of() : List.copyOf(independentShips);
+        shipSalvageOrders = shipSalvageOrders == null ? List.of() : List.copyOf(shipSalvageOrders);
+        researchInsights = researchInsights == null ? List.of() : List.copyOf(researchInsights);
+        empirePolicySettings = empirePolicySettings == null ? List.of() : List.copyOf(empirePolicySettings);
+        facilityMarketHubIds = facilityMarketHubIds == null ? Map.of() : Map.copyOf(facilityMarketHubIds);
         if (businessLedger == null) businessLedger = com.spaceconquest.engine.economy.BusinessLedger.empty();
         if (version != CURRENT_VERSION) throw new IllegalArgumentException("Unsupported save format version: " + version);
         if (solarSystems == null) solarSystems = List.of();
@@ -122,6 +133,7 @@ public record SaveGame(
         if (fleets == null) fleets = List.of();
         if (passengerManifests == null) passengerManifests = List.of();
         if (geologicalDeposits == null) geologicalDeposits = List.of();
+        if (asteroidMiningBases == null) asteroidMiningBases = List.of();
         if (powerGrids == null) powerGrids = List.of();
         if (industrialFacilities == null) industrialFacilities = List.of();
         if (expansionProjects == null) expansionProjects = List.of();
@@ -154,6 +166,8 @@ public record SaveGame(
         if (shipyardLedger == null) shipyardLedger = com.spaceconquest.engine.ship.ShipyardLedger.empty();
         if (shipMiningState == null) shipMiningState = com.spaceconquest.engine.ship.ShipMiningState.empty();
         if (auxiliaryForces == null) auxiliaryForces = com.spaceconquest.engine.combat.AuxiliaryForces.empty();
+        com.spaceconquest.engine.governance.EmpirePolicyCatalog.validateSettings(empirePolicySettings,
+                empires.stream().map(Empire::id).collect(java.util.stream.Collectors.toSet()));
     }
 
     public static SaveGame fromGameState(GameState state, String savedAt, int gameSpeed, String gameTime) {
@@ -167,8 +181,8 @@ public record SaveGame(
                 state.solarSystems(), state.empires(), state.corporations(), state.commercialHubs(),
                 state.shadowSyndicates(), state.diplomaticRelations(), state.systemGovernors(), state.researchProjects(),
                 state.technologyExchangeRoutes(), state.shipDesigns(), state.shipConstructionOrders(),
-                state.fleets(), state.passengerManifests(), state.geologicalDeposits(),
-                state.powerGrids(), state.industrialFacilities(), state.expansionProjects(), state.orbitalStations(),
+                state.fleets(), state.passengerManifests(), state.geologicalDeposits(), state.asteroidMiningBases(),
+                state.powerGrids(), state.industrialFacilities(), state.facilityMarketHubIds(), state.expansionProjects(), state.orbitalStations(),
                 state.spaceElevators(), state.constructionProjects(), state.sleeperAgents(), state.espionageOperations(),
                 state.pirateBases(), state.terraformingProjects(), state.megastructures(), state.galacticCommunity(),
                 state.tradeRoutes(), state.fogOfWarStates(), state.systemEconomies(), state.courierShips(),
@@ -176,7 +190,7 @@ public record SaveGame(
                 state.householdAccounts(), state.marketAccounts(), state.industryAccounts(),
                 state.corporateTaxAccounts(), state.launchUsageKg(), state.launchActivities(),
                 state.warDeclarations(), state.diplomaticProposals(),
-                state.fleetEngagements(), state.applicationOptimizations(), state.auxiliaryForces(), state.fleetServiceEvents(), state.researchHistory(), state.shipyardLedger(), state.shipMiningState(), state.businessLedger(), state.supplyDevelopmentPlans(), state.surveyTeams(), state.developmentKnowledge()
+                state.fleetEngagements(), state.applicationOptimizations(), state.auxiliaryForces(), state.fleetServiceEvents(), state.researchHistory(), state.shipyardLedger(), state.shipMiningState(), state.businessLedger(), state.supplyDevelopmentPlans(), state.surveyTeams(), state.developmentKnowledge(), state.independentShips(), state.shipSalvageOrders(), state.researchInsights(), state.empirePolicySettings()
         );
     }
 
@@ -198,14 +212,15 @@ public record SaveGame(
                 systemGovernors, researchProjects, technologyExchangeRoutes,
                 shipDesigns,
                 shipConstructionOrders,
-                fleets, passengerManifests, geologicalDeposits, powerGrids, industrialFacilities,
+                fleets, passengerManifests, geologicalDeposits, asteroidMiningBases, powerGrids, industrialFacilities,
+                facilityMarketHubIds,
                 expansionProjects, orbitalStations, spaceElevators, constructionProjects,
                 sleeperAgents, espionageOperations, pirateBases, terraformingProjects,
                 megastructures, galacticCommunity, tradeRoutes, fogOfWarStates,
                 systemEconomies, courierShips, planetaryBalanceSheets, imperialBalanceSheets,
                 householdAccounts, marketAccounts, industryAccounts, corporateTaxAccounts,
                 launchUsageKg, launchActivities, warDeclarations, diplomaticProposals,
-                fleetEngagements, applicationOptimizations, auxiliaryForces, fleetServiceEvents, researchHistory, shipyardLedger, shipMiningState, businessLedger, supplyDevelopmentPlans, surveyTeams, developmentKnowledge
+                fleetEngagements, applicationOptimizations, auxiliaryForces, fleetServiceEvents, researchHistory, shipyardLedger, shipMiningState, businessLedger, supplyDevelopmentPlans, surveyTeams, developmentKnowledge, independentShips, shipSalvageOrders, researchInsights, empirePolicySettings
         );
     }
 }

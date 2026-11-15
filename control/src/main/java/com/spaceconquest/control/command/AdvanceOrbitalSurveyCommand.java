@@ -7,7 +7,12 @@ import java.util.*;
 
 /** Buys mapping equipment and stages reachable coverage gaps through ordinary travel commands. */
 public record AdvanceOrbitalSurveyCommand(String empireId, String fleetId) implements GameCommand {
-    @Override public boolean validate(GameState state) { return state != null && next(state) != state; }
+    @Override public boolean validate(GameState state) {
+        var fleet = state == null || fleetId == null ? null : state.fleets().stream()
+                .filter(item -> fleetId.equals(item.id())).findFirst().orElse(null);
+        return fleet != null && com.spaceconquest.engine.galaxy.CommandLinkCoverage
+                .canReceiveOrders(state, fleet) && next(state) != state;
+    }
     @Override public GameState apply(GameState state) { return state == null ? null : next(state); }
     private GameState next(GameState state) {
         if (empireId == null || fleetId == null) return state;

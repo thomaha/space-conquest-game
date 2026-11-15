@@ -1,6 +1,7 @@
 package com.spaceconquest.frontend;
 
 import com.spaceconquest.engine.scenario.VictoryConditionChecker;
+import com.spaceconquest.engine.GameState;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.control.Button;
@@ -41,7 +42,7 @@ public class VictoryDefeatView {
                 "-fx-border-radius: 12; -fx-background-radius: 12;");
         root.setPrefSize(750, 520);
 
-        outcomeTitle = new Text("CAMPAIGN VICTORY ACHIEVED");
+        outcomeTitle = new Text(LocalizationCatalog.text("ui.victory.title"));
         outcomeTitle.setFill(Color.GOLD);
         outcomeTitle.setFont(Font.font("Verdana", FontWeight.BOLD, 26));
 
@@ -49,15 +50,15 @@ public class VictoryDefeatView {
         card.setPadding(new Insets(20));
         card.setStyle("-fx-background-color: rgba(25, 35, 60, 0.7); -fx-background-radius: 8;");
 
-        winnerText = new Text("Victorious sovereign: Terran Confederation");
+        winnerText = new Text();
         winnerText.setFill(Color.LIGHTGREEN);
         winnerText.setFont(Font.font("Verdana", FontWeight.BOLD, 18));
 
-        conditionText = new Text("Objective fulfilled: Planetary domination");
+        conditionText = new Text();
         conditionText.setFill(Color.LIGHTCYAN);
         conditionText.setFont(Font.font("Verdana", FontWeight.BOLD, 14));
 
-        summaryText = new Text("All strategic prerequisites have been accomplished across the galactic sector.");
+        summaryText = new Text();
         summaryText.setFill(Color.WHITE);
         summaryText.setFont(Font.font("Verdana", 13));
         summaryText.setWrappingWidth(650);
@@ -67,14 +68,14 @@ public class VictoryDefeatView {
         HBox actions = new HBox(15);
         actions.setAlignment(Pos.CENTER);
 
-        Button continueBtn = new Button("Continue in sandbox mode");
+        Button continueBtn = new Button(LocalizationCatalog.text("ui.victory.continue_sandbox"));
         continueBtn.setStyle("-fx-background-color: #27ae60; -fx-text-fill: white; -fx-font-weight: bold; -fx-font-size: 13px;");
         continueBtn.setOnAction(e -> {
             sandboxModeActive = true;
             hide();
         });
 
-        Button closeBtn = new Button("Acknowledge and close");
+        Button closeBtn = new Button(LocalizationCatalog.text("ui.victory.close"));
         closeBtn.setStyle("-fx-background-color: #c0392b; -fx-text-fill: white; -fx-font-weight: bold; -fx-font-size: 13px;");
         closeBtn.setOnAction(e -> hide());
 
@@ -89,14 +90,21 @@ public class VictoryDefeatView {
     }
 
     public void showVictory(VictoryConditionChecker.VictoryCheckResult result, String playerEmpireId) {
+        showVictory(result, playerEmpireId, null);
+    }
+
+    public void showVictory(VictoryConditionChecker.VictoryCheckResult result, String playerEmpireId, GameState state) {
         if (sandboxModeActive || result == null) return;
 
         boolean isPlayerWin = playerEmpireId != null && playerEmpireId.equalsIgnoreCase(result.winningEmpireId());
-        outcomeTitle.setText(isPlayerWin ? "★ GLORIOUS CAMPAIGN VICTORY ★" : "⚠ SECTOR CONQUEST CONCLUDED ⚠");
+        outcomeTitle.setText(LocalizationCatalog.text(isPlayerWin ? "ui.victory.player_title" : "ui.victory.other_title"));
         outcomeTitle.setFill(isPlayerWin ? Color.GOLD : Color.SALMON);
 
-        winnerText.setText("Dominant civilization: " + result.winningEmpireId().toUpperCase());
-        conditionText.setText("Victory condition met: " + result.victoryConditionType());
+        String winner = state == null ? LocalizationCatalog.text("ui.victory.unknown_empire")
+                : EmpireDisplayNames.name(state, result.winningEmpireId());
+        String conditionKey = "ui.victory.condition." + result.victoryConditionType().toLowerCase(java.util.Locale.ROOT);
+        conditionText.setText(LocalizationCatalog.format("ui.victory.condition_met", LocalizationCatalog.text(conditionKey)));
+        winnerText.setText(LocalizationCatalog.format("ui.victory.winner", winner));
         summaryText.setText(result.summary());
 
         root.setVisible(true);

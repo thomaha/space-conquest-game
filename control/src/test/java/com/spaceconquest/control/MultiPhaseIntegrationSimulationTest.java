@@ -50,7 +50,7 @@ class MultiPhaseIntegrationSimulationTest {
                 empire.corporateTaxRate(), empire.controlledSystemIds(), empire.ministries(),
                 empire.systemGovernorAssignments(), java.util.stream.Stream.concat(
                         empire.unlockedTechIds().stream(), java.util.stream.Stream.of(
-                                "rocketry", "space_stations", "superconductors", "surface_to_orbit_infrastructure", "space_elevators")).distinct().toList(),
+                                "rocketry", "space_stations", "orbital_station_assembly", "superconductors", "surface_to_orbit_infrastructure", "space_elevators")).distinct().toList(),
                 empire.activeShipDesignIds())).toList();
         List<ShipDesign> designs = new java.util.ArrayList<>(opening.shipDesigns());
         designs.add(new ShipDesign("test_orbital_transport", "Test orbital transport",
@@ -64,6 +64,7 @@ class MultiPhaseIntegrationSimulationTest {
                         "terran_confederation", 1_000.0, 100.0, 100.0,
                         Map.of("refined_iron", 100_000.0, "refined_aluminum", 30_000.0,
                                 "refined_copper", 30_000.0, "steel", 30_000.0,
+                                "mod_orbital_construction_module", 5_000.0,
                                 "silicon", 10_000.0))),
                 FleetLocation.at(FleetLocation.Site.orbit("earth"))));
         GameState initialState = opening.toBuilder().commercialHubs(stocked).empires(funded)

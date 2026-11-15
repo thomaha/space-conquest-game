@@ -78,6 +78,23 @@ class CorporateProfitTaxProcessorTest {
     }
 
     @Test
+    void independentCorporationIsNotChargedAnEmpireTaxWithoutAnAffiliation() {
+        GameState affiliated = state(100.0, List.of(account("factory", 100.0, 0.0, 0.0)),
+                new CorporateTaxAccount("corp", 0.0, 0.0, 0.0, 0.0, 0.0));
+        Corporation original = affiliated.corporations().getFirst();
+        Corporation independent = new Corporation(original.id(), original.name(), "", original.headquartersEntityId(),
+                original.marketOrientation(), original.liquidCapitalReserves(), original.ownedFacilityIds(),
+                original.ownedShipIds(), original.claimedVeinIds());
+
+        var result = processor.process(affiliated.toBuilder().corporations(List.of(independent)).build());
+
+        assertEquals(0.0, result.accounts().getFirst().assessedTaxCredits(), 0.001);
+        assertEquals(0.0, result.accounts().getFirst().paidTaxCredits(), 0.001);
+        assertEquals(100.0, result.corporations().getFirst().liquidCapitalReserves(), 0.001);
+        assertEquals(Map.of(), result.collectedByBody());
+    }
+
+    @Test
     void freightProfitIsTaxedAndFreightLossCarriesForward() {
         TradeRoute profit = new TradeRoute("route", "Carrier", "corp", "source",
                 "destination", "steel", 10, 0, 100, List.of("ship"), 10,

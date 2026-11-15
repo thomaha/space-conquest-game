@@ -1,6 +1,7 @@
 package com.spaceconquest.frontend;
 
 import com.spaceconquest.engine.combat.TacticalCombatProcessor;
+import com.spaceconquest.engine.ship.Fleet;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.control.Button;
@@ -46,11 +47,11 @@ public class CombatResolutionView {
                 "-fx-border-radius: 10; -fx-background-radius: 10;");
         root.setPrefSize(900, 680);
 
-        Text title = new Text("Tactical naval combat and planetary siege operations");
+        Text title = new Text(LocalizationCatalog.text("ui.combat_reports.title"));
         title.setFill(Color.WHITE);
         title.setFont(Font.font("Verdana", FontWeight.BOLD, 22));
 
-        Button closeButton = new Button("Close");
+        Button closeButton = new Button(LocalizationCatalog.text("ui.common.close"));
         closeButton.setStyle("-fx-background-color: #c0392b; -fx-text-fill: white; -fx-font-weight: bold;");
         closeButton.setOnAction(e -> hide());
 
@@ -99,13 +100,13 @@ public class CombatResolutionView {
     private void renderContent() {
         content.getChildren().clear();
 
-        Text header = new Text("Tactical space combat after-action reports (" + combatReports.size() + ")");
+        Text header = new Text(LocalizationCatalog.format("ui.combat_reports.count", combatReports.size()));
         header.setFill(Color.CRIMSON);
         header.setFont(Font.font("Verdana", FontWeight.BOLD, 15));
         content.getChildren().add(header);
 
         if (combatReports.isEmpty()) {
-            Text empty = new Text("No tactical fleet engagements or orbital sieges recorded during this cycle.");
+            Text empty = new Text(LocalizationCatalog.text("ui.combat_reports.empty"));
             empty.setFill(Color.LIGHTGRAY);
             content.getChildren().add(empty);
         } else {
@@ -114,16 +115,17 @@ public class CombatResolutionView {
                 card.setPadding(new Insets(8));
                 card.setStyle("-fx-background-color: rgba(40, 15, 25, 0.7); -fx-background-radius: 6; -fx-border-color: #ff6b81; -fx-border-width: 1; -fx-border-radius: 6;");
 
-                Text victorText = new Text("Engagement victor: " + res.winnerOwnerEntityId().toUpperCase() +
-                        " | Surviving attacker ships: " + res.survivingAttackerFleet().ships().size() +
-                        " | Surviving defender ships: " + res.survivingDefenderFleet().ships().size());
+                Text victorText = new Text(LocalizationCatalog.format("ui.combat_reports.engagement",
+                        victorName(res), fleetName(res.survivingAttackerFleet()),
+                        res.survivingAttackerFleet().ships().size(),
+                        fleetName(res.survivingDefenderFleet()), res.survivingDefenderFleet().ships().size()));
                 victorText.setFill(Color.GOLD);
                 victorText.setFont(Font.font("Verdana", FontWeight.BOLD, 13));
 
                 VBox roundLogs = new VBox(2);
                 roundLogs.setPadding(new Insets(4, 0, 0, 10));
                 for (TacticalCombatProcessor.CombatRoundReport r : res.roundReports()) {
-                    Text log = new Text(String.format("• Round %d: Attacker dealt %.0f dmg (Losses: %d) | Defender dealt %.0f dmg (Losses: %d)",
+                    Text log = new Text(LocalizationCatalog.format("ui.combat_reports.round",
                             r.roundNumber(), r.attackerDamageDealt(), r.attackerShipsDestroyed(),
                             r.defenderDamageDealt(), r.defenderShipsDestroyed()));
                     log.setFill(Color.GAINSBORO);
@@ -135,5 +137,22 @@ public class CombatResolutionView {
                 content.getChildren().add(card);
             }
         }
+    }
+
+    private String victorName(TacticalCombatProcessor.CombatEngagementResult result) {
+        if ("DRAW".equalsIgnoreCase(result.winnerOwnerEntityId()))
+            return LocalizationCatalog.text("ui.combat_reports.draw");
+        if (result.winnerOwnerEntityId() == null || result.winnerOwnerEntityId().isBlank())
+            return LocalizationCatalog.text("ui.combat_reports.unknown_victor");
+        if (java.util.Objects.equals(result.survivingAttackerFleet().ownerEntityId(), result.winnerOwnerEntityId()))
+            return fleetName(result.survivingAttackerFleet());
+        if (java.util.Objects.equals(result.survivingDefenderFleet().ownerEntityId(), result.winnerOwnerEntityId()))
+            return fleetName(result.survivingDefenderFleet());
+        return LocalizationCatalog.text("ui.combat_reports.unknown_victor");
+    }
+
+    private String fleetName(Fleet fleet) {
+        return fleet == null || fleet.name() == null || fleet.name().isBlank()
+                ? LocalizationCatalog.text("ui.fleets.unknown_fleet") : fleet.name();
     }
 }

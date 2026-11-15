@@ -28,6 +28,7 @@ record ShipyardCapabilityQuote(GameCommand upgrade, ShipDesign design, ShipConst
         var design = existing == null ? AIShipResearchRevision.current(upgrade.completed(), source) : source;
         if (ShipManufacturingCapacity.requiredComplexity(design) <= ShipManufacturingCapacity.forYard(state, provider, system, yard)
                 || !CombatModuleCatalog.researched(design.equippedModuleIds(), home.unlockedTechIds())
+                || !ShipApplicationProduction.moduleRequirementsMet(state, design.ownerEntityId(), design.equippedModuleIds())
                 || !ShipRepairModuleCatalog.researched(design.equippedModuleIds(), home.unlockedTechIds())) return null;
         var registered = AIShipResearchRevision.register(upgrade.completed(), design);
         var build = new QueueShipBuildCommand(design.ownerEntityId(), design.id(), system);

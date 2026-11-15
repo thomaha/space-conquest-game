@@ -18,10 +18,10 @@ class CombatTargetingHistoryCardTest {
         var state = GameState.builder().fleetEngagements(List.of(battle(1, "owner", List.of()),
                 battle(2, "foreign", decisions), battle(3, "owner", decisions))).build();
         var rows = CombatTargetingHistoryCard.rows(state, fleet(), "owner");
-        assertTrue(rows.stream().anyMatch(text -> text.contains("funded firepower 180")));
-        assertTrue(rows.stream().anyMatch(text -> text.contains("not recorded")));
+        assertTrue(rows.stream().anyMatch(text -> text.contains("recorded in an older format")));
+        assertTrue(rows.stream().anyMatch(text -> text.contains("Targeting explanations were not recorded")));
         assertFalse(rows.stream().anyMatch(text -> text.contains("Turn 2:")));
-        assertEquals(List.of("Combat targeting history unavailable."), CombatTargetingHistoryCard.rows(state, fleet(), "foreign"));
+        assertEquals(List.of(LocalizationCatalog.text("ui.combat_history.unavailable")), CombatTargetingHistoryCard.rows(state, fleet(), "foreign"));
         assertThrows(UnsupportedOperationException.class, () -> rows.add("mutate"));
     }
     @Test void savedAndDisplayedDecisionsAreBoundedWithoutReconstructingOldTargets() {
@@ -36,6 +36,6 @@ class CombatTargetingHistoryCardTest {
         var rows = CombatTargetingHistoryCard.rows(state, fleet(), "owner");
         assertEquals(12, rows.stream().filter(text -> text.startsWith("Round ")).count());
         assertFalse(rows.stream().anyMatch(text -> text.startsWith("Turn 1:")));
-        assertTrue(rows.stream().anyMatch(text -> text.equals("Round 99: decision 99")));
+        assertTrue(rows.stream().anyMatch(text -> text.equals("Round 99: A targeting forecast was recorded in an older format.")));
     }
 }

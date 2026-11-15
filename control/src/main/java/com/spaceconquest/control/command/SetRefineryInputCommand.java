@@ -14,9 +14,10 @@ public record SetRefineryInputCommand(String empireId, String facilityId, String
         String owner = state.corporations().stream().filter(c -> c.id().equals(facility.ownerEntityId()))
                 .map(com.spaceconquest.engine.Corporation::empireId).findFirst().orElse(facility.ownerEntityId());
         if (!empireId.equals(owner) || !ProductionWork.supports(facility, facility.applicationId())) return false;
-        var recipe = IndustryRecipeCatalog.find(facility.applicationId());
         var empire = state.empires().stream().filter(e -> e.id().equals(owner)).findFirst().orElse(null);
-        if (recipe == null || recipe.refineryProcess() == null || !IndustryRecipeCatalog.isUnlocked(recipe, empire)) return false;
+        var recipe = DevelopedFactory.recipe(facility);
+        if (recipe == null || recipe.refineryProcess() == null
+                || !IndustryRecipeCatalog.isUnlocked(recipe, empire)) return false;
         if (tailingsLotId != null) return RefineryProcess.inventory(state, facilityId).tailings().stream()
                 .anyMatch(lot -> lot.id().equals(tailingsLotId) && lot.massKg() > 0);
         return feedstockMaterialId == null || recipe.refineryProcess().feedstocks().contains(feedstockMaterialId);

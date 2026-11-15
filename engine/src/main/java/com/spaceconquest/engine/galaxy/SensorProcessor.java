@@ -67,6 +67,16 @@ public class SensorProcessor {
                 if (!(home.isBlank() ? viewer : home).equals(fleet.ownerEntityId()) && SensorCoverage.detects(coverage, viewer, fleet))
                     detected.add(fleet.id());
             }
+            for (var independent : coverage.independentShips()) {
+                var proxy = independent.asFleetProxy();
+                if (owners.contains(independent.ownerEntityId()) && SensorCoverage.rangeKm(coverage, proxy) > 0) {
+                    explored.add(independent.systemId());
+                    if (fleetProcessor.calculateFleetScannerRange(proxy, coverage.shipDesigns()) >= 20)
+                        scanPlanets(coverage, independent.systemId(), scanned);
+                }
+                if (!(home.isBlank() ? viewer : home).equals(independent.ownerEntityId())
+                        && SensorCoverage.detects(coverage, viewer, proxy)) detected.add(independent.id());
+            }
             for (var station : coverage.orbitalStations()) {
                 if (owners.contains(station.ownerEntityId()) && station.isOperational() && station.modules().stream()
                         .anyMatch(module -> module.isOnline() && com.spaceconquest.engine.ship.SensorModuleCatalog.module(module.type()) != null))

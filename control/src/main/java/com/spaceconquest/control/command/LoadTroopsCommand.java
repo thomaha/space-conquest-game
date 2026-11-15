@@ -8,7 +8,8 @@ public record LoadTroopsCommand(String fleetId, String shipId, String raceId,
                                 int troopCount, String destinationPlanetId) implements GameCommand {
     @Override
     public boolean validate(GameState state) {
-        return PassengerTransitProcessor.canBoardTroops(state, fleetId, shipId,
+        return com.spaceconquest.engine.galaxy.CommandLinkCoverage.shipCanReceiveOrders(state, shipId)
+                && PassengerTransitProcessor.canBoardTroops(state, fleetId, shipId,
                 raceId, troopCount, destinationPlanetId);
     }
 

@@ -25,7 +25,8 @@ public final class RoamingTradePlanner {
                 var buyer = target.activeOrders().get(item.resourceId());
                 if (target.id().equals(source.id()) || buyer == null || HubReplenishment.requestedKg(state, target, item.resourceId(), route.id()) <= 0
                         || !Double.isFinite(buyer.pricePerKg()) || buyer.pricePerKg() <= 0
-                        || com.spaceconquest.engine.market.OrePricing.incomingBid(target, item) * IndustryMarketProcessor.WHOLESALE_SHARE <= item.pricePerKg()) continue;
+                        || com.spaceconquest.engine.market.OrePricing.incomingBid(target, item) * IndustryMarketProcessor.WHOLESALE_SHARE
+                        <= com.spaceconquest.engine.market.MarketHubPricing.buyerPrice(source, item.pricePerKg())) continue;
                 var candidate = route.withMarketChoice(item.resourceId(), target.id());
                 double buyerCash = state.marketAccounts().stream().filter(account -> account.hubId().equals(target.id()))
                         .mapToDouble(account -> account.unsettledSalesCredits()).findFirst().orElse(0);

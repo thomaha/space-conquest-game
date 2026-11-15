@@ -20,6 +20,20 @@ public class CorporateProcessorTest {
 
     private final CorporateInvestmentProcessor investmentProcessor = new CorporateInvestmentProcessor();
 
+    @Test
+    void independentCorporationsDoNotUseEmpireTerritoryOrTechnologyForInvestment() {
+        GameState affiliated = investmentState("AGRICULTURE", 30_000, "food_matrix");
+        Corporation original = affiliated.corporations().getFirst();
+        Corporation independent = new Corporation(original.id(), original.name(), "", original.headquartersEntityId(),
+                original.marketOrientation(), original.liquidCapitalReserves(), original.ownedFacilityIds(),
+                original.ownedShipIds(), original.claimedVeinIds());
+        GameState state = affiliated.toBuilder().corporations(List.of(independent)).build();
+
+        assertFalse(investmentProcessor.canInvest(state, independent.id(), "earth", "INFRASTRUCTURE",
+                CorporateInvestmentProcessor.INFRASTRUCTURE_COST));
+        assertSame(state, investmentProcessor.processCorporateInvestments(state, Map.of()));
+    }
+
     @Test void profitableLookingDemandWithoutBuyerFundsDoesNotFinanceANewFactory() {
         var state = investmentState("AGRICULTURE", 30000, "food_matrix").toBuilder()
                 .marketAccounts(List.of(new com.spaceconquest.engine.economy.MarketAccount("hub_earth", 0))).build();

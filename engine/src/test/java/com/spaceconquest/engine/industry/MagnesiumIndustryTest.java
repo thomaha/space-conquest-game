@@ -80,8 +80,8 @@ class MagnesiumIndustryTest {
             assertTrue(execute(withOrders(state, orders), app, 1).industryAccounts().getFirst().producedKg().isEmpty(), app);
             assertTrue(execute(state, app, 0).industryAccounts().getFirst().producedKg().isEmpty(), app);
         }
-        var state = world("magnesium_refining"); var orders = orders(state); var coal = orders.get("metallurgical_coal");
-        orders.put("metallurgical_coal", coal.withSupply(coal.supplyKg() * .25));
+        var state = world("magnesium_refining"); var orders = orders(state); var coal = orders.get("thermal_coal");
+        orders.put("thermal_coal", coal.withSupply(coal.supplyKg() * .25));
         var result = execute(withOrders(state, orders), "magnesium_refining", 1);
         assertEquals(25000, result.industryAccounts().getFirst().producedKg().get("refined_magnesium"), 1e-3);
         assertEquals(275000, result.productionEnergyKwh().get("earth"), 1e-3);

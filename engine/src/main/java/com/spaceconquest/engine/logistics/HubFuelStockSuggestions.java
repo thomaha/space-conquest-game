@@ -25,7 +25,15 @@ public final class HubFuelStockSuggestions {
                 throw new IllegalArgumentException("Enter a positive supplier cycle and departure quantity or daily demand.");
         }
     }
-    public record Estimate(double departureKg, double dailyKg, double cycleDays, String explanation) {}
+    public record IngredientHistory(String materialId, double dailyWithdrawalKg, double dailyDeliveryKg,
+                                   int observedDays, int stockoutDays) {}
+    public record Estimate(double departureKg, double dailyKg, double cycleDays, String explanation,
+                           List<IngredientHistory> ingredientHistory, int examinedRoutes, int plannedRoutes) {
+        public Estimate { ingredientHistory = List.copyOf(ingredientHistory); }
+        public Estimate(double departureKg, double dailyKg, double cycleDays, String explanation) {
+            this(departureKg, dailyKg, cycleDays, explanation, List.of(), 0, 0);
+        }
+    }
     public record Suggestion(Map<String, HubStockTarget> targets, double reorderMixtureKg, double targetMixtureKg) {
         public Suggestion { targets = Map.copyOf(targets); }
     }
@@ -33,7 +41,7 @@ public final class HubFuelStockSuggestions {
 
     public static List<Fuel> fuels() {
         var fuels = new LinkedHashMap<Map<String, Double>, Fuel>();
-        for (String id : PropulsionCatalog.MAIN_DRIVE_IDS) {
+        for (String id : PropulsionCatalog.availableMainDriveIds()) {
             var drive = PropulsionCatalog.drive(id);
             var fractions = drive.propellantMaterials(1);
             fuels.putIfAbsent(fractions, new Fuel(id, drive.propellantLabel(), fractions));
@@ -60,11 +68,14 @@ public final class HubFuelStockSuggestions {
     public static Estimate estimate(GameState state, CommercialHub hub, Fuel fuel) {
         double departure = 0, daily = 0, cycle = 0;
         var history = new StringJoiner(" ");
+        var ingredientHistory = new ArrayList<IngredientHistory>();
         for (var ingredient : fuel.fractions().entrySet()) {
             var order = hub.activeOrders().get(ingredient.getKey());
             if (order != null && Double.isFinite(order.demandKg())) daily = Math.max(daily, order.demandKg() / ingredient.getValue());
             var average = hub.stockHistory().average(ingredient.getKey(), state.turn());
             daily = Math.max(daily, average.dailyWithdrawalKg() / ingredient.getValue());
+            ingredientHistory.add(new IngredientHistory(ingredient.getKey(), average.dailyWithdrawalKg(),
+                    average.dailyDeliveryKg(), average.observedDays(), average.stockoutDays()));
             history.add(average.observedDays() == 0 ? ingredient.getKey() + ": no completed usage history."
                     : String.format(Locale.ROOT, "%s: %.3f kg/day withdrawn and %.3f kg/day delivered over %d observed days in the last 30 completed days. %s",
                     ingredient.getKey(), average.dailyWithdrawalKg(), average.dailyDeliveryKg(), average.observedDays(),
@@ -100,12 +111,12 @@ public final class HubFuelStockSuggestions {
             double days = Math.ceil(outward.days()) + Math.ceil(back.days()) + 2;
             if (Double.isFinite(days)) { cycle = Math.max(cycle, days); planned++; }
         }
-        return new Estimate(departure, Math.max(0, daily), cycle,
-                "Departure: largest associated fleet full refill, not a voyage quote. Demand: maximum of modeled demand and measured ingredient withdrawals converted to mixture kg/day. "
+        String explanation = "Departure: largest associated fleet full refill, not a voyage quote. Demand: maximum of modeled demand and measured ingredient withdrawals converted to mixture kg/day. "
                         + history + " Withdrawals include local use and outbound freight. Current day excluded; unobserved days are not counted. "
                         + "Supplier cycle: " + planned + " local route previews (up to 8), outward + return + 2 handling days. "
                         + "Both legs use current equipment, cargo, fuel and orbital phase independently; stock, cash and return resupply are not certified. "
-                        + (cycle > 0 ? "Review delays and adjust inputs." : "No cycle estimate available; enter supplier turnaround days manually."));
+                        + (cycle > 0 ? "Review delays and adjust inputs." : "No cycle estimate available; enter supplier turnaround days manually.");
+        return new Estimate(departure, Math.max(0, daily), cycle, explanation, ingredientHistory, examined, planned);
     }
 
     private static Map<String, Double> fullRefill(GameState state, ShipInstance ship) {

@@ -1,18 +1,21 @@
 {
   "profiles": {
     "oxygen": {
-      "gasesKgPerThousandDay": {"oxygen_gas": 50},
+      "gasesKgPerThousandDay": {"oxygen_gas": 840},
+      "exhaustGasesKgPerThousandDay": {"carbon_dioxide_gas": 1000},
       "compatibleAtmospheres": ["nitrogen_oxygen", "breathable"],
       "nativeAtmosphere": "nitrogen_oxygen"
     },
     "nitrogen": {
       "gasesKgPerThousandDay": {"nitrogen_gas": 50},
+      "exhaustGasesKgPerThousandDay": {},
       "compatibleAtmospheres": ["nitrogen", "nitrogen_rich", "nitrogen_methane"],
       "nativeAtmosphere": "nitrogen_methane"
     },
-    "none": {
+    "vacuum": {
       "gasesKgPerThousandDay": {},
-      "compatibleAtmospheres": [],
+      "exhaustGasesKgPerThousandDay": {},
+      "compatibleAtmospheres": ["none", "vacuum"],
       "nativeAtmosphere": "none"
     }
   },
@@ -22,8 +25,8 @@
     "nitrogen_oxygen": "oxygen",
     "nitrogen based": "nitrogen",
     "nitrogen": "nitrogen",
-    "vacuum compatible": "none",
-    "vacuum": "none",
-    "none": "none"
+    "vacuum compatible": "vacuum",
+    "vacuum": "vacuum",
+    "none": "vacuum"
   }
 }

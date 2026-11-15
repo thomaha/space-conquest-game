@@ -17,8 +17,8 @@ public record CancelTradeRouteCommand(
     @Override
     public boolean validate(GameState state) {
         if (routeId == null || state.tradeRoutes() == null) return false;
-        return ownerEntityId != null && state.tradeRoutes().stream().anyMatch(r ->
-                r.id().equals(routeId) && ownerEntityId.equals(r.ownerEntityId()));
+        return ownerEntityId != null && state.tradeRoutes().stream().anyMatch(route ->
+                routeId.equals(route.id()) && ownerEntityId.equals(route.ownerEntityId()));
     }
 
     @Override
@@ -38,4 +38,5 @@ public record CancelTradeRouteCommand(
                 .tradeRoutes(updated)
                 .build();
     }
+
 }

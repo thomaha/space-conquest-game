@@ -14,6 +14,7 @@ import com.spaceconquest.engine.industry.IndustryMarketProcessor;
 import com.spaceconquest.engine.industry.PowerBillingProcessor;
 import com.spaceconquest.engine.industry.PowerGridState;
 import com.spaceconquest.engine.industry.PowerProcessor;
+import com.spaceconquest.engine.market.MarketPurchaseQueue;
 import com.spaceconquest.engine.macrostructure.SpaceElevator;
 import org.junit.jupiter.api.Test;
 
@@ -23,6 +24,30 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.*;
 
 class LaunchServiceAccountingTest {
+    @Test
+    void sharedQueueTracksLaunchPropellantStockAndPayerBalance() {
+        GameState opening = state();
+        CommercialHub oldHub = opening.commercialHubs().getFirst();
+        var fuelOrder = new com.spaceconquest.engine.MarketOrder("refined_uranium", 10, 0, 2, 0);
+        opening = opening.toBuilder().commercialHubs(List.of(new CommercialHub(oldHub.id(),
+                oldHub.entityId(), oldHub.transactionTariffRate(), oldHub.storageCapacityKg(), 10,
+                oldHub.logisticsRangeUnits(), Map.of(fuelOrder.resourceId(), fuelOrder))
+                .withTransactionProfitMarginRate(oldHub.transactionProfitMarginRate()))).build();
+        double unitPrice = com.spaceconquest.engine.market.MarketHubPricing.buyerPrice(
+                opening.commercialHubs().getFirst(), fuelOrder.pricePerKg());
+        LaunchService.Plan plan = new LaunchService.Plan(LaunchService.Mode.MASS_DRIVER,
+                "driver", "provider", "earth", "hub", 100, 1, 2, 2 * unitPrice,
+                0, 0, Map.of("refined_uranium", 2.0));
+        var queue = MarketPurchaseQueue.openFor(opening);
+
+        GameState launched = LaunchService.settle(opening, "carrier", plan, queue);
+
+        assertNotSame(opening, launched);
+        assertEquals(8, queue.availableStockKg("hub", "refined_uranium"), 0.000001);
+        assertEquals(corporation(launched, "carrier").liquidCapitalReserves(),
+                queue.availableBuyerCredits(MarketPurchaseQueue.entityBuyerId(opening, "carrier")), 0.000001);
+    }
+
     @Test
     void corporateDriverPaysGeneratorAndTaxOnNetLaunchResult() {
         GameState opening = state();

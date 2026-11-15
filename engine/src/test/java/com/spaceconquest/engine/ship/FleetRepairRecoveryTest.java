@@ -17,6 +17,12 @@ class FleetRepairRecoveryTest {
                 1000, 10000, 1000, 500, 1, 0, 1000, false, false, ShipManufacturingProfile.baseline(),
                 ShipPowerProfile.capture(modules.stream().map(ShipComponentCatalog::module).toList()));
     }
+    private Map<String, Double> gunRepairMaterials(double damage) {
+        var materials = new HashMap<String, Double>();
+        CombatModuleCatalog.module(CombatModuleCatalog.GUN).materialCostsKg()
+                .forEach((id, kg) -> materials.put(id, kg * damage / ShipModuleDamage.DURABILITY));
+        return Map.copyOf(materials);
+    }
     private OrbitalStation station(String id, boolean repair) {
         return new OrbitalStation(id, id, "sol", "earth", "owner", "PUBLIC_STATE", 30,
                 repair ? List.of(BaseRepairCatalog.module().withPayroll(2, 0)) : List.of(),
@@ -36,13 +42,15 @@ class FleetRepairRecoveryTest {
         return GameState.builder().empires(List.of(empire)).shipDesigns(List.of(design(workshop))).fleets(List.of(fleet))
                 .orbitalStations(List.of(station("port", true), station("home", false)))
                 .commercialHubs(List.of(new CommercialHub("hub", "port", 0, 10000, 1000, 10,
-                        Map.of("steel", new MarketOrder("steel", 1000, 0, 1, 0))))).build();
+                        Map.of("steel", new MarketOrder("steel", 1000, 0, 1, 0),
+                                "kinetic_cannon_l1", new MarketOrder("kinetic_cannon_l1", 1000, 0, 1, 0),
+                                "formed_ship_structure", new MarketOrder("formed_ship_structure", 1000, 0, 1, 0))))).build();
     }
     private Fleet fleet(GameState state) { return FleetOrganization.find(state, "fleet"); }
     private ShipInstance ship(GameState state) { return fleet(state).ships().getFirst(); }
 
     @Test void onboardWorkWinsWithoutSpendingForecastMaterialsAndGuardRestoresAfterActualRepair() {
-        var initial = world(true, "port", "port", 10, 1000, Map.of("steel", 20.0));
+        var initial = world(true, "port", "port", 10, 1000, gunRepairMaterials(10));
         var waiting = FleetProtectionReturn.advance(initial);
         assertEquals("", fleet(waiting).interceptOrder().protection().serviceTargetId());
         assertEquals(FleetProtectionAssignment.Stage.REPAIRING, fleet(waiting).interceptOrder().protection().stage());
@@ -52,7 +60,8 @@ class FleetRepairRecoveryTest {
         var restored = FleetProtectionReturn.advance(worked);
         assertNull(fleet(restored).interceptOrder()); assertNotNull(fleet(restored).guardOrder());
         assertEquals(ShipModuleDamage.empty(), ship(restored).moduleDamage());
-        assertEquals(10, ship(restored).storedCargoKg().get("steel"));
+        assertEquals(0, ship(restored).storedCargoKg().getOrDefault("kinetic_cannon_l1", 0.0));
+        assertEquals(0, ship(restored).storedCargoKg().getOrDefault("formed_ship_structure", 0.0));
     }
 
     @Test void paidBaseWaitPersistsAndActualSharedDailyWorkResumesOriginalGuard() throws Exception {
@@ -70,7 +79,7 @@ class FleetRepairRecoveryTest {
         assertEquals(partial.empires(), continued.empires());
         var finished = FleetProtectionReturn.advance(BaseRepairProcessor.advanceDay(continued));
         assertNull(fleet(finished).interceptOrder()); assertNotNull(fleet(finished).guardOrder());
-        assertEquals(790, finished.empires().getFirst().treasuryCredits());
+        assertEquals(492.5, finished.empires().getFirst().treasuryCredits());
     }
 
     @Test void detourCommitsOnlyFundedOutboundMotionAndRetainsOriginalAssignment() {
@@ -92,7 +101,7 @@ class FleetRepairRecoveryTest {
         assertNull(fleet(journey).interceptOrder()); assertNotNull(fleet(journey).guardOrder());
         assertTrue(fleet(journey).location().stationaryAt(FleetLocation.Site.docked("home")));
         assertEquals(ShipModuleDamage.empty(), ship(journey).moduleDamage());
-        assertEquals(970, journey.empires().getFirst().treasuryCredits());
+        assertEquals(927.5, journey.empires().getFirst().treasuryCredits());
     }
 
     @Test void exhaustedCashMissingMaterialsAndLostBaseReleaseRepairWaitWithoutFreeWork() {
@@ -150,7 +159,7 @@ class FleetRepairRecoveryTest {
     }
 
     @Test void ordinaryIdleFleetRepairsOnCommonOrderTickAndResumesItsStance() {
-        var initial = world(true, "port", "port", 10, 1000, Map.of("steel", 20.0));
+        var initial = world(true, "port", "port", 10, 1000, gunRepairMaterials(10));
         initial = initial.withFleets(List.of(fleet(initial).withInterceptOrder(null).withStance("AGGRESSIVE")));
         var waiting = FleetInterceptProcessor.advance(initial);
         assertEquals("AGGRESSIVE", fleet(waiting).interceptOrder().protection().repairIntent().stance());
@@ -175,7 +184,7 @@ class FleetRepairRecoveryTest {
             journey = FleetInterceptProcessor.advance(BaseRepairProcessor.advanceDay(journey)).withTurn(journey.turn() + 1);
         }
         assertEquals(guard, fleet(journey).guardOrder()); assertNull(fleet(journey).interceptOrder());
-        assertEquals(970, journey.empires().getFirst().treasuryCredits());
+        assertEquals(927.5, journey.empires().getFirst().treasuryCredits());
     }
 
     @Test void ordinaryConvoyRetainsEscortMembershipThroughWholeFleetRepair() {

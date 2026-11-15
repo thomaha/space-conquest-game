@@ -12,6 +12,7 @@ import java.util.Map;
 /** Connects facility types to resource recipes and researched technology. */
 public final class IndustryRecipeCatalog {
     private static final Map<String, Recipe> RECIPES = createRecipes();
+    private static final List<Recipe> DEFINED_RECIPES = loadDefinedRecipes();
 
     private IndustryRecipeCatalog() {}
 
@@ -21,7 +22,40 @@ public final class IndustryRecipeCatalog {
                          double powerDrawKw,
                          boolean extractsDeposit, RefineryProcess refineryProcess,
                          ProductionWork.Definition work, FactoryDefinition factory, List<ProcessInput> inputSources,
-                         FarmingDefinition farming, AssayProcess assayProcess) {
+                         FarmingDefinition farming, AssayProcess assayProcess,
+                         EnergyMaterialConversion energyMaterialConversion,
+                         String defaultInputOptionId, List<MaterialBillOption> inputOptions,
+                         Map<String, OreAssay> outputAssays) {
+        public Recipe(String applicationId, List<String> requiredTechnologies, Map<String, Double> improvements,
+                      Map<String, Double> inputsKg, Map<String, Double> outputsKg, int workersPerBatch,
+                      int minTier, double powerDrawKw, boolean extractsDeposit, RefineryProcess refineryProcess,
+                      ProductionWork.Definition work, FactoryDefinition factory, List<ProcessInput> inputSources,
+                      FarmingDefinition farming, AssayProcess assayProcess,
+                      EnergyMaterialConversion energyMaterialConversion, String defaultInputOptionId,
+                      List<MaterialBillOption> inputOptions) {
+            this(applicationId, requiredTechnologies, improvements, inputsKg, outputsKg, workersPerBatch, minTier,
+                    powerDrawKw, extractsDeposit, refineryProcess, work, factory, inputSources, farming, assayProcess,
+                    energyMaterialConversion, defaultInputOptionId, inputOptions, Map.of());
+        }
+        public Recipe(String applicationId, List<String> requiredTechnologies, Map<String, Double> improvements,
+                      Map<String, Double> inputsKg, Map<String, Double> outputsKg, int workersPerBatch,
+                      int minTier, double powerDrawKw, boolean extractsDeposit, RefineryProcess refineryProcess,
+                      ProductionWork.Definition work, FactoryDefinition factory, List<ProcessInput> inputSources,
+                      FarmingDefinition farming, AssayProcess assayProcess,
+                      EnergyMaterialConversion energyMaterialConversion) {
+            this(applicationId, requiredTechnologies, improvements, inputsKg, outputsKg, workersPerBatch,
+                    minTier, powerDrawKw, extractsDeposit, refineryProcess, work, factory, inputSources, farming,
+                    assayProcess, energyMaterialConversion, null, null);
+        }
+        public Recipe(String applicationId, List<String> requiredTechnologies, Map<String, Double> improvements,
+                      Map<String, Double> inputsKg, Map<String, Double> outputsKg, int workersPerBatch,
+                      int minTier, double powerDrawKw, boolean extractsDeposit, RefineryProcess refineryProcess,
+                      ProductionWork.Definition work, FactoryDefinition factory, List<ProcessInput> inputSources,
+                      FarmingDefinition farming, AssayProcess assayProcess) {
+            this(applicationId, requiredTechnologies, improvements, inputsKg, outputsKg, workersPerBatch,
+                    minTier, powerDrawKw, extractsDeposit, refineryProcess, work, factory, inputSources, farming,
+                    assayProcess, null);
+        }
         public Recipe(String applicationId, List<String> requiredTechnologies, Map<String, Double> improvements,
                       Map<String, Double> inputsKg, Map<String, Double> outputsKg, int workersPerBatch,
                       int minTier, double powerDrawKw, boolean extractsDeposit, RefineryProcess refineryProcess,
@@ -73,6 +107,30 @@ public final class IndustryRecipeCatalog {
             inputSources = List.copyOf(inputSources);
             if (!ProcessInput.purchased(inputSources).equals(inputsKg)) throw new IllegalArgumentException("Market inputs disagree with source definitions");
             extractsDeposit = inputSources.stream().anyMatch(i -> i.source() == ProcessInput.Source.DEPOSIT);
+            inputOptions = inputOptions == null ? List.of() : List.copyOf(inputOptions);
+            outputAssays = outputAssays == null ? Map.of() : Map.copyOf(outputAssays);
+            if (!outputsKg.keySet().containsAll(outputAssays.keySet()) || outputAssays.values().stream().anyMatch(java.util.Objects::isNull))
+                throw new IllegalArgumentException("Output assay references an undeclared product: " + applicationId);
+            defaultInputOptionId = defaultInputOptionId == null || defaultInputOptionId.isBlank()
+                    ? null : defaultInputOptionId;
+            String selectedDefault = defaultInputOptionId;
+            if (inputOptions.isEmpty() != (defaultInputOptionId == null)
+                    || inputOptions.stream().map(MaterialBillOption::id).distinct().count() != inputOptions.size()
+                    || !inputOptions.isEmpty() && inputOptions.stream().noneMatch(option -> option.id().equals(selectedDefault))
+                    || !inputOptions.isEmpty() && (refineryProcess != null || assayProcess != null || farming != null
+                    || inputSources.stream().anyMatch(input -> input.source() != ProcessInput.Source.MARKET))
+                    || inputOptions.stream().anyMatch(option -> option.materialsKg().values().stream()
+                    .anyMatch(amount -> !Double.isFinite(amount) || amount <= 0))
+                    || !inputOptions.isEmpty() && !inputOptions.stream()
+                    .filter(option -> option.id().equals(selectedDefault)).findFirst().orElseThrow()
+                    .materialsKg().equals(inputsKg))
+                throw new IllegalArgumentException("Invalid or inconsistent production input options: " + applicationId);
+            if (energyMaterialConversion != null) {
+                if (work == null) throw new IllegalArgumentException("Energy conversion requires a work definition");
+                double requiredEnergyKwh = energyMaterialConversion.requiredEnergyKwh(outputsKg);
+                if (requiredEnergyKwh > work.energyKwhPerBatch() + Math.max(1e-7, requiredEnergyKwh * 1e-9))
+                    throw new IllegalArgumentException("Recipe energy does not cover its energy-converted outputs");
+            }
         }
 
         /** Construction and equipment constraints shared by farms and material processors. */
@@ -80,11 +138,29 @@ public final class IndustryRecipeCatalog {
 
         public Recipe withOutputs(Map<String, Double> outputs) {
             return new Recipe(applicationId, requiredTechnologies, improvements, inputsKg, outputs, workersPerBatch,
-                    minTier, powerDrawKw, extractsDeposit, refineryProcess, work, factory, inputSources, farming, assayProcess);
+                    minTier, powerDrawKw, extractsDeposit, refineryProcess, work, factory, inputSources, farming,
+                    assayProcess, energyMaterialConversion, defaultInputOptionId, inputOptions, outputAssays);
         }
         public Recipe withFlows(Map<String, Double> inputs, Map<String, Double> outputs, List<ProcessInput> sources) {
             return new Recipe(applicationId, requiredTechnologies, improvements, inputs, outputs, workersPerBatch,
-                    minTier, powerDrawKw, extractsDeposit, refineryProcess, work, factory, sources, farming, assayProcess);
+                    minTier, powerDrawKw, extractsDeposit, refineryProcess, work, factory, sources, farming,
+                    assayProcess, energyMaterialConversion);
+        }
+
+        public Recipe withInputOption(MaterialBillOption option) {
+            var sources = option.materialsKg().entrySet().stream().map(entry -> new ProcessInput(
+                    ProcessInput.Source.MARKET, entry.getKey(), entry.getValue())).toList();
+            var assays = new HashMap<String, OreAssay>();
+            option.outputAssays().forEach((id, elements) -> assays.put(id, new OreAssay(elements)));
+            return new Recipe(applicationId, requiredTechnologies, improvements, option.materialsKg(), outputsKg,
+                    workersPerBatch, minTier, powerDrawKw, false, refineryProcess, work, factory,
+                    sources, farming, assayProcess, energyMaterialConversion, null, List.of(), assays);
+        }
+
+        public Recipe withEnergyMaterialConversion(EnergyMaterialConversion conversion) {
+            return new Recipe(applicationId, requiredTechnologies, improvements, inputsKg, outputsKg, workersPerBatch,
+                    minTier, powerDrawKw, extractsDeposit, refineryProcess, work, factory, inputSources, farming,
+                    assayProcess, conversion, defaultInputOptionId, inputOptions, outputAssays);
         }
 
         public double technologyMultiplier(Empire empire) {
@@ -111,13 +187,23 @@ public final class IndustryRecipeCatalog {
     public static Collection<Recipe> all() {
         return RECIPES.values();
     }
+
+    public static boolean isOrbitalProcessModuleType(String moduleType) {
+        return moduleType != null && RECIPES.values().stream().anyMatch(recipe -> recipe.factory() != null
+                && "MICROGRAVITY_NATIVE".equals(recipe.factory().environment())
+                && moduleType.equals(recipe.factory().orbitalModuleType()));
+    }
     /** Complete definition inventory for audits; legacy planners use one default recipe per application. */
     public static List<Recipe> allDefinedRecipes() {
-        var recipes = new java.util.ArrayList<>(all());
+        return DEFINED_RECIPES;
+    }
+
+    private static List<Recipe> loadDefinedRecipes() {
+        var recipes = new java.util.LinkedHashSet<>(all());
         try {
             for (var technology : DataModelLoader.loadTechnologies()) for (var app : technology.applications())
                 if (app.development() != null) for (var generation : app.development().generations())
-                    if (generation.recipe() != null && !recipes.contains(generation.recipe())) recipes.add(generation.recipe());
+                    if (generation.recipe() != null) recipes.add(generation.recipe());
         } catch (java.io.IOException e) { throw new java.io.UncheckedIOException(e); }
         return List.copyOf(recipes);
     }
@@ -128,13 +214,44 @@ public final class IndustryRecipeCatalog {
                     .filter(a -> a.id().equals(ApplicationProduction.capabilityApplication(id))).map(a -> a.name()).findFirst().orElse(id);
         } catch (java.io.IOException exception) { throw new java.io.UncheckedIOException(exception); }
     }
+    public record FacilityPlan(Recipe recipe, RefineryProcess.Plan refining) {}
+
     public static Recipe forFacility(com.spaceconquest.engine.GameState state, IndustrialFacility facility) {
-        var plan = RefineryProcess.plan(state, facility, RefineryProcess.inventory(state, facility.id()));
-        var recipe = plan == null ? DevelopedFactory.recipe(facility) : plan.recipe();
-        var hub = state.commercialHubs().stream().filter(h -> h.entityId().equals(facility.planetId())).findFirst().orElse(null);
-        var assayed = AssayProcess.plan(recipe, hub);
-        return assayed == null ? recipe : assayed.recipe();
+        return planForFacility(state, facility).recipe();
     }
+
+    public static FacilityPlan planForFacility(com.spaceconquest.engine.GameState state,
+                                               IndustrialFacility facility) {
+        var recipe = DevelopedFactory.recipe(facility);
+        RefineryProcess.Plan refining = null;
+        if (recipe != null && recipe.refineryProcess() != null) {
+            refining = RefineryProcess.plan(state, facility, RefineryProcess.inventory(state, facility.id()));
+            if (refining != null) recipe = refining.recipe();
+        }
+        var hub = FacilityMarketAccess.hub(state, facility);
+        var assayed = AssayProcess.plan(recipe, hub);
+        if (assayed != null) recipe = assayed.recipe();
+        else recipe = selectAvailableInputOption(recipe, hub);
+        return new FacilityPlan(recipe, refining);
+    }
+
+    static Recipe selectAvailableInputOption(Recipe recipe, com.spaceconquest.engine.CommercialHub hub) {
+        if (recipe == null || recipe.inputOptions().isEmpty() || hub == null) return recipe;
+        var stock = MaterialGradePolicy.marketStock(hub);
+        var selected = recipe.inputOptions().stream().map(option -> {
+                    var plan = MaterialGradePolicy.planMarketInputs(option.materialsKg(), 1, stock,
+                            MaterialGradePolicy.catalog());
+                    return new OptionPlan(option, plan);
+                }).filter(candidate -> candidate.plan().batches() > 0)
+                .sorted(java.util.Comparator.comparingDouble((OptionPlan candidate) -> candidate.plan().batches()).reversed()
+                        .thenComparingDouble(candidate -> candidate.plan().costCredits())
+                        .thenComparing(candidate -> candidate.option().id()))
+                .findFirst().orElse(null);
+        if (selected == null) return recipe;
+        return recipe.withInputOption(selected.option());
+    }
+
+    private record OptionPlan(MaterialBillOption option, MaterialGradePolicy.InputPlan plan) {}
     public static boolean isUnlocked(com.spaceconquest.engine.GameState state, IndustrialFacility facility, Empire empire) {
         return com.spaceconquest.engine.technology.DevelopmentKnowledge.definition(facility.applicationId()) == null
                 ? isUnlocked(find(facility.applicationId()), empire) : DevelopedFactory.canOperate(state, facility);

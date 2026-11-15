@@ -15,6 +15,8 @@ import com.spaceconquest.engine.logistics.TradeCargo;
 import com.spaceconquest.engine.ship.Fleet;
 import com.spaceconquest.engine.ship.ShipDesign;
 import com.spaceconquest.engine.ship.ShipInstance;
+import com.spaceconquest.engine.ship.IndependentShip;
+import com.spaceconquest.engine.ship.FleetLocation;
 import com.spaceconquest.engine.ship.ShipRole;
 import org.junit.jupiter.api.Test;
 
@@ -64,7 +66,22 @@ public class LogisticsAndSensorCommandTest {
                 "refined_iron", 2000.0, 1000.0, 20000.0, List.of("freighter_01")
         );
 
+        var autonomousDesign = new ShipDesign(design.id(), design.name(), design.ownerEntityId(), design.role(),
+                design.hullMaterialId(), List.of("mod_uncrewed_control_module"), design.armorMaterialId(),
+                design.armorThicknessCm(), design.totalDryMassKg(), design.maxCargoMassKg(), design.fuelCapacityKg(),
+                design.powerBalanceKw(), design.calculatedStructuralIntegrity(), design.minLaunchThrustRequiredN(),
+                design.totalThrustN(), design.isValidForLaunch(), design.isProprietaryCorporateDesign(),
+                design.manufacturingProfile(), design.powerProfile());
+        var disconnected = state.withShipDesigns(List.of(autonomousDesign));
+        assertFalse(com.spaceconquest.engine.galaxy.CommandLinkCoverage.shipCanReceiveOrders(disconnected, "freighter_01"));
+        assertFalse(createCmd.validate(disconnected));
+        assertSame(disconnected, createCmd.apply(disconnected));
+
         assertTrue(createCmd.validate(state));
+        var independentCarrier = new IndependentShip(freighter.ships().getFirst(), "sol", 0, 0,
+                FleetLocation.at(FleetLocation.Site.deepSpace("earth")), null);
+        var independentState = state.toBuilder().fleets(List.of()).independentShips(List.of(independentCarrier)).build();
+        assertTrue(createCmd.validate(independentState));
         GameState afterCreate = createCmd.apply(state);
 
         assertEquals(1, afterCreate.tradeRoutes().size());
@@ -77,6 +94,9 @@ public class LogisticsAndSensorCommandTest {
 
         CancelTradeRouteCommand cancelCmd = new CancelTradeRouteCommand(route.id(), "terran_confederation");
         assertTrue(cancelCmd.validate(afterCreate));
+        var disconnectedRoute = afterCreate.withShipDesigns(List.of(autonomousDesign));
+        assertFalse(cancelCmd.validate(disconnectedRoute));
+        assertSame(disconnectedRoute, cancelCmd.apply(disconnectedRoute));
         GameState afterCancel = cancelCmd.apply(afterCreate);
 
         assertEquals(1, afterCancel.tradeRoutes().size());

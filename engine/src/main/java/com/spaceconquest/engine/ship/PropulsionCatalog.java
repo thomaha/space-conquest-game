@@ -2,6 +2,8 @@ package com.spaceconquest.engine.ship;
 
 import java.util.List;
 import java.util.Map;
+import com.spaceconquest.engine.DataModelLoader;
+import com.spaceconquest.engine.GameState;
 
 /** Provisional drive characteristics for the propulsion modules in the technology tree. */
 public final class PropulsionCatalog {
@@ -26,36 +28,60 @@ public final class PropulsionCatalog {
     public record ReactorFuel(String materialId, double exhaustMultiplier,
                               double kgPerPropellantKg) {}
 
-    private static final Map<String, List<ReactorFuel>> REACTOR_FUELS = Map.of(
-            "mod_fission_thruster", List.of(
-                    new ReactorFuel("refined_uranium", 1.0, 0.001)),
-            "mod_fusion_drive", List.of(
-                    new ReactorFuel("hydrogen_gas", 0.15, 0.0),
-                    new ReactorFuel("deuterium_gas", 0.60, 0.02),
-                    new ReactorFuel("fusion_fuel_pellets", 1.0, 0.01)));
-
-    private static final Map<String, Drive> DRIVES = Map.of(
-            "mod_chemical_rocket", new Drive("mod_chemical_rocket", "rocketry", "rp1_kerosene", 3_400.0, "liquid_oxygen", 0.28),
-            "mod_methalox_rocket", new Drive("mod_methalox_rocket", "methalox_propulsion", "liquid_methane", 3_700.0, "liquid_oxygen", 0.22),
-            "mod_hydrolox_rocket", new Drive("mod_hydrolox_rocket", "hydrolox_propulsion", "liquid_hydrogen", 4_500.0, "liquid_oxygen", 0.17),
-            "mod_fission_thruster", new Drive("mod_fission_thruster", "nuclear_fission", "hydrogen_gas", 9_000.0),
-            "mod_fusion_drive", new Drive("mod_fusion_drive", "nuclear_fusion", "hydrogen_gas", 1_000_000.0),
-            "mod_ion_drive", new Drive("mod_ion_drive", "superconductors", "methane_ice", 40_000.0),
-            "mod_antimatter_drive", new Drive("mod_antimatter_drive", "antimatter", "contained_antimatter", 100_000_000.0));
-
-    public static final List<String> MAIN_DRIVE_IDS = List.of("mod_chemical_rocket",
-            "mod_methalox_rocket", "mod_hydrolox_rocket",
-            "mod_fission_thruster", "mod_ion_drive", "mod_fusion_drive",
-            "mod_antimatter_drive");
+    private static final Map<String, ShipDriveCapability> APPLICATION_DRIVES = loadApplicationDrives();
 
     private PropulsionCatalog() {}
 
+    private static Map<String, ShipDriveCapability> loadApplicationDrives() {
+        try {
+            var drives = new java.util.HashMap<String, ShipDriveCapability>();
+            for (var technology : DataModelLoader.loadTechnologies()) for (var application : technology.applications()) {
+                var capability = application.shipDriveCapability();
+                if (capability == null) continue;
+                String moduleId = capability.moduleId();
+                if (!application.shipComponentMaterialsKg().containsKey(moduleId)
+                        && (application.shipModule() == null || !moduleId.equals(application.shipModule().id())))
+                    throw new IllegalArgumentException("Drive capability has no application component: " + application.id());
+                if (drives.putIfAbsent(moduleId, capability) != null)
+                    throw new IllegalArgumentException("Duplicate application drive capability: " + moduleId);
+            }
+            return Map.copyOf(drives);
+        } catch (java.io.IOException exception) {
+            throw new IllegalStateException("Unable to load application-defined ship drives", exception);
+        }
+    }
+
+    public static List<String> availableMainDriveIds() {
+        var moduleIds = new java.util.TreeSet<>(APPLICATION_DRIVES.keySet());
+        for (String driveId : APPLICATION_DRIVES.keySet()) {
+            String applicationId = ShipApplicationProduction.applicationId(driveId);
+            if (applicationId != null) moduleIds.addAll(ShipApplicationProduction.moduleIdsForApplication(applicationId));
+        }
+        return moduleIds.stream().filter(moduleId -> drive(moduleId) != null).toList();
+    }
+
+    public static boolean isMainDrive(String moduleId) {
+        return drive(moduleId) != null;
+    }
+
     public static Drive drive(String moduleId) {
-        return DRIVES.get(moduleId);
+        if (moduleId == null) return null;
+        boolean graded = moduleId.matches(".+_l(?:[2-9]|[1-9][0-9]+)");
+        String baseId = graded ? moduleId.replaceFirst("_l(?:[2-9]|[1-9][0-9]+)$", "") : moduleId;
+        ShipDriveCapability base = APPLICATION_DRIVES.get(baseId);
+        if (base == null || graded && ShipApplicationProduction.technologyModule(moduleId) == null) return null;
+        return new Drive(moduleId, base.technologyId(), base.propellantId(), base.exhaustVelocityMps(),
+                base.oxidizerId(), base.fuelFraction());
     }
 
     public static List<ReactorFuel> reactorFuels(String moduleId) {
-        return REACTOR_FUELS.getOrDefault(moduleId, List.of());
+        Drive drive = drive(moduleId);
+        if (drive == null) return List.of();
+        ShipDriveCapability capability = APPLICATION_DRIVES.get(drive.moduleId());
+        if (capability == null) return List.of();
+        return capability.reactorFuels().stream()
+                .map(fuel -> new ReactorFuel(fuel.materialId(), fuel.exhaustMultiplier(), fuel.kgPerPropellantKg()))
+                .toList();
     }
 
     public static ReactorFuel reactorFuel(String moduleId, String materialId) {
@@ -115,40 +141,38 @@ public final class PropulsionCatalog {
     public static boolean validConfiguration(List<String> moduleIds, double tankCapacityKg) {
         if (moduleIds == null || !Double.isFinite(tankCapacityKg)
                 || tankCapacityKg < 0.0) return false;
-        long mainDrives = moduleIds.stream().filter(DRIVES::containsKey).count();
-        return mainDrives == 0 || (mainDrives == 1 && tankCapacityKg > 0.0);
+        long mainDrives = moduleIds.stream().filter(moduleId -> drive(moduleId) != null).count();
+        if (mainDrives == 0) return true;
+        if (mainDrives != 1 || tankCapacityKg <= 0.0) return false;
+        long freighterTanks = moduleIds.stream().filter(ChemicalFreighterCatalog.MAIN_TANK::equals).count();
+        if (freighterTanks > 0) return freighterTanks == 1 && ChemicalFreighterCatalog.compatible(moduleIds);
+        Drive drive = mainDrive(moduleIds);
+        var requiredPropellants = drive.propellantMaterials(1.0).keySet();
+        boolean matchingClassExists = ShipApplicationProduction.tankCapabilities().stream()
+                .anyMatch(capability -> capability.acceptsAll(requiredPropellants));
+        if (!matchingClassExists) return true;
+        return moduleIds.stream().map(ShipApplicationProduction::tankCapability)
+                .filter(java.util.Objects::nonNull).anyMatch(capability -> capability.acceptsAll(requiredPropellants));
     }
 
     public static ShipModule module(String moduleId) {
-        var module = switch (moduleId) {
-            case "mod_chemical_rocket" -> new ShipModule(moduleId, "RP-1/LOX rocket", "MEDIUM",
-                    4, 4_000, 20, 0, 600_000, 2, Map.of(), Map.of());
-            case "mod_methalox_rocket" -> new ShipModule(moduleId, "Methane/LOX rocket", "MEDIUM",
-                    4, 4_200, 22, 0, 620_000, 3, Map.of(), Map.of());
-            case "mod_hydrolox_rocket" -> new ShipModule(moduleId, "Hydrogen/LOX rocket", "MEDIUM",
-                    5, 5_000, 25, 0, 650_000, 4, Map.of(), Map.of());
-            case "mod_fission_thruster" -> new ShipModule(moduleId, "Fission thermal drive", "MEDIUM",
-                    5, 6_000, 100, 0, 850_000, 4, Map.of(), Map.of());
-            case "mod_ion_drive" -> new ShipModule(moduleId, "MPD ion drive", "MEDIUM",
-                    6, 4_500, 120, 0, 3.9, 7, Map.of(), Map.of("thrusterEfficiency", .65));
-            case "mod_fusion_drive" -> new ShipModule(moduleId, "Fusion drive", "LARGE",
-                    8, 5_000, 200, 0, 1_200_000, 8, Map.of(), Map.of());
-            case "mod_antimatter_drive" -> new ShipModule(moduleId, "Antimatter drive", "LARGE",
-                    10, 6_000, 300, 0, 1_500_000, 10, Map.of(), Map.of());
-            default -> null;
-        };
-        if (module == null) return null;
-        var stats = new java.util.HashMap<>(module.operationalStats());
-        stats.put("driveThrust", module.thrustOutputN());
-        return new ShipModule(module.id(), module.name(), module.slotSize(), module.slotCost(), module.dryMassKg(),
-                module.powerDrawKw(), module.powerOutputKw(), module.thrustOutputN(), module.complexityLevel(),
-                Map.of("steel", module.dryMassKg() * .10, "refined_copper", module.dryMassKg() * .02), stats);
+        ShipModule applicationModule = ShipApplicationProduction.technologyModule(moduleId);
+        if (applicationModule != null && drive(moduleId) != null) return applicationModule;
+        Drive drive = drive(moduleId);
+        ShipDriveCapability capability = drive == null ? null : APPLICATION_DRIVES.get(drive.moduleId());
+        ShipDriveModuleCapability profile = capability == null ? null : capability.module();
+        if (profile == null) return null;
+        var stats = new java.util.HashMap<>(profile.operationalStats());
+        stats.put("driveThrust", profile.thrustOutputN());
+        return new ShipModule(moduleId, profile.name(), profile.slotSize(), profile.slotCost(), profile.dryMassKg(),
+                profile.powerDrawKw(), profile.powerOutputKw(), profile.thrustOutputN(), profile.complexityLevel(),
+                profile.materialCostsKg(), stats);
     }
 
     public static ShipModule fuelTankModule() {
-        return new ShipModule(FUEL_TANK_MODULE_ID, "Propellant tank (15,000 kg)",
-                "MEDIUM", 4, 2_000, 0, 0, 0, 2, Map.of(),
-                Map.of("fuelCapacityKg", 15_000.0));
+        ShipModule module = ShipApplicationProduction.technologyModule(FUEL_TANK_MODULE_ID);
+        if (module == null) throw new IllegalStateException("No researched application defines the propellant tank module");
+        return module;
     }
 
     /** The highest-impulse recognized main drive determines the current single-tank fuel type. */
@@ -161,5 +185,22 @@ public final class PropulsionCatalog {
                     || drive.exhaustVelocityMps() > best.exhaustVelocityMps())) best = drive;
         }
         return best;
+    }
+
+    public static String tankModuleForDrive(String driveModuleId) {
+        Drive drive = drive(driveModuleId);
+        if (drive == null) return FUEL_TANK_MODULE_ID;
+        String matching = ShipApplicationProduction.tankModuleForPropellants(
+                drive.propellantMaterials(1.0).keySet());
+        return matching == null ? FUEL_TANK_MODULE_ID : matching;
+    }
+
+    /** Selects the best researched tank grade compatible with the chosen drive. */
+    public static String tankModuleForDrive(String driveModuleId, GameState state, String ownerId) {
+        String baseId = tankModuleForDrive(driveModuleId);
+        String applicationId = ShipApplicationProduction.applicationId(baseId);
+        if (state == null || ownerId == null || applicationId == null) return baseId;
+        String best = ShipApplicationProduction.highestResearchedModule(applicationId, state, ownerId);
+        return best != null && ShipApplicationProduction.tankCapability(best) != null ? best : baseId;
     }
 }

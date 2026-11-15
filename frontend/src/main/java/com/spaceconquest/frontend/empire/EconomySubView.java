@@ -1,16 +1,18 @@
 package com.spaceconquest.frontend.empire;
 
+import com.spaceconquest.frontend.LocalizationCatalog;
+
 public enum EconomySubView {
-    IMPERIAL("Empire treasury and budget"),
-    SYSTEM("System budget and taxes");
+    IMPERIAL("ui.economy.subview.imperial.name"),
+    SYSTEM("ui.economy.subview.system.name");
 
-    private final String displayName;
+    private final String fieldId;
 
-    EconomySubView(String displayName) {
-        this.displayName = displayName;
+    EconomySubView(String fieldId) {
+        this.fieldId = fieldId;
     }
 
     public String getDisplayName() {
-        return displayName;
+        return LocalizationCatalog.text(fieldId);
     }
 }

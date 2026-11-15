@@ -11,7 +11,7 @@ public record FactoryDefinition(double constructionWorkPerTier, double expansion
                                 int complexityOffset, int complexityPerTier, boolean shedDuringBrownout,
                                 String environment, double minimumGravityMs2, double maximumGravityMs2,
                                 List<String> byproductMaterialIds, List<String> marketOrientations,
-                                Double retainedOutputCapacityKg) {
+                                Double retainedOutputCapacityKg, String orbitalModuleType) {
     public FactoryDefinition(double constructionWorkPerTier, double expansionWorkPerTier, double investmentCredits,
             double constructionWorkPerDay, Map<String, Double> constructionMaterialsKg, double tierCapacityMultiplier,
             double expansionCapacityFraction, int complexityOffset, int complexityPerTier, boolean shedDuringBrownout,
@@ -19,9 +19,22 @@ public record FactoryDefinition(double constructionWorkPerTier, double expansion
             List<String> byproductMaterialIds, List<String> marketOrientations) {
         this(constructionWorkPerTier, expansionWorkPerTier, investmentCredits, constructionWorkPerDay, constructionMaterialsKg,
                 tierCapacityMultiplier, expansionCapacityFraction, complexityOffset, complexityPerTier, shedDuringBrownout,
-                environment, minimumGravityMs2, maximumGravityMs2, byproductMaterialIds, marketOrientations, null);
+                environment, minimumGravityMs2, maximumGravityMs2, byproductMaterialIds, marketOrientations, null, null);
+    }
+    public FactoryDefinition(double constructionWorkPerTier, double expansionWorkPerTier, double investmentCredits,
+            double constructionWorkPerDay, Map<String, Double> constructionMaterialsKg, double tierCapacityMultiplier,
+            double expansionCapacityFraction, int complexityOffset, int complexityPerTier, boolean shedDuringBrownout,
+            String environment, double minimumGravityMs2, double maximumGravityMs2,
+            List<String> byproductMaterialIds, List<String> marketOrientations, Double retainedOutputCapacityKg) {
+        this(constructionWorkPerTier, expansionWorkPerTier, investmentCredits, constructionWorkPerDay, constructionMaterialsKg,
+                tierCapacityMultiplier, expansionCapacityFraction, complexityOffset, complexityPerTier, shedDuringBrownout,
+                environment, minimumGravityMs2, maximumGravityMs2, byproductMaterialIds, marketOrientations,
+                retainedOutputCapacityKg, null);
     }
     public FactoryDefinition {
+        orbitalModuleType = orbitalModuleType == null || orbitalModuleType.isBlank()
+                ? "ORBITAL_FACTORY" : orbitalModuleType;
+        if (orbitalModuleType.isBlank()) throw new IllegalArgumentException("Orbital process module type is required");
         constructionMaterialsKg = Map.copyOf(constructionMaterialsKg);
         byproductMaterialIds = List.copyOf(byproductMaterialIds);
         marketOrientations = List.copyOf(marketOrientations);

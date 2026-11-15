@@ -78,6 +78,9 @@ class NewPillarsIntegrationTest {
         assertTrue(cmd.validate(initialState));
         GameState nextState = cmd.apply(initialState);
         assertNotNull(nextState);
+        assertEquals(TacticalCombatProcessor.TARGET_SUBSYSTEM_WARP, nextState.fleets().stream()
+                .filter(fleet -> fleet.id().equals("fleet_alpha")).findFirst().orElseThrow().combatTargetSubsystem());
+        assertFalse(new TargetSubsystemCommand("fleet_alpha", "UNKNOWN").validate(initialState));
     }
 
     @Test

@@ -9,12 +9,12 @@ import com.spaceconquest.engine.ship.*;
 public final class BusinessAssets {
     private BusinessAssets() {}
     public static double facilityValue(GameState state, IndustrialFacility facility) {
-        var hub = state.commercialHubs().stream().filter(h -> h.entityId().equals(facility.planetId())).findFirst().orElse(null);
+        var hub = com.spaceconquest.engine.industry.FacilityMarketAccess.hub(state, facility);
         return FacilitySupplyPricing.capital(state, hub, facility);
     }
     public static boolean carrier(GameState state, ShipInstance ship) {
         var design = FleetSupplySimulation.design(state, ship);
-        return design != null && ShipRole.CARGO_TRANSPORT.equals(design.role());
+        return ShipCapabilities.cargo(design);
     }
     public static double shipValue(GameState state, Fleet fleet, ShipInstance ship) {
         var design = FleetSupplySimulation.design(state, ship);

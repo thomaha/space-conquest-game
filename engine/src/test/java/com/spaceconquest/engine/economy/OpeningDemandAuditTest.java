@@ -207,7 +207,7 @@ class OpeningDemandAuditTest {
         report.append("\nFinite closing offers (not guaranteed sales):\n\n");
         com.spaceconquest.engine.market.FacilitySupplyPricing.offers(state, hub(state, body), forecast.tariffs().getOrDefault(body, .02), forecast.productionEnergyKwh())
                 .stream().filter(o -> List.of("purified_water", "consumer_goods", "refined_aluminum", "alumina", "carbon_anodes", "cryolite",
-                        "refined_copper", "copper_concentrate", "blister_copper", "copper_ore", "fluoride_tailings", "caustic_soda",
+                        "refined_copper", "copper_concentrate", "blister_copper", "copper_ore", "caustic_soda",
                         "hydrogen_fluoride", "fluorite", "oxygen_gas", "hydrogen_gas", "copper_process_water").contains(o.materialId()))
                 .forEach(o -> report.append(String.format(Locale.ROOT, "- %s from `%s`: %.2f kg/day at %.4f credits/kg; operating cost %.2f and daily capital reserve %.2f.%n",
                         o.materialId(), o.supplierId(), o.quantityKg(), o.retailPricePerKg(), o.operatingCosts(), o.capitalReserve())));
@@ -242,7 +242,7 @@ class OpeningDemandAuditTest {
                 .append("| --- | ---: | ---: | ---: | ---: | ---: | ---: |\n");
         for (String id : List.of("purified_water", "household_wastewater", "reclaimed_household_water", "food_matrix", "fine_food", "exclusive_food", "consumer_goods",
                 "luxury_goods", "refined_aluminum", "alumina", "carbon_anodes", "cryolite", "refined_copper", "blister_copper",
-                "copper_concentrate", "copper_ore", "caustic_soda", "fluoride_tailings", "industrial_glass", "tin_copper_solder",
+                "copper_concentrate", "copper_ore", "caustic_soda", "industrial_glass", "tin_copper_solder",
                 "bio_polymers", "activated_carbon", "hydrated_lime", "precious_metal_contacts", "refined_rare_earths", "nitrates",
                 "hydrogen_fluoride", "fluorite", "oxygen_gas", "hydrogen_gas", "copper_process_water")) {
             var first = hub(initial, body).activeOrders().getOrDefault(id, new MarketOrder(id, 0, 0, 0, 0));

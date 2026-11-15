@@ -35,7 +35,8 @@ public record SetHubStockTargetCommand(String empireId, String hubId, String mat
             if (targetStockKg > 0) orders.putIfAbsent(materialId, new com.spaceconquest.engine.MarketOrder(
                     materialId, 0, 0, com.spaceconquest.engine.market.MarketProcessor.basePricePerKg(materialId), 0));
             return new com.spaceconquest.engine.CommercialHub(hub.id(), hub.entityId(), hub.transactionTariffRate(),
-                    hub.storageCapacityKg(), hub.currentStoredWeightKg(), hub.logisticsRangeUnits(), orders, targets, hub.stockHistory(), hub.reservedTradeFuel());
+                    hub.storageCapacityKg(), hub.currentStoredWeightKg(), hub.logisticsRangeUnits(), orders, targets,
+                    hub.stockHistory(), hub.reservedTradeFuel(), hub.transactionProfitMarginRate());
         }).toList());
     }
 }

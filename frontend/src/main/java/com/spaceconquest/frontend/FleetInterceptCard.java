@@ -19,39 +19,43 @@ final class FleetInterceptCard {
         if (state != null && owner.equals(fleet.ownerEntityId())) state.fleets().stream()
                 .filter(target -> new InterceptFleetCommand(owner, fleet.id(), target.id()).validate(state))
                 .forEach(target -> targets.getItems().add(new Target(target.id(), target.name())));
-        targets.setPromptText("Detected hostile fleet");
+        targets.setPromptText(LocalizationCatalog.text("ui.fleets.intercept.target_prompt"));
         targets.getSelectionModel().selectFirst();
-        var intercept = new Button("Intercept fleet");
+        var intercept = new Button(LocalizationCatalog.text("ui.fleets.intercept.action"));
         intercept.setDisable(controller == null || targets.getItems().isEmpty());
-        intercept.setTooltip(new Tooltip("Approach a detected stationary target using available fuel and power. "
-                + "A range advantage can use a funded stand-off parking orbit around the same body. "
-                + "Straight-line coast or drift can be intercepted from deep space, including sideways approaches. "
-                + "Stellar orbital coasts use a funded gravity trajectory. Planetary and lunar coasts can be "
-                + "intercepted from parking or interrupted flight around the same body. "
-                + "A range advantage can approach these coasts at a funded firing offset with matched arrival velocity. "
-                + "Other moving targets wait. Lost contact ends pursuit. "
-                + "Actual weapon range can permit fire before rendezvous; an already reachable target needs no new approach. "
-                + "Committed flight continues physically during combat."));
+        intercept.setTooltip(new Tooltip(LocalizationCatalog.text("ui.fleets.intercept.tooltip")));
         intercept.setOnAction(event -> {
             if (targets.getValue() == null) return;
             controller.stageCommand(new InterceptFleetCommand(owner, fleet.id(), targets.getValue().id()));
-            feedback.setText("Intercept order queued for the next tick.");
+            feedback.setText(LocalizationCatalog.text("ui.fleets.intercept.queued"));
             feedback.setTextFill(Color.LIGHTGREEN);
         });
         var recovery = fleet.interceptOrder() == null ? null : fleet.interceptOrder().protection();
         var repair = recovery != null && recovery.repairIntent() != null;
-        var cancel = new Button("Cancel intercept");
+        var cancel = new Button(LocalizationCatalog.text("ui.fleets.intercept.cancel_action"));
         cancel.setDisable(controller == null || !new CancelInterceptFleetCommand(owner, fleet.id()).validate(state));
         cancel.setOnAction(event -> {
             controller.stageCommand(new CancelInterceptFleetCommand(owner, fleet.id()));
-            feedback.setText("Cancellation queued; the current journey continues.");
+            feedback.setText(LocalizationCatalog.text("ui.fleets.intercept.cancel_queued"));
             feedback.setTextFill(Color.LIGHTGREEN);
         });
-        var status = new Label(fleet.interceptOrder() == null ? "Intercept: none" : !repair ? "Intercept order active"
+        String repairTarget = recovery == null || recovery.serviceTargetId().isBlank() ? ""
+                : fleetTargetName(state, recovery.serviceTargetId());
+        String statusText = fleet.interceptOrder() == null ? LocalizationCatalog.text("ui.fleets.intercept.none") : !repair
+                ? LocalizationCatalog.text("ui.fleets.intercept.active")
                 : recovery.stage() == com.spaceconquest.engine.ship.FleetProtectionAssignment.Stage.REPAIRING
-                    ? recovery.serviceTargetId().isBlank() ? "Repairing onboard" : "Repairing at " + recovery.serviceTargetId()
+                    ? recovery.serviceTargetId().isBlank() ? LocalizationCatalog.text("ui.fleets.intercept.repair_onboard")
+                    : LocalizationCatalog.format("ui.fleets.intercept.repair_at", repairTarget)
                     : recovery.stage() == com.spaceconquest.engine.ship.FleetProtectionAssignment.Stage.RESUPPLYING
-                        ? "Weapon service: waiting for funded resupply" : recovery.weaponService() ? "Returning after weapon service" : "Returning after repair");
+                        ? LocalizationCatalog.text("ui.fleets.intercept.resupplying")
+                        : LocalizationCatalog.text(recovery.weaponService() ? "ui.fleets.intercept.return_weapon_service" : "ui.fleets.intercept.return_repair");
+        var status = new Label(statusText);
         return new HBox(8, status, targets, intercept, cancel);
+    }
+
+    private static String fleetTargetName(GameState state, String id) {
+        if (state == null || id == null) return LocalizationCatalog.text("ui.fleets.unknown_site");
+        return state.fleets().stream().filter(target -> target.id().equals(id)).map(Fleet::name).findFirst()
+                .orElse(FleetDisplayNames.body(state, id));
     }
 }

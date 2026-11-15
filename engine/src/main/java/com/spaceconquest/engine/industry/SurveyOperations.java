@@ -3,6 +3,7 @@ package com.spaceconquest.engine.industry;
 import com.spaceconquest.engine.*;
 import com.spaceconquest.engine.economy.EconomicOwnership;
 import com.spaceconquest.engine.technology.ApplicationProduction;
+import com.spaceconquest.engine.market.MarketPurchaseQueue;
 import java.util.*;
 
 /** Standing surface surveys use local payroll, bought supplies and repeatable discovery passes. */
@@ -76,6 +77,11 @@ public final class SurveyOperations {
                 e.unlockedTechIds(), e.activeShipDesignIds())).toList());
     }
     public static GameState advance(GameState state, Map<String, Integer> paidWorkers) {
+        return advance(state, paidWorkers, null);
+    }
+
+    public static GameState advance(GameState state, Map<String, Integer> paidWorkers,
+                                    MarketPurchaseQueue sharedPurchases) {
         state = OrbitalSurveyOperations.advance(state);
         var current = state; var teams = new ArrayList<SurveyTeam>();
         for (var team : state.surveyTeams()) {
@@ -91,7 +97,8 @@ public final class SurveyOperations {
             if (blocker.isEmpty()) {
                 var bill = new TreeMap<String, Double>(); double units = work;
                 cap.suppliesKgPerWorkUnit().forEach((id, kg) -> bill.put(id, kg * units));
-                var purchase = ConstructionMaterials.buyUpTo(current, team.bodyId(), team.empireId(), bill);
+                var purchase = ConstructionMaterials.buyUpTo(current, team.bodyId(), team.empireId(),
+                        bill, Double.POSITIVE_INFINITY, sharedPurchases);
                 if (!purchase.covers(bill)) blocker = "Field supplies or treasury funding unavailable";
                 else current = purchase.state();
             }
@@ -127,12 +134,19 @@ public final class SurveyOperations {
         return "Ready when local equipment materials and field supplies are available";
     }
     public static Map<String, Double> suppliesDemand(GameState state, String body) {
-        var result = new TreeMap<String, Double>();
-        for (var team : state.surveyTeams()) if (team.fleetId().isBlank() && team.bodyId().equals(body)
-                && controls(state, team.empireId(), body) && EconomicOwnership.cash(state, team.empireId()) > 0) {
+        return suppliesDemandByBody(state).getOrDefault(body, Map.of());
+    }
+
+    public static Map<String, Map<String, Double>> suppliesDemandByBody(GameState state) {
+        var byBody = new HashMap<String, Map<String, Double>>();
+        for (var team : state.surveyTeams()) if (team.fleetId().isBlank()
+                && controls(state, team.empireId(), team.bodyId())
+                && EconomicOwnership.cash(state, team.empireId()) > 0) {
+            var result = byBody.computeIfAbsent(team.bodyId(), ignored -> new TreeMap<>());
             double work = team.capability().equipment().ratedWorkPerDay();
             team.capability().suppliesKgPerWorkUnit().forEach((id, kg) -> result.merge(id, kg * work, Double::sum));
         }
-        return Map.copyOf(result);
+        byBody.replaceAll((body, materials) -> Map.copyOf(materials));
+        return Map.copyOf(byBody);
     }
 }

@@ -9,8 +9,10 @@ import com.spaceconquest.control.command.ResolveDiplomaticProposalCommand;
 import com.spaceconquest.control.command.WithdrawDiplomaticProposalCommand;
 import com.spaceconquest.engine.DiplomaticRelation;
 import com.spaceconquest.engine.Empire;
+import com.spaceconquest.engine.Corporation;
 import com.spaceconquest.engine.GameState;
 import com.spaceconquest.engine.governance.DiplomaticPact;
+import com.spaceconquest.engine.governance.DiplomaticParticipant;
 import com.spaceconquest.engine.governance.DiplomaticProposal;
 import com.spaceconquest.engine.governance.DiplomacyProcessor;
 import javafx.geometry.Insets;
@@ -33,6 +35,7 @@ public class DiplomacyView {
     private VBox root;
     private VBox content;
     private List<Empire> empires = List.of();
+    private List<Corporation> independentCorporations = List.of();
     private List<DiplomaticRelation> relations = List.of();
     private List<DiplomaticProposal> proposals = List.of();
     private long currentTurn;
@@ -60,11 +63,11 @@ public class DiplomacyView {
                 "-fx-border-radius: 10; -fx-background-radius: 10;");
         root.setPrefSize(750, 550);
 
-        Text title = new Text("Galactic diplomacy matrix");
+        Text title = new Text(LocalizationCatalog.text("ui.diplomacy.title"));
         title.setFill(Color.WHITE);
         title.setFont(Font.font("Verdana", FontWeight.BOLD, 22));
 
-        Button closeButton = new Button("Close");
+        Button closeButton = new Button(LocalizationCatalog.text("ui.common.close"));
         closeButton.setStyle("-fx-background-color: #c0392b; -fx-text-fill: white; -fx-font-weight: bold;");
         closeButton.setOnAction(e -> hide());
 
@@ -101,6 +104,8 @@ public class DiplomacyView {
     public void updateData(GameState state) {
         snapshot = state;
         empires = state == null ? List.of() : state.empires();
+        independentCorporations = state == null ? List.of() : state.corporations().stream()
+                .filter(Corporation::isIndependentNation).toList();
         relations = state == null ? List.of() : state.diplomaticRelations();
         proposals = state == null ? List.of() : state.diplomaticProposals();
         currentTurn = state == null ? 0 : state.turn();
@@ -129,11 +134,12 @@ public class DiplomacyView {
         box.setPadding(new Insets(12));
         box.setStyle("-fx-background-color: rgba(40, 60, 100, 0.6); -fx-background-radius: 6;");
 
-        Text nameText = new Text(empire.name() + " (" + empire.raceId() + ")");
+        Text nameText = new Text(empire.name() + " (" + PeopleDisplayNames.race(empire.raceId()) + ")");
         nameText.setFill(Color.LIGHTBLUE);
         nameText.setFont(Font.font("Verdana", FontWeight.BOLD, 16));
 
-        Text postureText = new Text("Ideology: " + empire.societyStructure() + " | Foreign relations:");
+        Text postureText = new Text(LocalizationCatalog.format("ui.diplomacy.ideology",
+                SocietyDisplayNames.name(empire.societyStructure())));
         postureText.setFill(Color.GAINSBORO);
         postureText.setFont(Font.font("Verdana", 12));
 
@@ -141,48 +147,48 @@ public class DiplomacyView {
 
         if (empire.id().equals(menubar.getPlayerEmpireId())) {
             List<DiplomaticProposal> relevantProposals = diplomaticProposals.stream()
-                    .filter(proposal -> empire.id().equals(proposal.senderEmpireId())
-                            || empire.id().equals(proposal.receiverEmpireId()))
+                    .filter(proposal -> proposal.sender().equals(DiplomaticParticipant.empire(empire.id()))
+                            || proposal.receiver().equals(DiplomaticParticipant.empire(empire.id())))
                     .toList();
             if (!relevantProposals.isEmpty()) {
-                Text proposalHeading = new Text("Treaty proposals");
+                Text proposalHeading = new Text(LocalizationCatalog.text("ui.diplomacy.proposals.title"));
                 proposalHeading.setFill(Color.WHITE);
                 proposalHeading.setFont(Font.font("Verdana", FontWeight.BOLD, 13));
                 box.getChildren().add(proposalHeading);
             }
             for (DiplomaticProposal proposal : diplomaticProposals) {
-                boolean isSender = empire.id().equals(proposal.senderEmpireId());
-                boolean isReceiver = empire.id().equals(proposal.receiverEmpireId());
+                DiplomaticParticipant player = DiplomaticParticipant.empire(empire.id());
+                boolean isSender = player.equals(proposal.sender());
+                boolean isReceiver = player.equals(proposal.receiver());
                 if (!isSender && !isReceiver) continue;
-                String otherEmpireId = isSender ? proposal.receiverEmpireId() : proposal.senderEmpireId();
-                Empire otherEmpire = allEmpires.stream()
-                        .filter(candidate -> candidate.id().equals(otherEmpireId))
-                        .findFirst().orElse(null);
-                if (otherEmpire == null) continue;
+                DiplomaticParticipant otherParty = isSender ? proposal.receiver() : proposal.sender();
+                String otherName = participantName(otherParty, allEmpires);
+                if (otherName == null) continue;
                 HBox proposalRow = new HBox(8);
                 proposalRow.setAlignment(Pos.CENTER_LEFT);
-                String direction = isSender ? "To " : "From ";
                 String status = DiplomaticProposal.STATUS_PENDING.equals(proposal.status())
                         && currentTurn >= proposal.expiresOnTurn()
                         ? DiplomaticProposal.STATUS_EXPIRED : proposal.status();
-                Text proposalText = new Text(direction + otherEmpire.name() + ": "
-                        + proposal.proposalType() + " — " + status);
+                Text proposalText = new Text(LocalizationCatalog.format(isSender
+                                ? "ui.diplomacy.proposal.sent" : "ui.diplomacy.proposal.received",
+                        otherName, proposalTypeName(proposal.proposalType()), proposalStatusName(status)));
                 proposalText.setFill(Color.LIGHTGOLDENRODYELLOW);
                 proposalRow.getChildren().add(proposalText);
                 if (proposal.isPendingAtTurn(currentTurn)) {
-                    String tier = diplomacyProcessor.getDiplomaticTier(empire.id(), otherEmpire.id(), relations);
+                    String tier = diplomacyProcessor.getDiplomaticTier(player, otherParty, relations);
                     if (DiplomacyProcessor.TOTAL_WAR.equalsIgnoreCase(tier)) {
-                        proposalText.setText(proposalText.getText() + " (unavailable during war)");
+                        proposalText.setText(LocalizationCatalog.format("ui.diplomacy.proposal.unavailable_war",
+                                proposalText.getText()));
                     } else if (isReceiver) {
-                        Button acceptButton = new Button("Accept");
-                        acceptButton.setOnAction(e -> stageCommand(new ResolveDiplomaticProposalCommand(
-                                proposal.id(), empire.id(), true)));
-                        Button rejectButton = new Button("Reject");
-                        rejectButton.setOnAction(e -> stageCommand(new ResolveDiplomaticProposalCommand(
-                                proposal.id(), empire.id(), false)));
+                        Button acceptButton = new Button(LocalizationCatalog.text("ui.diplomacy.proposal.accept"));
+                        acceptButton.setOnAction(e -> stageCommand(ResolveDiplomaticProposalCommand.forReceiver(
+                                proposal.id(), player, true)));
+                        Button rejectButton = new Button(LocalizationCatalog.text("ui.diplomacy.proposal.reject"));
+                        rejectButton.setOnAction(e -> stageCommand(ResolveDiplomaticProposalCommand.forReceiver(
+                                proposal.id(), player, false)));
                         proposalRow.getChildren().addAll(acceptButton, rejectButton);
                     } else {
-                        Button withdrawButton = new Button("Withdraw");
+                        Button withdrawButton = new Button(LocalizationCatalog.text("ui.diplomacy.proposal.withdraw"));
                         withdrawButton.setOnAction(e -> stageCommand(new WithdrawDiplomaticProposalCommand(
                                 proposal.id(), empire.id())));
                         proposalRow.getChildren().add(withdrawButton);
@@ -200,22 +206,22 @@ public class DiplomacyView {
                 HBox row = new HBox(10);
                 row.setAlignment(Pos.CENTER_LEFT);
 
-                Text rel = new Text(String.format("• vs %s: %s (Tariff discount: %.0f%%)",
-                        other.name(), tier, discount * 100.0));
+                Text rel = new Text(LocalizationCatalog.format("ui.diplomacy.relation",
+                        other.name(), tierName(tier), discount * 100.0));
                 rel.setFill(Color.LIGHTSKYBLUE);
                 rel.setFont(Font.font("Verdana", 11));
 
-                Button proposeTradeBtn = new Button("Propose trade");
+                Button proposeTradeBtn = new Button(LocalizationCatalog.text("ui.diplomacy.propose_trade"));
                 proposeTradeBtn.setStyle("-fx-background-color: #27ae60; -fx-text-fill: white; -fx-font-size: 10px;");
                 proposeTradeBtn.setOnAction(e -> stageCommand(new ProposeDiplomaticPactCommand(
                         menubar.getPlayerEmpireId(), other.id(), DiplomaticPact.MUTUAL_TRADE_AGREEMENT)));
 
-                Button declareWarBtn = new Button("Declare war");
+                Button declareWarBtn = new Button(LocalizationCatalog.text("ui.diplomacy.declare_war"));
                 declareWarBtn.setStyle("-fx-background-color: #c0392b; -fx-text-fill: white; -fx-font-size: 10px;");
                 declareWarBtn.setOnAction(e -> stageCommand(new DeclareWarCommand(
                         menubar.getPlayerEmpireId(), other.id(), null)));
 
-                Button endWarBtn = new Button("End war");
+                Button endWarBtn = new Button(LocalizationCatalog.text("ui.diplomacy.end_war"));
                 endWarBtn.setStyle("-fx-background-color: #2980b9; -fx-text-fill: white; -fx-font-size: 10px;");
                 endWarBtn.setOnAction(e -> stageCommand(new EndWarCommand(
                         menubar.getPlayerEmpireId(), other.id())));
@@ -224,8 +230,9 @@ public class DiplomacyView {
                 if (empire.id().equals(menubar.getPlayerEmpireId())) {
                     if (DiplomacyProcessor.TOTAL_WAR.equalsIgnoreCase(tier)) {
                         row.getChildren().add(endWarBtn);
-                    } else if (hasPendingProposal(empire.id(), other.id(), diplomaticProposals, currentTurn)) {
-                        Text pending = new Text("Proposal pending");
+                    } else if (hasPendingProposal(DiplomaticParticipant.empire(empire.id()),
+                            DiplomaticParticipant.empire(other.id()), diplomaticProposals, currentTurn)) {
+                        Text pending = new Text(LocalizationCatalog.text("ui.diplomacy.proposal.pending"));
                         pending.setFill(Color.LIGHTGOLDENRODYELLOW);
                         row.getChildren().add(pending);
                     } else {
@@ -236,17 +243,80 @@ public class DiplomacyView {
             }
         }
 
+        if (empire.id().equals(menubar.getPlayerEmpireId())) {
+            for (Corporation corporation : independentCorporations) {
+                addIndependentCorporationRow(box, empire, corporation, diplomaticProposals);
+            }
+        }
+
         return box;
     }
 
-    private boolean hasPendingProposal(String empireAId, String empireBId,
+    private void addIndependentCorporationRow(VBox box, Empire playerEmpire, Corporation corporation,
+                                               List<DiplomaticProposal> diplomaticProposals) {
+        DiplomaticParticipant player = DiplomaticParticipant.empire(playerEmpire.id());
+        DiplomaticParticipant corporateParty = DiplomaticParticipant.corporation(corporation.id());
+        String tier = diplomacyProcessor.getDiplomaticTier(player, corporateParty, relations);
+        HBox row = new HBox(10);
+        row.setAlignment(Pos.CENTER_LEFT);
+        Text relation = new Text(LocalizationCatalog.format("ui.diplomacy.independent_relation",
+                corporation.name(), tierName(tier)));
+        relation.setFill(Color.LIGHTSKYBLUE);
+        relation.setFont(Font.font("Verdana", 11));
+        row.getChildren().add(relation);
+        if (DiplomacyProcessor.TOTAL_WAR.equalsIgnoreCase(tier)) {
+            Button endWar = new Button(LocalizationCatalog.text("ui.diplomacy.end_war"));
+            endWar.setOnAction(event -> stageCommand(EndWarCommand.forParticipants(player, corporateParty)));
+            row.getChildren().add(endWar);
+        } else if (hasPendingProposal(player, corporateParty, diplomaticProposals, currentTurn)) {
+            Text pending = new Text(LocalizationCatalog.text("ui.diplomacy.proposal.pending"));
+            pending.setFill(Color.LIGHTGOLDENRODYELLOW);
+            row.getChildren().add(pending);
+        } else {
+            Button propose = new Button(LocalizationCatalog.text("ui.diplomacy.propose_trade"));
+            propose.setOnAction(event -> stageCommand(ProposeDiplomaticPactCommand.forParties(player,
+                    corporateParty, DiplomaticPact.MUTUAL_TRADE_AGREEMENT)));
+            Button declareWar = new Button(LocalizationCatalog.text("ui.diplomacy.declare_war"));
+            declareWar.setOnAction(event -> stageCommand(DeclareWarCommand.forParticipants(player,
+                    corporateParty, null)));
+            row.getChildren().addAll(propose, declareWar);
+        }
+        box.getChildren().add(row);
+    }
+
+    private String participantName(DiplomaticParticipant participant, List<Empire> allEmpires) {
+        if (participant.type() == DiplomaticParticipant.Type.EMPIRE) {
+            return allEmpires.stream().filter(empire -> empire.id().equals(participant.id()))
+                    .map(Empire::name).findFirst().orElse(null);
+        }
+        return independentCorporations.stream().filter(corporation -> corporation.id().equals(participant.id()))
+                .map(Corporation::name).findFirst().orElse(null);
+    }
+
+    private String tierName(String tier) {
+        if (tier == null || tier.isBlank()) return LocalizationCatalog.text("ui.diplomacy.unknown_tier");
+        return LocalizationCatalog.textOr("ui.diplomacy.tier." + tier.toLowerCase(java.util.Locale.ROOT),
+                LocalizationCatalog.text("ui.diplomacy.unknown_tier"));
+    }
+
+    private String proposalTypeName(String type) {
+        if (type == null || type.isBlank()) return LocalizationCatalog.text("ui.diplomacy.unknown_proposal");
+        return LocalizationCatalog.textOr("ui.diplomacy.pact." + type.toLowerCase(java.util.Locale.ROOT),
+                LocalizationCatalog.text("ui.diplomacy.unknown_proposal"));
+    }
+
+    private String proposalStatusName(String status) {
+        if (status == null || status.isBlank()) return LocalizationCatalog.text("ui.diplomacy.proposal.unknown_status");
+        return LocalizationCatalog.textOr("ui.diplomacy.proposal.status." + status.toLowerCase(java.util.Locale.ROOT),
+                LocalizationCatalog.text("ui.diplomacy.proposal.unknown_status"));
+    }
+
+    private boolean hasPendingProposal(DiplomaticParticipant partyA, DiplomaticParticipant partyB,
                                       List<DiplomaticProposal> diplomaticProposals, long turn) {
         return diplomaticProposals.stream().anyMatch(proposal ->
                 proposal.isPendingAtTurn(turn)
-                        && ((empireAId.equals(proposal.senderEmpireId())
-                        && empireBId.equals(proposal.receiverEmpireId()))
-                        || (empireBId.equals(proposal.senderEmpireId())
-                        && empireAId.equals(proposal.receiverEmpireId()))));
+                        && ((partyA.equals(proposal.sender()) && partyB.equals(proposal.receiver()))
+                        || (partyB.equals(proposal.sender()) && partyA.equals(proposal.receiver()))));
     }
 
     private void stageCommand(GameCommand command) {
@@ -258,10 +328,10 @@ public class DiplomacyView {
     private double getTariffDiscount(String empireAId, String empireBId, String tier,
                                      List<DiplomaticRelation> diplomaticRelations) {
         return diplomaticRelations.stream()
-                .filter(relation -> (relation.empireAId().equals(empireAId)
-                        && relation.empireBId().equals(empireBId))
-                        || (relation.empireAId().equals(empireBId)
-                        && relation.empireBId().equals(empireAId)))
+                .filter(relation -> (relation.partyA().equals(DiplomaticParticipant.empire(empireAId))
+                        && relation.partyB().equals(DiplomaticParticipant.empire(empireBId)))
+                        || (relation.partyA().equals(DiplomaticParticipant.empire(empireBId))
+                        && relation.partyB().equals(DiplomaticParticipant.empire(empireAId))))
                 .mapToDouble(DiplomaticRelation::mutualTariffDiscount)
                 .findFirst()
                 .orElseGet(() -> diplomacyProcessor.getDefaultTariffDiscount(tier));

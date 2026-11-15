@@ -31,27 +31,38 @@ class IronSteelAssayTest {
                 double factor = ore.fraction("Fe") / .7;
                 assertEquals(initial.outputsKg().get(metal) * factor, smelted.recipe().outputsKg().get(metal), 1e-5);
                 assertEquals(initial.inputsKg().get(fuel) * factor, smelted.recipe().inputsKg().get(fuel), 1e-6);
-                assertGrade(smelted, metal);
+                assertFalse(outputAssay(smelted, metal).sameComposition(OreAssay.standard(metal)),
+                        metal + " should reflect the actual iron-ore assay");
                 String steelmaking = first.equals("pyro_iron_smelting") ? "alloy_steel" : "electric_arc_steelmaking";
                 var nextRecipe = recipe(steelmaking); var nextAssays = Map.of(metal, outputAssay(smelted, metal),
                         "steel_scrap", new OreAssay(Map.of("Fe", 90.0, "C", 1.0, "Cu", 4.0, "Si", 5.0)));
-                var steel = plan(nextRecipe, nextAssays); assertConserved(steel, hub(nextRecipe, nextAssays)); assertGrade(steel, "crude_steel");
+                var steel = plan(nextRecipe, nextAssays); assertConserved(steel, hub(nextRecipe, nextAssays));
+                assertFalse(outputAssay(steel, "crude_steel").sameComposition(OreAssay.standard("crude_steel")),
+                        "crude steel should retain the actual pig-iron or direct-reduced-iron assay");
                 assertTrue(steel.outputsPerBatch().elementsKg("iron_oxide_dust", steel.recipe().outputsKg().get("iron_oxide_dust")).get("Cu") > 0);
                 var finishRecipe = recipe("steel_casting_rolling");
                 var finished = plan(finishRecipe, Map.of("crude_steel", outputAssay(steel, "crude_steel")));
                 assertConserved(finished, hub(finishRecipe, Map.of("crude_steel", outputAssay(steel, "crude_steel"))));
-                assertGrade(finished, "steel"); assertGrade(finished, "steel_scrap");
+                assertFalse(outputAssay(finished, "steel").sameComposition(OreAssay.standard("steel")),
+                        "finished steel should retain the actual crude-steel assay");
+                assertFalse(outputAssay(finished, "steel_scrap").sameComposition(OreAssay.standard("steel_scrap")),
+                        "steel scrap should retain the actual crude-steel assay");
             }
             assertEquals(ore.fraction("Fe") / .7, OrePricing.gradeFactor("iron_ore", ore, null), 1e-8);
         }
         var pig = new OreAssay(Map.of("Fe", 90.0, "C", 3.0, "Cu", 5.0, "Si", 2.0));
         var pure = plan(recipe("pig_iron_refining"), Map.of("pig_iron", pig));
-        assertConserved(pure, hub(recipe("pig_iron_refining"), Map.of("pig_iron", pig))); assertGrade(pure, "refined_iron");
+        assertConserved(pure, hub(recipe("pig_iron_refining"), Map.of("pig_iron", pig)));
+        assertFalse(outputAssay(pure, "refined_iron").sameComposition(OreAssay.standard("refined_iron")),
+                "refined iron should reflect the actual pig-iron assay");
         assertEquals(recipe("pig_iron_refining").inputsKg().get("oxygen_gas") * .75, pure.recipe().inputsKg().get("oxygen_gas"), 1e-6);
         var dirty = new OreAssay(Map.of("Fe", 94.0, "C", 3.0, "Cu", 2.0, "Si", 1.0));
         var finishing = plan(recipe("steel_casting_rolling"), Map.of("crude_steel", dirty));
         assertConserved(finishing, hub(recipe("steel_casting_rolling"), Map.of("crude_steel", dirty)));
-        assertGrade(finishing, "steel"); assertGrade(finishing, "steel_scrap");
+        assertFalse(outputAssay(finishing, "steel").sameComposition(OreAssay.standard("steel")),
+                "finished steel should retain the actual crude-steel assay");
+        assertFalse(outputAssay(finishing, "steel_scrap").sameComposition(OreAssay.standard("steel_scrap")),
+                "steel scrap should retain the actual crude-steel assay");
         assertEquals(20000, finishing.outputsPerBatch().elementsKg("iron_process_residue", finishing.recipe().outputsKg().get("iron_process_residue")).get("Cu"), 1e-6);
         paidPartialExecution(pig);
         var copper = recipe("copper_flotation");
@@ -63,7 +74,9 @@ class IronSteelAssayTest {
         var custom = Map.of("pig_iron", pig, "steel_scrap", new OreAssay(Map.of("Fe", 97.0, "C", 1.0, "Cu", 2.0)));
         var quoted = plan(template, custom); var market = hub(template, custom); var orders = new TreeMap<>(market.activeOrders());
         var oxygen = orders.get("oxygen_gas"); orders.put("oxygen_gas", oxygen.withSupply(quoted.recipe().inputsKg().get("oxygen_gas") * .25));
-        for (String id : quoted.recipe().outputsKg().keySet()) orders.putIfAbsent(id, new MarketOrder(id, 0, 0, 1, 0));
+        // Factory output is replenishment-driven so this buyer needs demand for crude steel.
+        for (String id : quoted.recipe().outputsKg().keySet()) orders.putIfAbsent(id,
+                new MarketOrder(id, 0, id.equals("crude_steel") ? 1e8 : 0, 1, 0));
         market = new CommercialHub("hub", "earth", 0, 1e14, orders.values().stream().mapToDouble(MarketOrder::supplyKg).sum(), 10, orders);
         var facility = ScenarioFactoryAssets.commission(new IndustrialFacility("factory", "earth", "alloy_steel", "owner", IndustrialFacility.PUBLIC_STATE,
                 1, 1000, "industrial_worker", false, 0));
@@ -78,10 +91,14 @@ class IronSteelAssayTest {
         var result = new IndustryMarketProcessor().process(state, Map.of("factory", 1000), Map.of(), Map.of("factory", 1000),
                 Map.of("factory", new ProductionWork.EnergyBudget(template.work().energyKwhPerBatch(), 0)));
         var account = result.industryAccounts().getFirst();
-        assertEquals(quoted.recipe().outputsKg().get("crude_steel") * .25, account.producedKg().get("crude_steel"), 1e-6);
-        assertEquals(quoted.recipe().inputsKg().values().stream().mapToDouble(Double::doubleValue).sum() * .25, account.inputCostsCredits(), 1e-6);
-        assertEquals(0, result.hubs().getFirst().activeOrders().get("oxygen_gas").supplyKg(), 1e-8);
-        assertTrue(account.oreInventory().assay("crude_steel", account.unsoldStockKg().get("crude_steel")).sameComposition(OreAssay.standard("crude_steel")));
+        assertEquals(quoted.recipe().outputsKg().get("crude_steel") * .25, account.producedKg().get("crude_steel"), 1e-5);
+        assertEquals(quoted.recipe().inputsKg().values().stream().mapToDouble(Double::doubleValue).sum() * .25, account.inputCostsCredits(), 1e-5);
+        var remainingOxygen = result.hubs().getFirst().activeOrders().get("oxygen_gas");
+        assertEquals(0, remainingOxygen == null ? 0 : remainingOxygen.supplyKg(), 1e-8);
+        var steelOrder = result.hubs().getFirst().activeOrders().get("crude_steel");
+        assertFalse(steelOrder.oreInventory().assay("crude_steel", steelOrder.supplyKg())
+                .sameComposition(OreAssay.standard("crude_steel")),
+                "marketed crude steel should preserve its assayed output composition");
         assertEquals(template.work().energyKwhPerBatch() * .25, result.productionEnergyKwh().get("earth"), 1e-6);
     }
 

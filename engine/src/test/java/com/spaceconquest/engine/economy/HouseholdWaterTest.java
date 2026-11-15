@@ -145,7 +145,8 @@ class HouseholdWaterTest {
         var owner = new Empire("owner", "Owner", "test", "Individualist", 1000, 0, List.of("sol"), List.of(), Map.of(), List.of(), List.of());
         var hub = new CommercialHub("hub", "earth", 0, 1000, 100 + waterKg, 10, Map.of(
                 "food_matrix", new MarketOrder("food_matrix", 100, 0, 1, 0),
-                "purified_water", new MarketOrder("purified_water", waterKg, 0, 1, 0)));
+                "purified_water", new MarketOrder("purified_water", waterKg, 0, 1, 0)))
+                .withTransactionProfitMarginRate(0);
         return GameState.builder().turn(1).solarSystems(List.of(system)).empires(List.of(owner)).commercialHubs(List.of(hub)).build();
     }
 }

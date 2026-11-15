@@ -442,7 +442,7 @@ class HouseholdEconomyProcessorTest {
         var result = processor.process(state(25, "human", "none"), List.of(human()));
 
         assertTrue(result.commercialHubs().getFirst().activeOrders()
-                .get("oxygen_gas").supplyKg() < 50.0);
+                .get("oxygen_gas").supplyKg() < 840.0);
     }
 
     @Test
@@ -450,9 +450,9 @@ class HouseholdEconomyProcessorTest {
         PopulationProcessor nutrients = new PopulationProcessor();
         assertTrue(nutrients.calculateDailyMarketRequirements(1_000, human(), "nitrogen_oxygen")
                 .get("oxygen_gas") == null);
-        assertEquals(50.0, nutrients.calculateDailyMarketRequirements(1_000, human(), "dense_co2")
+        assertEquals(840.0, nutrients.calculateDailyMarketRequirements(1_000, human(), "dense_co2")
                 .get("oxygen_gas"), 0.001);
-        assertEquals(50.0, nutrients.calculateDailyMarketRequirements(1_000, human(), "trace_oxygen")
+        assertEquals(840.0, nutrients.calculateDailyMarketRequirements(1_000, human(), "trace_oxygen")
                 .get("oxygen_gas"), 0.001);
     }
 

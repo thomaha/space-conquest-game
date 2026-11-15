@@ -28,82 +28,78 @@ final class FleetDeparturePreviewCard {
         box.getProperties().put(PREVIEW_VERSION, version);
         if (FleetSupplySimulation.hasOrders(fleet)) {
             move.setDisable(true);
-            box.getChildren().add(line("Calculating scheduled supply and departure readiness…"));
-            CompletableFuture.supplyAsync(() -> new MoveFleetCommand(fleet.id(), target, emergencyOverride).preview(state))
+            box.getChildren().add(line(LocalizationCatalog.text("ui.fleets.departure.scheduled_loading")));
+            FrontendWorkPool.supplyAsync(() -> new MoveFleetCommand(fleet.id(), target, emergencyOverride).preview(state))
                     .whenComplete((preview, failure) -> Platform.runLater(() -> {
                         if (box.getProperties().get(PREVIEW_VERSION) != version) return;
                         box.getChildren().clear();
                         if (failure != null) {
-                            box.getChildren().add(line("Departure preview failed. Refresh the fleet selection."));
+                            box.getChildren().add(line(LocalizationCatalog.text("ui.fleets.departure.preview_failed")));
                             return;
                         }
-                        render(box, move, preview);
+                        render(box, move, preview, state);
                     }));
             return;
         }
         var preview = new MoveFleetCommand(fleet.id(), target, emergencyOverride).preview(state, false);
-        render(box, move, preview);
+        render(box, move, preview, state);
         if (preview != null && preview.ready()) {
-            Label pending = line("Calculating destination and return reserves…");
+            Label pending = line(LocalizationCatalog.text("ui.fleets.departure.return_calculating"));
             box.getChildren().add(pending);
-            CompletableFuture.supplyAsync(() -> new MoveFleetCommand(fleet.id(), target, emergencyOverride).preview(state))
+            FrontendWorkPool.supplyAsync(() -> new MoveFleetCommand(fleet.id(), target, emergencyOverride).preview(state))
                     .whenComplete((complete, failure) -> Platform.runLater(() -> {
                         if (box.getProperties().get(PREVIEW_VERSION) != version) return;
                         box.getChildren().remove(pending);
-                        if (failure == null && complete != null) returnReserve(box, complete);
-                        else box.getChildren().add(line("Return reserve calculation failed. Refresh the departure preview."));
+                        if (failure == null && complete != null) returnReserve(box, complete, state);
+                        else box.getChildren().add(line(LocalizationCatalog.text("ui.fleets.departure.return_failed")));
                     }));
         }
     }
 
-    private static void render(VBox box, Button move, MoveFleetCommand.DeparturePreview preview) {
+    private static void render(VBox box, Button move, MoveFleetCommand.DeparturePreview preview, GameState state) {
         move.setDisable(preview == null || !preview.ready());
         if (preview == null) {
-            box.getChildren().add(line("Departure unavailable. Check orders, propulsion electricity, propellant above the contingency target, launch service and passenger supplies."));
+            box.getChildren().add(line(LocalizationCatalog.text("ui.fleets.departure.unavailable")));
             return;
         }
-        if (preview.emergencyOverride()) box.getChildren().add(line("Emergency override: this order may consume contingency fuel."));
-        for (var fuel : preview.fuelReserves()) box.getChildren().add(line(String.format(
-                "%s: aboard %.1f kg | Planned burn %.1f kg | Arrival %.1f kg | Contingency target %.1f kg | Shortfall %.1f kg",
-                fuel.shipId(), fuel.departureKg(), fuel.plannedBurnKg(), fuel.arrivalKg(), fuel.protectedKg(), fuel.shortfallKg())));
+        if (preview.emergencyOverride()) box.getChildren().add(line(LocalizationCatalog.text("ui.fleets.departure.emergency")));
+        for (var fuel : preview.fuelReserves()) box.getChildren().add(line(LocalizationCatalog.format("ui.fleets.departure.fuel_row",
+                FleetDisplayNames.ship(state, fuel.shipId()), fuel.departureKg(), fuel.plannedBurnKg(), fuel.arrivalKg(), fuel.protectedKg(), fuel.shortfallKg())));
         var crossing = preview.crossing();
-        String mode = Fleet.MODE_WARP.equals(crossing.mode()) ? "Warp" : "Sublight";
+        String mode = LocalizationCatalog.text(Fleet.MODE_WARP.equals(crossing.mode()) ? "ui.fleets.departure.mode.warp" : "ui.fleets.departure.mode.sublight");
         double localDays = preview.local() == null ? 0 : Math.ceil(preview.local().days());
-        String years = preview.totalDays() >= 365.25 ? String.format(" (~%,.1f years)", preview.totalDays() / 365.25) : "";
-        box.getChildren().add(line(String.format("Departure preview: %s | %,.0f days total%s | %.0f local + %,.0f crossing",
-                mode, preview.totalDays(), years, localDays, preview.totalDays() - localDays)));
+        String years = preview.totalDays() >= 365.25 ? LocalizationCatalog.format("ui.fleets.departure.years_suffix", preview.totalDays() / 365.25) : "";
+        box.getChildren().add(line(LocalizationCatalog.format("ui.fleets.departure.summary", mode, preview.totalDays(), years,
+                localDays, preview.totalDays() - localDays)));
         if (Fleet.MODE_SUBLIGHT.equals(crossing.mode()))
-            box.getChildren().add(line(String.format("Distance: %.3f light-years | Peak speed: %.3f km/s",
-                    crossing.distanceMeters() / InterstellarTravel.METERS_PER_LIGHT_YEAR, crossing.peakSpeedMps() / 1000)));
+            box.getChildren().add(line(LocalizationCatalog.format("ui.fleets.departure.sublight", crossing.distanceMeters() / InterstellarTravel.METERS_PER_LIGHT_YEAR,
+                    crossing.peakSpeedMps() / 1000)));
         double localFuel = preview.local() == null ? 0 : total(preview.local().propellantKg());
-        box.getChildren().add(line(String.format("Propellant: %,.1f kg local + %,.1f kg crossing (includes braking)",
-                localFuel, total(crossing.fuelBudgetKg()))));
+        box.getChildren().add(line(LocalizationCatalog.format("ui.fleets.departure.propellant", localFuel, total(crossing.fuelBudgetKg()))));
         if (preview.scheduledArrivalDays() > 0) box.getChildren().add(line(
-                "Propellant figures show the initial budget. Scheduled refill replaces the remaining coast and braking budget at delivery."));
-        if (preview.local() != null) reactorFuel(box, "Local drive fuel", preview.local().reactorFuelKg());
-        reactorFuel(box, "Crossing drive fuel", crossing.reactorFuelBudgetKg());
+                LocalizationCatalog.text("ui.fleets.departure.scheduled_refill")));
+        if (preview.local() != null) reactorFuel(box, "ui.fleets.departure.local_drive_fuel", preview.local().reactorFuelKg(), state);
+        reactorFuel(box, "ui.fleets.departure.crossing_drive_fuel", crossing.reactorFuelBudgetKg(), state);
         if (preview.launchCostCredits() > 0)
-            box.getChildren().add(line(String.format("Surface launch charge: %,.2f credits", preview.launchCostCredits())));
+            box.getChildren().add(line(LocalizationCatalog.format("ui.fleets.departure.launch_charge", preview.launchCostCredits())));
         for (var power : preview.electrical()) {
-            box.getChildren().add(line(power.modeled()
-                    ? String.format("Electrical supply for %s: %s | Journey %,.0f kWh | Arrival reserve %,.0f kWh | Fuel %,.3f kg",
-                    power.shipId(), power.ready() ? "Ready" : "Insufficient", power.journeyKwh(),
-                    power.arrivalReserveKwh(), power.generatorFuelUsedKg())
-                    : power.explanation()));
-            if (!power.ready()) box.getChildren().add(line(power.explanation()));
+            String status = LocalizationCatalog.text(power.ready() ? "ui.fleets.departure.electrical.ready" : "ui.fleets.departure.electrical.insufficient");
+            box.getChildren().add(line(power.modeled() ? LocalizationCatalog.format("ui.fleets.departure.electrical",
+                    FleetDisplayNames.ship(state, power.shipId()), status, power.journeyKwh(), power.arrivalReserveKwh(), power.generatorFuelUsedKg())
+                    : LocalizationCatalog.format("ui.fleets.departure.electrical_unmodeled", FleetDisplayNames.ship(state, power.shipId()))));
+            if (!power.ready()) box.getChildren().add(line(LocalizationCatalog.text("ui.fleets.departure.electrical.explanation")));
         }
-        returnReserve(box, preview);
+        returnReserve(box, preview, state);
     }
 
-    private static void returnReserve(VBox box, MoveFleetCommand.DeparturePreview preview) {
+    private static void returnReserve(VBox box, MoveFleetCommand.DeparturePreview preview, GameState state) {
         var reserve = preview.returnReserve();
         if (reserve == null) return;
-        box.getChildren().add(line("Return reserve: " + reserve.explanation()));
-        for (var ship : reserve.destination()) box.getChildren().add(line(String.format(
-                "At destination %s: propellant %,.1f kg | Electrical fuel %,.3f kg | Bulk supplies %,.1f kg",
-                ship.shipId(), ship.propellantKg(), ship.electricalFuelKg(), ship.bulkSupplyKg())));
-        if (reserve.ready()) box.getChildren().add(line(String.format("Immediate return estimate: %,.0f days", reserve.returnDays())));
-        box.getChildren().add(line("Return check assumes no purchases, transfers or dwell time. Passenger food and destination operations require separate supplies."));
+        box.getChildren().add(line(LocalizationCatalog.text(reserve.ready() ? "ui.fleets.departure.return_ready" : "ui.fleets.departure.return_unavailable")));
+        for (var ship : reserve.destination()) box.getChildren().add(line(LocalizationCatalog.format("ui.fleets.departure.return_ship",
+                FleetDisplayNames.ship(state, ship.shipId()), ship.propellantKg(), ship.electricalFuelKg(), ship.bulkSupplyKg())));
+        if (reserve.ready()) box.getChildren().add(line(LocalizationCatalog.format("ui.fleets.departure.return_days", reserve.returnDays())));
+        box.getChildren().add(line(LocalizationCatalog.text("ui.fleets.departure.return_note")));
     }
 
     private static double total(Map<String, Double> quantities) {
@@ -117,9 +113,10 @@ final class FleetDeparturePreviewCard {
         return label;
     }
 
-    private static void reactorFuel(VBox box, String label, Map<String, InterstellarTravel.ReactorFuelUse> fuels) {
+    private static void reactorFuel(VBox box, String labelField, Map<String, InterstellarTravel.ReactorFuelUse> fuels, GameState state) {
         fuels.entrySet().stream().sorted(Map.Entry.comparingByKey()).forEach(entry -> box.getChildren()
-                .add(line(String.format("%s for %s: %,.3f kg %s", label, entry.getKey(),
-                        entry.getValue().quantityKg(), entry.getValue().materialId().replace('_', ' ')))));
+                .add(line(LocalizationCatalog.format("ui.fleets.departure.reactor_fuel", LocalizationCatalog.text(labelField),
+                        FleetDisplayNames.ship(state, entry.getKey()), entry.getValue().quantityKg(),
+                        MaterialDisplayNames.name(entry.getValue().materialId())))));
     }
 }

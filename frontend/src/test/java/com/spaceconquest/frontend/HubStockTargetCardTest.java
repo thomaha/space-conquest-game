@@ -44,7 +44,7 @@ class HubStockTargetCardTest {
             ((Button) card.lookup("#hub-fuel-plan-preview")).fire();
             assertFalse(apply.isDisabled());
             assertEquals(0, controller.getCommandQueue().size());
-            assertTrue(((Label) card.lookup("#hub-fuel-plan-result")).getText().contains("liquid_oxygen"));
+            assertTrue(((Label) card.lookup("#hub-fuel-plan-result")).getText().contains("Liquid oxygen (LOX)"));
             apply.fire();
             assertEquals(1, controller.getCommandQueue().size());
             assertTrue(state.commercialHubs().getFirst().stockTargets().isEmpty());
@@ -94,6 +94,9 @@ class HubStockTargetCardTest {
         fx(() -> {
             assertEquals("0.0", ((TextField) card.lookup("#hub-fuel-plan-cycle")).getText());
             assertTrue(((Button) card.lookup("#hub-fuel-plan-apply")).isDisabled());
+            String estimate = ((Label) card.lookup("#hub-fuel-plan-details")).getText();
+            assertTrue(estimate.contains("Liquid hydrogen"));
+            assertFalse(estimate.contains("liquid_hydrogen"));
             assertTrue(state.commercialHubs().getFirst().stockTargets().isEmpty());
             return null;
         });
@@ -152,6 +155,9 @@ class HubStockTargetCardTest {
             var target = (TextField) card.lookup("#hub-stock-target");
             var save = (Button) card.lookup("#hub-stock-save");
             assertEquals("0", threshold.getText());
+            assertEquals(LocalizationCatalog.text("ui.hub_stock.automatic_policy"),
+                    ((Label) card.lookup("#hub-stock-status")).getText());
+            assertEquals(LocalizationCatalog.text("ui.hub_stock.save"), save.getText());
             threshold.setText("100");
             target.setText("NaN");
             save.fire();
@@ -160,7 +166,7 @@ class HubStockTargetCardTest {
             save.fire();
             assertEquals(1, controller.getCommandQueue().size());
             assertTrue(initial.commercialHubs().getFirst().stockTargets().isEmpty());
-            assertTrue(feedback.getText().contains("queued"));
+            assertEquals(LocalizationCatalog.format("ui.hub_stock.queued_at", "Station"), feedback.getText());
             var next = controller.getCommandQueue().drainAndExecute(initial);
             assertEquals(new HubStockTarget(100, 300), next.commercialHubs().getFirst().stockTargets().get("steel"));
             return null;

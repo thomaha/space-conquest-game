@@ -2,53 +2,172 @@ package com.spaceconquest.engine.market;
 
 import com.spaceconquest.engine.*;
 import com.spaceconquest.engine.industry.GridSupplyPricing;
+import com.spaceconquest.engine.industry.IndustryAccount;
+import com.spaceconquest.engine.industry.IndustrialFacility;
 import com.spaceconquest.engine.logistics.*;
+import com.spaceconquest.engine.ship.Fleet;
+import com.spaceconquest.engine.ship.FleetLocation;
 import com.spaceconquest.engine.ship.FleetPositioning;
 import java.util.*;
 
 /** Finite supply offers influence scarcity prices without manufacturing goods or buyer cash. */
 public final class SupplyMarketPricing {
+    private record TradeSource(Fleet fleet, CommercialHub hub, String systemId) {}
+    private record TradeSourceKey(String systemId, String materialId) {}
+    private record TradeSiteKey(String systemId, FleetLocation.Site site) {}
+    private record HubLocation(String systemId, FleetLocation.Site site) {}
+
     private SupplyMarketPricing() {}
     public static List<CommercialHub> refresh(GameState state) {
-        var result = new ArrayList<CommercialHub>(); var base = new MarketProcessor();
-        var forecast = GridSupplyPricing.forecast(state); var tariffs = forecast.tariffs();
-        for (var hub : state.commercialHubs()) {
-            var leadTimes = SupplyLeadTimes.local(state, hub);
-            double energy = tariffs.getOrDefault(hub.entityId(), com.spaceconquest.engine.industry.PowerBillingProcessor.PRICE_PER_KWH);
-            var offers = new ArrayList<>(FacilitySupplyPricing.offers(state, hub, energy, forecast.productionEnergyKwh()));
-            var orders = new HashMap<String, MarketOrder>();
-            int candidates = 0;
-            for (var order : hub.activeOrders().values().stream().sorted(Comparator.comparingDouble(MarketOrder::shortcomingScore)
-                    .reversed().thenComparing(MarketOrder::resourceId)).toList()) {
-                double leadDays = offers.stream().filter(o -> o.materialId().equals(order.resourceId()))
-                        .mapToDouble(SupplyOffer::deliveryDays).max().orElse(0);
-                double buffer = order.demandKg() * (30 + Math.max(leadDays, leadTimes.getOrDefault(order.resourceId(), 0.0)));
-                double wanted = Math.max(0, buffer - order.supplyKg());
-                if (order.supplyKg() < order.demandKg()) for (var fleet : state.fleets()) {
-                    if (candidates >= SupplyPricingPolicy.current().maximumImportCandidates()) break;
-                    var source = state.commercialHubs().stream().filter(h -> FleetPositioning.atHub(state, fleet, h)).findFirst().orElse(null);
-                    if (source == null || source.id().equals(hub.id()) || !source.activeOrders().containsKey(order.resourceId())
-                            || source.activeOrders().get(order.resourceId()).supplyKg() <= 0
-                            || !FleetPositioning.systemForHub(state, source).equals(FleetPositioning.systemForHub(state, hub))) continue;
-                    candidates++;
-                    var offer = TradeSupplyPricing.quote(state, fleet, source, hub, order.resourceId());
-                    if (offer != null) offers.add(offer);
-                }
-                double price = base.calculateSpotPrice(MarketProcessor.basePricePerKg(order.resourceId()), order.supplyKg(), order.demandKg());
-                // Floating-point dust below a filled buffer is not a new replenishment order.
-                if (wanted > buffer * 1e-9) {
-                    var local = offers.stream().filter(o -> o.materialId().equals(order.resourceId())).toList();
-                    price = Math.max(price, replacementFloor(local, Math.min(order.demandKg(), wanted)));
-                }
-                price *= OrePricing.stockFactor(order, hub);
-                orders.put(order.resourceId(), new MarketOrder(order.resourceId(), order.supplyKg(), order.demandKg(), price,
-                        base.calculateShortcomingScore(order.supplyKg(), order.demandKg(), MarketProcessor.basePricePerKg(order.resourceId()) == 0 ? 0
-                                : price / MarketProcessor.basePricePerKg(order.resourceId())), order == null ? null : order.withSupply(order.supplyKg()).oreInventory()));
+        long forecastTimingStart = MarketPerformanceDiagnostics.start();
+        var forecast = GridSupplyPricing.forecast(state);
+        MarketPerformanceDiagnostics.finish("supply_grid_forecast", state.commercialHubs().size(),
+                forecastTimingStart);
+        var tariffs = forecast.tariffs();
+        var hubs = state.commercialHubs();
+        var facilitiesByHub = MarketFacilityIndex.byHub(state, hubs);
+        var accountsByFacility = accountsByFacility(state);
+        var quoteIndexes = FacilitySupplyPricing.quoteIndexes(state);
+        var locationsByHub = hubLocations(state, hubs);
+        long marketTimingStart = MarketPerformanceDiagnostics.start();
+        long sourceTimingStart = MarketPerformanceDiagnostics.start();
+        var sources = tradeSources(state, hubs, locationsByHub);
+        MarketPerformanceDiagnostics.finish("trade_source_index", state.fleets().size(), sourceTimingStart);
+        var result = MarketWorkPool.invoke(() -> {
+            var work = hubs.size() >= 4 ? hubs.parallelStream() : hubs.stream();
+            return work.map(hub -> refreshHub(state, hub, forecast, tariffs, sources,
+                    facilitiesByHub.getOrDefault(hub.id(), List.of()), quoteIndexes,
+                    locationsByHub.get(hub.id()), accountsByFacility)).toList();
+        });
+        MarketPerformanceDiagnostics.finish("supply_pricing_by_hub", hubs.size(), marketTimingStart);
+        return result;
+    }
+
+    private static CommercialHub refreshHub(GameState state, CommercialHub hub, GridSupplyPricing.Forecast forecast,
+                                             Map<String, Double> tariffs,
+                                             Map<TradeSourceKey, List<TradeSource>> tradeSources,
+                                             List<IndustrialFacility> hubFacilities,
+                                             FacilitySupplyPricing.QuoteIndexes quoteIndexes,
+                                             HubLocation hubLocation,
+                                             Map<String, IndustryAccount> accountsByFacility) {
+        var base = new MarketProcessor();
+        var leadTimes = SupplyLeadTimes.local(state, hub, hubFacilities, accountsByFacility);
+        double energy = tariffs.getOrDefault(hub.entityId(), com.spaceconquest.engine.industry.PowerBillingProcessor.PRICE_PER_KWH);
+        long offersTimingStart = MarketPerformanceDiagnostics.start();
+        var offers = new ArrayList<>(FacilitySupplyPricing.offers(state, hub, energy,
+                forecast.productionEnergyKwh(), hubFacilities, null, quoteIndexes));
+        MarketPerformanceDiagnostics.finish("hub_facility_offers", hubFacilities.size(), offersTimingStart);
+        var rankedOrders = hub.activeOrders().values().stream().sorted(Comparator.comparingDouble(MarketOrder::shortcomingScore)
+                .reversed().thenComparing(MarketOrder::resourceId)).toList();
+        int candidates = 0;
+        String targetSystem = hubLocation == null ? null : hubLocation.systemId();
+        long importTimingStart = MarketPerformanceDiagnostics.start();
+        for (var order : rankedOrders) {
+            if (order.supplyKg() >= order.demandKg()) continue;
+            var localSources = tradeSources.getOrDefault(new TradeSourceKey(targetSystem, order.resourceId()), List.of());
+            for (var sourceOffer : localSources) {
+                if (candidates >= SupplyPricingPolicy.current().maximumImportCandidates()) break;
+                var source = sourceOffer.hub();
+                if (source.id().equals(hub.id())) continue;
+                candidates++;
+                var offer = TradeSupplyPricing.quote(state, sourceOffer.fleet(), source, hub, order.resourceId());
+                if (offer != null) offers.add(offer);
             }
-            result.add(new CommercialHub(hub.id(), hub.entityId(), hub.transactionTariffRate(), hub.storageCapacityKg(),
-                    hub.currentStoredWeightKg(), hub.logisticsRangeUnits(), orders, hub.stockTargets(), hub.stockHistory(), hub.reservedTradeFuel()));
         }
-        return List.copyOf(result);
+        MarketPerformanceDiagnostics.finish("hub_import_quotes", candidates, importTimingStart);
+        var offersByMaterial = new HashMap<String, List<SupplyOffer>>();
+        for (var offer : offers) offersByMaterial.computeIfAbsent(offer.materialId(), ignored -> new ArrayList<>()).add(offer);
+        long repricingTimingStart = MarketPerformanceDiagnostics.start();
+        var work = rankedOrders.size() >= 16 ? rankedOrders.parallelStream() : rankedOrders.stream();
+        var orders = work.collect(HashMap<String, MarketOrder>::new,
+                (result, order) -> result.put(order.resourceId(), reprice(base, hub, order, leadTimes,
+                        offersByMaterial.getOrDefault(order.resourceId(), List.of()))), HashMap::putAll);
+        MarketPerformanceDiagnostics.finish("hub_order_repricing", rankedOrders.size(), repricingTimingStart);
+        return new CommercialHub(hub.id(), hub.entityId(), hub.transactionTariffRate(), hub.storageCapacityKg(),
+                hub.currentStoredWeightKg(), hub.logisticsRangeUnits(), orders, hub.stockTargets(),
+                hub.stockHistory(), hub.reservedTradeFuel(), hub.transactionProfitMarginRate());
+    }
+
+    private static Map<String, IndustryAccount> accountsByFacility(GameState state) {
+        Map<String, IndustryAccount> indexed = new HashMap<>();
+        state.industryAccounts().forEach(account -> indexed.putIfAbsent(account.facilityId(), account));
+        return Map.copyOf(indexed);
+    }
+
+    private static Map<TradeSourceKey, List<TradeSource>> tradeSources(GameState state,
+            List<CommercialHub> hubs, Map<String, HubLocation> locationsByHub) {
+        Map<TradeSiteKey, List<CommercialHub>> hubsBySite = new HashMap<>();
+        for (CommercialHub hub : hubs) {
+            HubLocation location = locationsByHub.get(hub.id());
+            if (location == null || location.site() == null || location.systemId() == null) continue;
+            hubsBySite.computeIfAbsent(new TradeSiteKey(location.systemId(), location.site()),
+                    ignored -> new ArrayList<>()).add(hub);
+        }
+        hubsBySite.replaceAll((key, local) -> List.copyOf(local));
+        Map<TradeSourceKey, List<TradeSource>> indexed = new HashMap<>();
+        for (var fleet : state.fleets()) {
+            if (fleet.hasInterstellarOrder() || fleet.currentSystemId() == null) continue;
+            if (!fleet.location().stationaryAt(fleet.location().current())) continue;
+            var candidates = hubsBySite.getOrDefault(new TradeSiteKey(fleet.currentSystemId(),
+                    fleet.location().current()), List.of());
+            CommercialHub source = candidates.isEmpty() ? null : candidates.getFirst();
+            if (source == null) continue;
+            String systemId = fleet.currentSystemId();
+            TradeSource tradeSource = new TradeSource(fleet, source, systemId);
+            source.activeOrders().values().stream().filter(order -> order.supplyKg() > 0)
+                    .forEach(order -> indexed.computeIfAbsent(new TradeSourceKey(systemId, order.resourceId()),
+                            ignored -> new ArrayList<>()).add(tradeSource));
+        }
+        indexed.replaceAll((key, sources) -> List.copyOf(sources));
+        return Map.copyOf(indexed);
+    }
+
+    private static Map<String, HubLocation> hubLocations(GameState state, List<CommercialHub> hubs) {
+        Map<String, String> systemByHubEntity = new HashMap<>();
+        Map<String, FleetLocation.Site> siteByHubEntity = new HashMap<>();
+        for (var station : state.orbitalStations()) {
+            systemByHubEntity.putIfAbsent(station.id(), station.systemId());
+            siteByHubEntity.putIfAbsent(station.id(), FleetLocation.Site.docked(station.id()));
+        }
+        for (var system : state.solarSystems()) {
+            for (var belt : system.asteroidBelts()) {
+                systemByHubEntity.putIfAbsent(belt.id(), system.id());
+                siteByHubEntity.put(belt.id(), FleetLocation.Site.deepSpace(belt.id()));
+            }
+            for (var planet : system.planets()) {
+                systemByHubEntity.putIfAbsent(planet.id(), system.id());
+                siteByHubEntity.putIfAbsent(planet.id(), FleetLocation.Site.surface(planet.id()));
+                for (var moon : planet.moons()) {
+                    systemByHubEntity.putIfAbsent(moon.id(), system.id());
+                    siteByHubEntity.putIfAbsent(moon.id(), FleetLocation.Site.surface(moon.id()));
+                }
+            }
+        }
+        Map<String, HubLocation> result = new HashMap<>();
+        for (CommercialHub hub : hubs) {
+            String entityId = hub.entityId();
+            result.putIfAbsent(hub.id(), new HubLocation(systemByHubEntity.get(entityId),
+                    siteByHubEntity.get(entityId)));
+        }
+        return Map.copyOf(result);
+    }
+
+    private static MarketOrder reprice(MarketProcessor base, CommercialHub hub, MarketOrder order,
+                                       Map<String, Double> leadTimes, List<SupplyOffer> offers) {
+        double leadDays = offers.stream().mapToDouble(SupplyOffer::deliveryDays).max().orElse(0);
+        double buffer = order.demandKg() * (MarketStockpilePolicy.refillHorizonDays()
+                + Math.max(leadDays, leadTimes.getOrDefault(order.resourceId(), 0.0)));
+        double wanted = Math.max(0, buffer - order.supplyKg());
+        double price = base.calculateSpotPrice(MarketProcessor.basePricePerKg(order.resourceId()), order.supplyKg(), order.demandKg());
+        if (wanted > buffer * 1e-9)
+            price = Math.max(price, replacementFloor(offers, Math.min(order.demandKg(), wanted)));
+        price *= OrePricing.stockFactor(order, hub);
+        price = SupplyPricingPolicy.current().adjustMarketPrice(order.pricePerKg(), price);
+        double reference = MarketProcessor.basePricePerKg(order.resourceId());
+        double modifier = reference == 0 ? 0 : price / reference;
+        return new MarketOrder(order.resourceId(), order.supplyKg(), order.demandKg(), price,
+                base.calculateShortcomingScore(order.supplyKg(), order.demandKg(), modifier),
+                order.withSupply(order.supplyKg()).oreInventory());
     }
 
     /** A complete quoted basket uses its marginal ask. An incomplete basket prices only its attainable mix. */

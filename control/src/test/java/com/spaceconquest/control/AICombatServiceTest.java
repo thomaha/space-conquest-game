@@ -35,13 +35,20 @@ class AICombatServiceTest {
         var orders = new HashMap<String, MarketOrder>();
         if (!module.ammunitionId().isBlank()) orders.put(module.ammunitionId(), new MarketOrder(module.ammunitionId(),
                 module.operationalStats().get("ammunitionMassKg"), 0, 2, 0));
+        var repairOrders = new HashMap<String, MarketOrder>();
+        repairOrders.put(design.hullMaterialId(), new MarketOrder(design.hullMaterialId(), 1000, 0, 1, 0));
+        repairOrders.put("refined_uranium", new MarketOrder("refined_uranium", 10, 0, 2, 0));
+        for (String moduleId : design.equippedModuleIds()) {
+            var repairable = ShipModuleDamage.damageableModule(design, moduleId);
+            if (repairable == null) continue;
+            repairable.materialCostsKg().forEach((material, kg) -> repairOrders.put(material,
+                    new MarketOrder(material, Math.max(1000, kg * 10), 0, 1, 0)));
+        }
         return GameState.builder().empires(List.of(empire)).shipDesigns(List.of(design)).fleets(List.of(fleet))
                 .solarSystems(List.of(new SolarSystem("sol", "Sol", "", 0, 0, 0, 1, 1, "Yellow", List.of(earth), List.of())))
                 .orbitalStations(List.of(station("home", false), station("port", true)))
                 .commercialHubs(List.of(new CommercialHub("surface", "earth", 0, 10000, 100, 10, orders),
-                        new CommercialHub("repair", "port", 0, 10000, 1000, 10,
-                                Map.of("steel", new MarketOrder("steel", 1000, 0, 1, 0),
-                                        "refined_uranium", new MarketOrder("refined_uranium", 10, 0, 2, 0)))))
+                        new CommercialHub("repair", "port", 0, 10000, 1000, 10, repairOrders)))
                 .powerGrids(List.of(new PowerGridState("port", 100, 0, 100, 1000, 200, false))).build();
     }
     private Fleet fleet(GameState state) { return FleetOrganization.find(state, "fleet"); }
@@ -69,7 +76,7 @@ class AICombatServiceTest {
         double mass = module.operationalStats().get("ammunitionMassKg");
         assertEquals(CommandOutcome.EXECUTED, first.join()); assertEquals(CommandOutcome.REJECTED, second.join());
         assertEquals(mass, ship(paid).storedCargoKg().get(module.ammunitionId()));
-        assertEquals(10000 - mass * 2, paid.empires().getFirst().treasuryCredits());
+        assertEquals(10000 - mass * 2 * 1.05, paid.empires().getFirst().treasuryCredits());
         assertEquals(0, paid.commercialHubs().getFirst().activeOrders().get(module.ammunitionId()).supplyKg());
         assertEquals(ShipWeaponReadiness.Blocker.NONE, weapon(paid).blocker());
         assertEquals(ship(initial).powerState(), ship(paid).powerState());
@@ -98,7 +105,7 @@ class AICombatServiceTest {
         assertEquals(ShipWeaponReadiness.Blocker.POWER, weapon(initial).blocker());
         var paid = command.apply(initial);
         assertEquals(10, ship(paid).generatorFuelMassKg());
-        assertEquals(9980, paid.empires().getFirst().treasuryCredits());
+        assertEquals(9979, paid.empires().getFirst().treasuryCredits());
         assertEquals(0, paid.commercialHubs().getLast().activeOrders().get("refined_uranium").supplyKg());
         assertEquals(ShipWeaponReadiness.Blocker.NONE, weapon(paid).blocker());
         assertSame(paid, command.apply(paid));
@@ -186,7 +193,7 @@ class AICombatServiceTest {
         initial = initial.withShipDesigns(List.of(design)).withCommercialHubs(List.of(hub));
         var paid = command.apply(initial);
         assertEquals(mass, ship(paid).storedCargoKg().get(tuned.ammunitionId()));
-        assertEquals(10000 - mass * 2, paid.empires().getFirst().treasuryCredits());
+        assertEquals(10000 - mass * 2 * 1.05, paid.empires().getFirst().treasuryCredits());
         assertEquals(1, weapon(paid).wholeRounds());
     }
 
@@ -197,7 +204,7 @@ class AICombatServiceTest {
                 Map.of("refined_uranium", new MarketOrder("refined_uranium", .5, 0, 2, 0)))));
         var paid = command.apply(limited);
         assertEquals(.5, ship(paid).generatorFuelMassKg());
-        assertEquals(9999, paid.empires().getFirst().treasuryCredits());
+        assertEquals(9998.95, paid.empires().getFirst().treasuryCredits());
         assertEquals(ShipWeaponReadiness.Blocker.NONE, weapon(paid).blocker());
         var weak = world(CombatModuleCatalog.LASER, 1, FleetLocation.Site.docked("port"));
         weak = ShipPowerResupply.replace(weak.toBuilder().powerGrids(List.of()).build(), ship(weak).withPowerState(ShipPowerState.empty()));

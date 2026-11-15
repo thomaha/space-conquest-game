@@ -28,7 +28,7 @@ class ShipRetirementCardTest {
         var old = new CompletableFuture<ShipRetirementQuote>(); var newer = new CompletableFuture<ShipRetirementQuote>();
         fx(() -> { ShipRetirementCard.refresh(box, state, current::get, () -> old, quote -> {}); ShipRetirementCard.refresh(box, state, current::get, () -> newer, quote -> {}); });
         newer.complete(quote(50)); old.complete(quote(999));
-        fx(() -> { assertTrue(((Label) box.lookup("#retirement-cost")).getText().contains("50.00")); assertTrue(((Label) box.lookup("#retirement-materials")).getText().contains("steel=20.0")); });
+        fx(() -> { assertTrue(((Label) box.lookup("#retirement-cost")).getText().contains("50.00")); assertTrue(((Label) box.lookup("#retirement-materials")).getText().contains("Steel: 20.00")); });
         var stale = new CompletableFuture<ShipRetirementQuote>(); fx(() -> ShipRetirementCard.refresh(box, state, current::get, () -> stale, quote -> {}));
         current.set(state.withTurn(1)); stale.complete(quote(999)); fx(() -> assertNotNull(box.lookup("#retirement-loading")));
     }
@@ -38,7 +38,7 @@ class ShipRetirementCardTest {
         var state = GameState.builder().shipConstructionOrders(List.of(order)).build(); var current = new AtomicReference<>(state); var controller = new HumanController();
         fx(() -> {
             var card = ShipRefitCard.create(state, "owner", current::get, controller); var box = (VBox) card.getContent();
-            assertTrue(((Label) box.lookup("#yard-work-spent")).getText().contains("steel=2.0"));
+            assertTrue(((Label) box.lookup("#yard-work-spent")).getText().contains("Steel: 2.00"));
             var retirement = (TitledPane) box.getChildren().stream().filter(node -> node instanceof TitledPane).findFirst().orElseThrow();
             assertTrue(((Button) ((VBox) retirement.getContent()).lookup("#retirement-start")).isDisabled());
             current.set(state.withTurn(1)); ((Button) box.lookup("#yard-work-cancel")).fire(); assertEquals(0, controller.getCommandQueue().size());

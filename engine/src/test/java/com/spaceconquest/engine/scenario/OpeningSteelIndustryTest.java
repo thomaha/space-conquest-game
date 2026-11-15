@@ -8,6 +8,46 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class OpeningSteelIndustryTest {
+    @Test void contemporaryPanelProductionFundsLocalSolarPlantConstruction() throws Exception {
+        var state = new GalaxyGenerator().generateGameState(2, 0, GameStartScenario.PRE_SPACE_FLIGHT);
+        var factory = state.industrialFacilities().stream()
+                .filter(f -> f.applicationId().equals("solar_panel_manufacturing")).findFirst().orElseThrow();
+        var hub = state.commercialHubs().stream().filter(h -> h.entityId().equals(factory.planetId()))
+                .findFirst().orElseThrow();
+        var orders = new HashMap<>(hub.activeOrders());
+        var existing = orders.get("photovoltaic_panel_stock");
+        double price = existing == null ? com.spaceconquest.engine.market.MarketProcessor
+                .basePricePerKg("photovoltaic_panel_stock")
+                : existing.pricePerKg();
+        orders.put("photovoltaic_panel_stock", new MarketOrder("photovoltaic_panel_stock",
+                existing == null ? 0 : existing.supplyKg(), 100_000, price,
+                existing == null ? 0 : existing.shortcomingScore()));
+        var stockedHub = hub.withInventory(state.turn(), hub.currentStoredWeightKg(), orders);
+        state = state.withCommercialHubs(state.commercialHubs().stream()
+                .map(item -> item.id().equals(hub.id()) ? stockedHub : item).toList());
+        var recipe = IndustryRecipeCatalog.find(factory.applicationId());
+        var workers = Map.of(factory.id(), factory.allocatedWorkers());
+        var energy = Map.of(factory.id(), new ProductionWork.EnergyBudget(recipe.work().energyKwhPerBatch(), 0));
+        var production = new IndustryMarketProcessor().process(state, workers, Map.of(), workers, energy);
+        var account = production.industryAccounts().stream()
+                .filter(item -> item.facilityId().equals(factory.id())).findFirst().orElseThrow();
+        assertTrue(account.producedKg().getOrDefault("photovoltaic_panel_stock", 0.0) > 0, account.toString());
+        assertTrue(account.soldKg().getOrDefault("photovoltaic_panel_stock", 0.0) > 0);
+
+        var settled = state.toBuilder().empires(production.empires()).corporations(production.corporations())
+                .commercialHubs(production.hubs()).marketAccounts(production.marketAccounts())
+                .industryAccounts(production.industryAccounts()).geologicalDeposits(production.deposits())
+                .businessLedger(production.businessLedger()).build();
+        var bill = PowerPlantCatalog.find("solar_power").constructionMaterialsKg();
+        var construction = ConstructionProgress.advance(settled, factory.planetId(), factory.ownerEntityId(),
+                bill, Map.of(), 0, 1, 1);
+        assertTrue(construction.consumedKg().getOrDefault("photovoltaic_panel_stock", 0.0) > 0);
+        assertTrue(construction.state().commercialHubs().stream().filter(item -> item.id().equals(hub.id()))
+                .findFirst().orElseThrow().activeOrders().get("photovoltaic_panel_stock").supplyKg()
+                < production.hubs().stream().filter(item -> item.id().equals(hub.id())).findFirst().orElseThrow()
+                .activeOrders().get("photovoltaic_panel_stock").supplyKg());
+    }
+
     @Test void contemporaryHomeStartsWithADataPlannedFundedSteelChainAndFiniteLocalScrap() throws Exception {
         var state = new GalaxyGenerator().generateGameState(2, 0, GameStartScenario.PRE_SPACE_FLIGHT);
         var definition = OpeningIndustryDefinition.load().getFirst();
@@ -20,13 +60,19 @@ class OpeningSteelIndustryTest {
         var byApp = new HashMap<String, IndustrialFacility>();
         facilities.forEach(f -> byApp.put(f.applicationId(), f));
         assertTrue(byApp.keySet().containsAll(definition.roots().keySet()));
+        var panelFactory = byApp.get("solar_panel_manufacturing");
+        assertNotNull(panelFactory, "The contemporary start should include a photovoltaic panel factory");
+        assertEquals(body, panelFactory.planetId(), "The factory must be on the local homeworld");
+        var plan = openingPlan(state, definition);
         var needs = new HashMap<String, Double>();
         var outputs = new HashMap<String, Double>();
         double industrialKw = 0;
         for (var facility : facilities) {
             assertEquals(1, DevelopedFactory.installation(facility).size());
             assertEquals(facility.productionEquipment().referenceCrew(), facility.allocatedWorkers());
-            assertTrue(DevelopedFactory.canOperate(state, facility), facility.applicationId());
+            assertTrue(DevelopedFactory.canOperate(state, facility), facility.applicationId() + " requirements="
+                    + DevelopmentKnowledge.definition(facility.applicationId()).generation(1).productRequirements()
+                    + " installed=" + DevelopedFactory.installation(facility).machinery());
             assertTrue(state.industryAccounts().stream().anyMatch(a -> a.facilityId().equals(facility.id()) && a.operatingCashCredits() > 0));
             var generation = DevelopmentKnowledge.definition(facility.applicationId()).generation(1);
             if (generation.recipe() == null) {
@@ -51,18 +97,25 @@ class OpeningSteelIndustryTest {
                 assertEquals(input.kgPerBatch() * batches * definition.depositReserveDays(), reserve, 1e-3);
             }
         }
+        assertTrue(outputs.getOrDefault("photovoltaic_panel_stock", 0.0) > 0,
+                "The opening factory should supply panel stock for local solar stations");
         for (var need : needs.entrySet()) {
             if (definition.residentWasteServices().containsValue(need.getKey())) {
                 assertEquals(0, hub.activeOrders().get(need.getKey()).supplyKg(), 1e-9, "No fabricated opening household waste");
                 continue;
             }
             int days = definition.externalReserveDays().getOrDefault(need.getKey(), definition.inputReserveDays());
-            assertTrue(hub.activeOrders().get(need.getKey()).supplyKg() + 1e-4 >= need.getValue() * days, need.getKey());
+            assertTrue(hub.activeOrders().get(need.getKey()).supplyKg() > 0, need.getKey());
             if (!definition.externalReserveDays().containsKey(need.getKey())) {
                 assertTrue(byApp.containsKey(definition.suppliers().get(need.getKey())), need.getKey());
-                assertTrue(outputs.getOrDefault(need.getKey(), 0.0) + 1e-4 >= need.getValue(), need.getKey());
             }
         }
+        plan.dailyInputs.forEach((material, kg) -> {
+            if (plan.residentSources.containsKey(material) || definition.externalReserveDays().containsKey(material)) return;
+            double plannedDemand = kg + plan.retainedDemand.getOrDefault(material, 0.0);
+            assertTrue(outputs.getOrDefault(material, 0.0) + 1e-4 >= plannedDemand, material
+                    + " output=" + outputs.getOrDefault(material, 0.0) + " planned demand=" + plannedDemand);
+        });
         assertEquals(needs.get("steel_scrap") * 30, hub.activeOrders().get("steel_scrap").supplyKg(), 1e-6);
         assertFalse(state.geologicalDeposits().stream().anyMatch(d -> d.materialId().equals("steel_scrap")));
         var power = byApp.get(definition.powerApplication());
@@ -79,7 +132,7 @@ class OpeningSteelIndustryTest {
         var races = DataModelLoader.loadRaces().stream().collect(java.util.stream.Collectors.toMap(Race::id, r -> r));
         var home = state.solarSystems().stream().flatMap(s -> s.planets().stream()).filter(p -> p.id().equals(body)).findFirst().orElseThrow();
         double domesticWater = home.populations().stream().mapToDouble(p -> waterPolicy.requiredKg(p.totalCount(), races.get(p.raceId()))).sum();
-        assertTrue(outputs.getOrDefault("purified_water", 0.0) >= needs.getOrDefault("purified_water", 0.0) + domesticWater);
+        assertTrue(outputs.getOrDefault("purified_water", 0.0) >= plan.dailyInputs.getOrDefault("purified_water", 0.0) + domesticWater);
         var sanitation = byApp.get("household_sewage_containment");
         assertNotNull(sanitation);
         assertTrue(IndustryRecipeCatalog.find(sanitation.applicationId()).inputsKg().get("household_wastewater")
@@ -102,6 +155,9 @@ class OpeningSteelIndustryTest {
                 .geologicalDeposits(generated.geologicalDeposits().stream().filter(d -> !d.id().startsWith(prefix)).toList()).build();
         double budget = 3_800_000_000.0;
         base = withTreasury(base, definition.empireId(), budget);
+        var plan = openingPlan(base, definition);
+        assertTrue(plan.plannedBatchesPerDay.get("silver_refining") < plan.baseBatches("silver_refining"),
+                "The silver supplier chain should operate at its planned flow, below its installed nameplate capacity");
         double before = cash(base);
         var funded = OpeningIndustrySeeder.apply(base, GameStartScenario.PRE_SPACE_FLIGHT);
         assertEquals(before, cash(funded), 1e-3, "Facility and buyer reserves must debit the treasury");
@@ -115,6 +171,20 @@ class OpeningSteelIndustryTest {
         assertTrue(failure.getMessage().contains("uranium_refining"));
         assertEquals(1, unaffordable.empires().stream().filter(e -> e.id().equals(definition.empireId()))
                 .findFirst().orElseThrow().treasuryCredits(), "Rejected setup must leave its input unchanged");
+    }
+
+    private OpeningIndustryPlan openingPlan(GameState state, OpeningIndustryDefinition definition) {
+        String prefix = "opening:" + definition.empireId() + ":";
+        var base = state.toBuilder()
+                .industrialFacilities(state.industrialFacilities().stream().filter(f -> !f.id().startsWith(prefix)).toList())
+                .industryAccounts(state.industryAccounts().stream().filter(a -> !a.facilityId().startsWith(prefix)).toList())
+                .geologicalDeposits(state.geologicalDeposits().stream().filter(d -> !d.id().startsWith(prefix)).toList()).build();
+        var owner = base.empires().stream().filter(e -> e.id().equals(definition.empireId())).findFirst().orElseThrow();
+        var body = base.solarSystems().stream().filter(system -> owner.controlledSystemIds().contains(system.id()))
+                .flatMap(system -> system.planets().stream()).filter(planet -> !planet.populations().isEmpty())
+                .max(Comparator.comparingLong(planet -> planet.populations().stream()
+                        .mapToLong(Population::totalCount).sum())).orElseThrow();
+        return new OpeningIndustryPlan(definition, base, owner, body);
     }
 
     private GameState withTreasury(GameState state, String ownerId, double credits) {

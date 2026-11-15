@@ -28,17 +28,17 @@ public class ScreenSettingsView {
     private static final Map<String, int[]> RESOLUTION_PRESETS = new LinkedHashMap<>();
 
     static {
-        RESOLUTION_PRESETS.put("1280x720 (HD 16:9)", new int[]{1280, 720});
-        RESOLUTION_PRESETS.put("1366x768 (WXGA 16:9)", new int[]{1366, 768});
-        RESOLUTION_PRESETS.put("1600x900 (HD+ 16:9)", new int[]{1600, 900});
-        RESOLUTION_PRESETS.put("1920x1080 (Full HD 16:9)", new int[]{1920, 1080});
-        RESOLUTION_PRESETS.put("1920x1200 (WUXGA 16:10)", new int[]{1920, 1200});
-        RESOLUTION_PRESETS.put("2560x1440 (2K QHD 16:9)", new int[]{2560, 1440});
-        RESOLUTION_PRESETS.put("2560x1600 (WQXGA 16:10)", new int[]{2560, 1600});
-        RESOLUTION_PRESETS.put("3840x2160 (4K UHD 16:9)", new int[]{3840, 2160});
+        RESOLUTION_PRESETS.put("ui.screen.resolution.1280x720", new int[]{1280, 720});
+        RESOLUTION_PRESETS.put("ui.screen.resolution.1366x768", new int[]{1366, 768});
+        RESOLUTION_PRESETS.put("ui.screen.resolution.1600x900", new int[]{1600, 900});
+        RESOLUTION_PRESETS.put("ui.screen.resolution.1920x1080", new int[]{1920, 1080});
+        RESOLUTION_PRESETS.put("ui.screen.resolution.1920x1200", new int[]{1920, 1200});
+        RESOLUTION_PRESETS.put("ui.screen.resolution.2560x1440", new int[]{2560, 1440});
+        RESOLUTION_PRESETS.put("ui.screen.resolution.2560x1600", new int[]{2560, 1600});
+        RESOLUTION_PRESETS.put("ui.screen.resolution.3840x2160", new int[]{3840, 2160});
     }
 
-    private static final String CUSTOM_PRESET = "Custom";
+    private static final String CUSTOM_PRESET = "ui.screen.resolution.custom";
 
     private VBox root;
     private final Menubar menubar;
@@ -84,11 +84,11 @@ public class ScreenSettingsView {
     }
 
     private HBox buildHeader() {
-        Text title = new Text("Screen and display settings");
+        Text title = new Text(LocalizationCatalog.text("ui.screen.title"));
         title.setFill(Color.WHITE);
         title.setFont(Font.font("Verdana", FontWeight.BOLD, 20));
 
-        Button closeButton = new Button("Close");
+        Button closeButton = new Button(LocalizationCatalog.text("ui.common.close"));
         closeButton.setStyle("-fx-background-color: #c0392b; -fx-text-fill: white; -fx-font-weight: bold; -fx-cursor: hand;");
         closeButton.setCursor(javafx.scene.Cursor.HAND);
         closeButton.setOnAction(e -> hide());
@@ -109,36 +109,46 @@ public class ScreenSettingsView {
         grid.setVgap(14);
         grid.setPadding(new Insets(10));
 
-        Label presetLabel = new Label("Preset resolution:");
+        Label presetLabel = new Label(LocalizationCatalog.text("ui.screen.preset_resolution"));
         presetLabel.setTextFill(Color.LIGHTGREEN);
         resolutionComboBox = new ComboBox<>();
         resolutionComboBox.setPrefWidth(260);
         resolutionComboBox.setCursor(javafx.scene.Cursor.HAND);
         resolutionComboBox.getItems().addAll(RESOLUTION_PRESETS.keySet());
         resolutionComboBox.getItems().add(CUSTOM_PRESET);
+        resolutionComboBox.setConverter(new javafx.util.StringConverter<>() {
+            @Override public String toString(String fieldId) {
+                return fieldId == null ? "" : LocalizationCatalog.text(fieldId);
+            }
+            @Override public String fromString(String text) {
+                return resolutionComboBox.getItems().stream()
+                        .filter(fieldId -> LocalizationCatalog.text(fieldId).equals(text))
+                        .findFirst().orElse(null);
+            }
+        });
 
-        Label widthLabel = new Label("Screen width (px):");
+        Label widthLabel = new Label(LocalizationCatalog.text("ui.screen.width"));
         widthLabel.setTextFill(Color.LIGHTCYAN);
         widthSpinner = new Spinner<>();
         widthSpinner.setPrefWidth(260);
         widthSpinner.setEditable(true);
         widthSpinner.setValueFactory(new SpinnerValueFactory.IntegerSpinnerValueFactory(640, 7680, initialSettings.getWidth(), 10));
 
-        Label heightLabel = new Label("Screen height (px):");
+        Label heightLabel = new Label(LocalizationCatalog.text("ui.screen.height"));
         heightLabel.setTextFill(Color.LIGHTCYAN);
         heightSpinner = new Spinner<>();
         heightSpinner.setPrefWidth(260);
         heightSpinner.setEditable(true);
         heightSpinner.setValueFactory(new SpinnerValueFactory.IntegerSpinnerValueFactory(480, 4320, initialSettings.getHeight(), 10));
 
-        Label fullscreenLabel = new Label("Display mode:");
+        Label fullscreenLabel = new Label(LocalizationCatalog.text("ui.screen.display_mode"));
         fullscreenLabel.setTextFill(Color.LIGHTSALMON);
-        fullscreenCheckBox = new CheckBox("Launch in fullscreen mode");
+        fullscreenCheckBox = new CheckBox(LocalizationCatalog.text("ui.screen.fullscreen"));
         fullscreenCheckBox.setCursor(javafx.scene.Cursor.HAND);
         fullscreenCheckBox.setTextFill(Color.WHITE);
         fullscreenCheckBox.setSelected(initialSettings.isFullscreen());
 
-        Label scaleIndicatorLabel = new Label("UI text scaling:");
+        Label scaleIndicatorLabel = new Label(LocalizationCatalog.text("ui.screen.text_scaling"));
         scaleIndicatorLabel.setTextFill(Color.LIGHTYELLOW);
         scaleLabel = new Label();
         scaleLabel.setTextFill(Color.LIGHTYELLOW);
@@ -190,7 +200,7 @@ public class ScreenSettingsView {
 
     private VBox buildStatusBox() {
         VBox statusBox = new VBox(6);
-        Label infoLabel = new Label("Selected screen resolution is persisted and applied on game startup.");
+        Label infoLabel = new Label(LocalizationCatalog.text("ui.screen.info"));
         infoLabel.setTextFill(Color.LIGHTGRAY);
         infoLabel.setFont(Font.font("Verdana", 11));
 
@@ -204,12 +214,12 @@ public class ScreenSettingsView {
         HBox actionsRow = new HBox(12);
         actionsRow.setAlignment(Pos.CENTER_LEFT);
 
-        Button saveBtn = new Button("Apply and save");
+        Button saveBtn = new Button(LocalizationCatalog.text("ui.screen.apply_save"));
         saveBtn.setStyle("-fx-background-color: #27ae60; -fx-text-fill: white; -fx-font-weight: bold; -fx-font-size: 13px; -fx-cursor: hand;");
         saveBtn.setCursor(javafx.scene.Cursor.HAND);
         saveBtn.setOnAction(e -> applyAndSave());
 
-        Button resetBtn = new Button("Reset to default");
+        Button resetBtn = new Button(LocalizationCatalog.text("ui.screen.reset"));
         resetBtn.setStyle("-fx-background-color: #7f8c8d; -fx-text-fill: white; -fx-font-weight: bold; -fx-font-size: 13px; -fx-cursor: hand;");
         resetBtn.setCursor(javafx.scene.Cursor.HAND);
         resetBtn.setOnAction(e -> resetToDefault());
@@ -221,7 +231,7 @@ public class ScreenSettingsView {
     private HBox buildFooter() {
         HBox footer = new HBox(10);
         footer.setAlignment(Pos.CENTER_RIGHT);
-        Button backToMenuBtn = new Button("Back to game menu");
+        Button backToMenuBtn = new Button(LocalizationCatalog.text("ui.audio.back"));
         backToMenuBtn.setStyle("-fx-background-color: #34495e; -fx-text-fill: white; -fx-font-weight: bold; -fx-cursor: hand;");
         backToMenuBtn.setCursor(javafx.scene.Cursor.HAND);
         backToMenuBtn.setOnAction(e -> {
@@ -253,7 +263,8 @@ public class ScreenSettingsView {
             int w = widthSpinner.getValue();
             int h = heightSpinner.getValue();
             double scale = ScreenSettings.calculateUiScale(w, h);
-            scaleLabel.setText(String.format("%.2fx (%d%%)", scale, (int) Math.round(scale * 100)));
+            scaleLabel.setText(LocalizationCatalog.format("ui.screen.scale_value",
+                    scale, (int) Math.round(scale * 100)));
         }
     }
 
@@ -266,11 +277,11 @@ public class ScreenSettingsView {
         boolean saved = settingsManager.trySaveSettings(newSettings);
 
         if (saved) {
-            feedbackLabel.setText("Settings saved! Resolution " + width + "x" + height +
-                    (fullscreen ? " (Fullscreen)" : "") + " will take effect on next game launch.");
+            feedbackLabel.setText(LocalizationCatalog.format("ui.screen.saved", width, height,
+                    LocalizationCatalog.text(fullscreen ? "ui.screen.fullscreen.enabled" : "ui.screen.fullscreen.disabled")));
             feedbackLabel.setTextFill(Color.LIGHTGREEN);
         } else {
-            feedbackLabel.setText("Failed to save settings to disk.");
+            feedbackLabel.setText(LocalizationCatalog.text("ui.screen.save_failed"));
             feedbackLabel.setTextFill(Color.SALMON);
         }
     }
@@ -285,7 +296,8 @@ public class ScreenSettingsView {
         internalUpdate = false;
         updateScaleLabel();
 
-        feedbackLabel.setText("Reset to default " + defaults.getWidth() + "x" + defaults.getHeight() + ".");
+        feedbackLabel.setText(LocalizationCatalog.format("ui.screen.reset_done",
+                defaults.getWidth(), defaults.getHeight()));
         feedbackLabel.setTextFill(Color.LIGHTBLUE);
     }
 

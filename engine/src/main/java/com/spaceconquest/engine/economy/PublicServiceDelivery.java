@@ -33,6 +33,16 @@ public final class PublicServiceDelivery {
                     weighted += people * factor(state, economy.empireId(), moon.id(), sector); population += people;
                 }
             }
+            for (var belt : system.asteroidBelts()) {
+                long people = belt.populations().stream().mapToLong(Population::totalCount).sum();
+                weighted += people * factor(state, economy.empireId(), belt.id(), sector); population += people;
+            }
+        }
+        for (var station : state.orbitalStations()) {
+            if (!station.systemId().equals(economy.systemId())) continue;
+            long people = station.populations().stream().mapToLong(Population::totalCount).sum();
+            weighted += people * factor(state, economy.empireId(), station.id(), sector);
+            population += people;
         }
         return population <= 0 ? 1 : weighted / population;
     }

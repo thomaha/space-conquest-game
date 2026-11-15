@@ -15,6 +15,9 @@ import java.util.Map;
  * @param requiredMaterialsKg     physical construction bill
  * @param consumedMaterialsKg     materials bought and incorporated during construction
  * @param isCompleted             true if deployment is finished
+ * @param stagedMaterialsKg       unloaded usable stock awaiting storage capacity
+ * @param recyclableMaterialsKg   recovered stock awaiting storage capacity
+ * @param recoveredOreInventory   assay-preserving ore lots that overlay staged bulk stock
  */
 public record ConstructionDeploymentProject(
         String projectId,
@@ -36,18 +39,112 @@ public record ConstructionDeploymentProject(
         double armorThicknessCm,
         double throughputCapacityKgPerTurn,
         boolean isCompleted,
-        Double parkingAltitudeKm
+        Double parkingAltitudeKm,
+        String stationBlueprintId,
+        Map<String, Double> consumedMaterialSourcesKg,
+        String structuralMaterialId,
+        ConstructorDeliveryOrder constructorDeliveryOrder,
+        Map<String, Double> stagedMaterialsKg,
+        Map<String, Double> recyclableMaterialsKg,
+        com.spaceconquest.engine.industry.OreInventory recoveredOreInventory,
+        OrbitalYardMethod orbitalYardMethod
 ) {
+    public enum OrbitalYardMethod { NONE, ONE_SHOT, REUSABLE }
+    public enum ConstructorDeliveryOrder {
+        REQUIRED_MATERIALS_ONLY,
+        UNLOAD_ALL_AND_RELEASE,
+        UNLOAD_ALL_AND_CONSUME
+    }
     public static final String TYPE_ORBITAL_STATION = "ORBITAL_STATION";
     public static final String TYPE_SPACE_ELEVATOR = "SPACE_ELEVATOR";
     public static final String TYPE_OUTPOST = "OUTPOST";
     public static final String TYPE_STATION_MODULE = "STATION_MODULE";
+    public static final String TYPE_STATION_FRAME_EXPANSION = "STATION_FRAME_EXPANSION";
+    public static final String TYPE_ASTEROID_MINING_BASE = "ASTEROID_MINING_BASE";
 
     public ConstructionDeploymentProject {
         if (parkingAltitudeKm != null && (!Double.isFinite(parkingAltitudeKm) || parkingAltitudeKm <= 0))
             throw new IllegalArgumentException("Parking altitude must be finite and positive");
         requiredMaterialsKg = requiredMaterialsKg == null ? Map.of() : Map.copyOf(requiredMaterialsKg);
         consumedMaterialsKg = consumedMaterialsKg == null ? Map.of() : Map.copyOf(consumedMaterialsKg);
+        consumedMaterialSourcesKg = consumedMaterialSourcesKg == null ? Map.of() : Map.copyOf(consumedMaterialSourcesKg);
+        structuralMaterialId = structuralMaterialId == null ? "" : structuralMaterialId.trim();
+        constructorDeliveryOrder = constructorDeliveryOrder == null
+                ? ConstructorDeliveryOrder.REQUIRED_MATERIALS_ONLY : constructorDeliveryOrder;
+        stagedMaterialsKg = cleanStock(stagedMaterialsKg);
+        recyclableMaterialsKg = cleanStock(recyclableMaterialsKg);
+        recoveredOreInventory = recoveredOreInventory == null
+                ? com.spaceconquest.engine.industry.OreInventory.empty() : recoveredOreInventory;
+        orbitalYardMethod = orbitalYardMethod == null ? OrbitalYardMethod.NONE : orbitalYardMethod;
+        validateStock(stagedMaterialsKg);
+        validateStock(recyclableMaterialsKg);
+        validateRecoveredOre(recoveredOreInventory, stagedMaterialsKg, recyclableMaterialsKg);
+    }
+
+    public ConstructionDeploymentProject(String projectId, String constructionShipId, String targetSystemId,
+            String targetCelestialId, String targetStructureType, double accumulatedProgressTurns,
+            double requiredProgressTurns, String ownerEntityId, Map<String, Double> requiredMaterialsKg,
+            Map<String, Double> consumedMaterialsKg, String structureName, String ownershipType,
+            String targetStationId, StationModule plannedModule, int totalSlots, String armorMaterialId,
+            double armorThicknessCm, double throughputCapacityKgPerTurn, boolean isCompleted,
+            Double parkingAltitudeKm, String stationBlueprintId, Map<String, Double> consumedMaterialSourcesKg,
+            String structuralMaterialId, ConstructorDeliveryOrder constructorDeliveryOrder,
+            Map<String, Double> stagedMaterialsKg, Map<String, Double> recyclableMaterialsKg,
+            com.spaceconquest.engine.industry.OreInventory recoveredOreInventory) {
+        this(projectId, constructionShipId, targetSystemId, targetCelestialId, targetStructureType,
+                accumulatedProgressTurns, requiredProgressTurns, ownerEntityId, requiredMaterialsKg,
+                consumedMaterialsKg, structureName, ownershipType, targetStationId, plannedModule, totalSlots,
+                armorMaterialId, armorThicknessCm, throughputCapacityKgPerTurn, isCompleted, parkingAltitudeKm,
+                stationBlueprintId, consumedMaterialSourcesKg, structuralMaterialId, constructorDeliveryOrder,
+                stagedMaterialsKg, recyclableMaterialsKg, recoveredOreInventory, OrbitalYardMethod.NONE);
+    }
+
+    public ConstructionDeploymentProject(String projectId, String constructionShipId, String targetSystemId,
+            String targetCelestialId, String targetStructureType, double accumulatedProgressTurns,
+            double requiredProgressTurns, String ownerEntityId, Map<String, Double> requiredMaterialsKg,
+            Map<String, Double> consumedMaterialsKg, String structureName, String ownershipType,
+            String targetStationId, StationModule plannedModule, int totalSlots, String armorMaterialId,
+            double armorThicknessCm, double throughputCapacityKgPerTurn, boolean isCompleted,
+            Double parkingAltitudeKm, String stationBlueprintId, Map<String, Double> consumedMaterialSourcesKg,
+            String structuralMaterialId, ConstructorDeliveryOrder constructorDeliveryOrder,
+            Map<String, Double> stagedMaterialsKg, Map<String, Double> recyclableMaterialsKg) {
+        this(projectId, constructionShipId, targetSystemId, targetCelestialId, targetStructureType,
+                accumulatedProgressTurns, requiredProgressTurns, ownerEntityId, requiredMaterialsKg,
+                consumedMaterialsKg, structureName, ownershipType, targetStationId, plannedModule, totalSlots,
+                armorMaterialId, armorThicknessCm, throughputCapacityKgPerTurn, isCompleted, parkingAltitudeKm,
+                stationBlueprintId, consumedMaterialSourcesKg, structuralMaterialId, constructorDeliveryOrder,
+                stagedMaterialsKg, recyclableMaterialsKg, com.spaceconquest.engine.industry.OreInventory.empty());
+    }
+
+    public ConstructionDeploymentProject(String projectId, String constructionShipId, String targetSystemId,
+            String targetCelestialId, String targetStructureType, double accumulatedProgressTurns,
+            double requiredProgressTurns, String ownerEntityId, Map<String, Double> requiredMaterialsKg,
+            Map<String, Double> consumedMaterialsKg, String structureName, String ownershipType,
+            String targetStationId, StationModule plannedModule, int totalSlots, String armorMaterialId,
+            double armorThicknessCm, double throughputCapacityKgPerTurn, boolean isCompleted,
+            Double parkingAltitudeKm, String stationBlueprintId, Map<String, Double> consumedMaterialSourcesKg,
+            String structuralMaterialId) {
+        this(projectId, constructionShipId, targetSystemId, targetCelestialId, targetStructureType,
+                accumulatedProgressTurns, requiredProgressTurns, ownerEntityId, requiredMaterialsKg,
+                consumedMaterialsKg, structureName, ownershipType, targetStationId, plannedModule,
+                totalSlots, armorMaterialId, armorThicknessCm, throughputCapacityKgPerTurn, isCompleted,
+                parkingAltitudeKm, stationBlueprintId, consumedMaterialSourcesKg, structuralMaterialId,
+                ConstructorDeliveryOrder.REQUIRED_MATERIALS_ONLY, Map.of(), Map.of());
+    }
+
+    public ConstructionDeploymentProject(String projectId, String constructionShipId, String targetSystemId,
+                                         String targetCelestialId, String targetStructureType, double accumulatedProgressTurns,
+                                         double requiredProgressTurns, String ownerEntityId, Map<String, Double> requiredMaterialsKg,
+                                         Map<String, Double> consumedMaterialsKg, String structureName, String ownershipType,
+                                         String targetStationId, StationModule plannedModule, int totalSlots, String armorMaterialId,
+                                         double armorThicknessCm, double throughputCapacityKgPerTurn, boolean isCompleted,
+                                         Double parkingAltitudeKm, String stationBlueprintId,
+                                         Map<String, Double> consumedMaterialSourcesKg) {
+        this(projectId, constructionShipId, targetSystemId, targetCelestialId, targetStructureType,
+                accumulatedProgressTurns, requiredProgressTurns, ownerEntityId, requiredMaterialsKg,
+                consumedMaterialsKg, structureName, ownershipType, targetStationId, plannedModule,
+                totalSlots, armorMaterialId, armorThicknessCm, throughputCapacityKgPerTurn, isCompleted,
+                parkingAltitudeKm, stationBlueprintId, consumedMaterialSourcesKg, "");
     }
 
     public ConstructionDeploymentProject(String projectId, String constructionShipId, String targetSystemId,
@@ -58,7 +155,35 @@ public record ConstructionDeploymentProject(
                                          double armorThicknessCm, double throughputCapacityKgPerTurn, boolean isCompleted) {
         this(projectId, constructionShipId, targetSystemId, targetCelestialId, targetStructureType, accumulatedProgressTurns,
                 requiredProgressTurns, ownerEntityId, requiredMaterialsKg, consumedMaterialsKg, structureName, ownershipType,
-                targetStationId, plannedModule, totalSlots, armorMaterialId, armorThicknessCm, throughputCapacityKgPerTurn, isCompleted, null);
+                targetStationId, plannedModule, totalSlots, armorMaterialId, armorThicknessCm,
+                throughputCapacityKgPerTurn, isCompleted, null, null, Map.of());
+    }
+
+    public ConstructionDeploymentProject(String projectId, String constructionShipId, String targetSystemId,
+                                         String targetCelestialId, String targetStructureType, double accumulatedProgressTurns,
+                                         double requiredProgressTurns, String ownerEntityId, Map<String, Double> requiredMaterialsKg,
+                                         Map<String, Double> consumedMaterialsKg, String structureName, String ownershipType,
+                                         String targetStationId, StationModule plannedModule, int totalSlots, String armorMaterialId,
+                                         double armorThicknessCm, double throughputCapacityKgPerTurn, boolean isCompleted,
+                                         Double parkingAltitudeKm) {
+        this(projectId, constructionShipId, targetSystemId, targetCelestialId, targetStructureType,
+                accumulatedProgressTurns, requiredProgressTurns, ownerEntityId, requiredMaterialsKg,
+                consumedMaterialsKg, structureName, ownershipType, targetStationId, plannedModule, totalSlots,
+                armorMaterialId, armorThicknessCm, throughputCapacityKgPerTurn, isCompleted, parkingAltitudeKm, null, Map.of());
+    }
+
+    public ConstructionDeploymentProject(String projectId, String constructionShipId, String targetSystemId,
+                                         String targetCelestialId, String targetStructureType, double accumulatedProgressTurns,
+                                         double requiredProgressTurns, String ownerEntityId, Map<String, Double> requiredMaterialsKg,
+                                         Map<String, Double> consumedMaterialsKg, String structureName, String ownershipType,
+                                         String targetStationId, StationModule plannedModule, int totalSlots, String armorMaterialId,
+                                         double armorThicknessCm, double throughputCapacityKgPerTurn, boolean isCompleted,
+                                         Double parkingAltitudeKm, String stationBlueprintId) {
+        this(projectId, constructionShipId, targetSystemId, targetCelestialId, targetStructureType,
+                accumulatedProgressTurns, requiredProgressTurns, ownerEntityId, requiredMaterialsKg,
+                consumedMaterialsKg, structureName, ownershipType, targetStationId, plannedModule, totalSlots,
+                armorMaterialId, armorThicknessCm, throughputCapacityKgPerTurn, isCompleted,
+                parkingAltitudeKm, stationBlueprintId, Map.of());
     }
 
     public ConstructionDeploymentProject(String projectId, String constructionShipId,
@@ -70,6 +195,76 @@ public record ConstructionDeploymentProject(
                 targetStructureType, accumulatedProgressTurns, requiredProgressTurns,
                 null, Map.of(), consumedMaterialsKg, null, OrbitalStation.OWNERSHIP_PUBLIC_STATE,
                 null, null, 20, "steel", 5.0,
-                100_000.0, isCompleted);
+                100_000.0, isCompleted, null, null, Map.of());
+    }
+
+    private static void validateStock(Map<String, Double> stock) {
+        if (stock.entrySet().stream().anyMatch(entry -> entry.getKey() == null || entry.getKey().isBlank()
+                || entry.getValue() == null || !Double.isFinite(entry.getValue()) || entry.getValue() < 0))
+            throw new IllegalArgumentException("Invalid staged construction material");
+    }
+
+    private static Map<String, Double> cleanStock(Map<String, Double> stock) {
+        if (stock == null || stock.isEmpty()) return Map.of();
+        Map<String, Double> cleaned = new java.util.HashMap<>();
+        stock.forEach((material, kg) -> {
+            if (material == null || material.isBlank() || kg == null || !Double.isFinite(kg) || kg < 0)
+                throw new IllegalArgumentException("Invalid staged construction material");
+            if (kg > 0.000001) cleaned.put(material, kg);
+        });
+        return Map.copyOf(cleaned);
+    }
+
+    private static void validateRecoveredOre(com.spaceconquest.engine.industry.OreInventory ore,
+            Map<String, Double> staged, Map<String, Double> recyclable) {
+        Map<String, Double> bulk = new java.util.HashMap<>(staged);
+        recyclable.forEach((material, kg) -> bulk.merge(material, kg, Double::sum));
+        if (ore.lots().stream().anyMatch(lot -> lot.massKg() > bulk.getOrDefault(lot.materialId(), 0.0) + 1e-6))
+            throw new IllegalArgumentException("Recovered ore exceeds staged construction bulk stock");
+    }
+
+    public ConstructionDeploymentProject withConstructionProgress(double workHours, Map<String, Double> consumed,
+            Map<String, Double> sources, Map<String, Double> staged, Map<String, Double> recyclable) {
+        return new ConstructionDeploymentProject(projectId, constructionShipId, targetSystemId, targetCelestialId,
+                targetStructureType, workHours, requiredProgressTurns, ownerEntityId, requiredMaterialsKg,
+                consumed, structureName, ownershipType, targetStationId, plannedModule, totalSlots,
+                armorMaterialId, armorThicknessCm, throughputCapacityKgPerTurn, false, parkingAltitudeKm,
+                stationBlueprintId, sources, structuralMaterialId, constructorDeliveryOrder, staged, recyclable,
+                recoveredOreInventory, orbitalYardMethod);
+    }
+
+    public ConstructionDeploymentProject withDeliveryOrder(ConstructorDeliveryOrder order) {
+        return new ConstructionDeploymentProject(projectId, constructionShipId, targetSystemId, targetCelestialId,
+                targetStructureType, accumulatedProgressTurns, requiredProgressTurns, ownerEntityId,
+                requiredMaterialsKg, consumedMaterialsKg, structureName, ownershipType, targetStationId,
+                plannedModule, totalSlots, armorMaterialId, armorThicknessCm, throughputCapacityKgPerTurn,
+                isCompleted, parkingAltitudeKm, stationBlueprintId, consumedMaterialSourcesKg,
+                structuralMaterialId, order, stagedMaterialsKg, recyclableMaterialsKg, recoveredOreInventory,
+                orbitalYardMethod);
+    }
+
+    public ConstructionDeploymentProject withDeliveryState(boolean completed, Map<String, Double> staged,
+            Map<String, Double> recyclable) {
+        return withDeliveryState(completed, staged, recyclable, recoveredOreInventory);
+    }
+
+    public ConstructionDeploymentProject withDeliveryState(boolean completed, Map<String, Double> staged,
+            Map<String, Double> recyclable, com.spaceconquest.engine.industry.OreInventory ore) {
+        return new ConstructionDeploymentProject(projectId, constructionShipId, targetSystemId, targetCelestialId,
+                targetStructureType, accumulatedProgressTurns, requiredProgressTurns, ownerEntityId,
+                requiredMaterialsKg, consumedMaterialsKg, structureName, ownershipType, targetStationId,
+                plannedModule, totalSlots, armorMaterialId, armorThicknessCm, throughputCapacityKgPerTurn,
+                completed, parkingAltitudeKm, stationBlueprintId, consumedMaterialSourcesKg,
+                structuralMaterialId, constructorDeliveryOrder, staged, recyclable, ore, orbitalYardMethod);
+    }
+
+    public ConstructionDeploymentProject withOrbitalYardMethod(OrbitalYardMethod method) {
+        return new ConstructionDeploymentProject(projectId, constructionShipId, targetSystemId, targetCelestialId,
+                targetStructureType, accumulatedProgressTurns, requiredProgressTurns, ownerEntityId,
+                requiredMaterialsKg, consumedMaterialsKg, structureName, ownershipType, targetStationId,
+                plannedModule, totalSlots, armorMaterialId, armorThicknessCm, throughputCapacityKgPerTurn,
+                isCompleted, parkingAltitudeKm, stationBlueprintId, consumedMaterialSourcesKg,
+                structuralMaterialId, constructorDeliveryOrder, stagedMaterialsKg, recyclableMaterialsKg,
+                recoveredOreInventory, method);
     }
 }

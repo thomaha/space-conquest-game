@@ -3,6 +3,7 @@ package com.spaceconquest.engine.ship;
 import com.spaceconquest.engine.*;
 import com.spaceconquest.engine.economy.MarketAccount;
 import com.spaceconquest.engine.industry.ConstructionMaterials;
+import com.spaceconquest.engine.market.MarketPurchaseQueue;
 import java.util.*;
 
 /** Quotes a complete material recipe plus labor before atomically paying for actual repair work. */
@@ -13,6 +14,10 @@ final class BaseRepairPayment {
     }
     private BaseRepairPayment() {}
     static Work buy(GameState state, String stationId, String owner, Map<String, Double> perPoint, double requested) {
+        return buy(state, stationId, owner, perPoint, requested, null);
+    }
+    static Work buy(GameState state, String stationId, String owner, Map<String, Double> perPoint,
+                    double requested, MarketPurchaseQueue sharedPurchases) {
         var quote = quote(state, stationId, owner, perPoint, requested);
         double points = quote.points();
         if (points <= 1e-9) return new Work(state, 0);
@@ -20,7 +25,8 @@ final class BaseRepairPayment {
         var request = new HashMap<String, Double>();
         for (var ingredient : perPoint.entrySet()) request.put(ingredient.getKey(), ingredient.getValue() * points);
         var paid = labor(state, owner, hub.id(), points * BaseRepairCatalog.LABOR_CREDITS_PER_POINT);
-        var purchase = ConstructionMaterials.buyUpTo(paid, stationId, owner, request);
+        var purchase = ConstructionMaterials.buyUpTo(paid, stationId, owner, request,
+                Double.POSITIVE_INFINITY, sharedPurchases);
         return purchase.covers(request) ? new Work(purchase.state(), points) : new Work(state, 0);
     }
 
@@ -42,7 +48,8 @@ final class BaseRepairPayment {
                 continue;
             }
             points = Math.min(points, stocked / ingredient.getValue());
-            unitCost += ingredient.getValue() * order.pricePerKg();
+            unitCost += ingredient.getValue() * com.spaceconquest.engine.market.MarketTariffPolicy
+                    .quote(state, hub, owner, order.pricePerKg()).totalPricePerKg();
         }
         if (!invalidMaterial.isEmpty()) return new Quote(0, 0, shortages, "Missing local material or valid price: " + invalidMaterial);
         if (!Double.isFinite(unitCost)) return new Quote(0, 0, shortages, "Invalid repair price");
@@ -67,7 +74,7 @@ final class BaseRepairPayment {
         var accounts = new ArrayList<>(state.marketAccounts());
         var old = accounts.stream().filter(account -> hub.equals(account.hubId())).findFirst().orElse(null);
         accounts.removeIf(account -> hub.equals(account.hubId()));
-        accounts.add(new MarketAccount(hub, credits + (old == null ? 0 : old.unsettledSalesCredits())));
+        accounts.add((old == null ? new MarketAccount(hub, 0.0) : old).receive(credits));
         var empires = state.empires().stream().map(empire -> !owner.equals(empire.id()) ? empire :
                 new Empire(empire.id(), empire.name(), empire.raceId(), empire.societyStructure(),
                         Math.max(0, empire.treasuryCredits() - credits), empire.corporateTaxRate(), empire.controlledSystemIds(),

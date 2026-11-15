@@ -1,0 +1,6 @@
+{
+  "maximumHullFractionPerCollision": 0.01,
+  "collisionRadiusMeters": 1000,
+  "avoidanceLateralClearanceMeters": 500,
+  "avoidanceLongitudinalClearanceMeters": 1000
+}

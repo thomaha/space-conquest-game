@@ -23,7 +23,7 @@ class ChromiumIndustryTest {
             var account = result.industryAccounts().getFirst();
             recipe.outputsKg().forEach((id, kg) -> assertEquals(kg,
                     account.producedKg().getOrDefault(id, 0.0), 1e-3, app + "/" + id));
-            assertConserved(state, recipe, account);
+            assertConserved(state, recipe, result);
             assertEquals(recipe.work().energyKwhPerBatch(), result.productionEnergyKwh().get("earth"), 1e-3, app);
             assertTrue(account.operatingCashCredits() < 1e12, app);
             var generation = DevelopmentKnowledge.definition(app).generation(1);
@@ -55,7 +55,7 @@ class ChromiumIndustryTest {
             var state = world(app); var recipe = recipe(app); var result = execute(state, app, 1);
             var account = result.industryAccounts().getFirst();
             recipe.outputsKg().forEach((id, kg) -> assertEquals(kg, account.producedKg().getOrDefault(id, 0.0), 1e-3, app));
-            assertConserved(state, recipe, account);
+            assertConserved(state, recipe, result);
             assertFalse(account.producedKg().containsKey("refined_chromium"));
         }
         assertEquals(65000, recipe("ferrochromium_smelting").outputsKg().get("ferrochromium") * .65);
@@ -66,19 +66,44 @@ class ChromiumIndustryTest {
     }
 
     @Test void varyingOreAndScarceReagentsCannotCreateChromiumOrFreeRecovery() throws Exception {
-        for (double grade : List.of(14.0, 42.0)) {
+        var bulkOre = DataModelLoader.loadMaterials().stream().filter(material -> material.id().equals("bulk_chromite_ore"))
+                .findFirst().orElseThrow();
+        var beneficiation = recipe("chromite_beneficiation");
+        double chromiumRecovery = beneficiation.outputsKg().get("chromium_ore") * OreAssay.standard("chromium_ore").fraction("Cr")
+                / (beneficiation.inputsKg().get("bulk_chromite_ore") * OreAssay.standard("bulk_chromite_ore").fraction("Cr"));
+        for (var assay : bulkOre.depositAssays()) {
+            var miningState = world("chromite_ore_mining");
+            var deposit = miningState.geologicalDeposits().getFirst();
+            miningState = miningState.withGeologicalDeposits(List.of(new GeologicalDeposit(deposit.id(), deposit.planetId(),
+                    deposit.materialId(), deposit.initialVolumeKg(), deposit.remainingVolumeKg(), deposit.concentrationModifier(),
+                    deposit.isDiscovered(), deposit.ownerEntityId(), assay)));
+            var miningFacility = miningState.industrialFacilities().getFirst();
+            var mineQuote = ProductionWork.quote(miningState, miningFacility, miningFacility.allocatedWorkers());
+            assertTrue(mineQuote.batchesPerDay() > 0, mineQuote.blocker());
+            var mined = execute(miningState, "chromite_ore_mining", 1);
+            var minedAccount = mined.industryAccounts().getFirst();
+            double minedKg = minedAccount.producedKg().getOrDefault("bulk_chromite_ore", 0.0);
+            assertEquals(500000, minedKg, 1e-3);
+            var minedAssay = minedAccount.oreInventory().assay("bulk_chromite_ore", minedKg);
+            assertTrue(assay.sameElementalComposition(minedAssay), "expected=" + assay + " actual=" + minedAssay
+                    + " stock=" + minedAccount.unsoldStockKg());
+            assertEquals(0, mined.deposits().getFirst().remainingVolumeKg(), 1e-6);
+
             var state = world("chromite_beneficiation"); var orders = orders(state); var ore = orders.get("bulk_chromite_ore");
-            var assay = new OreAssay(Map.of("Cr", grade, "Fe", 17.0, "O", 68 - grade, "Si", 15.0));
-            orders.put("bulk_chromite_ore", ore.withInventory(new OreInventory(List.of(new OreLot(
-                    "bulk_chromite_ore", "actual", ore.supplyKg(), assay)))));
-            state = withOrders(state, orders); var account = execute(state, "chromite_beneficiation", 1).industryAccounts().getFirst();
-            assertConserved(state, recipe("chromite_beneficiation"), account);
-            double kg = account.producedKg().get("chromium_ore"); var concentrate = account.oreInventory().assay("chromium_ore", kg);
-            assertEquals(105800 * grade / 28, concentrate.elementsKg(kg).get("Cr"), 1e-3);
+            orders.put("bulk_chromite_ore", ore.withInventory(new OreInventory(List.of(new OreLot("bulk_chromite_ore",
+                    "mined-chromite-sample", ore.supplyKg(), minedAssay)))));
+            state = withOrders(state, orders); var result = execute(state, "chromite_beneficiation", 1);
+            var account = result.industryAccounts().getFirst();
+            assertConserved(state, beneficiation, result);
+            double kg = account.producedKg().get("chromium_ore");
+            var concentrateOrder = result.hubs().getFirst().activeOrders().get("chromium_ore");
+            var concentrate = concentrateOrder.oreInventory().assay("chromium_ore", kg);
+            assertEquals(beneficiation.inputsKg().get("bulk_chromite_ore") * assay.fraction("Cr") * chromiumRecovery,
+                    concentrate.elementsKg(kg).get("Cr"), 1e-3);
             var roast = world("chromate_roasting_leaching"); var roastOrders = orders(roast); var stock = roastOrders.get("chromium_ore");
             roastOrders.put("chromium_ore", stock.withInventory(new OreInventory(List.of(new OreLot("chromium_ore",
                     "actual concentrate", stock.supplyKg(), concentrate)))));
-            roast = withOrders(roast, roastOrders); var roasted = execute(roast, "chromate_roasting_leaching", 1).industryAccounts().getFirst();
+            roast = withOrders(roast, roastOrders); var roasted = execute(roast, "chromate_roasting_leaching", 1);
             assertConserved(roast, recipe("chromate_roasting_leaching"), roasted);
         }
         for (String app : List.of("chromium_refining", "chromium_scrap_remelting", "inconel_remelting")) {
@@ -96,7 +121,9 @@ class ChromiumIndustryTest {
         assertTrue(execute(withOrders(state, orders), "chromium_scrap_remelting", 1).industryAccounts().getFirst().producedKg().isEmpty());
     }
 
-    private void assertConserved(GameState state, IndustryRecipeCatalog.Recipe recipe, IndustryAccount account) {
+    private void assertConserved(GameState state, IndustryRecipeCatalog.Recipe recipe,
+            IndustryMarketProcessor.TurnResult result) {
+        var account = result.industryAccounts().getFirst();
         var inputs = new TreeMap<String, Double>(); var outputs = new TreeMap<String, Double>();
         for (var source : recipe.inputSources()) {
             var order = state.commercialHubs().getFirst().activeOrders().get(source.materialId());
@@ -104,16 +131,36 @@ class ChromiumIndustryTest {
                     : order.oreInventory().assay(source.materialId(), order.supplyKg());
             assay.elementsKg(source.kgPerBatch()).forEach((e, kg) -> inputs.merge(e, kg, Double::sum));
         }
-        account.producedKg().forEach((id, kg) -> account.oreInventory().assay(id, kg).elementsKg(kg)
-                .forEach((e, amount) -> outputs.merge(e, amount, Double::sum)));
+        var beforeHub = state.commercialHubs().getFirst();
+        var afterHub = result.hubs().stream().filter(h -> h.id().equals(beforeHub.id())).findFirst().orElse(beforeHub);
+        account.producedKg().forEach((id, kg) -> {
+            double localKg = account.unsoldStockKg().getOrDefault(id, 0.0);
+            account.oreInventory().elementsKg(id, localKg).forEach((e, amount) -> outputs.merge(e, amount, Double::sum));
+            var before = beforeHub.activeOrders().get(id);
+            var after = afterHub.activeOrders().get(id);
+            double beforeKg = before == null ? 0 : before.supplyKg();
+            double afterKg = after == null ? 0 : after.supplyKg();
+            var newElements = after == null ? Map.<String, Double>of() : after.oreInventory().elementsKg(id, afterKg);
+            var oldElements = before == null ? Map.<String, Double>of() : before.oreInventory().elementsKg(id, beforeKg);
+            var allElements = new HashSet<>(newElements.keySet()); allElements.addAll(oldElements.keySet());
+            allElements.forEach(e -> outputs.merge(e,
+                    newElements.getOrDefault(e, 0.0) - oldElements.getOrDefault(e, 0.0), Double::sum));
+        });
         if (account.refineryState().latestReceipt() != null) account.refineryState().latestReceipt().residue().elementsKg().forEach((e, amount) -> outputs.merge(e, amount, Double::sum)); var elements = new HashSet<>(inputs.keySet()); elements.addAll(outputs.keySet());
         elements.forEach(e -> assertEquals(inputs.getOrDefault(e, 0.0), outputs.getOrDefault(e, 0.0),
-                1e-4, recipe.applicationId() + "/" + e));
+                1e-4, recipe.applicationId() + "/" + e + " inventory=" + account.oreInventory().lots()
+                        + " stock=" + account.unsoldStockKg()));
     }
 
     private GameState world(String app) throws Exception {
         var recipe = recipe(app); var orders = new TreeMap<String, MarketOrder>();
         recipe.inputsKg().forEach((id, kg) -> orders.put(id, new MarketOrder(id, kg, 0, 1, 0)));
+        recipe.outputsKg().forEach((id, kg) -> {
+            var existing = orders.get(id);
+            orders.put(id, new MarketOrder(id, existing == null ? 0 : existing.supplyKg(),
+                    Math.max(kg, existing == null ? 0 : existing.demandKg()), 1,
+                    existing == null ? 0 : existing.shortcomingScore(), existing == null ? null : existing.oreInventory()));
+        });
         var known = new ArrayList<String>();
         for (var technology : DataModelLoader.loadTechnologies()) {
             known.add(technology.id()); technology.applications().forEach(a -> known.add(a.id()));
@@ -125,10 +172,13 @@ class ChromiumIndustryTest {
         var deposits = recipe.inputSources().stream().filter(i -> i.source() == ProcessInput.Source.DEPOSIT)
                 .map(i -> new GeologicalDeposit(i.materialId(), "earth", i.materialId(), i.kgPerBatch(),
                         i.kgPerBatch(), 1, true, "owner")).toList();
+        double hubCapacity = recipe.inputsKg().values().stream().mapToDouble(Double::doubleValue).sum()
+                + recipe.outputsKg().values().stream().mapToDouble(Double::doubleValue).sum();
         return GameState.builder().solarSystems(DataModelLoader.loadSolarSystems()).empires(List.of(owner))
                 .industrialFacilities(List.of(facility)).geologicalDeposits(deposits)
                 .commercialHubs(List.of(new CommercialHub("hub", "earth", 0, 1e14,
-                        recipe.inputsKg().values().stream().mapToDouble(Double::doubleValue).sum(), 10, orders)))
+                        hubCapacity, 10, orders)))
+                .developmentKnowledge(DevelopmentKnowledge.empty().learn("owner", app, 1))
                 .industryAccounts(List.of(IndustryAccount.empty("factory").withOperatingCash(1e12)))
                 .marketAccounts(List.of(new MarketAccount("hub", 0))).build();
     }

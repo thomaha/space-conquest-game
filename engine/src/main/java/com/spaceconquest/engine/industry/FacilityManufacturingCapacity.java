@@ -6,6 +6,7 @@ import com.spaceconquest.engine.technology.ApplicationProduction;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.util.concurrent.ConcurrentHashMap;
 
 /** Provisional specialized facility capacity relative to its application's baseline complexity. */
 public final class FacilityManufacturingCapacity {
@@ -18,7 +19,14 @@ public final class FacilityManufacturingCapacity {
 
     private FacilityManufacturingCapacity() {}
 
+    private static final ConcurrentHashMap<String, Limit> LIMIT_CACHE = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<String, Integer> BASELINE_CACHE = new ConcurrentHashMap<>();
+
     private static Limit limit(String applicationId) {
+        return LIMIT_CACHE.computeIfAbsent(applicationId, FacilityManufacturingCapacity::loadLimit);
+    }
+
+    private static Limit loadLimit(String applicationId) {
         var factory = FactoryDefinition.find(applicationId);
         var service = com.spaceconquest.engine.logistics.InfrastructureService.find(applicationId);
         if (factory == null && service != null) factory = service.capability().infrastructure();
@@ -34,6 +42,10 @@ public final class FacilityManufacturingCapacity {
     }
 
     private static int baseline(String applicationId) {
+        return BASELINE_CACHE.computeIfAbsent(applicationId, FacilityManufacturingCapacity::loadBaseline);
+    }
+
+    private static int loadBaseline(String applicationId) {
         try {
             return DataModelLoader.loadTechnologies().stream().flatMap(technology -> technology.applications().stream())
                     .filter(application -> ApplicationProduction.capabilityApplication(applicationId).equals(application.id())).mapToInt(application -> application.complexity())

@@ -53,6 +53,31 @@ class ProtectionReturnTest {
         assertEquals(fuel(initial), fuel(state), .000001);
         for (var ship : fleet(state, "hunter").ships()) assertTrue(ship.currentFuelKg() > 750);
     }
+
+    @Test void autonomousDisconnectedFleetCanShareFuelDuringAutomaticReturn() throws Exception {
+        var initial = world(15000, 0);
+        var previous = initial.shipDesigns().stream().filter(design -> design.id().equals("owner-design"))
+                .findFirst().orElseThrow();
+        var modules = new ArrayList<>(previous.equippedModuleIds());
+        modules.add("mod_uncrewed_control_module");
+        var autonomous = new ShipDesign(previous.id(), previous.name(), previous.ownerEntityId(), previous.role(),
+                previous.hullMaterialId(), modules, previous.armorMaterialId(), previous.armorThicknessCm(),
+                previous.totalDryMassKg(), previous.maxCargoMassKg(), previous.fuelCapacityKg(), previous.powerBalanceKw(),
+                previous.calculatedStructuralIntegrity(), previous.minLaunchThrustRequiredN(), previous.totalThrustN(),
+                previous.isValidForLaunch(), previous.isProprietaryCorporateDesign(), previous.manufacturingProfile(),
+                previous.powerProfile());
+        initial = initial.withShipDesigns(initial.shipDesigns().stream()
+                .map(design -> design.id().equals(autonomous.id()) ? autonomous : design).toList());
+        assertFalse(com.spaceconquest.engine.galaxy.CommandLinkCoverage.canReceiveOrders(initial, fleet(initial, "hunter")));
+
+        var state = FleetProtectionReturn.advance(initial);
+
+        assertEquals(1, state.fleets().size());
+        assertTrue(fleet(state, "hunter").location().inTransit());
+        assertEquals(fuel(initial), fuel(state), .000001);
+        assertTrue(fleet(state, "hunter").ships().getLast().currentFuelKg() > 0);
+    }
+
     @Test void insufficientSharingSplitsReadyShipsAndPersistsStrandedRecovery() throws Exception {
         var initial = world(1000, 0);
         assertNotNull(FleetReturnTravel.plan(initial, fleet(initial, "hunter").withShips(List.of(fleet(initial, "hunter").ships().getFirst())),

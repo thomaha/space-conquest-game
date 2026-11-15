@@ -12,6 +12,8 @@ Households now distinguish survival requirements from ordinary comfort and luxur
 | Basic requirements | Ordinary durable goods and finer prepared food for compatible species | Lower basic satisfaction; no starvation from missing these goods |
 | Luxury requirements | Luxury durable goods and exclusive food for strata that expect them | Lower luxury satisfaction; no starvation from missing these goods |
 
+Housing follows the separate [environmental housing rule](Housing.md#environmental-housing-need): completed ordinary housing is a basic good when the body's atmosphere matches the resident species; otherwise only housing with the resident's matching enclosed-atmosphere profile satisfies the required housing need. Opening inhabited bodies now receive declared historical housing stock. Existing capacity remains available during a material shortfall, while missing materials limit additional qualifying construction.
+
 Respiration and electricity remain essential services. Compatible surface atmospheres still supply breathing gases free; sealed habitats must purchase their gases. Water and food quantities remain provisional game abstractions rather than physiological recommendations.
 
 Households first pay for available subsistence and other physiological needs, with the existing means-tested support for available essential supplies and electricity. Electricity cash is reserved before optional shopping. Unmet physiological needs defer all finer-food, durable and luxury purchases even if wallet cash remains. Missing physical stock does not become an unrestricted cash entitlement.

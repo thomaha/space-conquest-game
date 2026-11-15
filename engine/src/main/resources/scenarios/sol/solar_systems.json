@@ -57,7 +57,7 @@
         "atmosphere": "nitrogen_oxygen",
         "hasLiquidWater": true,
         "waterLevel": 0.71,
-        "resources": ["water_ice", "iron_ore", "nitrogen_gas", "oxygen_gas", "silicates", "dolomite", "magnesium_ore", "fluorite", "magnesium_brine", "copper_cobalt_ore", "titanium_ore", "argon_gas", "bulk_chromite_ore", "molybdenum_ore", "tungsten_ore", "lithium_ore", "lithium_salar_brine", "neodymium_ore", "yttrium_ore", "phosphate_rock_concentrate", "beryllium_ore", "boron_ore", "rock_salt", "uranium_ore", "uranium_bearing_groundwater", "thorium_ore", "gold_ore", "silver_ore", "platinum_ore"],
+        "resources": ["water_ice", "iron_ore", "nitrogen_gas", "oxygen_gas", "silicates", "quartz_rock", "dolomite", "magnesium_ore", "fluorite", "magnesium_brine", "copper_cobalt_ore", "copper_cobalt_sulfide_ore", "titanium_ore", "argon_gas", "bulk_chromite_ore", "molybdenum_ore", "tungsten_ore", "lithium_ore", "lithium_salar_brine", "neodymium_ore", "yttrium_ore", "phosphate_rock_concentrate", "beryllium_ore", "boron_ore", "rock_salt", "uranium_ore", "uranium_bearing_groundwater", "thorium_ore", "gold_ore", "silver_ore", "platinum_ore", "hydrocarbons", "metallurgical_coal", "thermal_coal"],
         "moons": [
           {
             "id": "moon",
@@ -70,7 +70,7 @@
             "atmosphere": "none",
             "hasLiquidWater": false,
             "waterLevel": 0.0,
-            "resources": ["helium_3", "silicon", "silicates", "titanium_ore"],
+            "resources": ["helium_3", "quartz_rock", "silicates", "titanium_ore"],
             "populations": []
           }
         ],
@@ -431,7 +431,7 @@
         "atmosphere": "nitrogen_oxygen",
         "hasLiquidWater": true,
         "waterLevel": 0.2,
-        "resources": ["copper_ore", "iridium", "silicates", "iron_ore", "gold_ore", "tin_ore"],
+        "resources": ["copper_ore", "platinum_ore", "silicates", "iron_ore", "gold_ore", "tin_ore"],
         "moons": [],
         "populations": [
           {

@@ -26,6 +26,11 @@ final class HubStockTargetCard {
                 && empire.controlledSystemIds().contains(system))) return box;
         ComboBox<String> material = new ComboBox<>();
         material.setId("hub-stock-material");
+        material.setConverter(new javafx.util.StringConverter<>() {
+            @Override public String toString(String id) { return MaterialDisplayNames.name(id); }
+            @Override public String fromString(String name) { return material.getItems().stream()
+                    .filter(id -> MaterialDisplayNames.name(id).equals(name)).findFirst().orElse(null); }
+        });
         material.getItems().addAll(state.commercialHubs().stream().flatMap(item -> item.activeOrders().keySet().stream())
                 .distinct().sorted().toList());
         if (material.getItems().isEmpty()) return box;
@@ -36,39 +41,41 @@ final class HubStockTargetCard {
         threshold.setPrefColumnCount(10);
         target.setPrefColumnCount(10);
         Label status = new Label();
+        status.setId("hub-stock-status");
         status.setStyle("-fx-text-fill: lightcyan;");
         Runnable selectMaterial = () -> {
             var setting = hub.stockTargets().get(material.getValue());
             threshold.setText(setting == null ? "0" : Double.toString(setting.reorderThresholdKg()));
             target.setText(setting == null ? "0" : Double.toString(setting.targetStockKg()));
-            status.setText(setting == null ? "Automatic stockpile policy"
-                    : setting.refillRequested() ? "Refill requested" : "Waiting for reorder threshold");
+            status.setText(LocalizationCatalog.text(setting == null ? "ui.hub_stock.automatic_policy"
+                    : setting.refillRequested() ? "ui.hub_stock.refill_requested" : "ui.hub_stock.waiting_threshold"));
         };
         material.setOnAction(event -> selectMaterial.run());
         material.getSelectionModel().selectFirst();
         selectMaterial.run();
-        Button save = new Button("Set stock target");
+        Button save = new Button(LocalizationCatalog.text("ui.hub_stock.save"));
         save.setId("hub-stock-save");
         save.setOnAction(event -> {
             try {
                 var command = new SetHubStockTargetCommand(empireId, hub.id(), material.getValue(),
                         Double.parseDouble(threshold.getText().trim()), Double.parseDouble(target.getText().trim()));
                 if (!command.validate(state)) {
-                    feedback.setText("Use finite quantities with 0 <= reorder threshold <= target. Combined targets must fit hub storage.");
+                    feedback.setText(LocalizationCatalog.text("ui.hub_stock.invalid_target"));
                     return;
                 }
                 controller.stageCommand(command);
                 save.setDisable(true);
-                feedback.setText("Stock target queued for the next tick at " + hub.id() + ".");
+                feedback.setText(LocalizationCatalog.format("ui.hub_stock.queued_at",
+                        CorporateDisplayNames.headquarters(state, hub.entityId())));
             } catch (NumberFormatException exception) {
-                feedback.setText("Enter stock quantities as numbers in kilograms.");
+                feedback.setText(LocalizationCatalog.text("ui.hub_stock.number_required"));
             }
         });
-        Label help = new Label("Reorder below threshold; refill toward target. Inbound cargo counts. Set both to zero to restore automatic policy.");
+        Label help = new Label(LocalizationCatalog.text("ui.hub_stock.help"));
         help.setWrapText(true);
         help.setStyle("-fx-text-fill: lightgray;");
-        Label reorderLabel = new Label("Reorder kg");
-        Label targetLabel = new Label("Target kg");
+        Label reorderLabel = new Label(LocalizationCatalog.text("ui.hub_stock.reorder_label"));
+        Label targetLabel = new Label(LocalizationCatalog.text("ui.hub_stock.target_label"));
         reorderLabel.setStyle("-fx-text-fill: lightgray;");
         targetLabel.setStyle("-fx-text-fill: lightgray;");
         box.getChildren().addAll(help, new HBox(6, material, status),

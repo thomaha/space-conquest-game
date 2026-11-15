@@ -21,12 +21,9 @@ public class MenubarViewRegistry {
     private CorporateView corporateView;
     private DiplomacyView diplomacyView;
     private CommercialHubView commercialHubView;
-    private ColonyManagementView colonyManagementView;
     private CampaignManagerView campaignManagerView;
     private OrbitalStationView orbitalStationView;
     private EspionageView espionageView;
-    private RefinementView refinementView;
-    private TacticalBattlePlaybackView battlePlaybackView;
     private TerraformingView terraformingView;
     private MegastructureView megastructureView;
     private GalacticSenateView galacticSenateView;
@@ -38,7 +35,6 @@ public class MenubarViewRegistry {
     private PlanetDetailView planetDetailView;
     private VictoryDefeatView victoryDefeatView;
     private TutorialOnboardingView tutorialView;
-    private TacticalCombatArenaView combatArenaView;
     private EmpireCreationWizardView empireWizardView;
     private AudioSettingsView audioSettingsView;
     private ScreenSettingsView screenSettingsView;
@@ -67,11 +63,6 @@ public class MenubarViewRegistry {
                 new FleetManagementView(menubar), FleetManagementView::initializeAfterConstruction);
         fleetManagementView.setHumanController(humanController);
         fleetManagementView.setPlayerEmpireId(playerEmpireId);
-
-        colonyManagementView = PostConstructionInitializer.initialize(
-                new ColonyManagementView(menubar), ColonyManagementView::initializeAfterConstruction);
-        colonyManagementView.setHumanController(humanController);
-        colonyManagementView.setPlayerEmpireId(playerEmpireId);
 
         planetDetailView = PostConstructionInitializer.initialize(
                 new PlanetDetailView(menubar), PlanetDetailView::initializeAfterConstruction);
@@ -104,11 +95,6 @@ public class MenubarViewRegistry {
                 new OrbitalStationView(menubar), OrbitalStationView::initializeAfterConstruction);
         espionageView = PostConstructionInitializer.initialize(
                 new EspionageView(menubar), EspionageView::initializeAfterConstruction);
-        refinementView = PostConstructionInitializer.initialize(
-                new RefinementView(menubar), RefinementView::initializeAfterConstruction);
-        battlePlaybackView = PostConstructionInitializer.initialize(
-                new TacticalBattlePlaybackView(menubar), TacticalBattlePlaybackView::initializeAfterConstruction);
-
         terraformingView = PostConstructionInitializer.initialize(
                 new TerraformingView(menubar), TerraformingView::initializeAfterConstruction);
         terraformingView.setHumanController(humanController);
@@ -140,13 +126,8 @@ public class MenubarViewRegistry {
         victoryDefeatView = PostConstructionInitializer.initialize(
                 new VictoryDefeatView(menubar), VictoryDefeatView::initializeAfterConstruction);
 
-        combatArenaView = PostConstructionInitializer.initialize(
-                new TacticalCombatArenaView(menubar, audioSynth), TacticalCombatArenaView::initializeAfterConstruction);
-        combatArenaView.setHumanController(humanController);
-
         tutorialView = PostConstructionInitializer.initialize(
-                new TutorialOnboardingView(menubar, combatArenaView), TutorialOnboardingView::initializeAfterConstruction);
-        tutorialView.setHumanController(humanController);
+                new TutorialOnboardingView(menubar), TutorialOnboardingView::initializeAfterConstruction);
 
         empireWizardView = PostConstructionInitializer.initialize(
                 new EmpireCreationWizardView(menubar, audioSynth), EmpireCreationWizardView::initializeAfterConstruction);
@@ -166,7 +147,6 @@ public class MenubarViewRegistry {
         if (industryView != null) industryView.setPlayerEmpireId(empireId);
         if (shipDesignerView != null) shipDesignerView.setPlayerEmpireId(empireId);
         if (fleetManagementView != null) fleetManagementView.setPlayerEmpireId(empireId);
-        if (colonyManagementView != null) colonyManagementView.setPlayerEmpireId(empireId);
         if (planetDetailView != null) planetDetailView.setPlayerEmpireId(empireId);
         if (commercialHubView != null) commercialHubView.setPlayerEmpireId(empireId);
         if (terraformingView != null) terraformingView.setPlayerEmpireId(empireId);
@@ -187,12 +167,9 @@ public class MenubarViewRegistry {
         if (corporateView != null) corporateView.hide();
         if (diplomacyView != null) diplomacyView.hide();
         if (commercialHubView != null) commercialHubView.hide();
-        if (colonyManagementView != null) colonyManagementView.hide();
         if (campaignManagerView != null) campaignManagerView.hide();
         if (orbitalStationView != null) orbitalStationView.hide();
         if (espionageView != null) espionageView.hide();
-        if (refinementView != null) refinementView.hide();
-        if (battlePlaybackView != null) battlePlaybackView.hide();
         if (terraformingView != null) terraformingView.hide();
         if (megastructureView != null) megastructureView.hide();
         if (galacticSenateView != null) galacticSenateView.hide();
@@ -200,7 +177,6 @@ public class MenubarViewRegistry {
         if (scenarioEditorView != null) scenarioEditorView.hide();
         if (victoryDefeatView != null) victoryDefeatView.hide();
         if (tutorialView != null) tutorialView.hide();
-        if (combatArenaView != null) combatArenaView.hide();
         if (empireWizardView != null) empireWizardView.hide();
         if (audioSettingsView != null) audioSettingsView.hide();
         if (screenSettingsView != null) screenSettingsView.hide();
@@ -227,12 +203,11 @@ public class MenubarViewRegistry {
         if (shipDesignerView != null) shipDesignerView.updateData(state);
         if (fleetManagementView != null) fleetManagementView.updateData(state);
         if (commercialHubView != null) commercialHubView.updateData(state);
-        if (galacticSenateView != null) galacticSenateView.updateData(state.galacticCommunity());
-        if (megastructureView != null) megastructureView.updateData(state.megastructures());
-        if (terraformingView != null) terraformingView.updateData(state.atmosphericCompositions(), state.terraformingProjects());
+        if (galacticSenateView != null) galacticSenateView.updateData(state);
+        if (megastructureView != null) megastructureView.updateData(state);
+        if (terraformingView != null) terraformingView.updateData(state);
         if (planetDetailView != null) planetDetailView.updateData(state);
-        if (colonyManagementView != null) colonyManagementView.updateData(state);
-        if (espionageView != null) espionageView.updateData(state.sleeperAgents(), state.espionageOperations(), state.pirateBases());
+        if (espionageView != null) espionageView.updateData(state);
         if (orbitalStationView != null) orbitalStationView.updateData(state, playerEmpireId);
         if (galaxyCanvasView != null) galaxyCanvasView.updateData(state);
     }
@@ -246,12 +221,9 @@ public class MenubarViewRegistry {
         if (corporateView != null) roots.add(corporateView.getRoot());
         if (diplomacyView != null) roots.add(diplomacyView.getRoot());
         if (commercialHubView != null) roots.add(commercialHubView.getRoot());
-        if (colonyManagementView != null) roots.add(colonyManagementView.getRoot());
         if (campaignManagerView != null) roots.add(campaignManagerView.getRoot());
         if (orbitalStationView != null) roots.add(orbitalStationView.getRoot());
         if (espionageView != null) roots.add(espionageView.getRoot());
-        if (refinementView != null) roots.add(refinementView.getRoot());
-        if (battlePlaybackView != null) roots.add(battlePlaybackView.getRoot());
         if (industryView != null) roots.add(industryView.getRoot());
         if (shipDesignerView != null) roots.add(shipDesignerView.getRoot());
         if (fleetManagementView != null) roots.add(fleetManagementView.getRoot());
@@ -263,7 +235,6 @@ public class MenubarViewRegistry {
         if (scenarioEditorView != null) roots.add(scenarioEditorView.getRoot());
         if (victoryDefeatView != null) roots.add(victoryDefeatView.getRoot());
         if (tutorialView != null) roots.add(tutorialView.getRoot());
-        if (combatArenaView != null) roots.add(combatArenaView.getRoot());
         if (empireWizardView != null) roots.add(empireWizardView.getRoot());
         if (audioSettingsView != null) roots.add(audioSettingsView.getRoot());
         if (screenSettingsView != null) roots.add(screenSettingsView.getRoot());
@@ -278,12 +249,9 @@ public class MenubarViewRegistry {
     public CorporateView getCorporateView() { return corporateView; }
     public DiplomacyView getDiplomacyView() { return diplomacyView; }
     public CommercialHubView getCommercialHubView() { return commercialHubView; }
-    public ColonyManagementView getColonyManagementView() { return colonyManagementView; }
     public CampaignManagerView getCampaignManagerView() { return campaignManagerView; }
     public OrbitalStationView getOrbitalStationView() { return orbitalStationView; }
     public EspionageView getEspionageView() { return espionageView; }
-    public RefinementView getRefinementView() { return refinementView; }
-    public TacticalBattlePlaybackView getBattlePlaybackView() { return battlePlaybackView; }
     public TerraformingView getTerraformingView() { return terraformingView; }
     public MegastructureView getMegastructureView() { return megastructureView; }
     public GalacticSenateView getGalacticSenateView() { return galacticSenateView; }
@@ -295,7 +263,6 @@ public class MenubarViewRegistry {
     public PlanetDetailView getPlanetDetailView() { return planetDetailView; }
     public VictoryDefeatView getVictoryDefeatView() { return victoryDefeatView; }
     public TutorialOnboardingView getTutorialView() { return tutorialView; }
-    public TacticalCombatArenaView getCombatArenaView() { return combatArenaView; }
     public EmpireCreationWizardView getEmpireWizardView() { return empireWizardView; }
     public AudioSettingsView getAudioSettingsView() { return audioSettingsView; }
     public ScreenSettingsView getScreenSettingsView() { return screenSettingsView; }

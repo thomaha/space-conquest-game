@@ -4,8 +4,9 @@ public record CorporateEconomyEntry(
         String corporationId,
         String corporationName,
         String hqEntityId,
+        String headquartersName,
         String marketOrientation,
         double liquidCapital,
         int ownedFacilitiesCount,
-        double profitTaxPaid
+        Double profitTaxPaid
 ) {}

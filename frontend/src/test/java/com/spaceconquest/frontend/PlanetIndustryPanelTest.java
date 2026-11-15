@@ -24,6 +24,23 @@ class PlanetIndustryPanelTest {
             try { action.run(); done.complete(null); } catch (Throwable failure) { done.completeExceptionally(failure); }
         }); done.get(10, TimeUnit.SECONDS);
     }
+    @Test void commodityTableUsesLocalizedUiFields() throws Exception {
+        fx(() -> {
+            var root = PlanetCommodityTable.create(GameState.builder().build(), "earth");
+            new Scene(root, 900, 600); root.applyCss(); root.layout();
+            var table = (TableView<PlanetCommodityTable.Row>) root.lookup("#planet-commodity-table");
+            var search = (TextField) root.lookup("#planet-commodity-search");
+            assertEquals(LocalizationCatalog.text("ui.planet.commodities.search.prompt"), search.getPromptText());
+            assertEquals(LocalizationCatalog.text("ui.planet.commodities.search.accessible"), search.getAccessibleText());
+            assertEquals(LocalizationCatalog.text("ui.planet.commodities.column.commodity"), table.getColumns().getFirst().getText());
+            assertEquals(LocalizationCatalog.text("ui.planet.commodities.column.market_stock"), table.getColumns().get(2).getText());
+            assertEquals(LocalizationCatalog.text("ui.planet.commodities.column.price"), table.getColumns().getLast().getText());
+            assertEquals(LocalizationCatalog.text("ui.planet.commodities.empty"), ((Label) table.getPlaceholder()).getText());
+            var producers = (VBox) root.lookup("#planet-commodity-producers");
+            assertEquals(LocalizationCatalog.text("ui.planet.commodities.producers.select_prompt"),
+                    ((Label) producers.getChildren().getFirst()).getText());
+        });
+    }
     @Test void selectedBodyLimitsExistingFactoriesAndLocksConstructionWithoutRequiringLocalMarketStock() throws Exception {
         var state = world(); var selection = new PlanetIndustryPanel.Selection();
         fx(() -> {
@@ -31,7 +48,8 @@ class PlanetIndustryPanelTest {
                     f -> new VBox(new Label(f.id())), selection);
             new Scene(root, 800, 560); root.applyCss(); root.layout();
             var tabs = (TabPane) root.lookup("#planet-industry-tabs");
-            assertEquals(List.of("Existing facilities", "Build facilities", "Local commodities", "Supply chain"), tabs.getTabs().stream().map(Tab::getText).toList());
+            assertEquals(List.of("Existing facilities", "Build facilities", "Local commodities", "Supply chain", "Transportation"),
+                    tabs.getTabs().stream().map(Tab::getText).toList());
             @SuppressWarnings("unchecked") var list = (ListView<IndustrialFacility>) root.lookup("#planet-factory-list");
             assertEquals(List.of("mars-steel"), list.getItems().stream().map(IndustrialFacility::id).toList());
             tabs.getSelectionModel().select(1); root.applyCss(); root.layout();
@@ -43,14 +61,54 @@ class PlanetIndustryPanelTest {
         });
         assertTrue(FactoryBuildBrowser.choices(state, "owner", "mars").stream().noneMatch(FactoryBuildBrowser.Choice::stocked));
     }
+    @Test void facilityMarketSelectionStagesACommandAndOffersOnlyCoLocatedHubs() throws Exception {
+        var initial = world();
+        var state = initial.withCommercialHubs(List.of(initial.commercialHubs().get(0),
+                new CommercialHub("earth-market-secondary", "earth", 0, 1e6, 0, 10, Map.of()),
+                initial.commercialHubs().get(1), initial.commercialHubs().get(2)));
+        var staged = new ArrayList<com.spaceconquest.control.command.GameCommand>();
+        fx(() -> {
+            var root = PlanetIndustryPanel.create(state, "owner", "earth", () -> state, staged::add,
+                    f -> new VBox(new Label(f.id())), new PlanetIndustryPanel.Selection());
+            new Scene(root, 1000, 750); root.applyCss(); root.layout();
+            @SuppressWarnings("unchecked") var markets = (ComboBox<String>) root.lookup("#facility-market-selector");
+            assertEquals(List.of("", "earth-market", "earth-market-secondary"), markets.getItems());
+            markets.setValue("earth-market-secondary");
+            assertEquals(1, staged.size());
+            assertEquals(new com.spaceconquest.control.command.SetFacilityMarketHubCommand(
+                    "owner", "earth-steel", "earth-market-secondary"), staged.getFirst());
+            assertEquals("earth-market", state.facilityMarketHubIds().get("earth-steel"),
+                    "Changing the selector stages a command and does not mutate the snapshot");
+        });
+    }
+    @Test void marketAssignmentControlIsHiddenForFacilitiesOutsideTheSelectedEmpire() throws Exception {
+        var state = world().toBuilder().industrialFacilities(List.of(new IndustrialFacility("rival-factory", "earth",
+                "alloy_steel", "rival", IndustrialFacility.PUBLIC_STATE, 1, 10, "industrial_worker", false, 0))).build();
+        fx(() -> {
+            var root = PlanetIndustryPanel.create(state, "owner", "earth", () -> state, command -> fail(),
+                    f -> new VBox(new Label(f.id())), new PlanetIndustryPanel.Selection());
+            new Scene(root, 1000, 750); root.applyCss(); root.layout();
+            assertNull(root.lookup("#facility-market-selector"));
+        });
+    }
     @Test void commodityRowsExcludeOtherBodiesAndSeparatePublicMarketStockFromFactoryHeldOutput() throws Exception {
         var state = world(); var rows = PlanetCommodityTable.rows(state, "earth");
         var iron = rows.stream().filter(r -> r.material().equals("refined_iron")).findFirst().orElseThrow();
         assertEquals(10, iron.marketStock()); assertEquals(4, iron.factoryStock()); assertEquals(3, iron.produced());
         assertEquals(1, iron.sold()); assertEquals(5, iron.demand());
+        assertEquals(2, rows.stream().filter(r -> r.material().equals("oxygen_gas")).findFirst().orElseThrow().captured());
         assertTrue(rows.stream().noneMatch(r -> r.material().equals("refined_gold")), "Remote and orbital inventory must not appear locally");
-        assertTrue(rows.stream().anyMatch(r -> r.material().equals("steel") && r.marketStock() == 0), "An installed factory's missing commodities remain visible");
+        assertTrue(rows.stream().anyMatch(r -> r.material().equals("crude_steel") && r.marketStock() == 0), "An installed factory's missing commodities remain visible");
         assertEquals(state.industryAccounts(), world().industryAccounts());
+    }
+    @Test void commodityRowsReportCapturedGasSeparatelyFromMarketSales() throws Exception {
+        var state = world();
+        var account = state.industryAccounts().getFirst().withCapturedKg(Map.of("oxygen_gas", 2.0));
+        var capturedState = state.toBuilder().industryAccounts(List.of(account)).build();
+        var oxygen = PlanetCommodityTable.rows(capturedState, "earth").stream()
+                .filter(row -> row.material().equals("oxygen_gas")).findFirst().orElseThrow();
+        assertEquals(2, oxygen.captured());
+        assertEquals(0, oxygen.sold());
     }
     @Test void listAndSelectedDetailsShowRecordedOperatingStatusAndBodyLocalInputs() throws Exception {
         var state = world();
@@ -64,7 +122,7 @@ class PlanetIndustryPanelTest {
             var status = (VBox) root.lookup("#facility-operating-status");
             var text = status.getChildren().stream().filter(Label.class::isInstance).map(Label.class::cast)
                     .map(Label::getText).collect(java.util.stream.Collectors.joining("\n"));
-            assertTrue(text.contains("refined iron: 10.00 kg in local market"));
+            assertTrue(text.contains("Pig iron: 0.00 kg of eligible stock locally"));
             assertFalse(text.contains("9,000"));
         });
     }
@@ -105,7 +163,7 @@ class PlanetIndustryPanelTest {
             @SuppressWarnings("unchecked") var type = (ComboBox<String>) root.lookup("#planet-factory-type"); type.setValue("Mine");
             assertTrue(list.getItems().isEmpty());
             assertEquals("0 listed / 35 facilities on this body", count.getText());
-            search.clear(); type.setValue("All types"); root.applyCss(); root.layout();
+            search.clear(); type.setValue("all"); root.applyCss(); root.layout();
             assertEquals(35, list.getItems().size());
             assertEquals("35 listed / 35 facilities on this body", count.getText());
         });
@@ -150,32 +208,38 @@ class PlanetIndustryPanelTest {
             @SuppressWarnings("unchecked") var type = (ComboBox<String>) root.lookup("#planet-factory-type");
             var count = (Label) root.lookup("#planet-factory-count");
             assertEquals(5, list.getItems().size());
+            var factoryHeading = LocalizationCatalog.format("ui.industry.facility_group.heading",
+                    LocalizationCatalog.text("ui.industry.facility_type.factory.plural"), 4)
+                    + LocalizationCatalog.format("ui.industry.facility_group.attention", 2);
             assertTrue(root.lookupAll(".facility-group-heading").stream().anyMatch(n -> n instanceof Label label
-                    && label.getText().equals("Factories (4) · attention: 1")));
-            filter.setValue("Needs attention"); root.applyCss(); root.layout();
-            assertEquals(List.of("blocked", "farm"), list.getItems().stream().map(IndustrialFacility::id).toList());
-            assertEquals("2 listed / 5 facilities on this body", count.getText());
+                    && label.getText().equals(factoryHeading)));
+            filter.setValue("attention"); root.applyCss(); root.layout();
+            assertEquals(List.of("blocked", "healthy", "farm"), list.getItems().stream().map(IndustrialFacility::id).toList());
+            assertEquals("3 listed / 5 facilities on this body", count.getText());
+            var filteredFactoryHeading = LocalizationCatalog.format("ui.industry.facility_group.heading",
+                    LocalizationCatalog.text("ui.industry.facility_type.factory.plural"), 2)
+                    + LocalizationCatalog.format("ui.industry.facility_group.attention", 2);
             assertTrue(root.lookupAll(".facility-group-heading").stream().anyMatch(n -> n instanceof Label label
-                    && label.getText().equals("Factories (1) · attention: 1")));
-            type.setValue("Farm"); assertEquals(List.of("farm"), list.getItems().stream().map(IndustrialFacility::id).toList());
+                    && label.getText().equals(filteredFactoryHeading)));
+            type.setValue("farm"); assertEquals(List.of("farm"), list.getItems().stream().map(IndustrialFacility::id).toList());
             var search = (TextField) root.lookup("#planet-factory-search"); search.setText("missing");
             assertTrue(list.getItems().isEmpty()); assertNull(root.lookup("#facility-status-heading"));
-            search.clear(); type.setValue("All types"); filter.setValue("Awaiting reports");
+            search.clear(); type.setValue("all"); filter.setValue("awaiting");
             assertEquals(List.of("missing"), list.getItems().stream().map(IndustrialFacility::id).toList());
-            filter.setValue("Needs attention"); list.getSelectionModel().selectLast();
+            filter.setValue("attention"); list.getSelectionModel().selectLast();
             var refreshed = PlanetIndustryPanel.create(snapshot.withTurn(1), "owner", "earth", () -> snapshot,
                     c -> fail(), f -> new VBox(new Label(f.id())), selection);
             new Scene(refreshed, 1000, 750); refreshed.applyCss(); refreshed.layout();
             @SuppressWarnings("unchecked") var restored = (ListView<IndustrialFacility>) refreshed.lookup("#planet-factory-list");
-            assertEquals("Needs attention", ((ComboBox<?>) refreshed.lookup("#planet-factory-status")).getValue());
-            assertEquals(List.of("blocked", "farm"), restored.getItems().stream().map(IndustrialFacility::id).toList());
+            assertEquals("attention", ((ComboBox<?>) refreshed.lookup("#planet-factory-status")).getValue());
+            assertEquals(List.of("blocked", "healthy", "farm"), restored.getItems().stream().map(IndustrialFacility::id).toList());
             assertEquals("farm", restored.getSelectionModel().getSelectedItem().id());
             var recovered = snapshot.toBuilder().industryAccounts(List.of(statusAccount("blocked", Map.of("steel", 20.0)),
                     accounts.get(1), accounts.get(2))).businessLedger(snapshot.businessLedger().withDecisions(Map.of("farm", limit))).build();
             var updated = PlanetIndustryPanel.create(recovered, "owner", "earth", () -> recovered, c -> fail(),
                     f -> new VBox(new Label(f.id())), selection);
             new Scene(updated, 1000, 750); updated.applyCss(); updated.layout();
-            assertEquals(List.of("farm"), ((ListView<?>) updated.lookup("#planet-factory-list")).getItems().stream()
+            assertEquals(List.of("blocked", "healthy", "farm"), ((ListView<?>) updated.lookup("#planet-factory-list")).getItems().stream()
                     .map(IndustrialFacility.class::cast).map(IndustrialFacility::id).toList());
         });
     }
@@ -198,13 +262,16 @@ class PlanetIndustryPanelTest {
             ((TextField) root.lookup("#planet-commodity-search")).setText("steel");
             tabs.getSelectionModel().select(0); root.applyCss(); root.layout();
             ((TextField) root.lookup("#planet-factory-search")).setText("earth-steel");
-            @SuppressWarnings("unchecked") var type = (ComboBox<String>) root.lookup("#planet-factory-type"); type.setValue("Factory");
-            @SuppressWarnings("unchecked") var filter = (ComboBox<String>) root.lookup("#planet-factory-status"); filter.setValue("Needs attention");
+            @SuppressWarnings("unchecked") var type = (ComboBox<String>) root.lookup("#planet-factory-type"); type.setValue("factory");
+            @SuppressWarnings("unchecked") var filter = (ComboBox<String>) root.lookup("#planet-factory-status"); filter.setValue("attention");
             @SuppressWarnings("unchecked") var list = (ListView<IndustrialFacility>) root.lookup("#planet-factory-list"); list.getSelectionModel().selectLast();
             ((Hyperlink) root.lookup("#facility-input-refined_iron")).fire(); root.applyCss(); root.layout();
             assertEquals(2, tabs.getSelectionModel().getSelectedIndex());
             assertEquals("refined iron", ((TextField) root.lookup("#planet-commodity-search")).getText());
             @SuppressWarnings("unchecked") var table = (TableView<PlanetCommodityTable.Row>) root.lookup("#planet-commodity-table");
+            assertEquals(LocalizationCatalog.text("ui.planet.commodities.column.commodity"), table.getColumns().getFirst().getText());
+            assertEquals(LocalizationCatalog.text("ui.planet.commodities.column.market_stock"), table.getColumns().get(2).getText());
+            assertEquals(LocalizationCatalog.text("ui.planet.commodities.column.price"), table.getColumns().getLast().getText());
             assertEquals(1, table.getItems().size()); var row = table.getItems().getFirst();
             assertEquals("refined_iron", row.material()); assertEquals(10, row.marketStock());
             assertEquals(4, row.factoryStock()); assertEquals(3, row.produced()); assertEquals(5, row.demand());
@@ -214,8 +281,8 @@ class PlanetIndustryPanelTest {
             @SuppressWarnings("unchecked") var returned = (ListView<IndustrialFacility>) root.lookup("#planet-factory-list");
             assertEquals("earth-steel-b", returned.getSelectionModel().getSelectedItem().id());
             assertEquals("earth-steel", ((TextField) root.lookup("#planet-factory-search")).getText());
-            assertEquals("Needs attention", ((ComboBox<?>) root.lookup("#planet-factory-status")).getValue());
-            assertEquals("Factory", ((ComboBox<?>) root.lookup("#planet-factory-type")).getValue());
+            assertEquals("attention", ((ComboBox<?>) root.lookup("#planet-factory-status")).getValue());
+            assertEquals("factory", ((ComboBox<?>) root.lookup("#planet-factory-type")).getValue());
             ((Hyperlink) root.lookup("#facility-input-refined_iron")).fire();
             var recovered = state.withTurn(1).toBuilder().businessLedger(state.businessLedger().withDecisions(Map.of()))
                     .industryAccounts(List.of(statusAccount("earth-steel-b", Map.of("steel", 20.0)))).build();
@@ -227,7 +294,7 @@ class PlanetIndustryPanelTest {
             ((Hyperlink) refreshed.lookup("#planet-commodity-back")).fire(); refreshed.applyCss(); refreshed.layout();
             @SuppressWarnings("unchecked") var restored = (ListView<IndustrialFacility>) refreshed.lookup("#planet-factory-list");
             assertEquals("earth-steel-b", restored.getSelectionModel().getSelectedItem().id());
-            assertEquals("All statuses", ((ComboBox<?>) refreshed.lookup("#planet-factory-status")).getValue());
+            assertEquals("attention", ((ComboBox<?>) refreshed.lookup("#planet-factory-status")).getValue());
         });
     }
     @Test void localCommodityRowsIncludeZeroStockGeneratorFuelAndSourceMaterials() {
@@ -258,6 +325,7 @@ class PlanetIndustryPanelTest {
             table.getSelectionModel().select(table.getItems().stream().filter(r -> r.material().equals("steel")).findFirst().orElseThrow());
             var producer = (Hyperlink) root.lookup("#commodity-producer-earth-steel");
             assertNotNull(producer); assertTrue(producer.getText().contains("8.00 kg last day"));
+            assertFalse(producer.getText().contains("earth-steel"));
             assertNull(root.lookup("#commodity-producer-mars-steel"));
             table.getSelectionModel().select(table.getItems().stream().filter(r -> r.material().equals("refined_gold")).findFirst().orElseThrow());
             var panel = (VBox) root.lookup("#planet-commodity-producers");
@@ -277,7 +345,8 @@ class PlanetIndustryPanelTest {
             new Scene(refreshed, 1100, 800); refreshed.applyCss(); refreshed.layout();
             @SuppressWarnings("unchecked") var restored = (TableView<PlanetCommodityTable.Row>) refreshed.lookup("#planet-commodity-table");
             assertEquals("steel", restored.getSelectionModel().getSelectedItem().material());
-            assertTrue(((Hyperlink) refreshed.lookup("#commodity-producer-earth-steel")).getText().contains("12.00 kg last day"));
+            assertTrue(((Hyperlink) refreshed.lookup("#commodity-producer-earth-steel")).getText()
+                    .contains(LocalizationCatalog.format("ui.planet.commodities.producers.output_last_day", 12.0)));
             ((TextField) refreshed.lookup("#planet-commodity-search")).setText("no-matching-commodity");
             assertNull(refreshed.lookup("#commodity-producer-earth-steel"));
         });
@@ -295,7 +364,8 @@ class PlanetIndustryPanelTest {
         return GameState.builder().empires(List.of(owner)).solarSystems(DataModelLoader.loadSolarSystems())
                 .industrialFacilities(List.of(factory("earth-steel", "earth"), factory("mars-steel", "mars")))
                 .commercialHubs(List.of(earth, remote, orbital))
-                .industryAccounts(List.of(new IndustryAccount("earth-steel", Map.of("refined_iron", 4.0), Map.of("refined_iron", 3.0), Map.of("refined_iron", 1.0), 0, 0, 0, 0, 0, 0),
+                .industryAccounts(List.of(new IndustryAccount("earth-steel", Map.of("refined_iron", 4.0), Map.of("refined_iron", 3.0), Map.of("refined_iron", 1.0), 0, 0, 0, 0, 0, 0)
+                                .withCapturedKg(Map.of("oxygen_gas", 2.0)),
                         new IndustryAccount("mars-steel", Map.of("refined_iron", 5000.0), Map.of("refined_iron", 1000.0), Map.of(), 0, 0, 0, 0, 0, 0))).build();
     }
 }

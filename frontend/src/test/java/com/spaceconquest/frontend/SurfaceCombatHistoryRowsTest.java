@@ -16,8 +16,9 @@ class SurfaceCombatHistoryRowsTest {
         var state = GameState.builder().fleetEngagements(List.of(event(1, "earth", "own", summary))).build();
         var rows = AuxiliarySupplyCard.inspectSurface(state, "earth", "own");
         assertTrue(rows.stream().anyMatch(r -> r.text().contains("withdrew on a funded course")));
-        assertTrue(rows.stream().anyMatch(r -> r.text().contains("old-battery") && r.text().contains("2 paid shots")
-                && r.text().contains("40.00 kg mass driver slug") && r.text().contains("26.00 kWh")));
+        assertTrue(rows.stream().anyMatch(r -> r.text().contains("Surface battery 1") && r.text().contains("2 paid shots")
+                && r.text().contains("40.00 kg Mass-driver slug") && r.text().contains("26.00 kWh")), rows.toString());
+        assertTrue(rows.stream().noneMatch(r -> r.text().contains("old-battery")));
         assertTrue(rows.stream().anyMatch(r -> r.text().contains("component damage added 100.00")));
         assertTrue(rows.stream().filter(r -> r.id().startsWith("surface-history")).allMatch(r -> r.command() == null));
         assertTrue(state.auxiliaryForces().batteries().isEmpty());
@@ -27,10 +28,21 @@ class SurfaceCombatHistoryRowsTest {
         for (int i = 0; i < 8; i++) events.add(event(i, "earth", "own", null));
         events.add(event(9, "moon", "own", null)); events.add(event(10, "earth", "foreign", null));
         var state = GameState.builder().fleetEngagements(events).build(); var rows = SurfaceCombatHistoryRows.inspect(state, "earth", "own");
-        assertEquals(5, rows.stream().filter(r -> r.text().startsWith("Combat on turn")).count());
-        assertTrue(rows.get(1).text().startsWith("Combat on turn 7"));
-        assertTrue(rows.stream().noneMatch(r -> r.text().startsWith("Combat on turn 9") || r.text().startsWith("Combat on turn 10")));
+        assertEquals(5, rows.stream().filter(r -> r.text().startsWith("Turn ")).count());
+        assertTrue(rows.get(1).text().startsWith("Turn 7"));
+        assertTrue(rows.get(1).text().contains("Unknown fleet") && rows.get(1).text().contains("Draw"));
+        assertFalse(rows.get(1).text().contains("enemy-fleet"));
+        assertTrue(rows.stream().noneMatch(r -> r.text().startsWith("Turn 9") || r.text().startsWith("Turn 10")));
         assertTrue(rows.stream().anyMatch(r -> r.text().contains("Older history")));
         assertThrows(UnsupportedOperationException.class, () -> rows.clear());
+    }
+    @Test void sharedMapCombatHistoryShowsEventsWithoutCallingItLegacyHistory() {
+        var combat = new FleetEngagementRecord(12, "sol", "SURFACE_BATTERY", "earth", "enemy-fleet", "enemy",
+                "surface-defense-own::earth", "own", "DRAW", List.of(), 1, null, List.of(),
+                List.of("A funded coordinated withdrawal ends this engagement; survivors retain return intent."), List.of(), List.of());
+        var rows = AuxiliarySupplyCard.inspectSurface(GameState.builder().fleetEngagements(List.of(combat)).build(), "earth", "own");
+        assertTrue(rows.stream().anyMatch(row -> row.text().equals("Shared map combat events:")));
+        assertTrue(rows.stream().anyMatch(row -> row.text().contains("funded coordinated withdrawal")));
+        assertTrue(rows.stream().noneMatch(row -> row.text().contains("Older history")));
     }
 }

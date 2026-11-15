@@ -4,6 +4,7 @@ import com.spaceconquest.engine.GameState;
 import com.spaceconquest.engine.galaxy.SensorCoverage;
 import com.spaceconquest.engine.governance.DiplomacyProcessor;
 import com.spaceconquest.engine.logistics.TradeRoute;
+import com.spaceconquest.engine.market.MarketPurchaseQueue;
 import java.util.Set;
 
 /** Tick-owned site pursuit using current contacts and ordinary funded travel. */
@@ -17,9 +18,9 @@ public final class FleetInterceptProcessor {
                 && (ship.powerState() == null || ship.powerState().rescueStatus() == null
                 || ship.powerState().rescueStatus().phase() != RescueStatus.Phase.APPROACHING)
                 && state.shipDesigns().stream().anyMatch(design -> ship.designId().equals(design.id())
-                && fleet.ownerEntityId().equals(design.ownerEntityId()) && design.role() != null
+                && fleet.ownerEntityId().equals(design.ownerEntityId())
                 && PropulsionCatalog.mainDrive(design.equippedModuleIds()) != null
-                && Set.of(ShipRole.COMBAT_SHIP, ShipRole.ESCORT, ShipRole.FIGHTER, ShipRole.CARRIER_SHIP).contains(design.role())))
+                && ShipCapabilities.combat(design)))
                 && state.tradeRoutes().stream().noneMatch(route -> (route.isActive() || route.onboardKg() > 0
                 || !TradeRoute.LOADING.equals(route.phase())) && route.assignedFreighterIds().stream()
                 .anyMatch(id -> fleet.ships().stream().anyMatch(ship -> id.equals(ship.id()))));
@@ -35,9 +36,13 @@ public final class FleetInterceptProcessor {
     }
 
     public static GameState advance(GameState state) {
+        return advance(state, (MarketPurchaseQueue) null);
+    }
+
+    public static GameState advance(GameState state, MarketPurchaseQueue sharedPurchases) {
         var prepared = FleetRepairOrders.advance(state);
         var pursued = prepared.withFleets(prepared.fleets().stream().map(fleet -> advance(prepared, fleet)).toList());
-        return FleetProtectionReturn.advance(pursued);
+        return FleetProtectionReturn.advance(pursued, sharedPurchases);
     }
 
     static Fleet advance(GameState state, Fleet fleet) {

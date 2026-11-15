@@ -2,12 +2,16 @@ package com.spaceconquest.engine.ship;
 
 import com.spaceconquest.engine.GameState;
 import com.spaceconquest.engine.logistics.TradeLegReadiness;
+import com.spaceconquest.engine.market.MarketPurchaseQueue;
 import java.util.*;
 
 /** Tick-owned saved return, fuel recovery and physical reattachment after defensive pursuit. */
 public final class FleetProtectionReturn {
     private FleetProtectionReturn() {}
     public static GameState advance(GameState state) {
+        return advance(state, null);
+    }
+    public static GameState advance(GameState state, MarketPurchaseQueue sharedPurchases) {
         var result = state;
         for (var original : state.fleets()) {
             var fleet = FleetOrganization.find(result, original.id());
@@ -29,7 +33,7 @@ public final class FleetProtectionReturn {
             if (assignment.stage() == FleetProtectionAssignment.Stage.REFUELING) {
                 var port = result.commercialHubs().stream().filter(hub -> hub.id().equals(assignment.serviceTargetId())).findFirst().orElse(null);
                 if (port != null && FleetPositioning.atHub(result, fleet, port)) {
-                    result = TradeLegReadiness.refillAtPort(result, fleet, port);
+                    result = TradeLegReadiness.refillAtPort(result, fleet, port, sharedPurchases);
                     fleet = FleetReturnTravel.stage(FleetOrganization.find(result, fleet.id()), FleetProtectionAssignment.Stage.RETURNING, "");
                     result = FleetReturnTravel.replace(result, fleet);
                 } else {
@@ -45,7 +49,7 @@ public final class FleetProtectionReturn {
                 continue;
             }
             if (assignment.weaponService() && FleetWeaponRecovery.needsBeforeReturn(result, fleet)) {
-                result = FleetRepairRecovery.recover(result, fleet, destination);
+                result = FleetRepairRecovery.recover(result, fleet, destination, sharedPurchases);
                 fleet = FleetOrganization.find(result, fleet.id());
                 if (fleet.interceptOrder().protection().stage() != FleetProtectionAssignment.Stage.REPAIRING)
                     result = FleetReturnTravel.replace(result, FleetReturnTravel.stage(fleet,
@@ -60,11 +64,11 @@ public final class FleetProtectionReturn {
                 result = FleetReturnTravel.replace(result, FleetReturnTravel.stage(fleet, FleetProtectionAssignment.Stage.RETURNING, ""));
                 fleet = FleetOrganization.find(result, fleet.id());
             }
-            result = FleetRepairRecovery.recover(result, fleet, destination);
+            result = FleetRepairRecovery.recover(result, fleet, destination, sharedPurchases);
             fleet = FleetOrganization.find(result, fleet.id());
             if (fleet.interceptOrder().protection().stage() == FleetProtectionAssignment.Stage.REPAIRING) continue;
             if (assignment.stage() == FleetProtectionAssignment.Stage.REPAIRING) {
-                result = FleetRepairRecovery.release(result, fleet, assignment.serviceTargetId());
+                result = FleetRepairRecovery.release(result, fleet, assignment.serviceTargetId(), sharedPurchases);
                 fleet = FleetOrganization.find(result, fleet.id());
             }
             var movingConvoy = FleetEscortReturn.convoy(result, fleet);
@@ -86,7 +90,7 @@ public final class FleetProtectionReturn {
                     continue;
                 }
             }
-            result = splitAndRecover(result, fleet, destination);
+            result = splitAndRecover(result, fleet, destination, sharedPurchases);
         }
         return FleetServiceHistory.orders(state, result);
     }
@@ -104,7 +108,8 @@ public final class FleetProtectionReturn {
         }
         return assignment.origin();
     }
-    private static GameState splitAndRecover(GameState state, Fleet fleet, FleetLocation.Site destination) {
+    private static GameState splitAndRecover(GameState state, Fleet fleet, FleetLocation.Site destination,
+                                             MarketPurchaseQueue sharedPurchases) {
         var ready = new ArrayList<String>(); var weak = new ArrayList<String>();
         for (var ship : fleet.ships()) (FleetReturnTravel.ready(state, fleet.withShips(List.of(ship)), destination) ? ready : weak).add(ship.id());
         if (!ready.isEmpty() && !weak.isEmpty()) {
@@ -114,7 +119,7 @@ public final class FleetProtectionReturn {
             if (plan == null) return state;
             var convoy = FleetEscortReturn.convoy(split, main);
             split = FleetReturnTravel.replace(split, convoy == null ? LocalTravel.depart(main, destination, plan) : FleetEscortReturn.depart(main, convoy, plan));
-            return FleetFuelRecovery.recover(split, FleetOrganization.find(split, id), destination);
+            return FleetFuelRecovery.recover(split, FleetOrganization.find(split, id), destination, sharedPurchases);
         }
         if (fleet.ships().size() > 1) {
             var result = state;
@@ -122,11 +127,11 @@ public final class FleetProtectionReturn {
                 String id = uniqueId(result, fleet.id() + "_fuel_" + ship.id());
                 result = FleetOrganization.split(result, fleet.ownerEntityId(), fleet.id(), List.of(ship.id()), id, fleet.name() + " fuel recovery");
                 var fragment = FleetOrganization.find(result, id);
-                if (fragment != null) result = FleetFuelRecovery.recover(result, fragment, destination);
+                if (fragment != null) result = FleetFuelRecovery.recover(result, fragment, destination, sharedPurchases);
             }
-            return FleetFuelRecovery.recover(result, FleetOrganization.find(result, fleet.id()), destination);
+            return FleetFuelRecovery.recover(result, FleetOrganization.find(result, fleet.id()), destination, sharedPurchases);
         }
-        return FleetFuelRecovery.recover(state, fleet, destination);
+        return FleetFuelRecovery.recover(state, fleet, destination, sharedPurchases);
     }
     private static String uniqueId(GameState state, String prefix) {
         String id = prefix; int suffix = 1;

@@ -33,6 +33,73 @@ import java.util.concurrent.TimeUnit;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ShipDesignerOutcomeTest {
+    @Test void armorSelectorHidesProductsWithoutResearchedProductionApplications() throws Exception {
+        onFxThread(() -> {
+            var owner = new Empire("unresearched", "Unresearched", "human", "Individualist", 0, 0,
+                    List.of(), List.of(), Map.of(), List.of(), List.of());
+            var selector = ShipDesignerView.armorMaterialChoice(GameState.builder().empires(List.of(owner)).build(), owner.id());
+            assertEquals(List.of(com.spaceconquest.engine.ArmorRating.defaultMaterialId()), selector.getItems());
+        });
+    }
+
+    @Test void armorSelectorShowsTi64GradesOnlyThroughResearchedApplication() throws Exception {
+        var known = com.spaceconquest.engine.DataModelLoader.loadTechnologies().stream()
+                .flatMap(technology -> java.util.stream.Stream.concat(java.util.stream.Stream.of(technology.id()),
+                        technology.applications().stream().map(TechnicalApplication::id)))
+                .filter(id -> !id.matches("titanium_6al4v_armor_plate_forming_l(?:[2-9]|10)"))
+                .toList();
+        var gradeOneOwner = new Empire("grade-one", "Grade one", "human", "Individualist", 0, 0,
+                List.of(), List.of(), Map.of(), known, List.of());
+        var gradeTwoOwner = new Empire("grade-two", "Grade two", "human", "Individualist", 0, 0,
+                List.of(), List.of(), Map.of(), java.util.stream.Stream.concat(known.stream(),
+                        java.util.stream.Stream.of("titanium_6al4v_armor_plate_forming_l2")).toList(), List.of());
+        onFxThread(() -> {
+            var gradeOne = ShipDesignerView.armorMaterialChoice(GameState.builder().empires(List.of(gradeOneOwner)).build(), gradeOneOwner.id());
+            var gradeTwo = ShipDesignerView.armorMaterialChoice(GameState.builder().empires(List.of(gradeTwoOwner)).build(), gradeTwoOwner.id());
+            assertTrue(gradeOne.getItems().contains("titanium_6al4v_armor_plate"));
+            assertFalse(gradeOne.getItems().contains("titanium_6al4v_armor_plate_l2"));
+            assertTrue(gradeTwo.getItems().contains("titanium_6al4v_armor_plate_l2"));
+            assertFalse(gradeTwo.getItems().contains("titanium_6al4v_armor_plate_l3"));
+        });
+    }
+
+    @Test void armorRatingPreviewTracksMaterialStrengthAndThickness() throws Exception {
+        onFxThread(() -> {
+            var material = ShipDesignerView.armorMaterialChoice();
+            assertEquals(com.spaceconquest.engine.ArmorRating.knownMaterialIds(), material.getItems());
+            assertEquals(24, material.getItems().size());
+            assertTrue(material.getItems().contains("titanium_aluminide_armor_plate"));
+            assertTrue(material.getItems().contains("titanium_6al4v_armor_plate"));
+            assertTrue(material.getItems().contains("titanium_6al4v_armor_plate_l10"));
+            assertTrue(material.getItems().contains("inconel_armor_plate"));
+            assertTrue(material.getItems().contains("aluminum_copper_armor_plate"));
+            assertTrue(material.getItems().contains("aluminum_lithium_2195_armor_plate"));
+            material.setValue("steel_armor_plate");
+            var thickness = new javafx.scene.control.Spinner<Double>(0.5, 20, 1, 0.5);
+            var rating = ShipDesignerView.armorRatingLabel(material, thickness);
+            assertTrue(rating.getText().contains("1.00 steel-equivalent cm"));
+            assertTrue(rating.getText().contains("1.00× steel"));
+            assertTrue(rating.getText().contains("kg/m²"));
+            thickness.getValueFactory().setValue(2.0);
+            assertTrue(rating.getText().contains("2.00 steel-equivalent cm"));
+            material.setValue("titanium_aluminide_armor_plate");
+            assertTrue(rating.getText().contains("2.67× steel"));
+        });
+    }
+    @Test void thrustToMassPreviewReflectsArmorDrivenDryMassAndRatedLoad() throws Exception {
+        onFxThread(() -> {
+            var baseline = new com.spaceconquest.engine.ship.ShipDesignValidator.ValidationResult(
+                    true, true, 1, 0, 10000, 2000, 5000, 100000, 1, List.of());
+            var heavierArmor = new com.spaceconquest.engine.ship.ShipDesignValidator.ValidationResult(
+                    true, true, 1, 0, 12000, 2000, 5000, 100000, 1, List.of());
+            String baselineLabel = ShipDesignerView.thrustMassAccelerationSummary(baseline);
+            String heavierLabel = ShipDesignerView.thrustMassAccelerationSummary(heavierArmor);
+            assertTrue(baselineLabel.contains("10.000 m/s² dry"));
+            assertTrue(baselineLabel.contains("5.882 m/s² at rated full cargo and fuel"));
+            assertTrue(heavierLabel.contains("8.333 m/s² dry"));
+            assertTrue(heavierLabel.contains("5.263 m/s² at rated full cargo and fuel"));
+        });
+    }
     @Test void combatPowerPreviewCountsEveryApplicationDefinedProjectileLaunch() throws Exception {
         onFxThread(() -> {
             try {

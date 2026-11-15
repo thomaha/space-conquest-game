@@ -42,8 +42,153 @@ public record TechnicalApplication(
     com.spaceconquest.engine.logistics.InfrastructureService infrastructureService,
     com.spaceconquest.engine.industry.SurveyCapability surveyCapability,
     com.spaceconquest.engine.technology.DevelopmentDefinition development,
-    com.spaceconquest.engine.ship.ShipFuelCapability shipFuelCapability
+    com.spaceconquest.engine.ship.ShipFuelCapability shipFuelCapability,
+    com.spaceconquest.engine.technology.AsteroidMiningBaseCapability asteroidMiningBase,
+    java.util.Map<String, java.util.Map<String, Double>> shipComponentMaterialsKg,
+    com.spaceconquest.engine.ship.ShipModule shipModule,
+    com.spaceconquest.engine.ship.ShipTankCapability shipTankCapability,
+    com.spaceconquest.engine.ship.ShipDriveCapability shipDriveCapability,
+    com.spaceconquest.engine.economy.ResidentialBuildingCapability residentialBuildingCapability
 ) {
+    /** Preserves the prior canonical data shape for applications without housing capability data. */
+    public TechnicalApplication(String id, String name, String description, List<String> requiredTechnologies,
+            List<String> affectedFactors, double costToBuildPerUnit, List<String> requiredMaterials, int complexity,
+            com.spaceconquest.engine.ship.ShipModule combatModule, List<String> effectStats,
+            com.spaceconquest.engine.industry.IndustryRecipeCatalog.Recipe productionRecipe,
+            com.spaceconquest.engine.combat.AuxiliaryHardware auxiliaryHardware, Double researchPoints, Double refinementResearchPoints,
+            com.spaceconquest.engine.industry.PowerPlantCatalog.Plant powerPlant,
+            com.spaceconquest.engine.industry.OperatingReservePolicy operatingReserve,
+            com.spaceconquest.engine.ship.ShipyardTechnology shipyardTechnology,
+            com.spaceconquest.engine.ship.HullTechnology hullTechnology,
+            com.spaceconquest.engine.ship.ShipModule miningModule,
+            com.spaceconquest.engine.logistics.InfrastructureService infrastructureService,
+            com.spaceconquest.engine.industry.SurveyCapability surveyCapability,
+            com.spaceconquest.engine.technology.DevelopmentDefinition development,
+            com.spaceconquest.engine.ship.ShipFuelCapability shipFuelCapability,
+            com.spaceconquest.engine.technology.AsteroidMiningBaseCapability asteroidMiningBase,
+            java.util.Map<String, java.util.Map<String, Double>> shipComponentMaterialsKg,
+            com.spaceconquest.engine.ship.ShipModule shipModule,
+            com.spaceconquest.engine.ship.ShipTankCapability shipTankCapability,
+            com.spaceconquest.engine.ship.ShipDriveCapability shipDriveCapability) {
+        this(id, name, description, requiredTechnologies, affectedFactors, costToBuildPerUnit, requiredMaterials,
+                complexity, combatModule, effectStats, productionRecipe, auxiliaryHardware, researchPoints,
+                refinementResearchPoints, powerPlant, operatingReserve, shipyardTechnology, hullTechnology,
+                miningModule, infrastructureService, surveyCapability, development, shipFuelCapability,
+                asteroidMiningBase, shipComponentMaterialsKg, shipModule, shipTankCapability, shipDriveCapability, null);
+    }
+    /** Keeps the current canonical data shape available while drive data moves into applications. */
+    public TechnicalApplication(String id, String name, String description, List<String> requiredTechnologies,
+            List<String> affectedFactors, double costToBuildPerUnit, List<String> requiredMaterials, int complexity,
+            com.spaceconquest.engine.ship.ShipModule combatModule, List<String> effectStats,
+            com.spaceconquest.engine.industry.IndustryRecipeCatalog.Recipe productionRecipe,
+            com.spaceconquest.engine.combat.AuxiliaryHardware auxiliaryHardware, Double researchPoints, Double refinementResearchPoints,
+            com.spaceconquest.engine.industry.PowerPlantCatalog.Plant powerPlant,
+            com.spaceconquest.engine.industry.OperatingReservePolicy operatingReserve,
+            com.spaceconquest.engine.ship.ShipyardTechnology shipyardTechnology,
+            com.spaceconquest.engine.ship.HullTechnology hullTechnology,
+            com.spaceconquest.engine.ship.ShipModule miningModule,
+            com.spaceconquest.engine.logistics.InfrastructureService infrastructureService,
+            com.spaceconquest.engine.industry.SurveyCapability surveyCapability,
+            com.spaceconquest.engine.technology.DevelopmentDefinition development,
+            com.spaceconquest.engine.ship.ShipFuelCapability shipFuelCapability,
+            com.spaceconquest.engine.technology.AsteroidMiningBaseCapability asteroidMiningBase,
+            java.util.Map<String, java.util.Map<String, Double>> shipComponentMaterialsKg,
+            com.spaceconquest.engine.ship.ShipModule shipModule,
+            com.spaceconquest.engine.ship.ShipTankCapability shipTankCapability) {
+        this(id, name, description, requiredTechnologies, affectedFactors, costToBuildPerUnit, requiredMaterials,
+                complexity, combatModule, effectStats, productionRecipe, auxiliaryHardware, researchPoints,
+                refinementResearchPoints, powerPlant, operatingReserve, shipyardTechnology, hullTechnology,
+                miningModule, infrastructureService, surveyCapability, development, shipFuelCapability,
+                asteroidMiningBase, shipComponentMaterialsKg, shipModule, shipTankCapability, null);
+    }
+    /** Keeps the prior canonical data shape available to Java callers during module data migration. */
+    public TechnicalApplication(String id, String name, String description, List<String> requiredTechnologies,
+            List<String> affectedFactors, double costToBuildPerUnit, List<String> requiredMaterials, int complexity,
+            com.spaceconquest.engine.ship.ShipModule combatModule, List<String> effectStats,
+            com.spaceconquest.engine.industry.IndustryRecipeCatalog.Recipe productionRecipe,
+            com.spaceconquest.engine.combat.AuxiliaryHardware auxiliaryHardware, Double researchPoints, Double refinementResearchPoints,
+            com.spaceconquest.engine.industry.PowerPlantCatalog.Plant powerPlant,
+            com.spaceconquest.engine.industry.OperatingReservePolicy operatingReserve,
+            com.spaceconquest.engine.ship.ShipyardTechnology shipyardTechnology,
+            com.spaceconquest.engine.ship.HullTechnology hullTechnology,
+            com.spaceconquest.engine.ship.ShipModule miningModule,
+            com.spaceconquest.engine.logistics.InfrastructureService infrastructureService,
+            com.spaceconquest.engine.industry.SurveyCapability surveyCapability,
+            com.spaceconquest.engine.technology.DevelopmentDefinition development,
+            com.spaceconquest.engine.ship.ShipFuelCapability shipFuelCapability,
+            com.spaceconquest.engine.technology.AsteroidMiningBaseCapability asteroidMiningBase,
+            java.util.Map<String, java.util.Map<String, Double>> shipComponentMaterialsKg,
+            com.spaceconquest.engine.ship.ShipModule shipModule) {
+        this(id, name, description, requiredTechnologies, affectedFactors, costToBuildPerUnit, requiredMaterials,
+                complexity, combatModule, effectStats, productionRecipe, auxiliaryHardware, researchPoints,
+                refinementResearchPoints, powerPlant, operatingReserve, shipyardTechnology, hullTechnology,
+                miningModule, infrastructureService, surveyCapability, development, shipFuelCapability,
+                asteroidMiningBase, shipComponentMaterialsKg, shipModule, null);
+    }
+    /** Keeps the former canonical data shape available to Java callers during capability migration. */
+    public TechnicalApplication(String id, String name, String description, List<String> requiredTechnologies,
+            List<String> affectedFactors, double costToBuildPerUnit, List<String> requiredMaterials, int complexity,
+            com.spaceconquest.engine.ship.ShipModule combatModule, List<String> effectStats,
+            com.spaceconquest.engine.industry.IndustryRecipeCatalog.Recipe productionRecipe,
+            com.spaceconquest.engine.combat.AuxiliaryHardware auxiliaryHardware, Double researchPoints, Double refinementResearchPoints,
+            com.spaceconquest.engine.industry.PowerPlantCatalog.Plant powerPlant,
+            com.spaceconquest.engine.industry.OperatingReservePolicy operatingReserve,
+            com.spaceconquest.engine.ship.ShipyardTechnology shipyardTechnology,
+            com.spaceconquest.engine.ship.HullTechnology hullTechnology,
+            com.spaceconquest.engine.ship.ShipModule miningModule,
+            com.spaceconquest.engine.logistics.InfrastructureService infrastructureService,
+            com.spaceconquest.engine.industry.SurveyCapability surveyCapability,
+            com.spaceconquest.engine.technology.DevelopmentDefinition development,
+            com.spaceconquest.engine.ship.ShipFuelCapability shipFuelCapability,
+            com.spaceconquest.engine.technology.AsteroidMiningBaseCapability asteroidMiningBase,
+            java.util.Map<String, java.util.Map<String, Double>> shipComponentMaterialsKg) {
+        this(id, name, description, requiredTechnologies, affectedFactors, costToBuildPerUnit, requiredMaterials,
+                complexity, combatModule, effectStats, productionRecipe, auxiliaryHardware, researchPoints,
+                refinementResearchPoints, powerPlant, operatingReserve, shipyardTechnology, hullTechnology,
+                miningModule, infrastructureService, surveyCapability, development, shipFuelCapability,
+                asteroidMiningBase, shipComponentMaterialsKg, null, null);
+    }
+    /** Backward-compatible full constructor for applications without component material overrides. */
+    public TechnicalApplication(String id, String name, String description, List<String> requiredTechnologies,
+            List<String> affectedFactors, double costToBuildPerUnit, List<String> requiredMaterials, int complexity,
+            com.spaceconquest.engine.ship.ShipModule combatModule, List<String> effectStats,
+            com.spaceconquest.engine.industry.IndustryRecipeCatalog.Recipe productionRecipe,
+            com.spaceconquest.engine.combat.AuxiliaryHardware auxiliaryHardware, Double researchPoints, Double refinementResearchPoints,
+            com.spaceconquest.engine.industry.PowerPlantCatalog.Plant powerPlant,
+            com.spaceconquest.engine.industry.OperatingReservePolicy operatingReserve,
+            com.spaceconquest.engine.ship.ShipyardTechnology shipyardTechnology,
+            com.spaceconquest.engine.ship.HullTechnology hullTechnology,
+            com.spaceconquest.engine.ship.ShipModule miningModule,
+            com.spaceconquest.engine.logistics.InfrastructureService infrastructureService,
+            com.spaceconquest.engine.industry.SurveyCapability surveyCapability,
+            com.spaceconquest.engine.technology.DevelopmentDefinition development,
+            com.spaceconquest.engine.ship.ShipFuelCapability shipFuelCapability,
+            com.spaceconquest.engine.technology.AsteroidMiningBaseCapability asteroidMiningBase) {
+        this(id, name, description, requiredTechnologies, affectedFactors, costToBuildPerUnit, requiredMaterials,
+                complexity, combatModule, effectStats, productionRecipe, auxiliaryHardware, researchPoints,
+                refinementResearchPoints, powerPlant, operatingReserve, shipyardTechnology, hullTechnology,
+                miningModule, infrastructureService, surveyCapability, development, shipFuelCapability,
+                asteroidMiningBase, null);
+    }
+    public TechnicalApplication(String id, String name, String description, List<String> requiredTechnologies,
+            List<String> affectedFactors, double costToBuildPerUnit, List<String> requiredMaterials, int complexity,
+            com.spaceconquest.engine.ship.ShipModule combatModule, List<String> effectStats,
+            com.spaceconquest.engine.industry.IndustryRecipeCatalog.Recipe productionRecipe,
+            com.spaceconquest.engine.combat.AuxiliaryHardware auxiliaryHardware, Double researchPoints, Double refinementResearchPoints,
+            com.spaceconquest.engine.industry.PowerPlantCatalog.Plant powerPlant,
+            com.spaceconquest.engine.industry.OperatingReservePolicy operatingReserve,
+            com.spaceconquest.engine.ship.ShipyardTechnology shipyardTechnology,
+            com.spaceconquest.engine.ship.HullTechnology hullTechnology,
+            com.spaceconquest.engine.ship.ShipModule miningModule,
+            com.spaceconquest.engine.logistics.InfrastructureService infrastructureService,
+            com.spaceconquest.engine.industry.SurveyCapability surveyCapability,
+            com.spaceconquest.engine.technology.DevelopmentDefinition development,
+            com.spaceconquest.engine.ship.ShipFuelCapability shipFuelCapability) {
+        this(id, name, description, requiredTechnologies, affectedFactors, costToBuildPerUnit, requiredMaterials,
+                complexity, combatModule, effectStats, productionRecipe, auxiliaryHardware, researchPoints,
+                refinementResearchPoints, powerPlant, operatingReserve, shipyardTechnology, hullTechnology,
+                miningModule, infrastructureService, surveyCapability, development, shipFuelCapability, null);
+    }
     public TechnicalApplication(String id, String name, String description, List<String> requiredTechnologies,
             List<String> affectedFactors, double costToBuildPerUnit, List<String> requiredMaterials, int complexity,
             com.spaceconquest.engine.ship.ShipModule combatModule, List<String> effectStats,
@@ -125,6 +270,39 @@ public record TechnicalApplication(
         affectedFactors = affectedFactors == null ? List.of() : List.copyOf(affectedFactors);
         requiredMaterials = requiredMaterials == null ? List.of() : List.copyOf(requiredMaterials);
         effectStats = effectStats == null ? List.of() : List.copyOf(effectStats);
+        if (shipComponentMaterialsKg == null) shipComponentMaterialsKg = java.util.Map.of();
+        else {
+            var componentBills = new java.util.HashMap<String, java.util.Map<String, Double>>();
+            shipComponentMaterialsKg.forEach((moduleId, bill) -> {
+                if (moduleId == null || moduleId.isBlank() || bill == null || bill.isEmpty()
+                        || bill.values().stream().anyMatch(value -> value == null || !Double.isFinite(value) || value <= 0))
+                    throw new IllegalArgumentException("Invalid ship component material bill for " + id);
+                componentBills.put(moduleId, java.util.Map.copyOf(bill));
+            });
+            shipComponentMaterialsKg = java.util.Map.copyOf(componentBills);
+        }
+        if (shipModule != null) {
+            var materialBill = shipComponentMaterialsKg.get(shipModule.id());
+            double productKg = productionRecipe == null ? shipModule.dryMassKg()
+                    : productionRecipe.outputsKg().getOrDefault(shipModule.id(), 0.0);
+            double billKg = materialBill == null ? 0 : materialBill.values().stream().mapToDouble(Double::doubleValue).sum();
+            boolean recipeProducesInstalledItem = materialBill != null && productionRecipe != null
+                    && productionRecipe.outputsKg().entrySet().stream().anyMatch(output ->
+                    materialBill.containsKey(output.getKey())
+                            && Math.abs(materialBill.get(output.getKey()) - output.getValue()) <= 1e-6);
+            if (materialBill == null
+                    || !Double.isFinite(shipModule.dryMassKg()) || shipModule.dryMassKg() <= 0
+                    || Math.abs(productKg - shipModule.dryMassKg()) > 1e-6 && !recipeProducesInstalledItem
+                    || Math.abs(billKg - shipModule.dryMassKg()) > 1e-6
+                    || productionRecipe == null && (Math.abs(billKg - shipModule.dryMassKg()) > 1e-6
+                    || !materialBill.equals(shipModule.materialCostsKg())))
+                throw new IllegalArgumentException("Application ship module must match its product mass and material bill: " + id);
+        }
+        if (shipTankCapability != null && shipModule == null)
+            throw new IllegalArgumentException("Tank capability requires an application-defined ship module: " + id);
+        if (shipDriveCapability != null && !shipComponentMaterialsKg.containsKey(shipDriveCapability.moduleId())
+                && (shipModule == null || !shipDriveCapability.moduleId().equals(shipModule.id())))
+            throw new IllegalArgumentException("Drive capability requires a produced ship component: " + id);
         for (Double points : new Double[]{researchPoints, refinementResearchPoints})
             if (points != null && (!Double.isFinite(points) || points <= 0))
                 throw new IllegalArgumentException("Invalid application research cost for " + id);

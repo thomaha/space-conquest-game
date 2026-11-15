@@ -35,7 +35,7 @@ class AIFacilityLogisticsTest {
                         new SolarSystem("b", "B", "", 1e6 / InterstellarTravel.METERS_PER_LIGHT_YEAR, 0, 0, 1, 1, "Yellow", List.of(planet("planet-b")), List.of())))
                 .orbitalStations(List.of(station("port-a", "a"), station("port-b", "b").withPopulations(List.of(new Population("human", Map.of(25, 20000L))))))
                 .systemEconomies(List.of(SystemEconomy.createDefault("a", "owner", 1000), SystemEconomy.createDefault("b", "owner", 1000))).commercialHubs(List.of(source, destination)).marketAccounts(List.of(new MarketAccount("source", 20000), new MarketAccount("destination", 20000)))
-                .industrialFacilities(List.of(new IndustrialFacility("factory", "port-b", "cannon_ammunition_mfg", "owner", IndustrialFacility.PUBLIC_STATE, 1, 1, "industrial_worker", false, 0),
+                .industrialFacilities(List.of(com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(new IndustrialFacility("factory", "port-b", "cannon_ammunition_mfg", "owner", IndustrialFacility.PUBLIC_STATE, 1, 1, "industrial_worker", false, 0)),
                         com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(new IndustrialFacility(
                                 "generator", "port-b", "combustion_power", "owner", IndustrialFacility.PUBLIC_STATE,
                                 1, 100, "technician", false, 0))))

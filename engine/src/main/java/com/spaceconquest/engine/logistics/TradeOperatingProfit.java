@@ -20,20 +20,29 @@ public final class TradeOperatingProfit {
         var returning = projected.fleets().stream().filter(fleet -> fleet.id().equals(arrival.id())).findFirst().orElseThrow();
         var back = RoamingTradeCost.quote(projected, returning, target, source); if (back == null) return Double.NEGATIVE_INFINITY;
         double replacement = preview.route().onboardCostCredits() + outgoing.fuelCredits() + outgoing.launchCredits() + back.fuelCredits() + back.launchCredits();
-        double revenue = preview.route().cargoManifest().entrySet().stream().mapToDouble(entry -> {
-            var order = target.activeOrders().get(entry.getKey()); return order == null ? 0 : OrePricing.bidPrice(target, entry.getKey(), ready.ships().getFirst().oreInventory().assay(entry.getKey(), ready.ships().getFirst().storedCargoKg().getOrDefault(entry.getKey(), 0.0))) * IndustryMarketProcessor.WHOLESALE_SHARE * entry.getValue().massKg();
-        }).sum();
+        double revenue = 0;
+        double taxableValue = 0;
+        var arrivingShip = ready.ships().getFirst();
+        for (var entry : preview.route().cargoManifest().entrySet()) {
+            if (!target.activeOrders().containsKey(entry.getKey())) continue;
+            double carried = arrivingShip.storedCargoKg().getOrDefault(entry.getKey(), 0.0);
+            double bid = OrePricing.bidPrice(target, entry.getKey(),
+                    arrivingShip.oreInventory().assay(entry.getKey(), carried));
+            revenue += bid * IndustryMarketProcessor.WHOLESALE_SHARE * entry.getValue().massKg();
+            taxableValue += MarketHubPricing.buyerPrice(target, bid) * entry.getValue().massKg();
+        }
         var design = FleetSupplySimulation.design(state, ready.ships().getFirst());
         if (design == null) return Double.NEGATIVE_INFINITY;
         double capital = ShipConstructionRequirements.estimate(design).materialsKg().entrySet().stream()
-                .mapToDouble(e -> e.getValue() * (source.activeOrders().containsKey(e.getKey())
-                        ? source.activeOrders().get(e.getKey()).pricePerKg() : MarketProcessor.basePricePerKg(e.getKey()))).sum();
+                .mapToDouble(e -> e.getValue() * MarketHubPricing.buyerPrice(source,
+                        source.activeOrders().containsKey(e.getKey())
+                                ? source.activeOrders().get(e.getKey()).pricePerKg()
+                                : MarketProcessor.basePricePerKg(e.getKey()))).sum();
         var policy = SupplyPricingPolicy.current();
         replacement += (outgoing.days() + back.days()) * (capital * policy.transportMaintenanceDailyFraction() + policy.transportOperatingCreditsPerDay());
         double reserve = (outgoing.days() + back.days()) * capital / policy.capitalRecoveryDays();
-        String controller = state.empires().stream().filter(e -> e.controlledSystemIds().contains(FleetPositioning.systemForHub(state, target)))
-                .map(Empire::id).findFirst().orElse(null);
-        double tariff = controller == null || controller.equals(ready.ownerEntityId()) ? 0 : Math.clamp(target.transactionTariffRate(), 0, 1);
-        return revenue * (1 - tariff) - policy.requiredReceipts(replacement, reserve, SupplyPricingPolicy.taxRate(state, ready.ownerEntityId()));
+        double tariff = MarketTariffPolicy.tariffRate(state, target, ready.ownerEntityId());
+        return revenue - taxableValue * tariff
+                - policy.requiredReceipts(replacement, reserve, SupplyPricingPolicy.taxRate(state, ready.ownerEntityId()));
     }
 }

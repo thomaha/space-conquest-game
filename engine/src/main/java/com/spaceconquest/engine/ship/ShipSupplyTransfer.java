@@ -20,6 +20,14 @@ public final class ShipSupplyTransfer {
 
     public static GameState transfer(GameState state, String donorId, String receiverId, Source source,
                                      Destination destination, String fuelId, double kg) {
+        if (state == null) return null;
+        GameState operation = withIndependentFleetProxies(state);
+        GameState transferred = transferFleetShips(operation, donorId, receiverId, source, destination, fuelId, kg);
+        return transferred == operation ? state : restoreIndependentShips(transferred);
+    }
+
+    private static GameState transferFleetShips(GameState state, String donorId, String receiverId, Source source,
+                                                Destination destination, String fuelId, double kg) {
         if (state == null || donorId == null || receiverId == null || donorId.equals(receiverId)
                 || source == null || destination == null || fuelId == null || !Double.isFinite(kg) || kg <= 0)
             return state;
@@ -73,6 +81,24 @@ public final class ShipSupplyTransfer {
         return state.withFleets(state.fleets().stream().map(fleet -> fleet.withShips(fleet.ships().stream()
                 .map(item -> item.id().equals(donorId) ? depleted : item.id().equals(receiverId) ? supplied : item)
                 .toList())).toList());
+    }
+
+    private static GameState withIndependentFleetProxies(GameState state) {
+        if (state.independentShips().isEmpty()) return state;
+        var fleets = new java.util.ArrayList<>(state.fleets());
+        state.independentShips().stream().map(IndependentShip::asFleetProxy).forEach(fleets::add);
+        return state.withFleets(fleets);
+    }
+
+    private static GameState restoreIndependentShips(GameState state) {
+        if (state.independentShips().isEmpty()) return state;
+        var updated = state.independentShips().stream().map(independent -> state.fleets().stream()
+                .filter(fleet -> (IndependentShip.FLEET_PROXY_PREFIX + independent.id()).equals(fleet.id()))
+                .filter(fleet -> fleet.ships().size() == 1)
+                .findFirst().map(independent::withFleetProxyState).orElse(independent)).toList();
+        var fleets = state.fleets().stream()
+                .filter(fleet -> !fleet.id().startsWith(IndependentShip.FLEET_PROXY_PREFIX)).toList();
+        return state.toBuilder().fleets(fleets).independentShips(updated).build();
     }
 
     /** Physical transfer requires a shared stationary site, internal recovered coast or matched corridor contact. */

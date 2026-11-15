@@ -55,13 +55,19 @@ public final class ShipCombatPower {
     }
     public static Result roundThreats(ShipInstance original, ShipDesign design, double hours, boolean firing, boolean recharge,
                                double separationMeters, java.util.List<ShipPointDefense.Threat> incomingThreats) {
+        return roundThreats(original, design, hours, firing, recharge, separationMeters, incomingThreats, 0);
+    }
+    public static Result roundThreats(ShipInstance original, ShipDesign design, double hours, boolean firing, boolean recharge,
+                               double separationMeters, java.util.List<ShipPointDefense.Threat> incomingThreats,
+                               double externalPowerKw) {
         if (!Double.isFinite(hours) || hours <= 0) throw new IllegalArgumentException("Invalid combat duration");
+        if (!Double.isFinite(externalPowerKw) || externalPowerKw < 0) throw new IllegalArgumentException("Invalid external power");
         if (design == null || design.powerProfile() == null) return legacy(original, design, firing, separationMeters);
         var p = design.powerProfile(original);
         var activity = firing || !incomingThreats.isEmpty() ? ShipServicePower.Activity.COMBAT : ShipServicePower.Activity.ESCAPE;
         var ship = original.withPowerState(OrbitalPowerAccounting.startDay(ShipPowerProcessor.reserves(original)));
         double essential = p.essentialKw(ship, design), cargo = ShipPowerProcessor.cargoKw(p, ship, design);
-        var upkeep = ShipPowerProcessor.allocate(p, ship.powerState(), hours, 0, essential, cargo, 0, 0, ShipServicePower.SHIELDS, activity);
+        var upkeep = ShipPowerProcessor.allocate(p, ship.powerState(), hours, externalPowerKw, essential, cargo, 0, 0, ShipServicePower.SHIELDS, activity);
         var directQuote = firing && upkeep.interval().supplied() && capturedWeapons(design)
                 ? ShipDirectWeapons.plan(design, ship.withPowerState(upkeep.interval().state()), separationMeters, Double.POSITIVE_INFINITY)
                 : ShipDirectWeapons.Plan.empty();
@@ -73,14 +79,14 @@ public final class ShipCombatPower {
                 ? ShipPointDefense.planThreats(design, defenseShip, incomingThreats, Double.POSITIVE_INFINITY) : java.util.List.<ShipPointDefense.Shot>of();
         double requested = defensePlan.stream().mapToDouble(ShipPointDefense.Shot::energyKwh).sum() + directCost + candidates.stream().mapToDouble(ShipMissileWeapons.Launch::energyKwh).sum();
         double weaponKw = requested / hours;
-        var selected = requested > 0 ? ShipPowerProcessor.allocate(p, ship.powerState(), hours, 0, essential, cargo, 0, weaponKw, ShipServicePower.WEAPONS, activity) : upkeep;
+        var selected = requested > 0 ? ShipPowerProcessor.allocate(p, ship.powerState(), hours, externalPowerKw, essential, cargo, 0, weaponKw, ShipServicePower.WEAPONS, activity) : upkeep;
         if (requested > 0 && !requiredSupplied(selected)) {
             selected = upkeep;
             double low = 0, high = weaponKw;
             // Protect upkeep for the entire round rather than exhausting fuel during an opening salvo.
             for (int attempt = 0; attempt < 32; attempt++) {
                 double middle = (low + high) / 2;
-                var partial = ShipPowerProcessor.allocate(p, ship.powerState(), hours, 0, essential, cargo, 0, middle, ShipServicePower.WEAPONS, activity);
+                var partial = ShipPowerProcessor.allocate(p, ship.powerState(), hours, externalPowerKw, essential, cargo, 0, middle, ShipServicePower.WEAPONS, activity);
                 if (requiredSupplied(partial)) { low = middle; selected = partial; }
                 else high = middle;
             }
@@ -104,21 +110,21 @@ public final class ShipCombatPower {
         double funded = defensePaid + directPaid + launchPaid;
         if (funded + 1e-9 < available) {
             weaponKw = funded / hours;
-            selected = funded > 0 ? ShipPowerProcessor.allocate(p, ship.powerState(), hours, 0, essential, cargo, 0, weaponKw, ShipServicePower.WEAPONS, activity) : upkeep;
+            selected = funded > 0 ? ShipPowerProcessor.allocate(p, ship.powerState(), hours, externalPowerKw, essential, cargo, 0, weaponKw, ShipServicePower.WEAPONS, activity) : upkeep;
         }
         double shieldKw = ShipServicePower.funded(ship.withPowerState(selected.interval().state()), ShipServicePower.SHIELDS)
                 ? ShipShieldRecharge.requestedKw(design, ship, hours) : 0;
         if (recharge && shieldKw > 0 && selected.interval().supplied() && selected.rechargeKwh() + 1e-9 >= funded
                 && reserve(design, ship.withPowerState(selected.interval().state()))) {
             String activeService = weaponKw > 0 ? ShipServicePower.WEAPONS : ShipServicePower.SHIELDS;
-            var full = ShipPowerProcessor.allocate(p, ship.powerState(), hours, 0, essential, cargo, 0, weaponKw + shieldKw, activeService, activity);
+            var full = ShipPowerProcessor.allocate(p, ship.powerState(), hours, externalPowerKw, essential, cargo, 0, weaponKw + shieldKw, activeService, activity);
             if (reserve(design, ship.withPowerState(full.interval().state()))
                     && ShipServicePower.funded(ship.withPowerState(full.interval().state()), ShipServicePower.SHIELDS)) selected = full;
             else {
                 double low = 0, high = shieldKw;
                 for (int attempt = 0; attempt < 12; attempt++) {
                     double middle = (low + high) / 2;
-                    var partial = ShipPowerProcessor.allocate(p, ship.powerState(), hours, 0, essential, cargo, 0, weaponKw + middle, activeService, activity);
+                    var partial = ShipPowerProcessor.allocate(p, ship.powerState(), hours, externalPowerKw, essential, cargo, 0, weaponKw + middle, activeService, activity);
                     if (reserve(design, ship.withPowerState(partial.interval().state()))
                             && ShipServicePower.funded(ship.withPowerState(partial.interval().state()), ShipServicePower.SHIELDS)) { low = middle; selected = partial; }
                     else high = middle;
@@ -153,7 +159,8 @@ public final class ShipCombatPower {
                 .filter(module -> module != null && (module.operationalStats().containsKey("weaponDamage")
                         || module.operationalStats().containsKey("pointDefenseCapacity")))
                 .mapToDouble(ShipModule::powerDrawKw).sum();
-        return design.powerProfile().hotelKw() + 1e-9 >= upkeep;
+        return design.powerProfile().hotelKw() + 1e-9 >= upkeep
+                || design.powerProfile().batteryKwh() > 0 && design.powerProfile().dischargeKw() > 0;
     }
 
     private static boolean reserve(ShipDesign design, ShipInstance ship) {

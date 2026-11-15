@@ -32,8 +32,11 @@ public record MoveFleetLocalCommand(String fleetId, FleetLocation.Kind targetKin
                 || !Double.isFinite(targetParkingAltitudeKm) || targetParkingAltitudeKm <= 0)) return false;
         Fleet fleet = state.fleets().stream().filter(item -> fleetId.equals(item.id()))
                 .findFirst().orElse(null);
-        if (fleet == null || fleet.isInWarp() || fleet.location().inTransit() && !com.spaceconquest.engine.ship.RecoveredParkingTravel.ready(fleet)
+        if (fleet == null || !com.spaceconquest.engine.galaxy.CommandLinkCoverage.canReceiveOrders(state, fleet)
+                || fleet.isInWarp() || fleet.location().inTransit() && !com.spaceconquest.engine.ship.RecoveredParkingTravel.ready(fleet)
                 || fleet.targetSystemId() != null && !fleet.targetSystemId().isBlank()) return false;
+        if (state.shipSalvageOrders().stream().anyMatch(order -> fleet.ships().stream()
+                .anyMatch(ship -> ship.id().equals(order.shipId())))) return false;
         if (state.tradeRoutes().stream().filter(route -> route.isActive()
                 || !TradeRoute.LOADING.equals(route.phase()))
                 .flatMap(route -> route.assignedFreighterIds().stream())

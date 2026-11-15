@@ -23,7 +23,9 @@ public record RequestAIFleetNeedBuildCommand(String ownerId, String sourceDesign
         var empire = state.empires().stream().filter(item -> ownerId.equals(item.id())).findFirst().orElse(null);
         if (empire == null || state.shipConstructionOrders().stream().anyMatch(order -> ownerId.equals(order.ownerEntityId()))) return null;
         var need = EmpireFleetNeeds.assess(state, empire).stream().filter(item -> targetSystemId.equals(item.systemId()) && kind == item.kind() && targetId.equals(item.targetId())).findFirst().orElse(null);
-        var source = state.shipDesigns().stream().filter(design -> sourceDesignId.equals(design.id()) && ownerId.equals(design.ownerEntityId()) && EmpireFleetPlanner.combat(design.role())).findFirst().orElse(null);
+        var source = state.shipDesigns().stream().filter(design -> sourceDesignId.equals(design.id())
+                && ownerId.equals(design.ownerEntityId()) && !design.isRealizedEquipmentSnapshot()
+                && EmpireFleetPlanner.combat(design)).findFirst().orElse(null);
         if (need == null || source == null) return null;
         var design = researched(state, empire, source, kind); if (design == null) return null;
         var registered = AIShipResearchRevision.register(state, design); var command = new QueueShipBuildCommand(ownerId, design.id(), yardSystemId);
@@ -40,18 +42,19 @@ public record RequestAIFleetNeedBuildCommand(String ownerId, String sourceDesign
         var modules = new ArrayList<>(source.equippedModuleIds());
         if (CombatModuleCatalog.weaponDamage(source) <= 0) {
             String weapon = CombatModuleCatalog.IDS.stream().sorted().filter(id -> CombatModuleCatalog.module(id).operationalStats().getOrDefault("weaponDamage", 0.0) > 0
-                    && CombatModuleCatalog.researched(List.of(id), empire.unlockedTechIds())).findFirst().orElse(null);
+                    && CombatModuleCatalog.researched(List.of(id), empire.unlockedTechIds())
+                    && ShipApplicationProduction.moduleRequirementsMet(state, empire.id(), List.of(id))).findFirst().orElse(null);
             if (weapon == null) return null;
             modules.add(weapon);
         }
-        String role = kind == ShipDeploymentIntent.Kind.ESCORT ? ShipRole.ESCORT : source.role();
-        if (modules.equals(source.equippedModuleIds()) && role.equals(source.role())) return AIShipResearchRevision.current(state, source);
+        if (modules.equals(source.equippedModuleIds())) return AIShipResearchRevision.current(state, source);
         String id = "design_ai_" + UUID.randomUUID();
         var evaluated = ShipBlueprintFactory.evaluate(state, new ShipDesignSpecification(id, source.name() + " (mission)",
-                empire.id(), role, source.hullMaterialId(), modules, source.armorMaterialId(), source.armorThicknessCm(), source.hullFrame() == null ? null : source.hullFrame().totalSlots(),
+                empire.id(), ShipRole.GENERAL_PURPOSE, source.hullMaterialId(), modules, source.armorMaterialId(), source.armorThicknessCm(), source.hullFrame() == null ? null : source.hullFrame().totalSlots(),
                 ShipBlueprintAssembly.identitiesFor(source, modules, id)));
         if (!evaluated.valid()) return null;
-        return state.shipDesigns().stream().filter(design -> empire.id().equals(design.ownerEntityId()) && role.equals(design.role())
+        return state.shipDesigns().stream().filter(design -> empire.id().equals(design.ownerEntityId())
+                && !design.isRealizedEquipmentSnapshot()
                 && modules.equals(design.equippedModuleIds()) && design.manufacturingProfile().equals(evaluated.design().manufacturingProfile())
                 && design.combatModules().equals(evaluated.design().combatModules()) && design.powerProfile().equals(evaluated.design().powerProfile())
                 && source.hullMaterialId().equals(design.hullMaterialId()) && source.armorMaterialId().equals(design.armorMaterialId())

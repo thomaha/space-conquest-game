@@ -12,6 +12,7 @@ import com.spaceconquest.engine.SpaceConquestEngine;
 import com.spaceconquest.engine.community.GalacticResolution;
 import com.spaceconquest.engine.megastructure.Megastructure;
 import com.spaceconquest.engine.terraforming.GeoengineeringProject;
+import com.spaceconquest.engine.terraforming.TerraformingTechnology;
 import com.spaceconquest.engine.ship.Fleet;
 import com.spaceconquest.engine.ship.FleetLocation;
 import com.spaceconquest.engine.ship.ShipDesign;
@@ -40,10 +41,13 @@ public class NewPhasesIntegrationSimulationTest {
     @Test
     public void testTerraformingAndMegastructureCommandsAndTurnProgression() {
         // 1. Give terran confederation sufficient credits and required research for megastructure and terraforming
+        assertFalse(new StartTerraformingProjectCommand("terran_confederation", "mars",
+                GeoengineeringProject.TYPE_GREENHOUSE_FACTORY, 1.0, 288.0, Map.of()).validate(engine.getGameState()));
         List<Empire> updatedEmpires = engine.getGameState().empires().stream().map(e -> {
             if ("terran_confederation".equalsIgnoreCase(e.id())) {
                 List<String> techs = new java.util.ArrayList<>(e.unlockedTechIds());
                 if (!techs.contains("stellar_megastructures")) techs.add("stellar_megastructures");
+                if (!techs.contains(TerraformingTechnology.TECHNOLOGY_ID)) techs.add(TerraformingTechnology.TECHNOLOGY_ID);
                 return new Empire(
                         e.id(), e.name(), e.raceId(), e.societyStructure(),
                         5_000_000.0, e.corporateTaxRate(), e.controlledSystemIds(),

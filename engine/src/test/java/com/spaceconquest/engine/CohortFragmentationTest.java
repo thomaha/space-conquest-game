@@ -259,7 +259,7 @@ public class CohortFragmentationTest {
         assertEquals(50.0, Profession.getBaseWageForProfession("bureaucrat"), 0.001);
         assertEquals(100.0, Profession.getBaseWageForProfession("scientist"), 0.001);
 
-        Profession customProf = new Profession("test_eng", "Test Engineer", "Desc", "engineer", 7, 3, 7, 0.80);
+        Profession customProf = new Profession("test_eng", "Test Engineer", "Desc", "engineer", 7, 3, 7, 0.80, 50.0);
         assertEquals(50.0, customProf.getBaseWageCredits(), 0.001);
     }
 

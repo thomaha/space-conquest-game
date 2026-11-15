@@ -77,8 +77,11 @@ class WeaponHitResolutionTest {
                 base.materialCostsKg(), stats, base.ammunitionId());
     }
     private ShipDesign capture(ShipDesign d, double armor, ShipModule... modules) {
+        return capture(d, armor, d.armorMaterialId(), modules);
+    }
+    private ShipDesign capture(ShipDesign d, double armor, String armorMaterial, ShipModule... modules) {
         return new ShipDesign(d.id(), d.name(), d.ownerEntityId(), d.role(), d.hullMaterialId(), d.equippedModuleIds(),
-                d.armorMaterialId(), armor, d.totalDryMassKg(), d.maxCargoMassKg(), d.fuelCapacityKg(), d.powerBalanceKw(),
+                armorMaterial, armor, d.totalDryMassKg(), d.maxCargoMassKg(), d.fuelCapacityKg(), d.powerBalanceKw(),
                 d.calculatedStructuralIntegrity(), d.minLaunchThrustRequiredN(), d.totalThrustN(), d.isValidForLaunch(),
                 d.isProprietaryCorporateDesign(), d.manufacturingProfile(), d.powerProfile(), d.sensorProfile(),
                 modules.length == 0 ? d.combatModules() : CombatModuleCatalog.capture(List.of(modules)));
@@ -113,6 +116,31 @@ class WeaponHitResolutionTest {
         for (int i = 0; i < 8; i++) s = hit(d, s, pulse, 20);
         assertEquals(1000, s.currentHullHealth());
         assertEquals(940, hit(d, target(d, 0), pulse, 160).currentHullHealth());
+    }
+
+    @Test void armorMaterialStrengthAndThicknessBothChangeWeaponPenetration() {
+        var source = fixture.design("target", 10000);
+        var steel = capture(source, 10, "steel");
+        var inconel = capture(source, 10, "inconel_alloy");
+        var pulse = configure(CombatModuleCatalog.LASER, Map.of("armorAbsorptionPerCm", 2.0));
+        double steelDamage = WeaponImpactResolver.resolve(target(steel, 0), steel,
+                new WeaponHit(pulse, 100, 0), "ALL").hullDamage();
+        double inconelDamage = WeaponImpactResolver.resolve(target(inconel, 0), inconel,
+                new WeaponHit(pulse, 100, 0), "ALL").hullDamage();
+        assertTrue(inconelDamage < steelDamage);
+
+        var thinInconel = capture(source, 1, "inconel_alloy");
+        var kinetic = configure(CombatModuleCatalog.MASS_DRIVER, Map.of("heavyArmorThresholdCm", 15.0,
+                "heavyArmorDamageMultiplier", .5));
+        assertTrue(com.spaceconquest.engine.ArmorRating.calculate(thinInconel.armorMaterialId(),
+                thinInconel.armorThicknessCm()) < 15);
+        assertTrue(com.spaceconquest.engine.ArmorRating.calculate(inconel.armorMaterialId(),
+                inconel.armorThicknessCm()) >= 15);
+        double thinKineticDamage = WeaponImpactResolver.resolve(target(thinInconel, 0), thinInconel,
+                new WeaponHit(kinetic, 100, 0), "ALL").hullDamage();
+        double thickKineticDamage = WeaponImpactResolver.resolve(target(inconel, 0), inconel,
+                new WeaponHit(kinetic, 100, 0), "ALL").hullDamage();
+        assertTrue(thickKineticDamage < thinKineticDamage);
     }
 
     @Test void laserPulsesAndBeamRangeUseCapturedApplicationValuesAndPaidPower() {

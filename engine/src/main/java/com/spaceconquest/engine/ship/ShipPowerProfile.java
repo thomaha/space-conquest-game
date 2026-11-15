@@ -50,11 +50,15 @@ public record ShipPowerProfile(double solarKw, double chemicalKw, double fission
         double solar = 0, chemical = 0, fission = 0, capacity = 0, charge = 0, discharge = 0;
         double tank = 0, reactorTank = 0, drive = 0, cargo = 0, hotel = 2, efficiency = .65;
         for (ShipModule module : modules) {
-            switch (module.id()) {
-                case ShipComponentCatalog.SOLAR_ARRAY_ID -> solar += module.powerOutputKw();
-                case ShipComponentCatalog.CHEMICAL_GENERATOR_ID -> chemical += module.powerOutputKw();
-                case ShipComponentCatalog.FISSION_REACTOR_ID -> fission += module.powerOutputKw();
-                default -> { }
+            if (module.powerOutputMaterialGradeFamilyId() != null) {
+                solar += module.powerOutputKw();
+            } else {
+                switch (module.id()) {
+                    case ShipComponentCatalog.SOLAR_ARRAY_ID -> solar += module.powerOutputKw();
+                    case ShipComponentCatalog.CHEMICAL_GENERATOR_ID -> chemical += module.powerOutputKw();
+                    case ShipComponentCatalog.FISSION_REACTOR_ID -> fission += module.powerOutputKw();
+                    default -> { }
+                }
             }
             capacity += module.operationalStats().getOrDefault("batteryKwh", 0.0);
             charge += module.operationalStats().getOrDefault("chargeKw", 0.0);

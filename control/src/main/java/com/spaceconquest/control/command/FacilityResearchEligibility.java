@@ -12,15 +12,16 @@ final class FacilityResearchEligibility {
         String empireId = state.corporations().stream().filter(corporation -> corporation.id().equals(ownerId))
                 .map(corporation -> corporation.empireId()).findFirst().orElse(ownerId);
         var empire = state.empires().stream().filter(value -> value.id().equals(empireId)).findFirst().orElse(null);
-        if (empire == null || !ApplicationProduction.isAvailable(empire, applicationId)) return false;
+        if (empire == null) return false;
+        var service = com.spaceconquest.engine.logistics.InfrastructureService.find(applicationId);
+        if (service != null) return ApplicationProduction.isAvailable(empire, service.applicationId());
+        if (!ApplicationProduction.isAvailable(empire, applicationId)) return false;
         var recipe = IndustryRecipeCatalog.find(applicationId);
         if (recipe != null) return IndustryRecipeCatalog.isUnlocked(recipe, empire);
         var plant = PowerPlantCatalog.find(applicationId);
         if (plant != null) return empire.unlockedTechIds().contains("electricity")
                 && empire.unlockedTechIds().contains(plant.requiredTechnology());
-        var service = com.spaceconquest.engine.logistics.InfrastructureService.find(applicationId);
-        String capabilityApplication = service == null ? com.spaceconquest.engine.ship.ShipyardTechnology.application(applicationId)
-                : service.applicationId();
+        String capabilityApplication = com.spaceconquest.engine.ship.ShipyardTechnology.application(applicationId);
         return capabilityApplication != null && ApplicationProduction.isAvailable(empire, capabilityApplication);
     }
 }

@@ -24,8 +24,14 @@ class SolarRadiationTest {
         var moon = new Moon("moon", "Moon", "", 1, 1, 384400, 3000, "none", false, 0, List.of(), List.of());
         var planet = new Planet("planet", "Planet", "", 1, 9.81, SolarRadiation.AU_KM * au, 0, 12000,
                 "terrestrial", atmosphere, false, 0, List.of(), List.of(moon), List.of());
+        String color = switch (description) {
+            case "Red Giant" -> "#ff5a00";
+            case "White Dwarf" -> "#ffffff";
+            case "Black Hole" -> "#000000";
+            default -> "yellow";
+        };
         return new SolarSystem("system", "Star", description, 0, 0, 0, SolarRadiation.SOLAR_MASS_KG * massRatio,
-                1392700, "yellow", List.of(planet), List.of());
+                1392700, color, List.of(planet), List.of());
     }
     private Fleet fleet(FleetLocation.Site site) {
         return new Fleet("fleet", "Fleet", "owner", "system", "", 0, 0, 0, false, "PASSIVE", List.of(), FleetLocation.at(site));
@@ -45,6 +51,13 @@ class SolarRadiationTest {
         assertEquals(0, SolarRadiation.luminosity(system(1, 1, "none", "Black Hole")));
         assertEquals(0, SolarRadiation.factor(null, SolarRadiation.AU_KM));
         assertEquals(0, SolarRadiation.factor(system(1, 1, "none", ""), Double.NaN));
+    }
+
+    @Test void stellarClassificationUsesCatalogColorInsteadOfLocalizedDescriptionText() {
+        var blackHole = new SolarSystem("black", "Star", "Localized star description", 0, 0, 0,
+                SolarRadiation.SOLAR_MASS_KG, 50, "#000000", List.of(), List.of());
+        assertTrue(StellarAppearance.isBlackHole(blackHole));
+        assertEquals(0, SolarRadiation.luminosity(blackHole));
     }
 
     @Test void shipPanelsProduceMoreNearTheStarAndWorkThroughoutLocalSpaceTravel() {
@@ -98,12 +111,14 @@ class SolarRadiationTest {
 
     @Test void planetarySolarUsesStellarStrengthAndParentMoonDistanceIncludingVeryDistantOrbits() {
         var empire = new Empire("owner", "Owner", "human", "Individualist", 0, 0, List.of("system"), List.of(), Map.of(),
-                List.of("electricity", "industrial_production", "solar_power"), List.of());
+                List.of("electricity", "industrial_production", "electronics", "solar_power"), List.of());
         var plant = com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(new IndustrialFacility("solar", "moon", "solar_power", "owner", IndustrialFacility.PUBLIC_STATE,
                 1, 100, "technician", false, 0));
         for (double distance : new double[]{.5, 2, 100}) {
             var state = state(system(2, distance, "none", "")).toBuilder().empires(List.of(empire))
                     .industrialFacilities(List.of(plant)).build();
+            assertNotNull(com.spaceconquest.engine.industry.PowerPlantCatalog.forFacility(plant));
+            assertTrue(com.spaceconquest.engine.industry.FacilityManufacturingCapacity.canOperate(state, plant));
             double factor = Math.pow(2, 3.5) / (distance * distance);
             var generation = new PowerGenerationProcessor().process(state, Map.of("solar", 100), Map.of(), false);
             assertEquals(6000 * factor, generation.generationKw().get("moon"), .000001);

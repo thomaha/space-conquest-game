@@ -71,7 +71,9 @@ final class RoamingTradeCost {
         for (var item : materials.entrySet()) {
             var order = source.activeOrders().get(item.getKey());
             if (order == null || !Double.isFinite(order.pricePerKg()) || order.pricePerKg() < 0) return null;
-            fuel += item.getValue() * order.pricePerKg();
+            fuel += item.getValue() * com.spaceconquest.engine.market.MarketTariffPolicy
+                    .quote(state, source, original.ownerEntityId(), order.pricePerKg())
+                    .totalPricePerKg();
         }
         return Double.isFinite(fuel) ? new Quote(Math.max(1, days), fuel, launch) : null;
     }

@@ -1,5 +1,6 @@
 package com.spaceconquest.engine;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import java.util.List;
 
 /**
@@ -30,5 +31,11 @@ public record Corporation(
         ownedFacilityIds = ownedFacilityIds == null ? List.of() : List.copyOf(ownedFacilityIds);
         ownedShipIds = ownedShipIds == null ? List.of() : List.copyOf(ownedShipIds);
         claimedVeinIds = claimedVeinIds == null ? List.of() : List.copyOf(claimedVeinIds);
+    }
+
+    /** Independent corporations are sovereign actors rather than subsidiaries of an empire. */
+    @JsonIgnore
+    public boolean isIndependentNation() {
+        return empireId == null || empireId.isBlank();
     }
 }

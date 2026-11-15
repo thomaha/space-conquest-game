@@ -14,6 +14,20 @@ class ConstructionMineralsTest {
             "construction_aggregate_quarrying", "cement_clinker_production", "cement_grinding",
             "precast_concrete_manufacturing", "gypsum_calcination", "gypsum_casting");
 
+    @Test void thermalCoalMiningUsesItsOwnFiniteLocalDeposit() throws Exception {
+        DevelopmentCatalogValidation.validate(DataModelLoader.loadTechnologies(), DataModelLoader.loadMaterials());
+        var state = world("thermal_coal_mining");
+        var source = recipe("thermal_coal_mining").inputSources().getFirst();
+        assertEquals("thermal_coal", source.materialId());
+        assertEquals(1, ProcessInput.maximumBatches(state, "earth", List.of(source), state.geologicalDeposits()), 1e-6);
+        assertEquals(0, ProcessInput.maximumBatches(state, "moon", List.of(source), state.geologicalDeposits()), 1e-6);
+        assertTrue(recipe("cement_clinker_production").inputsKg().containsKey("thermal_coal"));
+        assertTrue(recipe("magnesium_refining").inputsKg().containsKey("thermal_coal"));
+        assertTrue(recipe("nickel_process_steam_generation").inputsKg().containsKey("thermal_coal"));
+        assertTrue(recipe("coke_production").inputsKg().containsKey("metallurgical_coal"));
+        assertTrue(recipe("coal_direct_reduced_iron").inputsKg().containsKey("metallurgical_coal"));
+    }
+
     @Test void constructionMineralsConserveMassAndRequirePhysicalGradesFuelAndBinder() throws Exception {
         DevelopmentCatalogValidation.validate(DataModelLoader.loadTechnologies(), DataModelLoader.loadMaterials());
         for (String app : APPS) {
@@ -44,7 +58,7 @@ class ConstructionMineralsTest {
 
     private void verifyShortagesAndAssays() throws Exception {
         var kiln = world("cement_clinker_production"); var orders = orders(kiln);
-        var fuel = orders.get("metallurgical_coal"); orders.put(fuel.resourceId(), fuel.withSupply(fuel.supplyKg() * .25));
+        var fuel = orders.get("thermal_coal"); orders.put(fuel.resourceId(), fuel.withSupply(fuel.supplyKg() * .25));
         var limited = execute(withOrders(kiln, orders), "cement_clinker_production");
         assertEquals(250000, limited.industryAccounts().getFirst().producedKg().get("cement_clinker"), 1e-4);
         assertEquals(15000, limited.productionEnergyKwh().get("earth"), 1e-4);
@@ -82,7 +96,7 @@ class ConstructionMineralsTest {
     private GameState world(String app) throws Exception {
         var recipe = recipe(app); var orders = new TreeMap<String, MarketOrder>();
         recipe.inputsKg().forEach((id, kg) -> orders.put(id, new MarketOrder(id, kg, 0, 1, 0)));
-        var known = new ArrayList<>(APPS); known.addAll(List.of("electricity", "industrial_production"));
+        var known = new ArrayList<>(APPS); known.addAll(List.of(app, "electricity", "industrial_production"));
         var owner = new Empire("owner", "Owner", "human", "Individualist", 1e12, 0, List.of("sol"), List.of(), Map.of(), known, List.of());
         var facility = ScenarioFactoryAssets.commission(new IndustrialFacility("factory", "earth", app, "owner", IndustrialFacility.PUBLIC_STATE,
                 1, 1000, recipe.work().equipment().operatorProfession(), false, 0));

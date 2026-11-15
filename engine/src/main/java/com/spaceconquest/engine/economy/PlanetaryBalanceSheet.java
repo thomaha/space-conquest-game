@@ -27,6 +27,7 @@ import java.util.Objects;
  * @param publicSectorFundingCredits      non-payroll share of the system's daily public budget
  * @param empireTransferCredits           signed transfer sent to the empire (negative for a subsidy received)
  * @param outstandingDebtCredits          unpaid municipal obligations carried into the next day
+ * @param residentialHousing               per-body residential capacity, projects and installed materials
  */
 public record PlanetaryBalanceSheet(
         @JsonProperty("planetId") String planetId,
@@ -49,8 +50,22 @@ public record PlanetaryBalanceSheet(
         @JsonProperty("publicSectorFundingCredits") double publicSectorFundingCredits,
         @JsonProperty("empireTransferCredits") double empireTransferCredits,
         @JsonProperty("outstandingDebtCredits") double outstandingDebtCredits,
-        @JsonProperty("municipalMaterials") MunicipalMaterials municipalMaterials
+        @JsonProperty("municipalMaterials") MunicipalMaterials municipalMaterials,
+        @JsonProperty("residentialHousing") ResidentialHousing residentialHousing
 ) {
+    public PlanetaryBalanceSheet(String planetId, String systemId, String empireId, double grossPlanetaryProduct,
+            double incomeTaxRevenue, double corporateProfitTaxRevenue, double dockingFeeRevenue,
+            double totalRevenueCredits, double workforceSalaries, double facilityMaintenanceCosts,
+            double publicWelfareExpenditures, double infrastructureUpkeepCosts, double totalExpenditureCredits,
+            double netBalanceCredits, double uncollectedLocalCredits, double centralSubsidyReceivedCredits,
+            double publicSectorFundingCredits, double empireTransferCredits, double outstandingDebtCredits,
+            MunicipalMaterials municipalMaterials) {
+        this(planetId, systemId, empireId, grossPlanetaryProduct, incomeTaxRevenue, corporateProfitTaxRevenue,
+                dockingFeeRevenue, totalRevenueCredits, workforceSalaries, facilityMaintenanceCosts,
+                publicWelfareExpenditures, infrastructureUpkeepCosts, totalExpenditureCredits, netBalanceCredits,
+                uncollectedLocalCredits, centralSubsidyReceivedCredits, publicSectorFundingCredits,
+                empireTransferCredits, outstandingDebtCredits, municipalMaterials, ResidentialHousing.empty());
+    }
     public PlanetaryBalanceSheet(String planetId, String systemId, String empireId, double grossPlanetaryProduct,
             double incomeTaxRevenue, double corporateProfitTaxRevenue, double dockingFeeRevenue,
             double totalRevenueCredits, double workforceSalaries, double facilityMaintenanceCosts,
@@ -98,6 +113,7 @@ public record PlanetaryBalanceSheet(
         systemId = systemId != null ? systemId : "";
         empireId = empireId != null ? empireId : "";
         municipalMaterials = municipalMaterials == null ? MunicipalMaterials.empty() : municipalMaterials;
+        residentialHousing = residentialHousing == null ? ResidentialHousing.empty() : residentialHousing;
         if (outstandingDebtCredits < 0.0) throw new IllegalArgumentException("Debt cannot be negative");
     }
 
@@ -121,7 +137,7 @@ public record PlanetaryBalanceSheet(
                 workforceSalaries, facilityMaintenanceCosts, publicWelfareExpenditures,
                 infrastructureUpkeepCosts, totalExpenditureCredits, netBalanceCredits,
                 uncollectedLocalCredits, centralSubsidyReceivedCredits, publicSectorFundingCredits,
-                empireTransferCredits, debtCredits, municipalMaterials);
+                empireTransferCredits, debtCredits, municipalMaterials, residentialHousing);
     }
 
     public PlanetaryBalanceSheet withUncollectedLocalCredits(double credits) {
@@ -130,7 +146,7 @@ public record PlanetaryBalanceSheet(
                 workforceSalaries, facilityMaintenanceCosts, publicWelfareExpenditures,
                 infrastructureUpkeepCosts, totalExpenditureCredits, netBalanceCredits,
                 credits, centralSubsidyReceivedCredits, publicSectorFundingCredits,
-                empireTransferCredits, outstandingDebtCredits, municipalMaterials);
+                empireTransferCredits, outstandingDebtCredits, municipalMaterials, residentialHousing);
     }
 
     public PlanetaryBalanceSheet withMunicipalMaterials(MunicipalMaterials materials, double salesCredits) {
@@ -146,7 +162,25 @@ public record PlanetaryBalanceSheet(
                 workforceSalaries, facilityMaintenanceCosts, publicWelfareExpenditures, infrastructureUpkeepCosts,
                 totalExpenditureCredits - unspentCredits, netBalanceCredits + salesCredits + unspentCredits, Math.max(0, position),
                 centralSubsidyReceivedCredits, publicSectorFundingCredits - unspentCredits, empireTransferCredits,
-                Math.max(0, -position), materials);
+                Math.max(0, -position), materials, residentialHousing);
+    }
+
+    public PlanetaryBalanceSheet withResidentialHousing(ResidentialHousing housing) {
+        return new PlanetaryBalanceSheet(planetId, systemId, empireId, grossPlanetaryProduct,
+                incomeTaxRevenue, corporateProfitTaxRevenue, dockingFeeRevenue, totalRevenueCredits,
+                workforceSalaries, facilityMaintenanceCosts, publicWelfareExpenditures, infrastructureUpkeepCosts,
+                totalExpenditureCredits, netBalanceCredits, uncollectedLocalCredits, centralSubsidyReceivedCredits,
+                publicSectorFundingCredits, empireTransferCredits, outstandingDebtCredits, municipalMaterials, housing);
+    }
+
+    public PlanetaryBalanceSheet withLocalAssetSaleCredits(double credits) {
+        if (!Double.isFinite(credits) || credits < 0) throw new IllegalArgumentException("Invalid local asset sale credits");
+        double position = uncollectedLocalCredits - outstandingDebtCredits + credits;
+        return new PlanetaryBalanceSheet(planetId, systemId, empireId, grossPlanetaryProduct,
+                incomeTaxRevenue, corporateProfitTaxRevenue, dockingFeeRevenue, totalRevenueCredits + credits,
+                workforceSalaries, facilityMaintenanceCosts, publicWelfareExpenditures, infrastructureUpkeepCosts,
+                totalExpenditureCredits, netBalanceCredits + credits, Math.max(0, position), centralSubsidyReceivedCredits,
+                publicSectorFundingCredits, empireTransferCredits, Math.max(0, -position), municipalMaterials, residentialHousing);
     }
 
     /**

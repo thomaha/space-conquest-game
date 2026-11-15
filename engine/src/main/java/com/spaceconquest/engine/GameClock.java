@@ -108,6 +108,13 @@ public class GameClock {
         hoursElapsed = 0.0;
     }
 
+    /** Returns unprocessed days from a batch scheduled by {@link #update(double)}. */
+    public void discardScheduledTurns(int turns) {
+        if (turns < 0 || turns > currentTurn) throw new IllegalArgumentException("Invalid scheduled turn count");
+        currentTurn -= turns;
+        hoursElapsed = 0.0;
+    }
+
     public void alignTurn(long turn) {
         if (turn < 0) throw new IllegalArgumentException("Turn cannot be negative");
         if (currentTurn != turn) {
@@ -144,6 +151,14 @@ public class GameClock {
     public boolean beginsNewYearAtTurn(long turn) {
         return turn > 0 && campaignStartTime.plusDays(turn).getYear()
                 != campaignStartTime.plusDays(turn - 1).getYear();
+    }
+
+    public boolean beginsNewMonthAtTurn(long turn) {
+        return beginsNewMonthAtTurn(turn, campaignStartTime);
+    }
+
+    public static boolean beginsNewMonthAtTurn(long turn, LocalDateTime startTime) {
+        return turn > 0 && startTime.plusDays(turn).getDayOfMonth() == 1;
     }
 
     public boolean beginsElectionYearAtTurn(long turn) {

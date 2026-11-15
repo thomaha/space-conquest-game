@@ -2,6 +2,7 @@ package com.spaceconquest.engine.industry;
 
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.spaceconquest.engine.DataModelLoader;
 import com.spaceconquest.engine.GameState;
 import java.util.HashMap;
 import java.util.List;
@@ -11,12 +12,119 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class OreAssayTest {
+    @Test void distillationCurvesBlendAndNaphthaCutUsesDataDefinedBoilingPoints() throws Exception {
+        var reference = OreAssay.standard("hydrocarbons");
+        assertEquals(400000, 500000 * reference.fractionInBoilingRangeC(32, 193) * .75 / .85, 1e-4,
+                reference.toString());
+        assertEquals(340000, reference.elementsKgInBoilingRangeC(32, 193, 500000).get("C"), 1e-8);
+        assertEquals(60000, reference.elementsKgInBoilingRangeC(32, 193, 500000).get("H"), 1e-8);
+        assertEquals(reference.fractionInBoilingRangeC(32, 193) * 100,
+                reference.familyVolumesInBoilingRangeC(32, 193).values().stream().mapToDouble(Double::doubleValue).sum(), 1e-8);
+        assertEquals(3, DataModelLoader.loadMaterials().stream().filter(m -> m.id().equals("hydrocarbons"))
+                .findFirst().orElseThrow().depositAssays().stream()
+                .filter(assay -> !assay.distillationElementMassPercentByBoilingPointC().isEmpty()).count());
+        var light = new OreAssay(Map.of("C", 85.0, "H", 15.0), Map.of(),
+                Map.of(20.0, 0.0, 32.0, 3.0, 88.0, 45.0, 193.0, 92.0, 271.0, 96.0, 321.0, 98.0, 425.0, 100.0));
+        var heavy = new OreAssay(Map.of("C", 85.0, "H", 15.0), Map.of(),
+                Map.of(20.0, 0.0, 32.0, 8.0, 88.0, 26.0, 193.0, 70.0, 271.0, 86.0, 321.0, 94.0, 425.0, 100.0));
+        var blend = light.blend(250, heavy, 750);
+        assertEquals(.62, heavy.fractionInBoilingRangeC(32, 193), 1e-12);
+        assertEquals(.6875, blend.fractionInBoilingRangeC(32, 193), 1e-12);
+        assertEquals(0, blend.distillationCurveForCutC(32, 193).get(32.0), 1e-12);
+        assertEquals(100, blend.distillationCurveForCutC(32, 193).get(193.0), 1e-12);
+        var densityBlend = new OreAssay(Map.of("C", 85.0, "H", 15.0), Map.of(), Map.of(), .75)
+                .blend(500, new OreAssay(Map.of("C", 85.0, "H", 15.0), Map.of(), Map.of(), 1.0), 500);
+        assertEquals(2.0 / (1 / .75 + 1), densityBlend.densityKgPerL(), 1e-12);
+        assertEquals(3, DataModelLoader.loadMaterials().stream().filter(m -> m.id().equals("hydrocarbons"))
+                .findFirst().orElseThrow().depositAssays().size());
+        assertEquals(reference.distillationFamilyVolumePercentByBoilingPointC(),
+                reference.blend(0, reference, 500).distillationFamilyVolumePercentByBoilingPointC());
+        assertThrows(IllegalArgumentException.class, () -> new OreAssay(Map.of("C", 85.0, "H", 15.0), Map.of(),
+                Map.of(20.0, 10.0, 193.0, 100.0)));
+    }
+
+    @Test void hydrocarbonFamilyVolumeAssaysAreDataDefinedAndBlendWithTheirPhysicalLots() {
+        var reference = OreAssay.standard("petrochemical_naphtha");
+        assertEquals(Map.of("n_paraffins", 40.0, "iso_paraffins", 15.0, "olefins", 0.0, "naphthenes", 33.0, "aromatics", 12.0),
+                reference.hydrocarbonFamilyVolumePercent());
+        var paraffinic = new OreAssay(Map.of("C", 85.0, "H", 15.0),
+                Map.of("n_paraffins", 50.0, "iso_paraffins", 20.0, "olefins", 0.0, "naphthenes", 20.0, "aromatics", 10.0));
+        var naphthenic = new OreAssay(Map.of("C", 85.0, "H", 15.0),
+                Map.of("n_paraffins", 26.0, "iso_paraffins", 14.0, "olefins", 0.0, "naphthenes", 45.0, "aromatics", 15.0));
+        assertTrue(paraffinic.sameElementalComposition(naphthenic));
+        assertFalse(paraffinic.sameComposition(naphthenic));
+        var stock = new OreInventory(List.of(new OreLot("petrochemical_naphtha", "source:a", 250, paraffinic),
+                new OreLot("petrochemical_naphtha", "source:b", 750, naphthenic)));
+        var blended = stock.assay("petrochemical_naphtha", 1000);
+        assertEquals(47.5, blended.hydrocarbonFamilyVolumePercent().get("n_paraffins")
+                + blended.hydrocarbonFamilyVolumePercent().get("iso_paraffins"), 1e-12);
+        assertEquals(38.75, blended.hydrocarbonFamilyVolumePercent().get("naphthenes"), 1e-12);
+        assertEquals(13.75, blended.hydrocarbonFamilyVolumePercent().get("aromatics"), 1e-12);
+        assertEquals(blended.hydrocarbonFamilyVolumePercent(), stock.take("petrochemical_naphtha", 500, 1000)
+                .assay("petrochemical_naphtha", 500).hydrocarbonFamilyVolumePercent());
+        assertTrue(paraffinic.blend(10, OreAssay.standard("refined_copper"), 10)
+                .hydrocarbonFamilyVolumePercent().isEmpty());
+        assertThrows(IllegalArgumentException.class, () -> new OreAssay(Map.of("C", 85.0, "H", 15.0),
+                Map.of("paraffins", 55.0, "naphthenes", 30.0)));
+    }
+
+    @Test void blendingDifferentHydrocarbonFamilyCutsUsesBlendedTerminalComposition() {
+        var elemental = Map.of("C", 85.0, "H", 15.0);
+        var light = new OreAssay(elemental, Map.of("paraffins", 60.0, "naphthenes", 40.0),
+                Map.of(20.0, 0.0, 100.0, 50.0, 200.0, 100.0), null, Map.of(),
+                Map.of(20.0, Map.of("paraffins", 0.0, "naphthenes", 0.0),
+                        100.0, Map.of("paraffins", 30.0, "naphthenes", 20.0),
+                        200.0, Map.of("paraffins", 60.0, "naphthenes", 40.0)));
+        var heavy = new OreAssay(elemental, Map.of("paraffins", 20.0, "naphthenes", 80.0),
+                Map.of(20.0, 0.0, 100.0, 50.0, 200.0, 100.0), null, Map.of(),
+                Map.of(20.0, Map.of("paraffins", 0.0, "naphthenes", 0.0),
+                        100.0, Map.of("paraffins", 10.0, "naphthenes", 40.0),
+                        200.0, Map.of("paraffins", 20.0, "naphthenes", 80.0)));
+
+        var blended = light.blend(500, heavy, 500);
+
+        assertEquals(Map.of("paraffins", 40.0, "naphthenes", 60.0),
+                blended.hydrocarbonFamilyVolumePercent());
+        assertEquals(blended.hydrocarbonFamilyVolumePercent(),
+                blended.distillationFamilyVolumePercentByBoilingPointC().get(200.0));
+        assertEquals(Map.of("paraffins", 20.0, "naphthenes", 30.0),
+                blended.distillationFamilyVolumePercentByBoilingPointC().get(100.0));
+    }
+
+    @Test void cutElementAssaysBlendByFeedMassAndSurviveZeroMassBlend() {
+        var reference = OreAssay.standard("hydrocarbons");
+        var heavy = new OreAssay(Map.of("C", 85.0, "H", 15.0), Map.of(),
+                Map.of(20.0, 0.0, 32.0, 8.0, 88.0, 26.0, 193.0, 70.0, 271.0, 86.0, 321.0, 94.0, 425.0, 100.0), .92,
+                Map.of(20.0, Map.of("C", 0.0, "H", 0.0), 32.0, Map.of("C", 5.0, "H", 1.0),
+                        88.0, Map.of("C", 17.48, "H", 3.2), 193.0, Map.of("C", 47.96195652, "H", 8.58152174),
+                        271.0, Map.of("C", 68.0, "H", 12.0), 321.0, Map.of("C", 81.0, "H", 14.0),
+                        425.0, Map.of("C", 85.0, "H", 15.0)));
+        assertEquals(heavy.distillationElementMassPercentByBoilingPointC(),
+                reference.blend(0, heavy, 100).distillationElementMassPercentByBoilingPointC());
+        var blend = reference.blend(250, heavy, 750);
+        assertEquals((71.0 * 250 + 47.96195652 * 750) / 1000,
+                blend.distillationElementMassPercentByBoilingPointC().get(193.0).get("C"), 1e-10);
+        assertEquals(500000 * (blend.distillationElementMassPercentByBoilingPointC().get(193.0).get("C")
+                - blend.distillationElementMassPercentByBoilingPointC().get(32.0).get("C")) / 100,
+                blend.elementsKgInBoilingRangeC(32, 193, 500000).get("C"), 1e-8);
+    }
+
     @Test void tinyReferenceBalancesRemainAssayableInsteadOfLosingTheirUntrackedMass() {
         var empty = OreInventory.empty();
         assertEquals(OreAssay.standard("refined_copper"), empty.assay("refined_copper", 1e-10));
         assertEquals(1e-10, empty.take("refined_copper", 1e-10, 1e-10).massKg("refined_copper"), 1e-20);
         var partial = new OreInventory(List.of(new OreLot("refined_copper", "actual", 1e-8, OreAssay.standard("refined_copper"))));
         assertEquals(OreAssay.standard("refined_copper"), partial.assay("refined_copper", 1.01e-8));
+    }
+    @Test void tinyProvenanceLotDoesNotInvalidateAProportionalMarketWithdrawal() {
+        var inventory = new OreInventory(List.of(
+                new OreLot("copper_ore", "trace", 1e-200, OreAssay.standard("copper_ore")),
+                new OreLot("copper_ore", "bulk", 1e100, OreAssay.standard("copper_ore"))));
+
+        var transferred = inventory.take("copper_ore", 1e-200, 1e100);
+
+        assertEquals(1e-200, transferred.massKg("copper_ore"), 1e-214);
+        assertTrue(transferred.lots().stream().noneMatch(lot -> lot.originId().equals("trace")));
     }
     @Test void inventoryRoundoffCannotQuoteAPureElementAboveOneHundredPercent() {
         var pure = new OreAssay(Map.of("Cu", 100.0));
@@ -71,6 +179,19 @@ class OreAssayTest {
         var state = GameState.builder().geologicalDeposits(List.of(depleted)).build();
         var restored = mapper.readValue(mapper.writeValueAsBytes(state), GameState.class);
         assertEquals(depleted, restored.geologicalDeposits().getFirst());
+        var hydrocarbonAssay = new OreAssay(Map.of("C", 85.0, "H", 15.0),
+                Map.of("n_paraffins", 40.0, "iso_paraffins", 15.0, "olefins", 0.0, "naphthenes", 33.0, "aromatics", 12.0),
+                Map.of(20.0, 0.0, 32.0, 5.0, 88.0, 35.0, 193.0, 95.6666666667, 271.0, 97.0, 321.0, 99.0, 425.0, 100.0), .85,
+                Map.of(20.0, Map.of("C", 0.0, "H", 0.0), 32.0, Map.of("C", 3.0, "H", 1.0),
+                        88.0, Map.of("C", 25.5, "H", 4.5), 193.0, Map.of("C", 71.0, "H", 13.0),
+                        271.0, Map.of("C", 76.5, "H", 13.5), 321.0, Map.of("C", 81.0, "H", 15.0),
+                        425.0, Map.of("C", 85.0, "H", 15.0)),
+                OreAssay.standard("hydrocarbons").distillationFamilyVolumePercentByBoilingPointC());
+        var hydrocarbonDeposit = new GeologicalDeposit("naphtha", "moon", "petrochemical_naphtha", 1000, 1000,
+                1, true, "owner", hydrocarbonAssay);
+        var hydrocarbonState = GameState.builder().geologicalDeposits(List.of(hydrocarbonDeposit)).build();
+        var restoredHydrocarbon = mapper.readValue(mapper.writeValueAsBytes(hydrocarbonState), GameState.class);
+        assertEquals(hydrocarbonAssay, restoredHydrocarbon.geologicalDeposits().getFirst().assay());
     }
 
     @Test void extractionRetainsBothDepositAssaysInsteadOfRelabelingOffworldOre() {

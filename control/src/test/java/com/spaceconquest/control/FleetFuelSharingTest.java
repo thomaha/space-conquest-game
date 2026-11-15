@@ -220,4 +220,26 @@ class FleetFuelSharingTest {
         assertSame(drained, reviewed.apply(drained));
         assertEquals(100, ship(drained, "two").currentFuelKg());
     }
+
+    @Test void centralSharingOrderNeedsContactButSharedEngineTransferRemainsAvailableToAutonomousCraft() {
+        var initial = state();
+        var previous = initial.shipDesigns().getFirst();
+        var modules = new ArrayList<>(previous.equippedModuleIds());
+        modules.add("mod_uncrewed_control_module");
+        var autonomousDesign = new ShipDesign(previous.id(), previous.name(), previous.ownerEntityId(), previous.role(),
+                previous.hullMaterialId(), modules, previous.armorMaterialId(), previous.armorThicknessCm(),
+                previous.totalDryMassKg(), previous.maxCargoMassKg(), previous.fuelCapacityKg(), previous.powerBalanceKw(),
+                previous.calculatedStructuralIntegrity(), previous.minLaunchThrustRequiredN(), previous.totalThrustN(),
+                previous.isValidForLaunch(), previous.isProprietaryCorporateDesign(), previous.manufacturingProfile(),
+                previous.powerProfile());
+        var autonomous = initial.withShipDesigns(List.of(autonomousDesign));
+        var request = request(CARGO, PROPELLANT, "mod_chemical_rocket", .9, .25);
+        var plan = FleetFuelSharing.preview(autonomous, request);
+        var command = new ShareFleetFuelCommand(request, plan.transfers());
+
+        assertTrue(plan.available());
+        assertFalse(command.validate(autonomous));
+        assertSame(autonomous, command.apply(autonomous));
+        assertNotSame(autonomous, FleetFuelSharing.apply(autonomous, request, plan.transfers()));
+    }
 }

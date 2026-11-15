@@ -53,10 +53,13 @@ class ShipCommissioningTest {
             assertEquals(owner, fleet.ownerEntityId());
             assertEquals(owner, ship.ownerEntityId());
             assertTrue(fleet.location().isAt(FleetLocation.Site.docked("yard")));
+            var materialReceipt = after.shipyardLedger().materialReceipts().get(ship.id());
+            assertNotNull(materialReceipt);
+            assertTrue(materialReceipt.allMaterialsKg().containsKey("steel"));
             assertEquals(100, ship.currentFuelKg());
             assertEquals(0, ship.currentShieldHealth(), "A hull without a shield emitter receives no shield charge.");
             assertEquals(money(before), money(after), 1e-6);
-            assertEquals(102, after.marketAccounts().getFirst().unsettledSalesCredits(), 1e-6);
+            assertEquals(107.1, after.marketAccounts().getFirst().unsettledSalesCredits(), 1e-6);
             after.commercialHubs().getFirst().activeOrders().values().forEach(stock -> assertEquals(0, stock.supplyKg(), 1e-6));
             if (owner.equals("corp")) assertEquals(List.of(ship.id()), after.corporations().getFirst().ownedShipIds());
             var repeated = new ShipConstructionProcessor().process(after);
@@ -70,7 +73,7 @@ class ShipCommissioningTest {
         var after = new ShipConstructionProcessor().process(before);
         assertTrue(after.shipConstructionOrders().isEmpty());
         assertEquals(0, after.fleets().getFirst().ships().getFirst().currentFuelKg());
-        assertEquals(2, after.marketAccounts().getFirst().unsettledSalesCredits());
+        assertEquals(2.1, after.marketAccounts().getFirst().unsettledSalesCredits());
         assertEquals(money(before), money(after));
     }
 

@@ -74,11 +74,14 @@ public record MoveFleetCommand(
                 .noneMatch(system -> targetSystemId.equals(system.id()))) return null;
         Fleet selectedFleet = state.fleets().stream().filter(item -> fleetId.equals(item.id()))
                 .findFirst().orElse(null);
-        if (selectedFleet == null) return null;
+        if (selectedFleet == null || !com.spaceconquest.engine.galaxy.CommandLinkCoverage
+                .canReceiveOrders(state, selectedFleet)) return null;
         Fleet fleet = planningFleet(selectedFleet);
         boolean valid = state.solarSystems().stream()
                 .anyMatch(system -> system.id().equals(fleet.currentSystemId()))
                 && !targetSystemId.equals(fleet.currentSystemId())
+                && state.shipSalvageOrders().stream().noneMatch(order -> fleet.ships().stream()
+                        .anyMatch(ship -> ship.id().equals(order.shipId())))
                 && !fleet.hasInterstellarOrder() && !fleet.isInWarp()
                 && !fleet.location().inTransit()
                 && state.tradeRoutes().stream().filter(route -> route.isActive()
@@ -149,7 +152,8 @@ public record MoveFleetCommand(
                         plan.mode(), plan.days(), plan.distanceMeters(),
                         plan.accelerationMps2(), 0.0,
                         plan.peakSpeedMps(), plan.fuelBudgetKg(), null, plan.propulsion()
-                ).withFuelPolicy(fleet.fuelPolicy()).withShieldPolicy(fleet.shieldPolicy()).withEscortOrder(fleet.escortOrder()));
+                ).withFuelPolicy(fleet.fuelPolicy()).withShieldPolicy(fleet.shieldPolicy()).withEscortOrder(fleet.escortOrder())
+                        .withCombatTargetSubsystem(fleet.combatTargetSubsystem()));
             } else {
                 updatedFleets.add(fleet);
             }

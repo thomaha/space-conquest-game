@@ -45,7 +45,8 @@ class AIFacilityRepositionTest {
         assertEquals(0, route.onboardKg()); assertTrue(dispatched.fleets().getFirst().ships().getFirst().storedCargoKg().isEmpty());
         assertEquals(steel(initial), steel(dispatched), .000001); assertTrue(route.carrierCommitted());
         assertEquals(12, FacilitySupplyStaging.claimedSourceKg(dispatched, "source", "steel"));
-        assertTrue(FacilitySupplyNeeds.shortages(dispatched, dispatched.empires().getFirst(), LogisticsPolicy.current()).isEmpty());
+        assertTrue(FacilitySupplyNeeds.shortages(dispatched, dispatched.empires().getFirst(), LogisticsPolicy.current()).isEmpty(),
+                () -> "Unexpected shortages after reservation: " + FacilitySupplyNeeds.shortages(dispatched, dispatched.empires().getFirst(), LogisticsPolicy.current()));
         assertFalse(new CreateTradeRouteCommand("owner", "Competing", "source", "destination", "steel", 12, 60, 12, List.of("ship")).validate(dispatched));
         var saves = new SaveGameManager(directory); var file = directory.resolve("staging.scsave").toFile();
         saves.save(file, dispatched, 1, GameClock.START_TIME.plusDays(dispatched.turn()).toString());
@@ -67,13 +68,17 @@ class AIFacilityRepositionTest {
         var end = engine.getGameState(); var recipe = IndustryRecipeCatalog.find("cannon_ammunition_mfg");
         assertTrue(produced > 0); assertEquals(steel(initial) - produced * recipe.inputsKg().get("steel") / recipe.outputsKg().get("cannon_round"), steel(end), .001);
         assertEquals(TradeRoute.LOADING, end.tradeRoutes().getFirst().phase()); assertFalse(end.tradeRoutes().getFirst().carrierCommitted());
-        assertTrue(FleetPositioning.atHub(end, end.fleets().getFirst(), end.commercialHubs().getFirst()));
+        var source = end.commercialHubs().stream().filter(hub -> hub.id().equals(end.tradeRoutes().getFirst().originEntityId())).findFirst().orElseThrow();
+        assertTrue(FleetPositioning.atHub(end, end.fleets().getFirst(), source),
+                () -> "Carrier did not return: " + end.fleets().getFirst().location() + " route=" + end.tradeRoutes().getFirst());
     }
     @Test void changedSourceStockAtArrivalReleasesTheClaimWithoutBuyingAnything() throws Exception {
-        var arrived = arrive(staged(opening())); var source = arrived.commercialHubs().getFirst(); var orders = new HashMap<>(source.activeOrders());
+        var arrived = arrive(staged(opening())); var route = arrived.tradeRoutes().getFirst();
+        var source = arrived.commercialHubs().stream().filter(hub -> hub.id().equals(route.originEntityId())).findFirst().orElseThrow();
+        var orders = new HashMap<>(source.activeOrders());
         var old = orders.get("steel"); orders.put("steel", new MarketOrder("steel", 0, old.demandKg(), old.pricePerKg(), 0));
         var empty = source.withInventory(arrived.turn(), source.currentStoredWeightKg() - old.supplyKg(), orders);
-        var changed = arrived.withCommercialHubs(List.of(empty, arrived.commercialHubs().getLast()));
+        var changed = arrived.withCommercialHubs(arrived.commercialHubs().stream().map(hub -> hub.id().equals(source.id()) ? empty : hub).toList());
         var result = new LoadAIFacilitySupplyCommand("owner", changed.tradeRoutes().getFirst().id()).apply(changed);
         assertEquals(changed.empires(), result.empires()); assertEquals(changed.commercialHubs(), result.commercialHubs()); assertEquals(changed.fleets(), result.fleets());
         assertFalse(result.tradeRoutes().getFirst().carrierCommitted()); assertNull(result.tradeRoutes().getFirst().supplyReservation());

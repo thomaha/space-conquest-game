@@ -79,6 +79,7 @@ Facilities, construction, production processes, resource composition and factory
 - [Controlled cultivation](industry/ControlledCultivation.md)
 - [Copper industry](industry/CopperIndustry.md)
 - [Cobalt co-production and recovery](industry/CobaltIndustry.md)
+- [Carbon monoxide utilization](industry/CarbonMonoxideUtilization.md)
 - [Chromium metal, ferrochrome and alloy recovery](industry/ChromiumIndustry.md)
 - [Molybdenum oxide, metal and copper co-production](industry/MolybdenumIndustry.md)
 - [Tungsten powder, sintered parts and carbide recovery](industry/TungstenIndustry.md)
@@ -96,6 +97,7 @@ Facilities, construction, production processes, resource composition and factory
 - [Fertilizer mining development](industry/FertilizerFactoryDevelopment.md)
 - [Food and cultivation development](industry/FoodFactoryDevelopment.md)
 - [Fuel factory development](industry/FuelFactoryDevelopment.md)
+- [Fossil energy and chemical feedstocks](industry/FossilEnergyAndChemistry.md)
 - [Continuous geological surveying](industry/GeologicalProspecting.md)
 - [Industries](industry/Industries.md)
 - [Industry browser](industry/IndustryBrowser.md)
@@ -161,6 +163,7 @@ Markets, operating costs, commodity supply and agricultural economics.
 Technological applications, research mechanics and progression.
 
 - [Research era progression](research/ResearchEraProgression.md)
+- [Application generation coverage](research/ApplicationGenerationCoverage.md)
 - [Research and investment handoff](research/ResearchInvestmentHandoff.md)
 - [Technologies](research/Technologies.md)
 - [TechnologyMechanics](research/TechnologyMechanics.md)

@@ -36,6 +36,8 @@ public record RecoverFleetTravelCommand(String fleetId, boolean emergencyOverrid
         return PassengerDepartureReadiness.ready(state, fleet, remainingDays);
     }
     @Override public boolean validate(GameState state) {
+        if (state == null || state.fleets().stream().filter(fleet -> fleetId != null && fleetId.equals(fleet.id()))
+                .noneMatch(fleet -> com.spaceconquest.engine.galaxy.CommandLinkCoverage.canReceiveOrders(state, fleet))) return false;
         var paused = pausedPreview(state);
         return paused != null ? paused.ready() && passengersReady(state, paused.remainingDays()) : preview(state) != null;
     }

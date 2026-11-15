@@ -195,7 +195,8 @@ public class PowerBillingProcessor {
                     prior == null ? 0.0 : prior.currentStoredKwh(), grid.batteryCapacityKwh());
             grids.add(new PowerGridState(settled.entityId(), settled.totalGenerationKw(),
                     settled.totalDemandKw(), settled.netBalanceKw(), settled.batteryCapacityKwh(),
-                    settled.currentStoredKwh(), grid.isDeficitBrownoutActive()));
+                    settled.currentStoredKwh(), grid.isDeficitBrownoutActive(),
+                    grid.lastCombatBatteryDrawKwh(), grid.combatIndustrySuspended()));
         }
         return List.copyOf(grids);
     }

@@ -29,12 +29,12 @@ public class TerritoryProcessor {
             return state != null ? state.empires() : List.of();
         }
 
-        Map<String, String> planetToSystemId = buildPlanetToSystemMap(state.solarSystems());
+        Map<String, String> bodyToSystemId = buildBodyToSystemMap(state.solarSystems(), state.orbitalStations());
         Map<String, Map<String, Double>> systemInfluenceMap = new HashMap<>();
 
         for (SolarSystem system : state.solarSystems()) {
-            Map<String, Long> empirePops = calculateSystemPopulations(system, state.systemEconomies());
-            Map<String, Double> moduleFactors = calculateSystemModuleFactors(system, state.industrialFacilities(), planetToSystemId);
+            Map<String, Long> empirePops = calculateSystemPopulations(system, state.systemEconomies(), state.orbitalStations());
+            Map<String, Double> moduleFactors = calculateSystemModuleFactors(system, state.industrialFacilities(), bodyToSystemId);
             Map<String, Double> hangarModifiers = calculateSystemHangarModifiers(system, state.orbitalStations());
 
             Map<String, Double> influences = calculateSystemInfluences(empirePops, moduleFactors, hangarModifiers);
@@ -52,22 +52,25 @@ public class TerritoryProcessor {
         )).toList();
     }
 
-    private Map<String, String> buildPlanetToSystemMap(List<SolarSystem> solarSystems) {
-        Map<String, String> planetToSystemId = new HashMap<>();
+    private Map<String, String> buildBodyToSystemMap(List<SolarSystem> solarSystems, List<OrbitalStation> stations) {
+        Map<String, String> bodyToSystemId = new HashMap<>();
         for (SolarSystem sys : solarSystems) {
             for (Planet p : sys.planets()) {
-                planetToSystemId.put(p.id(), sys.id());
+                bodyToSystemId.put(p.id(), sys.id());
                 if (p.moons() != null) {
                     for (Moon m : p.moons()) {
-                        planetToSystemId.put(m.id(), sys.id());
+                        bodyToSystemId.put(m.id(), sys.id());
                     }
                 }
             }
+            for (AsteroidBelt belt : sys.asteroidBelts()) bodyToSystemId.put(belt.id(), sys.id());
         }
-        return planetToSystemId;
+        for (OrbitalStation station : stations) bodyToSystemId.put(station.id(), station.systemId());
+        return bodyToSystemId;
     }
 
-    private Map<String, Long> calculateSystemPopulations(SolarSystem system, List<SystemEconomy> economies) {
+    private Map<String, Long> calculateSystemPopulations(SolarSystem system, List<SystemEconomy> economies,
+                                                         List<OrbitalStation> stations) {
         Map<String, Long> empirePopPerSystem = new HashMap<>();
         if (system.planets() != null) {
             for (Planet p : system.planets()) {
@@ -89,14 +92,25 @@ public class TerritoryProcessor {
                 }
             }
         }
+        for (AsteroidBelt belt : system.asteroidBelts()) {
+            String ownerId = getEmpireIdForSystem(system.id(), economies);
+            if (ownerId != null) for (Population pop : belt.populations())
+                empirePopPerSystem.merge(ownerId, pop.totalCount(), Long::sum);
+        }
+        for (OrbitalStation station : stations) {
+            if (!system.id().equals(station.systemId())) continue;
+            String ownerId = getEmpireIdForSystem(system.id(), economies);
+            if (ownerId != null) for (Population pop : station.populations())
+                empirePopPerSystem.merge(ownerId, pop.totalCount(), Long::sum);
+        }
         return empirePopPerSystem;
     }
 
-    private Map<String, Double> calculateSystemModuleFactors(SolarSystem system, List<IndustrialFacility> facilities, Map<String, String> planetToSystemId) {
+    private Map<String, Double> calculateSystemModuleFactors(SolarSystem system, List<IndustrialFacility> facilities, Map<String, String> bodyToSystemId) {
         Map<String, Double> moduleFactors = new HashMap<>();
         if (facilities != null) {
             for (IndustrialFacility facility : facilities) {
-                String sysId = planetToSystemId.get(facility.planetId());
+                String sysId = bodyToSystemId.get(facility.planetId());
                 if (system.id().equals(sysId)) {
                     moduleFactors.merge(facility.ownerEntityId(), 0.1, Double::sum);
                 }

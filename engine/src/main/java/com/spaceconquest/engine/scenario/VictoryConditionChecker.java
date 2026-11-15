@@ -49,6 +49,9 @@ public class VictoryConditionChecker {
     }
 
     private VictoryCheckResult checkDomination(GameState state, CampaignSetup setup) {
+        if (state.empires().size() < 2)
+            return new VictoryCheckResult(false, "", CampaignSetup.VICTORY_DOMINATION,
+                    "Domination requires at least one rival empire");
         Map<String, Integer> populatedPlanetsByEmpire = new HashMap<>();
         int totalPopulated = 0;
 

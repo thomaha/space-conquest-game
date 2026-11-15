@@ -105,6 +105,32 @@ class CombatModuleTest {
         var modules = new ArrayList<>(ShipComponentCatalog.workbenchModules("mod_chemical_rocket", false)); modules.add(module);
         return new ShipDesignSpecification(module, module, "owner", ShipRole.COMBAT_SHIP, "steel", modules, "steel", .5);
     }
+    @Test void blueprintDropsSpecificGradesAndConstructionCapturesResearchedVariant() {
+        var fixture = new SensorModuleTest();
+        var tech = List.of("rocketry", "electricity", "industrial_production", "energy_fields", "energy_weapons",
+                "laser_weapons", "electronics", "electronic_computers");
+        var base = fixture.world(tech);
+        var state = base.toBuilder().developmentKnowledge(
+                base.developmentKnowledge().learn("owner", "laser_weapons", 10)
+                        .learn("owner", "electronics", 10).learn("owner", "electronic_computers", 10)).build();
+        var modules = new ArrayList<>(ShipComponentCatalog.workbenchModules("mod_chemical_rocket", false));
+        modules.add(CombatModuleCatalog.LASER + "_l10");
+        var specification = new ShipDesignSpecification("graded-intent", "Laser ship", "owner", ShipRole.GENERAL_PURPOSE,
+                "formed_ship_structure", modules, com.spaceconquest.engine.ArmorRating.defaultMaterialId(), .5);
+        var blueprintResult = ShipBlueprintFactory.evaluate(state, specification);
+        assertTrue(blueprintResult.valid(), blueprintResult.errors().toString());
+        assertTrue(blueprintResult.design().equippedModuleIds().contains(CombatModuleCatalog.LASER));
+        assertFalse(blueprintResult.design().equippedModuleIds().contains(CombatModuleCatalog.LASER + "_l10"));
+
+        var realized = ShipBlueprintFactory.resolveForConstruction(state, blueprintResult.design(), "built_equipment_test");
+        assertTrue(realized.valid(), realized.errors().toString());
+        assertTrue(realized.design().equippedModuleIds().contains(CombatModuleCatalog.LASER + "_l10"));
+        assertTrue(realized.design().powerBalanceKw() >= 0);
+        var laserInstallation = realized.design().assembly().installations().stream()
+                .filter(item -> (CombatModuleCatalog.LASER + "_l10").equals(item.hardware().id())).findFirst().orElseThrow();
+        assertEquals(Map.of(CombatModuleCatalog.LASER + "_l10", laserInstallation.hardware().dryMassKg()),
+                laserInstallation.production().materialsKg());
+    }
     @Test void onlyOwnedResearchUnlocksCombatHardwareAndCostsEnterBlueprint() {
         var fixture = new SensorModuleTest(); var basic = fixture.world(List.of("rocketry", "electricity", "industrial_production", "ship_cannons"));
         var gun = ShipBlueprintFactory.evaluate(basic, specification(CombatModuleCatalog.GUN)); assertTrue(gun.valid(), gun.errors().toString());

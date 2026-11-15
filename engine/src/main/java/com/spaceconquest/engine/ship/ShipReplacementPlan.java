@@ -3,10 +3,11 @@ package com.spaceconquest.engine.ship;
 import com.spaceconquest.engine.GameState;
 
 /** Existing ship motivating a paid new build; the original ship is retained without assumed salvage. */
-public record ShipReplacementPlan(String sourceShipId) {
+public record ShipReplacementPlan(String sourceShipId, boolean independentSource) {
     public ShipReplacementPlan {
         if (sourceShipId == null || sourceShipId.isBlank()) throw new IllegalArgumentException("Replacement source is required");
     }
+    public ShipReplacementPlan(String sourceShipId) { this(sourceShipId, false); }
     /** Physical readiness shared by the AI decision and every saved retirement installment. */
     public static boolean operational(GameState state, String sourceId, String replacementId, double minimumCondition) {
         if (sourceId == null || sourceId.equals(replacementId)) return false;
@@ -17,18 +18,21 @@ public record ShipReplacementPlan(String sourceShipId) {
         var ship = fleet.ships().stream().filter(item -> replacementId.equals(item.id())).findFirst().orElseThrow();
         var original = source.ships().stream().filter(item -> sourceId.equals(item.id())).findFirst().orElseThrow();
         var design = FleetSupplySimulation.design(state, ship); var old = FleetSupplySimulation.design(state, original);
-        if (design == null || old == null || !java.util.Objects.equals(design.role(), old.role()) || !original.ownerEntityId().equals(ship.ownerEntityId())
+        if (design == null || old == null || !original.ownerEntityId().equals(ship.ownerEntityId())
                 || ship.currentHullHealth() <= 0 || ship.currentHullHealth() < ShipConstructionProcessor.COMMISSIONED_HULL_HEALTH * minimumCondition
                 || design.powerProfile() == null || PropulsionDamage.condition(design, ship) < minimumCondition) return false;
         var operative = fleet.withShips(java.util.List.of(ship));
         return ShipPowerForecast.ready(ShipPowerForecast.departure(state, operative, fleet.location().current(), null, null)) && !FleetWeaponRecovery.needs(state, operative);
     }
     public static boolean committed(GameState state, String shipId) {
-        String owner = state.fleets().stream().flatMap(fleet -> fleet.ships().stream()).filter(ship -> shipId.equals(ship.id())).map(ShipInstance::ownerEntityId).findFirst().orElse("");
+        var source = ShipRetirementPlan.fleet(state, shipId);
+        String owner = source == null ? "" : source.ownerEntityId();
         if (pending(state, shipId)) return true;
         String replacement = state.shipyardLedger().replacements().get(shipId);
-        return replacement != null && state.fleets().stream().flatMap(fleet -> fleet.ships().stream())
-                .anyMatch(ship -> replacement.equals(ship.id()) && owner.equals(ship.ownerEntityId()) && ship.currentHullHealth() > 0);
+        return replacement != null && (state.fleets().stream().flatMap(fleet -> fleet.ships().stream())
+                .anyMatch(ship -> replacement.equals(ship.id()) && owner.equals(ship.ownerEntityId()) && ship.currentHullHealth() > 0)
+                || state.independentShips().stream().map(IndependentShip::ship)
+                .anyMatch(ship -> replacement.equals(ship.id()) && owner.equals(ship.ownerEntityId()) && ship.currentHullHealth() > 0));
     }
     public static boolean pending(GameState state, String shipId) {
         var fleet = ShipRetirementPlan.fleet(state, shipId);

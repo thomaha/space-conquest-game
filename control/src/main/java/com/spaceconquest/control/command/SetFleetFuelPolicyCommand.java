@@ -7,7 +7,9 @@ import com.spaceconquest.engine.ship.FleetFuelPolicy;
 public record SetFleetFuelPolicyCommand(String ownerEntityId, String fleetId, FleetFuelPolicy policy) implements GameCommand {
     @Override public boolean validate(GameState state) {
         return state != null && ownerEntityId != null && fleetId != null && policy != null
-                && state.fleets().stream().anyMatch(fleet -> fleetId.equals(fleet.id()) && ownerEntityId.equals(fleet.ownerEntityId()));
+                && state.fleets().stream().anyMatch(fleet -> fleetId.equals(fleet.id())
+                && ownerEntityId.equals(fleet.ownerEntityId())
+                && com.spaceconquest.engine.galaxy.CommandLinkCoverage.canReceiveOrders(state, fleet));
     }
     @Override public GameState apply(GameState state) {
         if (!validate(state)) return state;

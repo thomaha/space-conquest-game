@@ -19,9 +19,13 @@ class AlloyingZincIndustryTest {
     @Test void alloyAndZincRoutesConserveElementsUseActualGradesAndRetainCapitalRequirements() throws Exception {
         DevelopmentCatalogValidation.validate(DataModelLoader.loadTechnologies(), DataModelLoader.loadMaterials());
         for (String app : APPS) {
-            var recipe = recipe(app); var state = world(app); var result = execute(state, app); var account = result.industryAccounts().getFirst();
-            recipe.outputsKg().forEach((id, kg) -> assertEquals(kg, account.producedKg().getOrDefault(id, 0.0), 1e-4, app + "/" + id));
-            assertConserved(state, IndustryRecipeCatalog.forFacility(state, state.industrialFacilities().getFirst()), account);
+            var recipe = recipe(app); var state = world(app); var facility = state.industrialFacilities().getFirst();
+            var quote = ProductionWork.quote(state, facility, facility.allocatedWorkers());
+            assertTrue(quote.batchesPerDay() > 0, app + ": " + quote.blocker());
+            var runtimeRecipe = IndustryRecipeCatalog.forFacility(state, facility);
+            var result = execute(state, app); var account = result.industryAccounts().getFirst();
+            runtimeRecipe.outputsKg().forEach((id, kg) -> assertEquals(kg, account.producedKg().getOrDefault(id, 0.0), 1e-4, app + "/" + id));
+            assertConserved(state, runtimeRecipe, account);
             assertEquals(recipe.work().energyKwhPerBatch(), result.productionEnergyKwh().get("earth"), 1e-4, app);
             var generation = DevelopmentKnowledge.definition(app).generation(1); assertEquals(recipe, generation.recipe(), app);
             assertEquals(1000, recipe.work().equipment().referenceCrew());
@@ -57,7 +61,9 @@ class AlloyingZincIndustryTest {
         orders.put("zinc_ore", new MarketOrder("zinc_ore", 1000000, 0, 1, 0));
         assertTrue(execute(withOrders(refining, orders), "zinc_refining").industryAccounts().getFirst().producedKg().isEmpty());
         var stainless = world("ferritic_stainless_steelmaking"); orders = orders(stainless); orders.remove("oxygen_gas");
-        assertTrue(execute(withOrders(stainless, orders), "ferritic_stainless_steelmaking").industryAccounts().getFirst().producedKg().isEmpty());
+        var stainlessRun = execute(withOrders(stainless, orders), "ferritic_stainless_steelmaking").industryAccounts().getFirst();
+        assertTrue(stainlessRun.producedKg().values().stream().mapToDouble(Double::doubleValue).sum() < 1e-4,
+                stainlessRun.producedKg().toString());
         var ferro = world("ferrochromium_smelting"); orders = orders(ferro); var ore = orders.get("chromium_ore");
         orders.put("chromium_ore", ore.withInventory(new OreInventory(List.of(new OreLot("chromium_ore", "lower-grade", ore.supplyKg(),
                 new OreAssay(Map.of("Cr", 23.0, "Fe", 25.0, "O", 29.0, "Si", 23.0)))))));
@@ -90,6 +96,12 @@ class AlloyingZincIndustryTest {
     private GameState world(String app) throws Exception {
         var recipe = recipe(app); var orders = new TreeMap<String, MarketOrder>();
         recipe.inputsKg().forEach((id, kg) -> orders.put(id, new MarketOrder(id, kg, 0, 1, 0)));
+        recipe.outputsKg().forEach((id, kg) -> {
+            var existing = orders.get(id);
+            orders.put(id, new MarketOrder(id, existing == null ? 0 : existing.supplyKg(),
+                    Math.max(kg, existing == null ? 0 : existing.demandKg()), 1,
+                    existing == null ? 0 : existing.shortcomingScore(), existing == null ? null : existing.oreInventory()));
+        });
         var known = new ArrayList<>(APPS); known.addAll(List.of("electricity", "industrial_production"));
         var owner = new Empire("owner", "Owner", "human", "Individualist", 1e12, 0, List.of("sol"), List.of(), Map.of(), known, List.of());
         var facility = ScenarioFactoryAssets.commission(new IndustrialFacility("factory", "earth", app, "owner", IndustrialFacility.PUBLIC_STATE,

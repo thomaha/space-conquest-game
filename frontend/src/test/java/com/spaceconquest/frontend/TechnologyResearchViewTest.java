@@ -25,7 +25,7 @@ class TechnologyResearchViewTest {
         done.get(10, TimeUnit.SECONDS);
     }
     private void layout(TechnologyView view) {
-        new javafx.scene.Scene(view.getRoot());
+        if (view.getRoot().getScene() == null) new javafx.scene.Scene(view.getRoot());
         view.getRoot().applyCss(); view.getRoot().layout();
     }
     private GameState world() {
@@ -43,13 +43,20 @@ class TechnologyResearchViewTest {
     }
     @Test void fullyAssignedScientistsCanBeReducedPausedAndCancelledThroughQueuedControls() throws Exception {
         var state = world(); var queue = new CommandQueue();
+        var catalog = DataModelLoader.loadTechnologies();
+        var owner = state.empires().getFirst();
+        var funding = ResearchFunding.quote(state, owner, DataModelLoader.loadRaces(), catalog, new ResearchProcessor());
+        var estimate = ResearchFeedback.estimate(owner, state.researchProjects().getFirst(), catalog, funding);
         fx(() -> {
             var view = new TechnologyView(null); view.setPlayerEmpireId("owner"); view.setHumanController(new HumanController(queue));
             view.updateData(state); view.show(); layout(view);
             assertTrue(((Text) view.getRoot().lookup("#research-scientists")).getText().contains("Unassigned: 0"));
-            assertTrue(((Text) view.getRoot().lookup("#research-estimate-active")).getText().contains("498 days remaining"));
+            assertEquals(LocalizationCatalog.format("ui.technology.workforce_productivity", funding.pointsPerScientist()),
+                    ((Label) view.getRoot().lookup("#research-workforce-productivity")).getText());
+            assertTrue(((Text) view.getRoot().lookup("#research-estimate-active")).getText()
+                    .contains(LocalizationCatalog.format("ui.technology.days_remaining", estimate.daysRemaining())));
             @SuppressWarnings("unchecked") var spinner = (Spinner<Integer>) view.getRoot().lookup("#research-assignment-active");
-            spinner.getValueFactory().setValue(3); ((Button) view.getRoot().lookup("#research-update-active")).fire();
+            spinner.getValueFactory().setValue(50); ((Button) view.getRoot().lookup("#research-update-active")).fire();
             ((Button) view.getRoot().lookup("#research-pause-active")).fire();
             assertEquals(6, state.researchProjects().getFirst().assignedScientists(), "UI must only stage commands");
         });
@@ -70,16 +77,27 @@ class TechnologyResearchViewTest {
             var salvage = (Button) view.getRoot().lookup("#research-salvage"); assertTrue(salvage.isDisabled()); salvage.fire();
             assertTrue(queue.isEmpty());
             assertTrue(((Text) view.getRoot().lookup("#research-scientists")).getText().contains("Funded scientists: 0"));
-            assertTrue(((Text) view.getRoot().lookup("#application-support-batteries")).getText().contains("Future work"));
-            assertTrue(((Text) view.getRoot().lookup("#application-support-solar_power")).getText().startsWith("Partial:"));
-            assertTrue(((Text) view.getRoot().lookup("#research-estimate-active")).getText().contains("No completion estimate"));
-            assertTrue(((Text) view.getRoot().lookup("#research-status-warp")).getText().contains("Requires research"));
-            assertTrue(((Button) view.getRoot().lookup("#research-start-warp")).isDisabled());
-            assertTrue(((Text) view.getRoot().lookup("#application-benefits-solar_power")).getText().contains("power plant"));
-            assertTrue(((Text) view.getRoot().lookup("#application-benefits-laser_weapons")).getText().contains("Ship equipment"));
-            assertTrue(((Text) view.getRoot().lookup("#research-status-laser_weapons")).getText().contains("Requires research"));
-            assertTrue(((Button) view.getRoot().lookup("#research-start-laser_weapons")).isDisabled());
-            assertTrue(((Text) view.getRoot().lookup("#application-benefits-batteries")).getText().contains("none yet"));
+            assertNull(view.getRoot().lookup("#research-start-warp"));
+            assertNull(view.getRoot().lookup("#research-start-laser_weapons"));
+            assertNull(view.getRoot().lookup("#application-support-batteries"));
+            assertNotNull(view.getRoot().lookup("#research-update-active"));        });
+    }
+    @Test void bankedInsightShowsCatalogApplicationNameAndKeepsOtherEmpiresHidden() throws Exception {
+        var snapshot = world().withResearchInsights(List.of(
+                new ResearchInsight("owner", "solar_power", 12.5),
+                new ResearchInsight("other", "warp_drive", 8.0)));
+        String solarName = DataModelLoaderUnchecked.catalog().stream().flatMap(technology -> technology.applications().stream())
+                .filter(application -> application.id().equals("solar_power"))
+                .map(TechnicalApplication::name).findFirst().orElseThrow();
+        fx(() -> {
+            var view = new TechnologyView(null); view.setPlayerEmpireId("owner");
+            view.updateData(snapshot); view.show(); layout(view);
+            var section = (javafx.scene.layout.VBox) view.getRoot().lookup("#research-insight-bank");
+            var text = section.getChildren().stream().filter(Text.class::isInstance)
+                    .map(Text.class::cast).map(Text::getText).toList();
+            assertTrue(text.stream().anyMatch(line -> line.contains(solarName)
+                    && line.contains("(solar_power)") && line.contains("12.5 research points")));
+            assertTrue(text.stream().noneMatch(line -> line.contains("warp_drive")));
         });
     }
     @Test void pendingOutcomesAndMissingPrerequisitesExplainDisabledActionsWithoutQueuingCommands() throws Exception {
@@ -91,12 +109,10 @@ class TechnologyResearchViewTest {
         fx(() -> {
             var view = new TechnologyView(null); view.setPlayerEmpireId("owner"); view.setHumanController(new HumanController(queue));
             view.updateData(state); view.show(); layout(view);
-            assertTrue(((Text) view.getRoot().lookup("#research-status-solar_power")).getText().contains("Resolve"));
-            var refine = (Button) view.getRoot().lookup("#research-start-solar_power"); assertTrue(refine.isDisabled()); refine.fire();
-            var locked = (Button) view.getRoot().lookup("#research-start-laser_weapons"); assertTrue(locked.isDisabled()); locked.fire();
-            assertTrue(queue.isEmpty());
-            assertTrue(((Text) view.getRoot().lookup("#application-benefits-industrial_soil_cultivation")).getText().contains("Produces:"));
-            assertFalse(((Button) view.getRoot().lookup("#research-start-nuclear_fission")).isDisabled());
+            assertNull(view.getRoot().lookup("#research-start-solar_power"));
+            assertNull(view.getRoot().lookup("#research-start-laser_weapons"));
+            assertNotNull(view.getRoot().lookup("#research-pending-solar_power"));
+            assertTrue(queue.isEmpty());            assertFalse(((Button) view.getRoot().lookup("#research-start-nuclear_fission")).isDisabled());
         });
     }
     @Test void storedChoicesStayHistoricalAndDeveloperInspectionIsReadOnlyAndOwnerFiltered() throws Exception {
@@ -120,10 +136,129 @@ class TechnologyResearchViewTest {
             var debug = new ResearchHistoryCard(true).create(snapshot, "owner", DataModelLoaderUnchecked.catalog());
             new javafx.scene.Scene(debug); debug.applyCss();
             @SuppressWarnings("unchecked") var selector = (ComboBox<String>) debug.lookup("#research-debug-empire"); selector.setValue("other");
+            assertEquals("Other", selector.getConverter().toString("other"));
             assertNotNull(debug.lookup("#research-history-other"));
             assertTrue(debug.lookupAll(".button").isEmpty()); assertTrue(queue.isEmpty());
         });
     }
+    @Test void chooserRefreshesAfterScientistsAreFreedAndRetainsPendingDecisions() throws Exception {
+        var occupied = world();
+        var available = occupied.withResearchProjects(List.of());
+        var completed = new ResearchProject("complete", "owner", "solar_power", true, 500, 500, 5, 1);
+        var pending = available.withApplicationOptimizations(ApplicationRefinement.completed(
+                available.applicationOptimizations(), completed, new ResearchProcessor().rollBreakthrough(.1)));
+        fx(() -> {
+            var view = new TechnologyView(null);
+            view.setPlayerEmpireId("owner");
+            view.setHumanController(new HumanController(new CommandQueue()));
+            view.updateData(occupied); view.show(); layout(view);
+            assertNull(view.getRoot().lookup("#research-start-nuclear_fission"));
+            assertNotNull(view.getRoot().lookup("#research-update-active"));
+            view.updateData(available); layout(view);
+            assertNotNull(view.getRoot().lookup("#research-start-nuclear_fission"));
+            var effort = (Spinner<?>) view.getRoot().lookup("#research-new-effort-nuclear_fission");
+            var range = (SpinnerValueFactory.IntegerSpinnerValueFactory) effort.getValueFactory();
+            assertEquals(17, range.getMin(), "With six scientists, smaller percentages fund nobody");
+            assertEquals(100, range.getMax());
+            assertNull(view.getRoot().lookup("#research-start-warp"));
+            assertNull(view.getRoot().lookup("#research-start-electricity"));
+            view.updateData(pending); layout(view);
+            assertNull(view.getRoot().lookup("#research-start-solar_power"));
+            assertNotNull(view.getRoot().lookup("#research-pending-solar_power"));
+            assertNotNull(view.getRoot().lookup("#research-start-nuclear_fission"));
+        });
+    }
+    @Test void activeProjectCannotTakeEffortReservedByAnotherProject() throws Exception {
+        var state = world().withResearchProjects(List.of(
+                new ResearchProject("first", "owner", "nuclear_fission", false, 0, 3000, 3, 1).withEffort(60, 3),
+                new ResearchProject("second", "owner", "solar_power", true, 0, 3000, 2, 1).withEffort(40, 2)));
+        fx(() -> {
+            var view = new TechnologyView(null);
+            view.setPlayerEmpireId("owner"); view.setHumanController(new HumanController(new CommandQueue()));
+            view.updateData(state); view.show(); layout(view);
+            @SuppressWarnings("unchecked") var percent = (Spinner<Integer>) view.getRoot().lookup("#research-assignment-first");
+            var update = (Button) view.getRoot().lookup("#research-update-first");
+            assertEquals(LocalizationCatalog.format("ui.technology.effort_summary", 100, 0),
+                    ((Label) view.getRoot().lookup("#research-effort-summary")).getText());
+            assertEquals(LocalizationCatalog.format("ui.technology.search_count", 0, 0),
+                    ((Label) view.getRoot().lookup("#research-choice-count")).getText());
+            assertEquals(60, percent.getValue());
+            assertFalse(update.isDisabled());
+            percent.getValueFactory().setValue(61);
+            assertTrue(update.isDisabled());
+            assertFalse(((Button) view.getRoot().lookup("#research-pause-first")).isDisabled());
+            percent.getValueFactory().setValue(50);
+            assertFalse(update.isDisabled());
+        });
+    }
+    @Test void newResearchReportsRejectionWhenStaffingDisappearsBeforeTheTick() throws Exception {
+        var state = world().withResearchProjects(List.of());
+        var queue = new CommandQueue();
+        var reference = new java.util.concurrent.atomic.AtomicReference<TechnologyView>();
+        fx(() -> {
+            var view = new TechnologyView(null); reference.set(view);
+            view.setPlayerEmpireId("owner"); view.setHumanController(new HumanController(queue));
+            view.updateData(state); view.show(); layout(view);
+            ((Button) view.getRoot().lookup("#research-start-nuclear_fission")).fire();
+            assertFalse(queue.isEmpty());
+            assertTrue(state.researchProjects().isEmpty());
+        });
+        var changed = state.toBuilder().householdAccounts(List.of()).build();
+        var result = queue.drainAndExecute(changed);
+        assertTrue(result.researchProjects().isEmpty());
+        fx(() -> {
+            var feedback = (Label) reference.get().getRoot().lookup("#research-command-feedback");
+            assertEquals(LocalizationCatalog.text("ui.technology.change.rejected"), feedback.getText());
+        });
+    }
+    @Test void activeResearchActionsFitWithinANarrowViewport() throws Exception {
+        var state = world();
+        fx(() -> {
+            var view = new TechnologyView(null);
+            view.setPlayerEmpireId("owner");
+            view.setHumanController(new HumanController(new CommandQueue()));
+            view.updateData(state);
+            view.show();
+            var root = view.getRoot();
+            new javafx.scene.Scene(root, 520, 680);
+            root.applyCss();
+            root.layout();
+            var viewport = root.lookup(".viewport");
+            var bounds = viewport.localToScene(viewport.getBoundsInLocal());
+            for (String action : List.of("update", "pause", "cancel")) {
+                var button = root.lookup("#research-" + action + "-active");
+                var buttonBounds = button.localToScene(button.getBoundsInLocal());
+                assertTrue(buttonBounds.getMaxX() <= bounds.getMaxX(), action + " bounds " + buttonBounds + " viewport " + bounds);
+            }
+            var estimate = (Text) root.lookup("#research-estimate-active");
+            assertTrue(estimate.getWrappingWidth() < bounds.getWidth());
+        });
+    }
+
+    @Test void researchChooserFiltersAndGroupHeadingsFitWithinANarrowViewport() throws Exception {
+        var state = world().withResearchProjects(List.of());
+        fx(() -> {
+            var view = new TechnologyView(null);
+            view.setPlayerEmpireId("owner");
+            view.setHumanController(new HumanController(new CommandQueue()));
+            view.updateData(state);
+            view.show();
+            var root = view.getRoot();
+            new javafx.scene.Scene(root, 520, 680);
+            root.applyCss();
+            root.layout();
+            for (String id : List.of("research-choice-search", "research-choice-category", "research-choice-subject")) {
+                var control = root.lookup("#" + id);
+                assertNotNull(control, id);
+                var controlBounds = control.localToScene(control.getBoundsInLocal());
+                var viewport = root.lookup(".viewport");
+                var viewportBounds = viewport.localToScene(viewport.getBoundsInLocal());
+                assertTrue(controlBounds.getMaxX() <= viewportBounds.getMaxX(), id + " extends past the viewport");
+            }
+            assertNotNull(root.lookup("#research-group-power"));
+        });
+    }
+
     private static class DataModelLoaderUnchecked {
         static List<Technology> catalog() { try { return DataModelLoader.loadTechnologies(); } catch (java.io.IOException failure) { throw new java.io.UncheckedIOException(failure); } }
     }

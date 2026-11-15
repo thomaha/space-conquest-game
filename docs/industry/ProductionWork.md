@@ -40,7 +40,7 @@ Factories may consume multiple materials and produce multiple saleable materials
 
 The iron smelting test follows 500 kg ore plus 56.25 kg carbon through half a batch, producing 350 kg iron and 206.25 kg carbon dioxide. Both outputs retain separate inventories and market transfers while sharing the same 2,000 kWh process bill.
 
-The rare-earth refinery now resolves its batch receipt from elemental intake and application-defined recovery fractions. Unrecovered material and reagent elements remain in saved tailings. The same work, energy, partial-batch and multi-output settlement applies. Fresh bulk material captures standard catalog composition at intake; retained residue keeps its actual remaining assay. Geological ore-grade variation and tradeable assayed lots remain further work. See [RefineryRecovery.md](RefineryRecovery.md).
+Assay-aware processes resolve batch receipts from actual elemental inputs and application-defined routing or recovery. Unrecovered material and reagent elements remain in residue. Shared work, energy, partial-batch and multi-output settlement applies. Untracked bulk stock uses reference catalog composition while assayed lots retain measured composition through mining, cargo, market transfers and processing. See [RefineryRecovery.md](RefineryRecovery.md) and [Ore composition](OreComposition.md).
 
 Pure elemental products use their element names, such as gold and silver. Refining describes the process. Ore, concentrate, mixtures and tailings remain distinct inputs or outputs where modeled.
 

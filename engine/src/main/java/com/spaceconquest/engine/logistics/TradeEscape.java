@@ -22,7 +22,7 @@ public final class TradeEscape {
                     || TradeRoute.RETURNING_CARGO.equals(route.phase()) || route.escapePaused())
                 && fleet.ships().stream().filter(ship -> route.assignedFreighterIds().getFirst().equals(ship.id()))
                 .anyMatch(ship -> state.shipDesigns().stream().anyMatch(design -> ship.designId().equals(design.id())
-                    && ShipRole.CARGO_TRANSPORT.equals(design.role())));
+                    && ShipCapabilities.cargo(design)));
     }
 
     public static GameState pause(GameState state, List<String> fleetIds) {

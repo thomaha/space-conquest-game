@@ -2,6 +2,7 @@ package com.spaceconquest.engine.megastructure;
 
 import com.spaceconquest.engine.GameState;
 import com.spaceconquest.engine.industry.ConstructionProgress;
+import com.spaceconquest.engine.market.MarketPurchaseQueue;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -16,6 +17,11 @@ public class MegastructureProcessor {
 
     /** Settles each stage's physical bill before adding construction progress. */
     public GameState processMegastructures(GameState state) {
+        return processMegastructures(state, null);
+    }
+
+    /** Settles stage bills in the shared turn-wide market purchase order. */
+    public GameState processMegastructures(GameState state, MarketPurchaseQueue sharedPurchases) {
         GameState current = state;
         List<Megastructure> updated = new ArrayList<>();
         for (Megastructure mega : state.megastructures()) {
@@ -26,7 +32,7 @@ public class MegastructureProcessor {
             ConstructionProgress.Step step = ConstructionProgress.advanceOrbital(current,
                     mega.systemId(), mega.targetCelestialId(), mega.ownerEmpireId(),
                     mega.requiredMaterialsKg(), mega.consumedMaterialsKg(),
-                    mega.currentStageProgress(), mega.requiredStageProgress(), 1.0);
+                    mega.currentStageProgress(), mega.requiredStageProgress(), 1.0, sharedPurchases);
             current = step.state();
             if (step.complete()) {
                 int stage = mega.currentStage() + 1;

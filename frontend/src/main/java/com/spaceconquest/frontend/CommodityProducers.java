@@ -22,7 +22,7 @@ final class CommodityProducers {
             boolean configured = recipe != null && recipe.outputsKg().getOrDefault(material, 0.0) > 0;
             Double output = account == null ? null : account.producedKg().getOrDefault(material, 0.0);
             if (!configured && (output == null || output <= 0)) continue;
-            result.add(new Producer(facility.id(), IndustryRecipeCatalog.applicationName(facility.applicationId()),
+            result.add(new Producer(facility.id(), TechnologyDisplayNames.application(facility.applicationId()),
                     FacilityOperatingStatus.summarize(state, facility).status(), output, configured));
         }
         result.sort(Comparator.comparing(Producer::name).thenComparing(Producer::facility));
@@ -31,19 +31,31 @@ final class CommodityProducers {
     static void render(VBox panel, GameState state, String body, String material, Consumer<String> openFacility) {
         panel.getChildren().clear();
         if (material == null) {
-            panel.getChildren().add(FactoryBuildBrowser.label("Select a commodity to see its local producers.")); return;
+            panel.getChildren().add(FactoryBuildBrowser.label(
+                    LocalizationCatalog.text("ui.planet.commodities.producers.select_prompt"))); return;
         }
         var producers = rows(state, body, material);
-        panel.getChildren().add(FactoryBuildBrowser.label("Local producers of " + material.replace('_', ' ') + " (" + producers.size() + ")"));
+        var localFacilities = state == null ? List.<IndustrialFacility>of() : state.industrialFacilities().stream()
+                .filter(facility -> facility.planetId().equals(body))
+                .sorted(Comparator.comparing(IndustrialFacility::applicationId).thenComparing(IndustrialFacility::id)).toList();
+        var facilityNames = LocalSupplyChain.facilityNames(localFacilities);
+        panel.getChildren().add(FactoryBuildBrowser.label(LocalizationCatalog.format(
+                "ui.planet.commodities.producers.heading", MaterialDisplayNames.name(material), producers.size())));
         if (producers.isEmpty()) {
-            panel.getChildren().add(FactoryBuildBrowser.label("No existing facility on this body declares this output or recorded producing it last day."));
+            panel.getChildren().add(FactoryBuildBrowser.label(LocalizationCatalog.text(
+                    "ui.planet.commodities.producers.empty")));
             return;
         }
-        panel.getChildren().add(FactoryBuildBrowser.label("Output figures are last-day receipts, not rated capacity. Construction and expansion status are shown for planned capacity."));
+        panel.getChildren().add(FactoryBuildBrowser.label(LocalizationCatalog.text(
+                "ui.planet.commodities.producers.output_help")));
         for (var producer : producers) {
-            String text = producer.name() + " | " + producer.facility() + "\n" + producer.status() + " | "
-                    + (producer.outputKg() == null ? "No output report" : String.format(Locale.ROOT, "%,.2f kg last day", producer.outputKg()))
-                    + (producer.configured() ? "" : " | Last-day output only; current recipe does not list this commodity");
+            String output = producer.outputKg() == null
+                    ? LocalizationCatalog.text("ui.planet.commodities.producers.no_output")
+                    : LocalizationCatalog.format("ui.planet.commodities.producers.output_last_day", producer.outputKg());
+            String text = LocalizationCatalog.format("ui.planet.commodities.producers.row",
+                    facilityNames.getOrDefault(producer.facility(), producer.name()), producer.status(), output)
+                    + (producer.configured() ? "" : "\n" + LocalizationCatalog.text(
+                            "ui.planet.commodities.producers.unlisted_output"));
             if (openFacility == null) panel.getChildren().add(FactoryBuildBrowser.label(text));
             else {
                 var link = new Hyperlink(text); link.setId("commodity-producer-" + producer.facility()); link.setWrapText(true);

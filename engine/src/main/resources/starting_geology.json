@@ -1,0 +1,31 @@
+{
+  "ironMaterialId": "iron_ore",
+  "iceMaterialId": "water_ice",
+  "ironReserveKg": 1000000000.0,
+  "ironGrade": 1.2,
+  "homeReservePopulationShares": {
+    "silicates": 10.0,
+    "aluminum_ore": 0.5,
+    "copper_ore": 0.25,
+    "carbon": 0.3,
+    "hydrocarbons": 0.05,
+    "nitrates": 0.5,
+    "phosphates": 0.3,
+    "potash": 0.3,
+    "rare_earth_fluorides": 0.02,
+    "silver_ore": 0.003,
+    "gold": 0.0002,
+    "uranium_ore": 0.003,
+    "thorium_ore": 0.002,
+    "lithium_ore": 0.02,
+    "nickel_ore": 0.05
+  },
+  "minimumHomeReserveKg": 100000.0,
+  "homeReservePopulationMultiplier": 20.0,
+  "variationBase": 0.75,
+  "variationSteps": 5,
+  "variationStep": 0.125,
+  "iceMinimumReserveKg": 1000000.0,
+  "iceReservePerPersonKg": 20.0,
+  "iceGrade": 1.0
+}

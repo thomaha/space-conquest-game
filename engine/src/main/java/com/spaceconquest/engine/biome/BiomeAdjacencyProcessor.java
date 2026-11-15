@@ -117,6 +117,28 @@ public class BiomeAdjacencyProcessor {
         return new PlanetBiomeGrid(planet.id(), rows, maxCols, tiles, rowCols);
     }
 
+    /** Returns the area-weighted share of exposed, unlocked tiles matching the accepted terrain classes. */
+    public double compatibleLandFraction(PlanetBiomeGrid grid, List<String> allowedBiomes) {
+        if (grid == null || grid.rows() <= 0 || allowedBiomes == null || allowedBiomes.isEmpty()) return 0;
+        double exposedArea = 0;
+        double compatibleArea = 0;
+        for (SurfaceTile tile : grid.tiles()) {
+            if (tile.isWaterCovered() || tile.isLocked()) continue;
+            int columns = grid.columnsInRow(tile.row());
+            if (columns <= 0) continue;
+            double areaWeight = latitudeBandArea(grid.rows(), tile.row()) / columns;
+            exposedArea += areaWeight;
+            if (allowedBiomes.contains(tile.biomeType())) compatibleArea += areaWeight;
+        }
+        return exposedArea <= 0 ? 0 : compatibleArea / exposedArea;
+    }
+
+    private double latitudeBandArea(int rows, int row) {
+        double south = -Math.PI / 2 + Math.PI * row / rows;
+        double north = -Math.PI / 2 + Math.PI * (row + 1) / rows;
+        return Math.sin(north) - Math.sin(south);
+    }
+
     private boolean isAirlessBody(String atmosphere, String pType) {
         return atmosphere.isEmpty() || atmosphere.equalsIgnoreCase("None")
                 || atmosphere.equalsIgnoreCase("Vacuum") || pType.contains("BARREN")

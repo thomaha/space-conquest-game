@@ -4,13 +4,20 @@ import java.util.*;
 
 /** Pure hardware comparison and refit bill. Removed equipment grants no speculative refund. */
 public record ShipModelComparison(List<ComponentChange> components, boolean structuralChange, boolean armorChange,
-        double structuralChangeFraction, ShipProductionReceipt equipment, ShipProductionReceipt structure,
-        ShipProductionReceipt armor, ShipProductionReceipt installation) {
+        boolean returnProtectionChange, double structuralChangeFraction, ShipProductionReceipt equipment,
+        ShipProductionReceipt structure, ShipProductionReceipt armor, ShipProductionReceipt returnProtection,
+        ShipProductionReceipt installation) {
+    public ShipModelComparison(List<ComponentChange> components, boolean structuralChange, boolean armorChange,
+            double structuralChangeFraction, ShipProductionReceipt equipment, ShipProductionReceipt structure,
+            ShipProductionReceipt armor, ShipProductionReceipt installation) {
+        this(components, structuralChange, armorChange, false, structuralChangeFraction, equipment, structure,
+                armor, new ShipProductionReceipt(Map.of(), 0), installation);
+    }
     public enum Kind { RETAINED, REPLACED, ADDED, REMOVED }
     public record ComponentChange(Kind kind, ShipComponentInstallation source, ShipComponentInstallation target) {}
     public ShipModelComparison { components = List.copyOf(components); }
-    public ShipProductionReceipt total() { return equipment.plus(structure).plus(armor).plus(installation); }
-    public boolean noChange() { return !structuralChange && !armorChange && components.stream().allMatch(change -> change.kind() == Kind.RETAINED); }
+    public ShipProductionReceipt total() { return equipment.plus(structure).plus(armor).plus(returnProtection).plus(installation); }
+    public boolean noChange() { return !structuralChange && !armorChange && !returnProtectionChange && components.stream().allMatch(change -> change.kind() == Kind.RETAINED); }
     public Map<String, String> retainedIdentities() {
         var result = new HashMap<String, String>();
         components.stream().filter(change -> change.kind() == Kind.RETAINED).forEach(change -> result.put(change.target().id(), change.source().id()));
@@ -43,9 +50,15 @@ public record ShipModelComparison(List<ComponentChange> components, boolean stru
                 * (policy.structuralWorkMultiplier() + Math.pow(fraction, policy.structuralGrowthExponent()))) : empty;
         var armor = armorChange ? new ShipProductionReceipt(target.assembly().armor().materialsKg(), target.assembly().armor().workHours()
                 + source.assembly().armor().workHours() * policy.armorRemovalWorkFraction()) : empty;
+        boolean returnProtectionChange = !Objects.equals(source.returnProtectionMaterialId(), target.returnProtectionMaterialId())
+                || !source.assembly().returnProtection().materialsKg().equals(target.assembly().returnProtection().materialsKg());
+        var returnProtection = returnProtectionChange ? new ShipProductionReceipt(
+                target.assembly().returnProtection().materialsKg(), target.assembly().returnProtection().workHours()
+                + source.assembly().returnProtection().workHours() * policy.armorRemovalWorkFraction()) : empty;
         if (structural) installWork += changes.stream().filter(change -> change.kind() == Kind.RETAINED)
                 .mapToDouble(change -> change.target().installationWorkHours()).sum() * policy.systemsReconnectionMultiplier();
-        return new ShipModelComparison(changes, structural, armorChange, fraction, equipment, structure, armor, new ShipProductionReceipt(Map.of(), installWork));
+        return new ShipModelComparison(changes, structural, armorChange, returnProtectionChange, fraction,
+                equipment, structure, armor, returnProtection, new ShipProductionReceipt(Map.of(), installWork));
     }
     private static List<ComponentChange> components(ShipBlueprintAssembly source, ShipBlueprintAssembly target) {
         var available = new ArrayList<>(source.installations()); var result = new ArrayList<ComponentChange>();

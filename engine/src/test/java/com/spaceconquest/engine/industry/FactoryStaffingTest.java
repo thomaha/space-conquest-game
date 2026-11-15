@@ -105,7 +105,8 @@ class FactoryStaffingTest {
         orders.put("consumer_goods", new MarketOrder("consumer_goods", 0, 1000, 1e4, 0));
         return GameState.builder().solarSystems(DataModelLoader.loadSolarSystems()).empires(List.of(owner)).industrialFacilities(List.of(factory))
                 .corporations(List.of(new Corporation("corp", "Corp", "owner", "earth", "CONSUMER", 1e9, List.of(factory.id()), List.of(), List.of())))
-                .commercialHubs(List.of(new CommercialHub("hub", "earth", 0, 1e9, 1000, 10, orders)))
+                .commercialHubs(List.of(new CommercialHub("hub", "earth", 0, 1e9, 1000, 10, orders)
+                        .withTransactionProfitMarginRate(0)))
                 .powerGrids(List.of(new PowerGridState("earth", 0, 0, 0, 1e9, 1e9, false)))
                 .marketAccounts(List.of(new MarketAccount("hub", 1e9))).build();
     }

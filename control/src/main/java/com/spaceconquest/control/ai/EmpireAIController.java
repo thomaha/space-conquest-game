@@ -111,7 +111,7 @@ public class EmpireAIController implements Controller {
     private void manageCorporateSubsidies(GameState state, Empire empire) {
         if (empire.treasuryCredits() >= 40000.0) {
             for (Corporation corp : state.corporations()) {
-                if (corp.empireId().equals(empireId) && corp.liquidCapitalReserves() < 5000.0) {
+                if (empireId.equals(corp.empireId()) && corp.liquidCapitalReserves() < 5000.0) {
                     logger.info("Empire {} subsidizing struggling corporation {}", empireId, corp.id());
                     commandQueue.submit(new SubsidizeCorporationCommand(empireId, corp.id(), 5000.0));
                     break;

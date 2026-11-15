@@ -13,6 +13,7 @@ import com.spaceconquest.engine.industry.PowerBillingProcessor;
 import com.spaceconquest.engine.industry.PowerPlantCatalog;
 import com.spaceconquest.engine.macrostructure.SpaceElevator;
 import com.spaceconquest.engine.market.OrbitalLiftProfile;
+import com.spaceconquest.engine.market.MarketPurchaseQueue;
 import com.spaceconquest.engine.ship.PropulsionCatalog;
 
 import java.util.ArrayList;
@@ -88,7 +89,8 @@ public final class LaunchService {
             if ((shipLaunch && !service.shipLaunch()) || (passengers && !service.passengers())) continue;
             if (!available(state, facility.id(), LaunchServiceWork.capacity(state, facility.id()), payloadKg)) continue;
             if (service.mode() == Mode.ROCKET) {
-                Plan rocket = rocket(state, facility, hub, payloadKg, shipLaunch, shipDryMassKg, service);
+                Plan rocket = rocket(state, payerId, facility, hub, payloadKg, shipLaunch,
+                        shipDryMassKg, service);
                 if (rocket != null) plans.add(rocket);
             } else {
                 double power = service.powerKwPerTier() * facility.tier() + service.powerKwPerKg() * payloadKg;
@@ -127,7 +129,7 @@ public final class LaunchService {
                 .orElse(null);
     }
 
-    private static Plan rocket(GameState state, IndustrialFacility facility,
+    private static Plan rocket(GameState state, String payerId, IndustrialFacility facility,
                                CommercialHub hub, double payloadKg, boolean shipLaunch,
                                double shipDryMassKg, InfrastructureService service) {
         PropulsionCatalog.Drive drive = PropulsionCatalog.drive(service.driveId());
@@ -137,7 +139,8 @@ public final class LaunchService {
         for (var material : mixture.entrySet()) {
             var order = hub.activeOrders().get(material.getKey());
             if (order == null || !Double.isFinite(order.pricePerKg()) || order.pricePerKg() <= 0) return null;
-            blendedPrice += material.getValue() * order.pricePerKg();
+            blendedPrice += material.getValue() * com.spaceconquest.engine.market.MarketTariffPolicy
+                    .quote(state, hub, payerId, order.pricePerKg()).totalPricePerKg();
         }
         double dryMass = shipLaunch ? shipDryMassKg : service.vehicleDryMassKg();
         OrbitalLiftProfile profile = OrbitalFreightCost.profile(state, hub.entityId(),
@@ -156,14 +159,15 @@ public final class LaunchService {
     public static GameState settle(GameState state, String payerId, Plan plan) {
         if (plan == null || !resourcesAvailable(state, plan)
                 || balance(state, payerId) + 0.000001 < payerCost(plan, payerId)
-                || !providerCanPayPower(state, plan, payerId))
+                || !providerCanPayPower(state, plan, payerId)
+                || !fuelPurchaseSettles(state, payerId, plan))
             return state;
         GameState current = adjustOwner(state, payerId, -payerCost(plan, payerId));
         if (!payerId.equals(plan.providerOwnerId()))
             current = payProvider(current, plan);
         if (plan.powerCostCredits() > 0.0)
             current = adjustProvider(current, plan, -plan.powerCostCredits());
-        if (plan.fuelKg() > 0.0) current = consumeFuel(current, plan);
+        if (plan.fuelKg() > 0.0) current = consumeFuel(current, payerId, plan);
         if (plan.powerKw() > 0.0) current = consumePower(current, plan);
         Map<String, Double> usage = new HashMap<>(current.launchUsageKg());
         usage.merge(plan.providerId(), plan.payloadKg(), Double::sum);
@@ -175,8 +179,89 @@ public final class LaunchService {
                 .launchActivities(List.copyOf(activities)).build();
     }
 
-    private static GameState consumeFuel(GameState state, Plan plan) {
+    /** Settles launch fuel and keeps an active daily purchase queue in sync with the transaction. */
+    public static GameState settle(GameState state, String payerId, Plan plan,
+                                   MarketPurchaseQueue sharedPurchases) {
+        if (sharedPurchases == null) return settle(state, payerId, plan);
+        GameState settled = settle(state, payerId, plan);
+        if (settled == state || plan.fuelKg() <= 0.0) return settled;
+        CommercialHub hub = state.commercialHubs().stream()
+                .filter(item -> plan.hubId().equals(item.id())).findFirst().orElse(null);
+        String buyerId = MarketPurchaseQueue.entityBuyerId(state, payerId);
+        if (hub == null || !queueCanPurchaseFuel(state, sharedPurchases, hub, payerId, plan))
+            return state;
+        for (var fuel : new java.util.TreeMap<>(plan.fuelMaterialsKg()).entrySet()) {
+            var quote = com.spaceconquest.engine.market.MarketTariffPolicy.quote(state, hub,
+                    payerId, hub.activeOrders().get(fuel.getKey()).pricePerKg());
+            double price = quote.totalPricePerKg();
+            sharedPurchases.submit(buyerId, hub.id(), fuel.getKey(), fuel.getValue(), price, price,
+                    quote.hubPricePerKg(), quote.governmentId());
+        }
+        List<MarketPurchaseQueue.Receipt> receipts = sharedPurchases.settlePending();
+        if (receipts.stream().anyMatch(receipt -> receipt.purchasedKg() + 0.000001
+                < plan.fuelMaterialsKg().getOrDefault(receipt.resourceId(), 0.0)))
+            throw new IllegalStateException("Preflighted launch fuel did not settle completely");
+        for (String material : plan.fuelMaterialsKg().keySet()) {
+            double available = settled.commercialHubs().stream()
+                    .filter(item -> plan.hubId().equals(item.id()))
+                    .map(item -> item.activeOrders().get(material))
+                    .filter(java.util.Objects::nonNull).mapToDouble(MarketOrder::supplyKg)
+                    .findFirst().orElse(0.0);
+            sharedPurchases.reconcileStock(hub.id(), material, available);
+        }
+        sharedPurchases.reconcileBuyerCredits(buyerId,
+                Math.max(0.0, balance(settled, payerId)));
+        return settled;
+    }
+
+    private static boolean queueCanPurchaseFuel(GameState state, MarketPurchaseQueue purchases,
+                                                CommercialHub hub, String payerId, Plan plan) {
+        String buyerId = MarketPurchaseQueue.entityBuyerId(state, payerId);
+        double cost = 0.0;
+        for (var fuel : plan.fuelMaterialsKg().entrySet()) {
+            MarketOrder order = hub.activeOrders().get(fuel.getKey());
+            if (order == null || purchases.availableStockKg(hub.id(), fuel.getKey())
+                    + 0.000001 < fuel.getValue()) return false;
+            cost += fuel.getValue() * com.spaceconquest.engine.market.MarketTariffPolicy
+                    .quote(state, hub, payerId, order.pricePerKg()).totalPricePerKg();
+        }
+        return cost <= purchases.availableBuyerCredits(buyerId) + 0.000001
+                && Math.abs(cost - plan.fuelCostCredits()) <= 0.000001;
+    }
+
+    private static boolean fuelPurchaseSettles(GameState state, String payerId, Plan plan) {
+        if (plan.fuelKg() <= 0.0) return plan.fuelMaterialsKg().isEmpty();
+        var hub = state.commercialHubs().stream().filter(item -> plan.hubId().equals(item.id()))
+                .findFirst().orElse(null);
+        if (hub == null || plan.fuelMaterialsKg().isEmpty()) return false;
+        Map<MarketPurchaseQueue.StockKey, Double> stock = new HashMap<>();
+        for (String material : plan.fuelMaterialsKg().keySet()) {
+            var order = hub.activeOrders().get(material);
+            if (order == null) return false;
+            stock.put(new MarketPurchaseQueue.StockKey(hub.id(), material), order.supplyKg());
+        }
+        var queue = new MarketPurchaseQueue(stock, Map.of(payerId,
+                Math.max(0.0, plan.fuelCostCredits())));
+        for (var fuel : new java.util.TreeMap<>(plan.fuelMaterialsKg()).entrySet()) {
+            var order = hub.activeOrders().get(fuel.getKey());
+            var quote = com.spaceconquest.engine.market.MarketTariffPolicy.quote(state, hub,
+                    payerId, order.pricePerKg());
+            double price = quote.totalPricePerKg();
+            queue.submit(payerId, hub.id(), fuel.getKey(), fuel.getValue(), price, price,
+                    quote.hubPricePerKg(), quote.governmentId());
+        }
+        var settlement = queue.finish();
+        double settledCost = settlement.receipts().stream()
+                .mapToDouble(MarketPurchaseQueue.Receipt::paymentCredits).sum();
+        boolean fullQuantity = settlement.receipts().stream().allMatch(receipt ->
+                receipt.purchasedKg() + 0.000001 >= plan.fuelMaterialsKg().get(receipt.resourceId()));
+        return fullQuantity && Math.abs(settledCost - plan.fuelCostCredits()) <= 0.000001;
+    }
+
+    private static GameState consumeFuel(GameState state, String payerId, Plan plan) {
         Map<String, Double> consumed = plan.fuelMaterialsKg();
+        Map<String, Double> hubProceeds = new HashMap<>();
+        Map<String, Double> tariffs = new HashMap<>();
         List<CommercialHub> hubs = new ArrayList<>(state.commercialHubs());
         for (int index = 0; index < hubs.size(); index++) {
             CommercialHub hub = hubs.get(index);
@@ -184,6 +269,11 @@ public final class LaunchService {
             Map<String, MarketOrder> orders = new HashMap<>(hub.activeOrders());
             consumed.forEach((material, kg) -> {
                 MarketOrder old = orders.get(material);
+                var quote = com.spaceconquest.engine.market.MarketTariffPolicy.quote(state,
+                        hub, payerId, old.pricePerKg());
+                hubProceeds.merge(hub.id(), kg * quote.hubPricePerKg(), Double::sum);
+                if (quote.governmentId() != null)
+                    tariffs.merge(quote.governmentId(), kg * quote.tariffPerKg(), Double::sum);
                 orders.put(material, new MarketOrder(material,
                         Math.max(0.0, old.supplyKg() - kg), old.demandKg(),
                         old.pricePerKg(), old.shortcomingScore(), old == null ? null : old.withSupply(Math.max(0.0, old.supplyKg() - kg)).oreInventory()));
@@ -192,12 +282,14 @@ public final class LaunchService {
             break;
         }
         List<MarketAccount> accounts = new ArrayList<>(state.marketAccounts());
+        MarketAccount prior = accounts.stream().filter(item -> plan.hubId().equals(item.hubId()))
+                .findFirst().orElse(new MarketAccount(plan.hubId(), 0.0));
         accounts.removeIf(item -> plan.hubId().equals(item.hubId()));
-        double prior = state.marketAccounts().stream().filter(item ->
-                plan.hubId().equals(item.hubId())).mapToDouble(MarketAccount::unsettledSalesCredits)
-                .findFirst().orElse(0.0);
-        accounts.add(new MarketAccount(plan.hubId(), prior + plan.fuelCostCredits()));
-        return state.toBuilder().commercialHubs(hubs).marketAccounts(accounts).build();
+        accounts.add(prior.receive(hubProceeds.getOrDefault(plan.hubId(), 0.0)));
+        GameState current = state.toBuilder().commercialHubs(hubs).marketAccounts(accounts).build();
+        for (var tariff : tariffs.entrySet()) current = com.spaceconquest.engine.market.MarketTariffPolicy
+                .creditGovernment(current, tariff.getKey(), tariff.getValue());
+        return current;
     }
 
     private static GameState payProvider(GameState state, Plan plan) {
@@ -252,7 +344,8 @@ public final class LaunchService {
                 plan.bodyId().equals(grid.entityId()) ? new PowerGridState(grid.entityId(),
                         grid.totalGenerationKw(), grid.totalDemandKw() + plan.powerKw(),
                         grid.netBalanceKw() - plan.powerKw(), grid.batteryCapacityKwh(),
-                        grid.currentStoredKwh(), grid.isDeficitBrownoutActive()) : grid).toList();
+                        grid.currentStoredKwh(), grid.isDeficitBrownoutActive(),
+                        grid.lastCombatBatteryDrawKwh(), grid.combatIndustrySuspended()) : grid).toList();
         return state.withPowerGrids(grids);
     }
 

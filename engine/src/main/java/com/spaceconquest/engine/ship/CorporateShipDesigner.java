@@ -51,7 +51,7 @@ public final class CorporateShipDesigner {
     }
     public static boolean equivalent(ShipDesign left, ShipDesign right) {
         if (left.assembly() == null || right.assembly() == null || left.assembly().installations().size() != right.assembly().installations().size()) return false;
-        return left.ownerEntityId().equals(right.ownerEntityId()) && Objects.equals(left.role(), right.role())
+        return left.ownerEntityId().equals(right.ownerEntityId())
                 && Objects.equals(left.hullFrame(), right.hullFrame()) && left.armorMaterialId().equals(right.armorMaterialId()) && left.armorThicknessCm() == right.armorThicknessCm()
                 && left.equippedModuleIds().equals(right.equippedModuleIds()) && left.manufacturingProfile().equals(right.manufacturingProfile())
                 && left.powerProfile().equals(right.powerProfile()) && left.sensorProfile().equals(right.sensorProfile()) && left.combatModules().equals(right.combatModules())

@@ -42,18 +42,21 @@ public final class CrossWorldSupplyPlanner {
                 var recipe = SupplyChainNeeds.recipe(state, empire, source, order.resourceId());
                 if (recipe == null) continue;
                 var policy = OperatingReservePolicy.forApplication(recipe.applicationId()); if (policy == null) continue;
-                double price = source.activeOrders().containsKey(order.resourceId()) ? source.activeOrders().get(order.resourceId()).pricePerKg()
-                        : com.spaceconquest.engine.market.MarketProcessor.basePricePerKg(order.resourceId());
+                double price = buyerPrice(source, order.resourceId());
                 double funding = Math.max(policy.maximumCashCredits(), quantity * Math.max(0, price));
                 double construction = ConstructionMaterialCatalog.facility(state, empire.id(), recipe.applicationId(),
                         FacilityManufacturingCapacity.minimumTier(state, empire.id(), recipe.applicationId())).entrySet().stream()
-                        .mapToDouble(e -> e.getValue() * (source.activeOrders().containsKey(e.getKey()) ? source.activeOrders().get(e.getKey()).pricePerKg()
-                                : com.spaceconquest.engine.market.MarketProcessor.basePricePerKg(e.getKey()))).sum();
+                        .mapToDouble(e -> e.getValue() * buyerPrice(source, e.getKey())).sum();
                 if (Double.isFinite(funding) && empire.treasuryCredits() >= funding + construction + policy.maximumCashCredits() + policy.treasuryReserveCredits())
                     return new Candidate(source.id(), destination.id(), order.resourceId(), quantity, funding);
             }
         }
         return null;
+    }
+    private static double buyerPrice(CommercialHub hub, String material) {
+        var order = hub.activeOrders().get(material);
+        double posted = order == null ? com.spaceconquest.engine.market.MarketProcessor.basePricePerKg(material) : order.pricePerKg();
+        return com.spaceconquest.engine.market.MarketHubPricing.buyerPrice(hub, posted);
     }
     public static Set<String> reservedFleets(GameState state, Empire empire) {
         var result = new HashSet<String>();

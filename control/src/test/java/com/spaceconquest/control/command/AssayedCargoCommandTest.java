@@ -10,6 +10,39 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class AssayedCargoCommandTest {
+    @Test void physicalWaterCargoSaleReplenishesTheOrbitalStationMarket() throws Exception {
+        var owner = new Empire("owner", "Owner", "human", "Individualist", 1e6, 0,
+                List.of("sol"), List.of(), Map.of(), List.of(), List.of());
+        var control = new com.spaceconquest.engine.macrostructure.StationModule("control", "Control",
+                com.spaceconquest.engine.macrostructure.StationModule.TYPE_CONTROL, 1, 1000, 0, 0,
+                Map.of(), "technician", 0, true);
+        var station = new com.spaceconquest.engine.macrostructure.OrbitalStation("station", "Orbital station", "sol",
+                "earth", "owner", com.spaceconquest.engine.macrostructure.OrbitalStation.OWNERSHIP_PUBLIC_STATE,
+                40, List.of(control), Map.of(), 0, 0, 0, 0, 100, 100,
+                "steel", 1, true, List.of(), null, null, OreInventory.empty(), Map.of());
+        var hub = new CommercialHub("station_market", station.id(), 0, 10_000, 0, 10,
+                Map.of("purified_water", new MarketOrder("purified_water", 0, 120, 2.12, 1)));
+        var design = new ShipDesign("design", "Water freighter", "owner", ShipRole.CARGO_TRANSPORT,
+                "steel", List.of(), "steel", 0, 2000, 100, 0, 1, 0, 0, true, false);
+        var ship = new ShipInstance("ship", design.id(), "owner", 100, 0, 0,
+                Map.of("purified_water", 1000.0));
+        var fleet = new Fleet("fleet", "Water freighter", "owner", "sol", "", 0, 0,
+                0, false, "PASSIVE", List.of(ship), FleetLocation.at(FleetLocation.Site.docked(station.id())));
+        var state = GameState.builder().solarSystems(DataModelLoader.loadSolarSystems()).empires(List.of(owner))
+                .orbitalStations(List.of(station)).commercialHubs(List.of(hub))
+                .marketAccounts(List.of(new MarketAccount(hub.id(), 10_000)))
+                .shipDesigns(List.of(design)).fleets(List.of(fleet)).build();
+
+        var delivery = new SellShipCargoCommand(owner.id(), ship.id(), hub.id(), "purified_water", 1000);
+        assertTrue(delivery.validate(state));
+        state = delivery.apply(state);
+
+        var received = state.commercialHubs().getFirst();
+        assertEquals(1000, received.activeOrders().get("purified_water").supplyKg(), 1e-9);
+        assertEquals(1000, received.currentStoredWeightKg(), 1e-9);
+        assertEquals(0, state.fleets().getFirst().ships().getFirst().storedCargoKg().getOrDefault("purified_water", 0.0), 1e-9);
+    }
+
     @Test void paidLoadingTransitReloadAndPartialSalesPreserveGradeAndMoney() throws Exception {
         var rich = new OreAssay(Map.of("Cu", 25.0, "Fe", 25.0, "O", 50.0));
         var lot = new OreInventory(List.of(new OreLot("copper_ore", "offworld-vein", 1000, rich)));

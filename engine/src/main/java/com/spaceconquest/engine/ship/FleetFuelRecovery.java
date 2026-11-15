@@ -2,19 +2,24 @@ package com.spaceconquest.engine.ship;
 
 import com.spaceconquest.engine.*;
 import com.spaceconquest.engine.logistics.*;
+import com.spaceconquest.engine.market.MarketPurchaseQueue;
 import java.util.*;
 
 /** Reachable stocked bases and nearby reserved fuel transports; every departure is physically funded. */
 public final class FleetFuelRecovery {
     private FleetFuelRecovery() {}
     public static GameState recover(GameState state, Fleet fleet, FleetLocation.Site destination) {
+        return recover(state, fleet, destination, null);
+    }
+    public static GameState recover(GameState state, Fleet fleet, FleetLocation.Site destination,
+                                    MarketPurchaseQueue sharedPurchases) {
         var opening = state; var startingFleet = fleet;
         var ports = state.commercialHubs().stream().filter(port -> ownedSafePort(opening, startingFleet, port))
                 .sorted(Comparator.comparingDouble((CommercialHub port) -> FleetThreatAssessment.distance(opening, startingFleet,
                         FleetLocation.at(FleetPositioning.hubSite(opening, port)))).thenComparing(CommercialHub::id)).toList();
         for (var port : ports) {
             if (FleetPositioning.atHub(state, fleet, port)) {
-                var refilled = TradeLegReadiness.refillAtPort(state, fleet, port);
+                var refilled = TradeLegReadiness.refillAtPort(state, fleet, port, sharedPurchases);
                 var supplied = FleetOrganization.find(refilled, fleet.id());
                 var returnPlan = FleetReturnTravel.plan(refilled, supplied, destination);
                 if (returnPlan != null) {

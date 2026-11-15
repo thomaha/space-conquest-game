@@ -6,6 +6,8 @@ An empire’s borders are fluid, scaling directly based on the physical presence
 
 Draft: Systems without population have no influence. $$I_v = \left( \log_{10}(\text{Total System Population}) * \text{Module Development Factor} \right) + \text{Military Hangar Scaling Modifier}$$
 
+The population total used for current territorial influence includes residents on planets, moons, asteroid belts and orbital stations. Industrial facility contributions are resolved by their host body, including orbital and belt facilities.
+
 - **Territorial jurisdiction:** Any star system or orbital node falling within the combined, overlapping influence ranges of an empire’s assets is legally considered sovereign part of that empire.
 - **The structural enforcement layer:** Inside its active range of influence, the state treasury automatically harvests corporate transaction tariffs, collects public taxes and deploys its `police` profession to suppress crime metrics.
 

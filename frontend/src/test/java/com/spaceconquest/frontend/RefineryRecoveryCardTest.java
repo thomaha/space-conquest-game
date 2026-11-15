@@ -37,9 +37,9 @@ class RefineryRecoveryCardTest {
     }
     private GameState world() {
         var owner = new Empire("owner", "Owner", "human", "Individualist", 100000, 0, List.of(), List.of(), Map.of(),
-                List.of("industrial_production", "rare_earth_refining"), List.of());
+                List.of("industrial_production", "lco_battery_pack_recycling"), List.of());
         var inventory = new RefineryState(null, null, List.of(new RefineryLot("tailings", "original", Map.of("Ag", 1.0, "F", 99.0))), null);
-        return GameState.builder().empires(List.of(owner)).industrialFacilities(List.of(new IndustrialFacility("refinery", "earth", "rare_earth_refining", "owner",
+        return GameState.builder().empires(List.of(owner)).industrialFacilities(List.of(new IndustrialFacility("refinery", "earth", "lco_battery_pack_recycling", "owner",
                         IndustrialFacility.PUBLIC_STATE, 1, 10, "industrial_worker", false, 0)))
                 .industryAccounts(List.of(IndustryAccount.empty("refinery").withRefineryState(inventory))).build();
     }

@@ -35,7 +35,6 @@ import com.spaceconquest.engine.technology.TechnologyExchangeRoute;
 import com.spaceconquest.engine.terraforming.AtmosphericComposition;
 import com.spaceconquest.engine.terraforming.GeoengineeringProject;
 
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -62,8 +61,10 @@ public record GameState(
         List<Fleet> fleets,
         List<PassengerManifest> passengerManifests,
         List<GeologicalDeposit> geologicalDeposits,
+        List<AsteroidMiningBase> asteroidMiningBases,
         List<PowerGridState> powerGrids,
         List<IndustrialFacility> industrialFacilities,
+        Map<String, String> facilityMarketHubIds,
         List<FacilityExpansionProject> expansionProjects,
         List<OrbitalStation> orbitalStations,
         List<SpaceElevator> spaceElevators,
@@ -98,15 +99,25 @@ public record GameState(
         com.spaceconquest.engine.economy.BusinessLedger businessLedger,
         List<com.spaceconquest.engine.logistics.SupplyDevelopmentPlan> supplyDevelopmentPlans,
         List<com.spaceconquest.engine.industry.SurveyTeam> surveyTeams,
-        com.spaceconquest.engine.technology.DevelopmentKnowledge developmentKnowledge
+        com.spaceconquest.engine.technology.DevelopmentKnowledge developmentKnowledge,
+        List<com.spaceconquest.engine.ship.IndependentShip> independentShips,
+        List<com.spaceconquest.engine.ship.ShipSalvageOrder> shipSalvageOrders,
+        List<com.spaceconquest.engine.technology.ResearchInsight> researchInsights,
+        List<com.spaceconquest.engine.governance.EmpirePolicySetting> empirePolicySettings
 ) {
     public GameState {
         if (developmentKnowledge == null) developmentKnowledge = com.spaceconquest.engine.technology.DevelopmentKnowledge.empty();
         supplyDevelopmentPlans = immutableList(supplyDevelopmentPlans);
+        independentShips = immutableList(independentShips);
+        shipSalvageOrders = immutableList(shipSalvageOrders);
+        researchInsights = immutableList(researchInsights);
+        empirePolicySettings = immutableList(empirePolicySettings);
         surveyTeams = immutableList(surveyTeams);
         if (businessLedger == null) businessLedger = com.spaceconquest.engine.economy.BusinessLedger.empty();
         solarSystems = immutableList(solarSystems);
         empires = immutableList(empires);
+        com.spaceconquest.engine.governance.EmpirePolicyCatalog.validateSettings(empirePolicySettings,
+                empires.stream().map(Empire::id).collect(java.util.stream.Collectors.toSet()));
         corporations = immutableList(corporations);
         commercialHubs = immutableList(commercialHubs);
         shadowSyndicates = immutableList(shadowSyndicates);
@@ -118,9 +129,20 @@ public record GameState(
         shipConstructionOrders = immutableList(shipConstructionOrders);
         fleets = immutableList(fleets);
         passengerManifests = immutableList(passengerManifests);
-        geologicalDeposits = immutableList(geologicalDeposits);
+        geologicalDeposits = geologicalDeposits == null ? List.of() : List.copyOf(geologicalDeposits);
+        asteroidMiningBases = immutableList(asteroidMiningBases);
         powerGrids = immutableList(powerGrids);
         industrialFacilities = immutableList(industrialFacilities);
+        var marketAssignments = new LinkedHashMap<String, String>();
+        if (facilityMarketHubIds != null) marketAssignments.putAll(facilityMarketHubIds);
+        var facilityIds = industrialFacilities.stream().map(IndustrialFacility::id)
+                .collect(java.util.stream.Collectors.toSet());
+        marketAssignments.keySet().retainAll(facilityIds);
+        for (var facility : industrialFacilities) if (!marketAssignments.containsKey(facility.id())) {
+            commercialHubs.stream().filter(hub -> facility.planetId().equals(hub.entityId())).findFirst()
+                    .ifPresent(hub -> marketAssignments.put(facility.id(), hub.id()));
+        }
+        facilityMarketHubIds = Collections.unmodifiableMap(marketAssignments);
         expansionProjects = immutableList(expansionProjects);
         orbitalStations = immutableList(orbitalStations);
         spaceElevators = immutableList(spaceElevators);
@@ -154,7 +176,7 @@ public record GameState(
     }
 
     private static <T> List<T> immutableList(List<T> values) {
-        return values == null ? List.of() : Collections.unmodifiableList(new ArrayList<>(values));
+        return values == null ? List.of() : List.copyOf(values);
     }
 
     private static <K, V> Map<K, V> immutableMap(Map<K, V> values) {
@@ -171,7 +193,8 @@ public record GameState(
                 builder.corporations, builder.commercialHubs, builder.shadowSyndicates, builder.diplomaticRelations,
                 builder.systemGovernors, builder.researchProjects, builder.technologyExchangeRoutes, builder.shipDesigns,
                 builder.shipConstructionOrders, builder.fleets, builder.passengerManifests,
-                builder.geologicalDeposits, builder.powerGrids, builder.industrialFacilities,
+                builder.geologicalDeposits, builder.asteroidMiningBases, builder.powerGrids, builder.industrialFacilities,
+                builder.facilityMarketHubIds,
                 builder.expansionProjects, builder.orbitalStations, builder.spaceElevators, builder.constructionProjects,
                 builder.sleeperAgents, builder.espionageOperations, builder.pirateBases, builder.terraformingProjects,
                 builder.megastructures, builder.galacticCommunity, builder.tradeRoutes, builder.fogOfWarStates,
@@ -179,7 +202,7 @@ public record GameState(
                 builder.householdAccounts, builder.marketAccounts, builder.industryAccounts,
                 builder.corporateTaxAccounts, builder.launchUsageKg, builder.launchActivities,
                 builder.warDeclarations, builder.diplomaticProposals, builder.fleetEngagements,
-                builder.applicationOptimizations, builder.auxiliaryForces, builder.fleetServiceEvents, builder.researchHistory, builder.shipyardLedger, builder.shipMiningState, builder.businessLedger, builder.supplyDevelopmentPlans, builder.surveyTeams, builder.developmentKnowledge
+                builder.applicationOptimizations, builder.auxiliaryForces, builder.fleetServiceEvents, builder.researchHistory, builder.shipyardLedger, builder.shipMiningState, builder.businessLedger, builder.supplyDevelopmentPlans, builder.surveyTeams, builder.developmentKnowledge, builder.independentShips, builder.shipSalvageOrders, builder.researchInsights, builder.empirePolicySettings
         );
     }
 
@@ -208,8 +231,10 @@ public record GameState(
         private List<Fleet> fleets;
         private List<PassengerManifest> passengerManifests;
         private List<GeologicalDeposit> geologicalDeposits;
+        private List<AsteroidMiningBase> asteroidMiningBases;
         private List<PowerGridState> powerGrids;
         private List<IndustrialFacility> industrialFacilities;
+        private Map<String, String> facilityMarketHubIds;
         private List<FacilityExpansionProject> expansionProjects;
         private List<OrbitalStation> orbitalStations;
         private List<SpaceElevator> spaceElevators;
@@ -245,6 +270,10 @@ public record GameState(
         private List<com.spaceconquest.engine.industry.SurveyTeam> surveyTeams;
         private com.spaceconquest.engine.technology.DevelopmentKnowledge developmentKnowledge;
         private com.spaceconquest.engine.ship.ShipMiningState shipMiningState;
+        private List<com.spaceconquest.engine.ship.IndependentShip> independentShips;
+        private List<com.spaceconquest.engine.ship.ShipSalvageOrder> shipSalvageOrders;
+        private List<com.spaceconquest.engine.technology.ResearchInsight> researchInsights;
+        private List<com.spaceconquest.engine.governance.EmpirePolicySetting> empirePolicySettings;
 
         public Builder() {}
 
@@ -263,10 +292,16 @@ public record GameState(
             this.shipDesigns = state.shipDesigns();
             this.shipConstructionOrders = state.shipConstructionOrders();
             this.fleets = state.fleets();
+            this.independentShips = state.independentShips();
+            this.shipSalvageOrders = state.shipSalvageOrders();
+            this.researchInsights = state.researchInsights();
+            this.empirePolicySettings = state.empirePolicySettings();
             this.passengerManifests = state.passengerManifests();
             this.geologicalDeposits = state.geologicalDeposits();
+            this.asteroidMiningBases = state.asteroidMiningBases();
             this.powerGrids = state.powerGrids();
             this.industrialFacilities = state.industrialFacilities();
+            this.facilityMarketHubIds = state.facilityMarketHubIds();
             this.expansionProjects = state.expansionProjects();
             this.orbitalStations = state.orbitalStations();
             this.spaceElevators = state.spaceElevators();
@@ -318,10 +353,16 @@ public record GameState(
         public Builder shipDesigns(List<ShipDesign> value) { this.shipDesigns = value; return this; }
         public Builder shipConstructionOrders(List<ShipConstructionOrder> value) { this.shipConstructionOrders = value; return this; }
         public Builder fleets(List<Fleet> value) { this.fleets = value; return this; }
+        public Builder independentShips(List<com.spaceconquest.engine.ship.IndependentShip> value) { this.independentShips = value; return this; }
+        public Builder shipSalvageOrders(List<com.spaceconquest.engine.ship.ShipSalvageOrder> value) { this.shipSalvageOrders = value; return this; }
+        public Builder researchInsights(List<com.spaceconquest.engine.technology.ResearchInsight> value) { this.researchInsights = value; return this; }
+        public Builder empirePolicySettings(List<com.spaceconquest.engine.governance.EmpirePolicySetting> value) { this.empirePolicySettings = value; return this; }
         public Builder passengerManifests(List<PassengerManifest> value) { this.passengerManifests = value; return this; }
         public Builder geologicalDeposits(List<GeologicalDeposit> value) { this.geologicalDeposits = value; return this; }
+        public Builder asteroidMiningBases(List<AsteroidMiningBase> value) { this.asteroidMiningBases = value; return this; }
         public Builder powerGrids(List<PowerGridState> value) { this.powerGrids = value; return this; }
         public Builder industrialFacilities(List<IndustrialFacility> value) { this.industrialFacilities = value; return this; }
+        public Builder facilityMarketHubIds(Map<String, String> value) { this.facilityMarketHubIds = value; return this; }
         public Builder expansionProjects(List<FacilityExpansionProject> value) { this.expansionProjects = value; return this; }
         public Builder orbitalStations(List<OrbitalStation> value) { this.orbitalStations = value; return this; }
         public Builder spaceElevators(List<SpaceElevator> value) { this.spaceElevators = value; return this; }
@@ -403,6 +444,14 @@ public record GameState(
         return toBuilder().researchProjects(value).build();
     }
 
+    public GameState withResearchInsights(List<com.spaceconquest.engine.technology.ResearchInsight> value) {
+        return toBuilder().researchInsights(value).build();
+    }
+
+    public GameState withEmpirePolicySettings(List<com.spaceconquest.engine.governance.EmpirePolicySetting> value) {
+        return toBuilder().empirePolicySettings(value).build();
+    }
+
     public GameState withTechnologyExchangeRoutes(List<TechnologyExchangeRoute> value) {
         return toBuilder().technologyExchangeRoutes(value).build();
     }
@@ -417,6 +466,14 @@ public record GameState(
 
     public GameState withFleets(List<Fleet> value) {
         return toBuilder().fleets(value).build();
+    }
+
+    public GameState withIndependentShips(List<com.spaceconquest.engine.ship.IndependentShip> value) {
+        return toBuilder().independentShips(value).build();
+    }
+
+    public GameState withShipSalvageOrders(List<com.spaceconquest.engine.ship.ShipSalvageOrder> value) {
+        return toBuilder().shipSalvageOrders(value).build();
     }
 
     public GameState withApplicationOptimizations(List<ApplicationOptimization> value) {

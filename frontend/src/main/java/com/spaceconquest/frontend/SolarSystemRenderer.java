@@ -5,7 +5,10 @@ import com.almasb.fxgl.entity.components.TypeComponent;
 import com.spaceconquest.engine.Moon;
 import com.spaceconquest.engine.Planet;
 import com.spaceconquest.engine.SolarSystem;
+import com.spaceconquest.engine.StellarAppearance;
 import com.spaceconquest.engine.megastructure.Megastructure;
+import com.spaceconquest.engine.ship.CircularOrbitalEphemeris;
+import com.spaceconquest.engine.ship.LunarTransferComparison;
 import javafx.scene.control.Tooltip;
 import javafx.scene.paint.Color;
 import javafx.scene.shape.Circle;
@@ -25,15 +28,22 @@ public class SolarSystemRenderer {
     private final SolarSystem solarSystem;
     private final GalaxyRegistry registry;
     private final List<Megastructure> megastructures;
+    private final double campaignDays;
 
     public SolarSystemRenderer(SolarSystem solarSystem, GalaxyRegistry registry) {
         this(solarSystem, registry, List.of());
     }
 
     public SolarSystemRenderer(SolarSystem solarSystem, GalaxyRegistry registry, List<Megastructure> megastructures) {
+        this(solarSystem, registry, megastructures, 0);
+    }
+
+    public SolarSystemRenderer(SolarSystem solarSystem, GalaxyRegistry registry, List<Megastructure> megastructures,
+                              double campaignDays) {
         this.solarSystem = solarSystem;
         this.registry = registry;
         this.megastructures = megastructures != null ? megastructures : List.of();
+        this.campaignDays = Math.max(0, campaignDays);
     }
 
     public void render() {
@@ -69,7 +79,7 @@ public class SolarSystemRenderer {
 
         // Special rendering for black holes
         Entity sun;
-        if (solarSystem.description().contains("Black Hole")) {
+        if (StellarAppearance.isBlackHole(solarSystem)) {
             // Draw an event horizon (black) with a small accretion disk hint (purple/dark blue border)
             Circle eventHorizon = new Circle(sunRadius, sunRadius, sunRadius, Color.BLACK);
             eventHorizon.setStroke(Color.DARKVIOLET);
@@ -88,52 +98,33 @@ public class SolarSystemRenderer {
                     .buildAndAttach();
         }
 
+        String systemName = systemName();
         // Label for zoom levels 7+
         entityBuilder()
                 .at(x, y + sunRadius + 5)
-                .view(getUIFactoryService().newText(solarSystem.name(), Color.WHITE, 12.0))
+                .view(getUIFactoryService().newText(systemName, Color.WHITE, 12.0))
                 .with(new TypeComponent("SYSTEM_LABEL"))
                 .scaleOrigin(new javafx.geometry.Point2D(0, 0))
                 .buildAndAttach();
 
-        String info = String.format(
-                "star: %s%ndescription: %s%nmass: %.3e kg%ndiameter: %.0f km%nplanets: %d",
-                solarSystem.name(), solarSystem.description(),
-                solarSystem.sunMass(), solarSystem.sunDiameter(),
-                solarSystem.planets().size());
-        registry.register(solarSystem.name(), sun, "star", info);
-        registerHover(sun, solarSystem.name());
+        String description = LocalizationCatalog.textOr("system." + solarSystem.id() + ".description",
+                LocalizationCatalog.text("ui.map.system.description.generated"));
+        String info = LocalizationCatalog.format("ui.map.info.star", systemName, description,
+                solarSystem.sunMass(), solarSystem.sunDiameter(), solarSystem.planets().size());
+        registry.register(systemName, sun, LocalizationCatalog.text("ui.map.category.star"), info);
+        registerHover(sun, systemName);
     }
 
     private void displayPlanets() {
         List<Planet> planets = new ArrayList<>(solarSystem.planets());
-        double maxDistance = planets.stream().mapToDouble(Planet::distance).max().orElse(1.0);
-        double sunRadius = (solarSystem.sunDiameter() / 2.0) / 1000000.0 * 15.0;
-        double availableWidth = (getAppWidth() / 2.0) - 100;
-        double minDistance = sunRadius + 20.0; // Minimum pixels from Sun to ensure visibility
-        double squashingFactor = 0.05; // 5% height for "thin pancake" look
-
-        // Center position for this system
-        double lyScale = 2000.0;
-        double centerX = (getAppWidth() / 2.0) + (solarSystem.x() * lyScale);
-        double centerY = (getAppHeight() / 2.0) + (solarSystem.y() * lyScale * 0.1) - (solarSystem.z() * lyScale * 0.2);
-
         // Sort planets by distance for consistent rendering.
         planets.sort(Comparator.comparingDouble(Planet::distance));
 
         for (Planet planet : planets) {
-            double angle = Math.random() * 2 * Math.PI;
-
-            // Logarithmic scaling with a baseline to ensure proper relative spacing.
-            double logDist = Math.log(planet.distance());
-            double logMin = Math.log(5.0e7); // slightly less than Mercury
-            double logMax = Math.log(maxDistance);
-            double radius = minDistance + ((logDist - logMin) / (logMax - logMin)) * (availableWidth - minDistance);
-
-            double x = centerX + radius * Math.cos(angle);
-            // Height above/below plane based on inclination.
-            double verticalDeviation = radius * Math.sin(Math.toRadians(planet.inclination()));
-            double y = centerY + (radius * Math.sin(angle) * squashingFactor) - verticalDeviation;
+            var orbit = CircularOrbitalEphemeris.at(solarSystem, planet, campaignDays);
+            javafx.geometry.Point2D mapPosition = SystemMapProjection.project(solarSystem, orbit.xMeters(), orbit.yMeters());
+            double x = mapPosition.getX();
+            double y = mapPosition.getY();
 
             // Planet diameter scaling: 10,000 km = 1 pixel radius, minimum radius 2.
             double planetRadius = Math.max(2.0, (planet.diameter() / 2.0) / 10000.0);
@@ -149,19 +140,19 @@ public class SolarSystemRenderer {
                     .viewWithBBox(planetCircle)
                     .buildAndAttach();
 
-            String planetType = planet.type() != null ? planet.type() : "planet";
-            String waterInfo = planet.hasLiquidWater() ? String.format("%nliquid water: Yes") : "";
-            String info = String.format(
-                    "%s: %s%nmass: %.3e kg%ngravity: %.2f m/s^2%ndistance from sun: %.3e km%ndiameter: %.0f km%ninclination: %.2f deg%natmosphere: %s%s%nresources: %s%nmoons: %d",
-                    planetType, planet.name(), planet.mass(), planet.gravity(), planet.distance(),
-                    planet.diameter(), planet.inclination(),
-                    planet.atmosphere() != null ? planet.atmosphere().replace("_", " ") : "none",
-                    waterInfo,
-                    String.join(", ", planet.resources()), planet.moons().size());
-            registry.register(planet.name(), planetEntity, planetType, info);
-            registerHover(planetEntity, planet.name());
+            String planetTypeId = planet.type() != null ? planet.type() : "planet";
+            String planetType = LocalizationCatalog.textOr("planet.type." + planetTypeId.toLowerCase(java.util.Locale.ROOT)
+                    + ".name", LocalizationCatalog.text("ui.map.unknown_planet_type"));
+            String planetName = LocalizationCatalog.textOr("body." + planet.id() + ".name", planet.name());
+            String atmosphere = atmosphereName(planet.atmosphere());
+            String info = LocalizationCatalog.format("ui.map.info.planet", planetType, planetName,
+                    planet.mass(), planet.gravity(), planet.distance(), planet.diameter(), planet.inclination(),
+                    atmosphere, LocalizationCatalog.text(planet.hasLiquidWater() ? "ui.map.water.yes" : "ui.map.water.no"),
+                    resourceNames(planet.resources()), planet.moons().size());
+            registry.register(planetName, planetEntity, planetType, info);
+            registerHover(planetEntity, planetName);
 
-            displayMoons(planet, x, y);
+            displayMoons(planet);
         }
     }
 
@@ -204,34 +195,30 @@ public class SolarSystemRenderer {
                     .with(new TypeComponent("MEGASTRUCTURE"))
                     .buildAndAttach();
 
-            String info = String.format(
-                    "megastructure: %s%ntype: %s%nstatus: %s (stage %d/%d)%nsystem: %s%npower output: %,.0f kW%nhabitation: %,d",
-                    mega.name(), mega.type(),
-                    mega.isOperational() ? "Operational" : "Under construction",
-                    mega.currentStage(), mega.totalStages(),
-                    solarSystem.name(),
-                    mega.energyYieldKw(), mega.habitableCapacity()
-            );
-
-            registry.register(mega.name(), megaEntity, "megastructure", info);
-            registerHover(megaEntity, String.format("%s [%s]", mega.name(), mega.isOperational() ? "Complete" : "Under Construction"));
+            String megaType = MegastructureDisplayNames.type(mega.type());
+            String status = LocalizationCatalog.text(mega.isOperational()
+                    ? "ui.map.megastructure.operational" : "ui.map.megastructure.under_construction");
+            String info = LocalizationCatalog.format("ui.map.info.megastructure", mega.name(), megaType,
+                    status, mega.currentStage(), mega.totalStages(), systemName(), mega.energyYieldKw(), mega.habitableCapacity());
+            registry.register(mega.name(), megaEntity, LocalizationCatalog.text("ui.map.category.megastructure"), info);
+            registerHover(megaEntity, LocalizationCatalog.format("ui.map.megastructure.hover", mega.name(), status));
             index++;
         }
     }
 
-    private void displayMoons(Planet planet, double planetX, double planetY) {
+    private void displayMoons(Planet planet) {
         List<Moon> moons = planet.moons();
         if (moons == null || moons.isEmpty()) return;
 
-        double maxMoonDistance = moons.stream().mapToDouble(Moon::distance).max().orElse(1.0);
-        double moonOrbitScale = 15.0; // Fixed scale for moon orbits to keep them near planet
-
         for (Moon moon : moons) {
-            double angle = Math.random() * Math.PI * 2;
-            double distance = (moon.distance() / maxMoonDistance) * moonOrbitScale + 10;
-            double mx = planetX + Math.cos(angle) * distance;
-            // Also squash moon orbits for consistency with the sideways view.
-            double my = planetY + Math.sin(angle) * distance * 0.2;
+            double phase = LunarTransferComparison.moonPhase(solarSystem, planet, moon, campaignDays);
+            var parentOrbit = CircularOrbitalEphemeris.at(solarSystem, planet, campaignDays);
+            double moonRadiusMeters = moon.distance() * 1000.0;
+            javafx.geometry.Point2D mapPosition = SystemMapProjection.project(solarSystem,
+                    parentOrbit.xMeters() + moonRadiusMeters * Math.cos(phase),
+                    parentOrbit.yMeters() + moonRadiusMeters * Math.sin(phase));
+            double mx = mapPosition.getX();
+            double my = mapPosition.getY();
 
             // Moon diameter scaling: 2,000 km = 1 pixel radius, minimum 1.
             double moonRadius = Math.max(1.0, (moon.diameter() / 2.0) / 2000.0);
@@ -241,16 +228,14 @@ public class SolarSystemRenderer {
                     .viewWithBBox(new Circle(moonRadius, moonRadius, moonRadius, Color.GRAY))
                     .buildAndAttach();
 
-            String waterInfo = moon.hasLiquidWater() ? String.format("%nliquid water: Yes") : "";
-            String info = String.format(
-                    "moon: %s (orbiting %s)%nmass: %.3e kg%ngravity: %.2f m/s^2%ndistance from planet: %.3e km%ndiameter: %.0f km%natmosphere: %s%s%nresources: %s",
-                    moon.name(), planet.name(), moon.mass(), moon.gravity(),
-                    moon.distance(), moon.diameter(),
-                    moon.atmosphere() != null ? moon.atmosphere().replace("_", " ") : "none",
-                    waterInfo,
-                    String.join(", ", moon.resources()));
-            registry.register(moon.name(), moonEntity, "moon", info);
-            registerHover(moonEntity, moon.name());
+            String moonName = LocalizationCatalog.textOr("body." + moon.id() + ".name", moon.name());
+            String planetName = LocalizationCatalog.textOr("body." + planet.id() + ".name", planet.name());
+            String info = LocalizationCatalog.format("ui.map.info.moon", moonName, planetName, moon.mass(), moon.gravity(),
+                    moon.distance(), moon.diameter(), atmosphereName(moon.atmosphere()),
+                    LocalizationCatalog.text(moon.hasLiquidWater() ? "ui.map.water.yes" : "ui.map.water.no"),
+                    resourceNames(moon.resources()));
+            registry.register(moonName, moonEntity, LocalizationCatalog.text("ui.map.category.moon"), info);
+            registerHover(moonEntity, moonName);
         }
     }
 
@@ -263,6 +248,21 @@ public class SolarSystemRenderer {
         tooltip.setShowDelay(Duration.millis(100));
         entity.getViewComponent().getChildren().forEach(node ->
                 Tooltip.install(node, tooltip));
+    }
+
+    private String systemName() {
+        return LocalizationCatalog.textOr("system." + solarSystem.id() + ".name", solarSystem.name());
+    }
+
+    private static String atmosphereName(String atmosphere) {
+        String id = atmosphere == null || atmosphere.isBlank() ? "none" : atmosphere.toLowerCase(java.util.Locale.ROOT);
+        return LocalizationCatalog.textOr("atmosphere." + id + ".name", LocalizationCatalog.text("ui.map.unknown_atmosphere"));
+    }
+
+    private static String resourceNames(List<String> resourceIds) {
+        if (resourceIds == null || resourceIds.isEmpty()) return LocalizationCatalog.text("ui.map.no_resources");
+        return String.join(LocalizationCatalog.text("ui.map.list_separator"),
+                resourceIds.stream().map(MaterialDisplayNames::name).toList());
     }
 
     private Color getAtmosphereColor(String atmosphere) {

@@ -3,6 +3,7 @@ package com.spaceconquest.frontend;
 import com.spaceconquest.engine.ship.CircularOrbitalEphemeris;
 import com.spaceconquest.engine.ship.OrbitalFlight;
 import com.spaceconquest.engine.ship.OrbitalJourneySnapshot;
+import com.spaceconquest.engine.GameState;
 import javafx.application.Platform;
 import javafx.scene.canvas.Canvas;
 import javafx.scene.canvas.GraphicsContext;
@@ -19,51 +20,85 @@ final class OrbitalJourneyDiagram {
     private OrbitalJourneyDiagram() {}
 
     static VBox create(OrbitalFlight flight) {
+        return create(flight, null);
+    }
+
+    static VBox create(OrbitalFlight flight, GameState state) {
         var box = new VBox(4);
         box.setMinWidth(0);
         box.setId("orbital-journey-diagram");
-        var description = new Label("Loading orbital trajectory...");
+        var description = new Label(LocalizationCatalog.text("ui.orbital_journey.loading"));
         description.setWrapText(true); description.setTextFill(Color.LIGHTCYAN);
         var canvas = new Canvas(520, 280);
         canvas.setId("orbital-journey-canvas");
         var maneuvers = new Label();
         maneuvers.setId("orbital-maneuver-timing");
         maneuvers.setWrapText(true); maneuvers.setTextFill(Color.LIGHTGRAY);
-        var legend = new Label("White/red ring: fleet | Orange: planned coast | Gray: ballistic orbit. "
-                + (flight.itinerary().docking() != null
-                ? "Native transfer envelope; funded station rendezvous follows in the destination body frame."
+        String legendKey = flight.itinerary().docking() != null ? "ui.orbital_journey.legend.docking"
                 : flight.itinerary().bodyCentered() ? flight.itinerary().lunarTransfer()
-                ? "Planet-centered lunar transfer; local parking motion and exact station phasing are omitted."
+                ? "ui.orbital_journey.legend.lunar_transfer"
                 : flight.itinerary().frame().kind() == OrbitalFlight.CenterKind.LUNAR
-                ? "Moon-centered parking approximation; exact station phasing is omitted."
-                : "Planet-centered parking approximation; exact station phasing is omitted."
-                : "Star-centered orbital envelopes; parking motion and exact station phasing are omitted."));
+                ? "ui.orbital_journey.legend.lunar_parking" : "ui.orbital_journey.legend.planet_parking"
+                : "ui.orbital_journey.legend.stellar";
+        var legend = new Label(LocalizationCatalog.format("ui.orbital_journey.legend", LocalizationCatalog.text(legendKey)));
         legend.setWrapText(true); legend.setTextFill(Color.LIGHTGRAY);
         box.getChildren().addAll(description, canvas, maneuvers, legend);
         box.widthProperty().addListener((observable, oldWidth, width) -> {
             canvas.setWidth(Math.max(1, width.doubleValue()));
-            if (canvas.getUserData() instanceof OrbitalJourneySnapshot snapshot) draw(canvas, snapshot);
+            if (canvas.getUserData() instanceof OrbitalJourneySnapshot snapshot) draw(canvas, snapshot, state);
         });
-        CompletableFuture.supplyAsync(() -> OrbitalJourneySnapshot.from(flight)).whenComplete((snapshot, failure) -> Platform.runLater(() -> {
-            if (failure != null) { description.setText("Orbital trajectory unavailable."); return; }
-            canvas.setUserData(snapshot); draw(canvas, snapshot);
-            description.setText(String.format(Locale.ROOT,
-                    "%s (%.0f km parking) → %s (%.0f km parking) | %s",
-                    snapshot.sourceBodyId(), snapshot.sourceAltitudeKm(), snapshot.targetBodyId(), snapshot.targetAltitudeKm(), snapshot.status()));
-            maneuvers.setText(snapshot.maneuvers().stream().map(event -> event.name() + ": " + (event.completed() ? "completed"
-                    : event.abandoned() ? "not executed" : countdown(event.daysUntil())))
-                    .reduce((first, next) -> first + " | " + next).orElse(""));
-            canvas.setAccessibleText(description.getText() + ". " + maneuvers.getText() + ". " + snapshot.message());
+        FrontendWorkPool.supplyAsync(() -> OrbitalJourneySnapshot.from(flight)).whenComplete((snapshot, failure) -> Platform.runLater(() -> {
+            if (failure != null) { description.setText(LocalizationCatalog.text("ui.orbital_journey.unavailable")); return; }
+            canvas.setUserData(snapshot); draw(canvas, snapshot, state);
+            description.setText(LocalizationCatalog.format("ui.orbital_journey.description",
+                    bodyName(state, snapshot.sourceBodyId()), snapshot.sourceAltitudeKm(),
+                    bodyName(state, snapshot.targetBodyId()), snapshot.targetAltitudeKm(), status(snapshot.status())));
+            maneuvers.setText(snapshot.maneuvers().stream().map(event -> LocalizationCatalog.format(
+                    "ui.orbital_journey.maneuver", maneuverName(event.name()), event.completed()
+                            ? LocalizationCatalog.text("ui.orbital_journey.completed")
+                            : event.abandoned() ? LocalizationCatalog.text("ui.orbital_journey.not_executed")
+                            : countdown(event.daysUntil())))
+                    .reduce((first, next) -> first + LocalizationCatalog.text("ui.orbital_journey.separator") + next).orElse(""));
+            canvas.setAccessibleText(description.getText() + ". " + maneuvers.getText());
         }));
         return box;
     }
 
     private static String countdown(double days) {
-        return days < 1 ? String.format(Locale.ROOT, "in %.1f hours", Math.max(0, days * 24))
-                : String.format(Locale.ROOT, "in %.1f days", days);
+        return LocalizationCatalog.format(days < 1 ? "ui.orbital_journey.in_hours" : "ui.orbital_journey.in_days",
+                days < 1 ? Math.max(0, days * 24) : days);
     }
 
-    private static void draw(Canvas canvas, OrbitalJourneySnapshot snapshot) {
+    private static String bodyName(GameState state, String bodyId) {
+        if (bodyId == null || bodyId.isBlank()) return LocalizationCatalog.text("ui.orbital_journey.deep_space");
+        String name = FleetDisplayNames.body(state, bodyId);
+        return name.equals(LocalizationCatalog.text("ui.fleets.unknown_site"))
+                ? LocalizationCatalog.text("ui.orbital_journey.unknown_body") : name;
+    }
+
+    private static String status(OrbitalFlight.Status status) {
+        return LocalizationCatalog.text("ui.orbital_travel.status." + status.name().toLowerCase(Locale.ROOT));
+    }
+
+    private static String maneuverName(String name) {
+        String key = switch (name) {
+            case "Parent departure" -> "parent_departure";
+            case "Lunar capture" -> "lunar_capture";
+            case "Lunar escape" -> "lunar_escape";
+            case "Parent circularization" -> "parent_circularization";
+            case "Station rendezvous" -> "station_rendezvous";
+            case "Docking or undocking approach" -> "docking_approach";
+            case "Departure burn" -> "departure_burn";
+            case "Circularization" -> "circularization";
+            case "Escape" -> "escape";
+            case "Capture" -> "capture";
+            case "Arrival maneuver" -> "arrival";
+            default -> "unknown";
+        };
+        return LocalizationCatalog.text("ui.orbital_journey.maneuver_name." + key);
+    }
+
+    private static void draw(Canvas canvas, OrbitalJourneySnapshot snapshot, GameState state) {
         var g = canvas.getGraphicsContext2D();
         double width = canvas.getWidth(), height = canvas.getHeight();
         g.setFill(Color.rgb(9, 19, 33)); g.fillRect(0, 0, width, height);
@@ -76,9 +111,11 @@ final class OrbitalJourneyDiagram {
         path(g, snapshot.ballisticOrbit(), Color.rgb(88, 101, 116), cx, cy, scale);
         path(g, snapshot.transferArc(), Color.ORANGE, cx, cy, scale);
         g.setFill(snapshot.bodyCentered() ? Color.CORNFLOWERBLUE : Color.GOLD); g.fillOval(cx - 5, cy - 5, 10, 10);
-        if (snapshot.bodyCentered()) g.fillText(snapshot.frame().centerBodyId(), cx + 9, cy - 5);
-        marker(g, snapshot.source(), snapshot.parkingTransfer() ? "Departure orbit" : snapshot.sourceBodyId(), Color.LIGHTBLUE, cx, cy, scale);
-        marker(g, snapshot.target(), snapshot.parkingTransfer() ? "Arrival orbit" : snapshot.targetBodyId(), Color.LIGHTGREEN, cx, cy, scale);
+        if (snapshot.bodyCentered()) g.fillText(bodyName(state, snapshot.frame().centerBodyId()), cx + 9, cy - 5);
+        marker(g, snapshot.source(), LocalizationCatalog.text(snapshot.parkingTransfer()
+                ? "ui.orbital_journey.departure_orbit" : "ui.orbital_journey.source_body"), Color.LIGHTBLUE, cx, cy, scale);
+        marker(g, snapshot.target(), LocalizationCatalog.text(snapshot.parkingTransfer()
+                ? "ui.orbital_journey.arrival_orbit" : "ui.orbital_journey.target_body"), Color.LIGHTGREEN, cx, cy, scale);
         double x = cx + snapshot.ship().xMeters() * scale, y = cy - snapshot.ship().yMeters() * scale;
         g.setStroke(snapshot.status() == OrbitalFlight.Status.MISSED || snapshot.status() == OrbitalFlight.Status.APPROACH_FAILED
                 || snapshot.status() == OrbitalFlight.Status.WAITING_FAILED ? Color.SALMON : Color.WHITE);

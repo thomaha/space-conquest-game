@@ -31,20 +31,57 @@ class FarmingApplicationDataTest {
         }
     }
 
+    @Test void soilCultivationConsumesAndReplenishesItsMixedFieldSeedLot() {
+        var recipe = IndustryRecipeCatalog.find("industrial_soil_cultivation");
+        assertEquals(600, recipe.inputsKg().get("field_crop_seed_stock"), 1e-9);
+        assertEquals(600, recipe.outputsKg().get("field_crop_seed_stock"), 1e-9);
+        assertTrue(recipe.inputSources().stream().anyMatch(input ->
+                input.source() == ProcessInput.Source.MARKET && input.materialId().equals("field_crop_seed_stock")
+                        && Math.abs(input.kgPerBatch() - 600) < 1e-9));
+        assertTrue(recipe.infrastructure().byproductMaterialIds().contains("field_crop_seed_stock"));
+        assertEquals(120, recipe.farming().growingDays());
+    }
+
+    @Test void managedForestrySuppliesAnnualRoundwoodAndRecoverableChips() {
+        var recipe = IndustryRecipeCatalog.find("managed_forestry");
+        assertEquals(60000, recipe.outputsKg().get("industrial_roundwood"), 1e-9);
+        assertEquals(30000, recipe.outputsKg().get("wood_chips"), 1e-9);
+        assertEquals(110700, recipe.outputsKg().get("oxygen_gas"), 1e-9);
+        assertEquals(20, recipe.farming().hectaresPerLine(), 1e-9);
+        assertEquals(365, recipe.farming().growingDays());
+        assertTrue(recipe.inputSources().stream().anyMatch(input -> input.source() == ProcessInput.Source.SURFACE_LIQUID_WATER
+                && input.materialId().equals("purified_water") && Math.abs(input.kgPerBatch() - 48600) < 1e-9));
+        assertTrue(recipe.inputSources().stream().anyMatch(input -> input.source() == ProcessInput.Source.AMBIENT_ATMOSPHERE
+                && input.materialId().equals("carbon_dioxide_gas")));
+        assertTrue(recipe.infrastructure().byproductMaterialIds().contains("wood_chips"));
+    }
+
+    @Test void sawmillingConvertsRoundwoodIntoTimberAndRecoverableResidue() {
+        var recipe = IndustryRecipeCatalog.find("sawmilling");
+        assertEquals(100000, recipe.inputsKg().get("industrial_roundwood"), 1e-9);
+        assertEquals(42000, recipe.outputsKg().get("sawn_timber"), 1e-9);
+        assertEquals(58000, recipe.outputsKg().get("wood_chips"), 1e-9);
+        assertEquals(recipe.inputsKg().get("industrial_roundwood"),
+                recipe.outputsKg().values().stream().mapToDouble(Double::doubleValue).sum(), 1e-9);
+        assertTrue(recipe.infrastructure().byproductMaterialIds().contains("wood_chips"));
+    }
+
     @Test void skillAndAutomationAffectOperatingWorkButCannotShortenBiologicalGrowth() throws Exception {
         var recipe = IndustryRecipeCatalog.find("industrial_soil_cultivation");
         var knowledge = List.of("industrial_production", recipe.applicationId());
         var owner = new Empire("owner", "Owner", "human", "Individualist", 1e8, 0, List.of(), List.of(), Map.of(), knowledge, List.of());
         var equipment = recipe.work().equipment();
         var automatic = new ProductionEquipment("automatic", equipment.processType(), 1e6, 1, "farmer", 1, 2);
-        var facility = com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(new IndustrialFacility("farm", "earth", recipe.applicationId(), "owner", IndustrialFacility.PUBLIC_STATE, 1, 0, "farmer", false, 0, automatic));
+        var facility = commissionWithEquipment(new IndustrialFacility("farm", "earth", recipe.applicationId(), "owner",
+                IndustrialFacility.PUBLIC_STATE, 1, 0, "farmer", false, 0, automatic), automatic);
         var state = GameState.builder().solarSystems(DataModelLoader.loadSolarSystems()).empires(List.of(owner)).industrialFacilities(List.of(facility)).build();
         assertEquals(1.0 / recipe.farming().growingDays(), ProductionWork.quote(state, facility, 0).batchesPerDay(), 1e-12);
         var manual = com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(new IndustrialFacility("farm", "earth", recipe.applicationId(), "owner", IndustrialFacility.PUBLIC_STATE, 1, 1, "farmer", false, 0));
         assertEquals(0, ProductionWork.quote(state, manual, 0).batchesPerDay());
         assertEquals(1.0 / recipe.farming().growingDays(), ProductionWork.quote(state, manual, 1).batchesPerDay(), 1e-12);
         var learnerEquipment = new ProductionEquipment("learner", equipment.processType(), equipment.workUnitsPerDay(), 1, "farmer", 0, .5);
-        var learner = com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(new IndustrialFacility("farm", "earth", recipe.applicationId(), "owner", IndustrialFacility.PUBLIC_STATE, 1, 1, "farmer", false, 0, learnerEquipment));
+        var learner = commissionWithEquipment(new IndustrialFacility("farm", "earth", recipe.applicationId(), "owner",
+                IndustrialFacility.PUBLIC_STATE, 1, 1, "farmer", false, 0, learnerEquipment), learnerEquipment);
         assertEquals(.5 / recipe.farming().growingDays(), ProductionWork.quote(state, learner, 1).batchesPerDay(), 1e-12);
         assertFalse(recipe.farming().permits(state, new IndustrialFacility("dry", "moon", recipe.applicationId(), "owner", IndustrialFacility.PUBLIC_STATE, 1, 1, "farmer", false, 0)));
     }
@@ -58,5 +95,13 @@ class FarmingApplicationDataTest {
                     .mapToDouble(e -> e.getValue() * com.spaceconquest.engine.market.MarketProcessor.basePricePerKg(e.getKey()) * IndustryMarketProcessor.WHOLESALE_SHARE).sum();
             assertTrue(sales > input + recipe.work().energyKwhPerBatch() * PowerBillingProcessor.PRICE_PER_KWH, id);
         }
+    }
+
+    private IndustrialFacility commissionWithEquipment(IndustrialFacility facility, ProductionEquipment equipment) {
+        var commissioned = com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(facility);
+        return new IndustrialFacility(facility.id(), facility.planetId(), facility.applicationId(), facility.ownerEntityId(),
+                facility.ownershipType(), facility.tier(), facility.allocatedWorkers(), facility.workerProfessionId(),
+                facility.isUndergoingExpansion(), facility.expansionProgress(),
+                equipment.withInstallation(commissioned.productionEquipment().installation()));
     }
 }

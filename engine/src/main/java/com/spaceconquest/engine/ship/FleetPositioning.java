@@ -41,14 +41,16 @@ public final class FleetPositioning {
                 && fleet.location().stationaryAt(site);
     }
 
-    public static boolean atOrbitalSite(GameState state, Fleet fleet, String systemId,
-                                        String siteId) {
+    public static boolean atSpaceConstructionSite(GameState state, Fleet fleet, String systemId,
+                                                   String siteId) {
         if (!systemId.equals(fleet.currentSystemId()) || fleet.hasInterstellarOrder()
                 || fleet.location().inTransit()) return false;
         OrbitalStation station = state.orbitalStations().stream()
                 .filter(item -> item.id().equals(siteId)).findFirst().orElse(null);
         if (station != null) return systemId.equals(station.systemId())
                 && fleet.location().isAt(FleetLocation.Site.docked(station.id()));
+        if (com.spaceconquest.engine.industry.AsteroidBeltFrontier.belt(state, siteId) != null)
+            return fleet.location().isAt(FleetLocation.Site.deepSpace(siteId));
         if (siteId == null || siteId.equals(systemId))
             return fleet.location().isAt(FleetLocation.Site.deepSpace());
         if (systemId.equals(ConstructionMaterials.systemForBody(state, siteId)))

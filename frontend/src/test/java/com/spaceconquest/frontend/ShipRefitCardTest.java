@@ -1,5 +1,6 @@
 package com.spaceconquest.frontend;
 
+import com.spaceconquest.control.HumanController;
 import com.spaceconquest.control.command.ShipRefitQuote;
 import com.spaceconquest.engine.*;
 import com.spaceconquest.engine.ship.*;
@@ -59,7 +60,8 @@ class ShipRefitCardTest {
         fx(() -> {
             var pane = ShipRefitCard.create(state, "owner", () -> state); var content = (VBox) pane.getContent();
             var ships = (ComboBox<?>) content.lookup("#refit-ship"); var models = (ComboBox<?>) content.lookup("#refit-model");
-            assertEquals(1, ships.getItems().size()); assertTrue(ships.getItems().getFirst().toString().contains("own-ship"));
+            assertEquals(1, ships.getItems().size()); assertTrue(ships.getItems().getFirst().toString().contains("Own model"));
+            assertFalse(ships.getItems().getFirst().toString().contains("own-ship"));
             assertEquals(1, models.getItems().size()); assertEquals("Own model", models.getItems().getFirst().toString());
             assertTrue(state.shipConstructionOrders().isEmpty());
         });
@@ -75,6 +77,32 @@ class ShipRefitCardTest {
             assertTrue(((Label) content.lookup("#refit-progress")).getText().contains("unavailable"));
             assertTrue(((Button) content.lookup("#refit-start")).isDisabled());
             assertEquals(0, controller.getCommandQueue().size()); assertEquals(List.of(order), state.shipConstructionOrders());
+        });
+    }
+
+    @Test void refitAndRetirementActionsRequireLinkForAutomatedShips() throws Exception {
+        var design = new ShipDesign("auto", "Autonomous probe", "owner", ShipRole.EXPLORER,
+                "steel", List.of("mod_uncrewed_control_module"), "steel", 0,
+                1000, 0, 1000, 0, 1, 0, 0, false, false);
+        var ship = new ShipInstance("ship", design.id(), "owner", 100, 0, 0, Map.of());
+        var fleet = new Fleet("fleet", "Probe fleet", "owner", "sol", "", 0, 0, 0,
+                false, "PASSIVE", List.of(ship));
+        var owner = new Empire("owner", "Owner", "human", "Individualist", 1000, 0,
+                List.of("sol"), List.of(), Map.of(), List.of(), List.of());
+        var state = GameState.builder().empires(List.of(owner)).shipDesigns(List.of(design))
+                .fleets(List.of(fleet)).build();
+        fx(() -> {
+            var refit = new Button("Start refit");
+            ShipRefitCard.updateStart(refit, quote("new"), state, ship.id(), new HumanController());
+            assertTrue(refit.isDisabled());
+            assertTrue(refit.getTooltip().getText().contains("No command link"));
+
+            var retirement = new Button("Start retirement");
+            var blockedQuote = new com.spaceconquest.control.command.ShipRetirementQuote(ship.id(), design.id(),
+                    "", "", null, null, 0, 0, 0, List.of("fixture"));
+            ShipRetirementCard.updateStart(retirement, blockedQuote, state, ship.id(), new HumanController());
+            assertTrue(retirement.isDisabled());
+            assertTrue(retirement.getTooltip().getText().contains("No command link"));
         });
     }
 }

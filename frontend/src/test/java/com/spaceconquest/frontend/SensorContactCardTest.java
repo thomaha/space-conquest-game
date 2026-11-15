@@ -24,7 +24,8 @@ class SensorContactCardTest {
         done.get(10, TimeUnit.SECONDS);
     }
     private Empire empire(String id) {
-        return new Empire(id, id, "human", "Individualist", 0, 0, List.of(), List.of(), Map.of(), List.of(), List.of());
+        return new Empire(id, "own".equals(id) ? "Our realm" : "Enemy realm", "human", "Individualist", 0, 0,
+                List.of(), List.of(), Map.of(), List.of(), List.of());
     }
     private GameState world(boolean powered) {
         var design = new ShipDesign("own", "Own", "own", ShipRole.COMBAT_SHIP, "steel",
@@ -52,6 +53,8 @@ class SensorContactCardTest {
         assertEquals(1, status.rows().size()); var row = status.rows().getFirst(); assertFalse(row.live());
         assertTrue(row.text().contains("Lost contact")); assertTrue(row.text().contains("1 day ago (day 10)"));
         assertTrue(row.text().contains("System coordinates:")); assertTrue(row.text().contains("z 3 km"));
+        assertTrue(row.text().contains("Unknown contact (owner Enemy realm)"));
+        assertFalse(row.text().contains("enemy"));
         assertTrue(row.text().contains("86400 km radius"));
         assertFalse(row.text().contains("Hidden new name"));
         assertTrue(status.explanations().stream().anyMatch(text -> text.contains("escape power")));
@@ -70,6 +73,8 @@ class SensorContactCardTest {
         var state = world(true); var live = SensorContactCard.inspect(state, "own", "sol", null);
         assertEquals(1, live.rows().size()); assertTrue(live.rows().getFirst().live());
         assertTrue(live.rows().getFirst().text().contains("Observed now (day 11)"));
+        assertTrue(live.rows().getFirst().text().contains("Hidden new name (owner Enemy realm)"));
+        assertFalse(live.rows().getFirst().text().contains("enemy-ship"));
         assertFalse(live.rows().getFirst().text().contains("Lost contact"));
         assertTrue(SensorContactCard.inspect(world(false).withTurn(13), "own", "sol", null).rows().isEmpty());
         assertTrue(SensorContactCard.inspect(world(false), "unaffiliated", "sol", null).rows().isEmpty());

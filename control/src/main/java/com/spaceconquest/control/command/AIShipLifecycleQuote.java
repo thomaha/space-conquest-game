@@ -16,9 +16,9 @@ public record AIShipLifecycleQuote(Action action, String fleetId, String shipId,
     }
     public static AIShipLifecycleQuote inspect(GameState state, String owner, String shipId, ShipLifecyclePolicy policy) {
         if (state == null || owner == null || shipId == null) return null;
-        var fleet = state.fleets().stream().filter(item -> owner.equals(item.ownerEntityId()) && item.ships().stream().anyMatch(ship -> shipId.equals(ship.id()))).findFirst().orElse(null);
+        var fleet = ShipRetirementPlan.fleet(state, shipId);
         var home = EconomicOwnership.empireFor(state, owner);
-        if (fleet == null || home == null || !owner.equals(home.id()) && !EconomicOwnership.corporationsAllowed(home)
+        if (fleet == null || !owner.equals(fleet.ownerEntityId()) || home == null || !owner.equals(home.id()) && !EconomicOwnership.corporationsAllowed(home)
                 || !home.controlledSystemIds().contains(fleet.currentSystemId()) || !AIShipDeploymentIntent.idle(fleet)
                 || ShipRefitPlan.reserved(state, fleet) || fleet.ships().stream().anyMatch(ship -> ShipReplacementPlan.committed(state, ship.id())
                 || state.shipyardLedger().deployments().containsKey(ship.id()) || !ship.supplyState().orders().isEmpty())
@@ -31,10 +31,13 @@ public record AIShipLifecycleQuote(Action action, String fleetId, String shipId,
         if (source == null || !owner.equals(source.ownerEntityId())) return null;
         var choices = new ArrayList<AIShipLifecycleQuote>();
         double baseline = utility(source, source, ship, policy);
-        var repair = repair(state, fleet, ship, source, baseline, policy); if (repair != null) choices.add(repair);
+        boolean independent = state.independentShips().stream().anyMatch(item -> shipId.equals(item.id()));
+        var repair = independent ? null : repair(state, fleet, ship, source, baseline, policy);
+        if (repair != null) choices.add(repair);
         var targets = new ArrayList<ShipDesign>(); targets.add(AIShipResearchRevision.current(state, source));
-        state.shipDesigns().stream().filter(model -> owner.equals(model.ownerEntityId()) && Objects.equals(source.role(), model.role())
-                && !source.id().equals(model.id())).sorted(Comparator.comparing(ShipDesign::id)).limit(Math.max(0, policy.maximumModelPreviews() - 1)).forEach(targets::add);
+        state.shipDesigns().stream().filter(model -> owner.equals(model.ownerEntityId())
+                && !model.isRealizedEquipmentSnapshot() && !source.id().equals(model.id()))
+                .sorted(Comparator.comparing(ShipDesign::id)).limit(Math.max(0, policy.maximumModelPreviews() - 1)).forEach(targets::add);
         for (var target : targets) {
             var registered = AIShipResearchRevision.register(state, target);
             var replacement = replacement(registered, fleet, ship, source, target, baseline, policy);
@@ -101,8 +104,8 @@ public record AIShipLifecycleQuote(Action action, String fleetId, String shipId,
     private static double utility(ShipDesign source, ShipDesign design, ShipInstance ship, ShipLifecyclePolicy policy) {
         double total = 0;
         for (var weight : policy.capabilityWeights().entrySet()) {
-            if (EmpireFleetPlanner.combat(source.role()) && weight.getKey().equals("cargoCapacityKg")
-                    || !EmpireFleetPlanner.combat(source.role()) && (weight.getKey().equals("weaponDamage") || weight.getKey().equals("shieldCapacity"))) continue;
+            if (EmpireFleetPlanner.combat(source) && weight.getKey().equals("cargoCapacityKg")
+                    || !EmpireFleetPlanner.combat(source) && (weight.getKey().equals("weaponDamage") || weight.getKey().equals("shieldCapacity"))) continue;
             double healthy = capability(source, new ShipInstance("baseline", source.id(), source.ownerEntityId(), ShipConstructionProcessor.COMMISSIONED_HULL_HEALTH, 0, 0, Map.of()), weight.getKey());
             double value = capability(design, ship, weight.getKey());
             total += weight.getValue() * (healthy > 0 ? value / healthy : value > 0 ? 1 : 0);

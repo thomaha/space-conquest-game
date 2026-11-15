@@ -25,7 +25,7 @@ public final class SupplyChainNeeds {
             boolean carrier = state.fleets().stream().filter(f -> empire.id().equals(f.ownerEntityId()) && !f.location().inTransit() && !f.hasInterstellarOrder())
                     .anyMatch(f -> hub.entityId().equals(f.location().current().entityId()) && f.ships().stream().anyMatch(s -> s.currentHullHealth() > 0 &&
                             state.shipDesigns().stream().anyMatch(d -> d.id().equals(s.designId())
-                                    && com.spaceconquest.engine.ship.ShipRole.CARGO_TRANSPORT.equals(d.role()) && d.maxCargoMassKg() > 0
+                                    && com.spaceconquest.engine.ship.ShipCapabilities.cargo(d) && d.maxCargoMassKg() > 0
                                     && com.spaceconquest.engine.ship.PropulsionCatalog.mainDrive(d.equippedModuleIds()) != null)));
             boolean provider = state.industrialFacilities().stream().anyMatch(f -> f.planetId().equals(hub.entityId())
                     && InfrastructureService.find(f.applicationId()) != null && InfrastructureService.find(f.applicationId()).capability().shipLaunch()

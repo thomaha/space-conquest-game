@@ -6,11 +6,21 @@ import java.util.*;
 
 /** Bounded read-only presentation model built off the FX thread from a supplied snapshot. */
 final class LocalSupplyChain {
-    record Input(String material, String name, String source, double requiredKg, Double availableKg,
-                 Double days, double localDemandKg, Double localOutputKg, String supply, List<String> producers) {
+    enum Availability { ENVIRONMENT, DEPOSIT, LOCAL_PRODUCERS, IMPORTS_OR_RECOVERY }
+    record OutputRate(String materialName, double kgPerDay) {}
+    record Capacity(List<OutputRate> outputs, Double generationKw, boolean declared) {
+        Capacity { outputs = List.copyOf(outputs); }
+    }
+    record Shortage(String kind, String resource) {}
+    record DecisionReport(String reason, List<Shortage> shortages) {
+        DecisionReport { shortages = List.copyOf(shortages); }
+    }
+    record Input(String material, String name, ProcessInput.Source source, double requiredKg, Double availableKg,
+                 Double days, double localDemandKg, Double localOutputKg, Availability availability,
+                 int producerCount, List<String> producers) {
         Input { producers = List.copyOf(producers); }
     }
-    record Stage(String facility, String name, String status, String capacity, String report,
+    record Stage(String facility, String name, String status, Capacity capacity, DecisionReport report,
                  double energyKwh, List<Input> inputs) {
         Stage { inputs = List.copyOf(inputs); }
     }
@@ -22,9 +32,9 @@ final class LocalSupplyChain {
 
     static Snapshot build(GameState state, String body, String selected) throws java.io.IOException {
         if (state == null) return new Snapshot(body, 0, List.of(), false);
-        var names = new HashMap<String, String>(); DataModelLoader.loadMaterials().forEach(m -> names.put(m.id(), m.name()));
         var local = state.industrialFacilities().stream().filter(f -> f.planetId().equals(body))
                 .sorted(Comparator.comparing(IndustrialFacility::applicationId).thenComparing(IndustrialFacility::id)).toList();
+        var facilityNames = facilityNames(local);
         var byId = new LinkedHashMap<String, IndustrialFacility>(); local.forEach(f -> byId.put(f.id(), f));
         var producers = new HashMap<String, List<String>>();
         var flows = new HashMap<String, List<Flow>>(); var demand = new HashMap<String, Double>();
@@ -39,8 +49,9 @@ final class LocalSupplyChain {
             inputs.forEach(input -> demand.merge(key(input.source(), input.material()), input.dailyKg(), Double::sum));
         }
         var stock = new HashMap<String, Double>();
-        state.commercialHubs().stream().filter(h -> h.entityId().equals(body)).forEach(h ->
-                h.activeOrders().forEach((id, order) -> stock.merge(id, order.supplyKg(), Double::sum)));
+        var marketFacility = byId.getOrDefault(selected, local.isEmpty() ? null : local.getFirst());
+        var market = LocalIndustryMarket.forFacility(state, marketFacility);
+        if (market != null) market.activeOrders().forEach((id, order) -> stock.put(id, order.supplyKg()));
         var deposits = new HashMap<String, Double>();
         state.geologicalDeposits().stream().filter(d -> d.planetId().equals(body) && d.isDiscovered())
                 .forEach(d -> deposits.merge(d.materialId(), Math.max(0, d.remainingVolumeKg()), Double::sum));
@@ -53,26 +64,39 @@ final class LocalSupplyChain {
             String id = queue.removeFirst(); if (!visited.add(id)) continue;
             var facility = byId.get(id); var inputs = new ArrayList<Input>();
             for (var flow : flows.get(id)) {
-                var links = flow.source() == ProcessInput.Source.MARKET ? producers.getOrDefault(flow.material(), List.of()) : List.<String>of();
-                Double available = flow.source() == ProcessInput.Source.MARKET ? stock.getOrDefault(flow.material(), 0.0)
-                        : flow.source() == ProcessInput.Source.DEPOSIT ? deposits.getOrDefault(flow.material(), 0.0) : null;
+                var eligible = flow.source() == ProcessInput.Source.MARKET
+                        ? MaterialGradePolicy.qualifyingMaterialIds(flow.material(), MaterialGradePolicy.catalog())
+                        : List.of(flow.material());
+                var links = eligible.stream().flatMap(material -> producers.getOrDefault(material, List.of()).stream())
+                        .distinct().sorted().toList();
+                Double available = null;
+                if (flow.source() == ProcessInput.Source.MARKET) {
+                    available = eligible.stream().mapToDouble(material -> stock.getOrDefault(material, 0.0)).sum();
+                } else if (flow.source() == ProcessInput.Source.DEPOSIT) {
+                    available = deposits.getOrDefault(flow.material(), 0.0);
+                }
                 double daily = demand.getOrDefault(key(flow.source(), flow.material()), 0.0);
                 Double days = available == null || daily <= 0 ? null : available / daily;
-                String supply = available == null ? "Environment; availability is not measured as stock"
-                        : flow.source() == ProcessInput.Source.DEPOSIT ? "Discovered deposits on this body"
-                        : links.isEmpty() ? "No installed local producer; imports or recovered goods required" : links.size() + " local producer(s)";
-                inputs.add(new Input(flow.material(), names.getOrDefault(flow.material(), flow.material().replace('_', ' ')),
-                        sourceName(flow.source()), flow.dailyKg(), available, days, daily,
-                        flow.source() == ProcessInput.Source.MARKET ? output.getOrDefault(flow.material(), 0.0) : null, supply, links));
+                Availability availability = available == null ? Availability.ENVIRONMENT
+                        : flow.source() == ProcessInput.Source.DEPOSIT ? Availability.DEPOSIT
+                        : links.isEmpty() ? Availability.IMPORTS_OR_RECOVERY : Availability.LOCAL_PRODUCERS;
+                Double localOutput = null;
+                if (flow.source() == ProcessInput.Source.MARKET) {
+                    localOutput = eligible.stream().mapToDouble(material -> output.getOrDefault(material, 0.0)).sum();
+                }
+                inputs.add(new Input(flow.material(), MaterialDisplayNames.name(flow.material()),
+                        flow.source(), flow.dailyKg(), available, days, daily,
+                        localOutput,
+                        availability, links.size(), links));
                 links.stream().filter(next -> !visited.contains(next)).forEach(queue::addLast);
             }
             var summary = FacilityOperatingStatus.summarize(state, facility);
             var limits = state.businessLedger().operatingDecisions().get(facility.id());
-            String report = limits == null ? "No operating decision has been reported."
-                    : limits.reason() + (limits.constraints().isEmpty() ? "" : "; " + limits.constraints().stream()
-                    .filter(c -> c.required() > c.available()).map(c -> c.kind() + ": " + c.resource().replace('_', ' ')).distinct().collect(java.util.stream.Collectors.joining("; ")));
-            stages.add(new Stage(id, IndustryRecipeCatalog.applicationName(facility.applicationId()), summary.status(),
-                    capacity(facility, names), report, energy(facility), inputs));
+            var shortages = limits == null ? List.<Shortage>of() : limits.constraints().stream()
+                    .filter(c -> c.required() > c.available()).map(c -> new Shortage(c.kind(), c.resource())).distinct().toList();
+            var report = new DecisionReport(limits == null ? "" : OperatingDecisionText.reason(limits.reason()), shortages);
+            stages.add(new Stage(id, facilityNames.get(id), summary.status(),
+                    capacity(facility), report, energy(facility), inputs));
             if (!addedGrid && energy(facility) > 0) {
                 local.stream().filter(f -> PowerPlantCatalog.forFacility(f) != null).forEach(f -> queue.addLast(f.id())); addedGrid = true;
             }
@@ -104,23 +128,32 @@ final class LocalSupplyChain {
         return recipe == null || recipe.work() == null ? 0 : batches(facility, recipe) * recipe.work().energyKwhPerBatch();
     }
 
-    private static String capacity(IndustrialFacility facility, Map<String, String> names) {
+    private static Capacity capacity(IndustrialFacility facility) {
         var recipe = DevelopedFactory.recipe(facility);
-        if (recipe != null) return recipe.outputsKg().entrySet().stream()
+        if (recipe != null) return new Capacity(recipe.outputsKg().entrySet().stream()
                 .filter(e -> !recipe.infrastructure().byproductMaterialIds().contains(e.getKey()))
-                .sorted(Map.Entry.comparingByKey()).map(e -> names.getOrDefault(e.getKey(), e.getKey()) + " "
-                        + number(e.getValue() * batches(facility, recipe)) + " kg/day").collect(java.util.stream.Collectors.joining("; "));
+                .sorted(Map.Entry.comparingByKey()).map(e -> new OutputRate(MaterialDisplayNames.name(e.getKey()),
+                        e.getValue() * batches(facility, recipe))).toList(), null, true);
         var plant = PowerPlantCatalog.forFacility(facility);
-        return plant == null || facility.productionEquipment() == null ? "No commodity capacity declared"
-                : number(facility.tier() <= 0 ? 0 : plant.kwPerTier() * facility.productionEquipment().effectiveLines()) + " kW nameplate generation";
+        return plant == null || facility.productionEquipment() == null ? new Capacity(List.of(), null, false)
+                : new Capacity(List.of(), facility.tier() <= 0 ? 0 : plant.kwPerTier() * facility.productionEquipment().effectiveLines(), true);
     }
 
-    static String number(double value) { return String.format(Locale.ROOT, "%,.2f", value); }
-    private static String key(ProcessInput.Source source, String material) { return source + ":" + material; }
-    private static String sourceName(ProcessInput.Source source) {
-        return switch (source) {
-            case MARKET -> "Local market"; case DEPOSIT -> "Local deposit";
-            case SURFACE_LIQUID_WATER -> "Surface water"; case AMBIENT_ATMOSPHERE -> "Atmosphere";
-        };
+    static String number(double value) { return String.format(Locale.getDefault(), "%,.2f", value); }
+
+    static Map<String, String> facilityNames(List<IndustrialFacility> facilities) {
+        var counts = new HashMap<String, Long>();
+        facilities.forEach(f -> counts.merge(f.applicationId(), 1L, Long::sum));
+        var instances = new HashMap<String, Integer>();
+        var names = new LinkedHashMap<String, String>();
+        for (var facility : facilities) {
+            String application = TechnologyDisplayNames.application(facility.applicationId());
+            int instance = instances.merge(facility.applicationId(), 1, Integer::sum);
+            names.put(facility.id(), counts.get(facility.applicationId()) == 1 ? application
+                    : LocalizationCatalog.format("ui.planet.supply_chain.facility_instance", application, instance));
+        }
+        return Map.copyOf(names);
     }
+
+    private static String key(ProcessInput.Source source, String material) { return source + ":" + material; }
 }

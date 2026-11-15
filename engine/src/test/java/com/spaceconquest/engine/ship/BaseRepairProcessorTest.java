@@ -2,6 +2,7 @@ package com.spaceconquest.engine.ship;
 
 import com.spaceconquest.engine.*;
 import com.spaceconquest.engine.economy.MarketAccount;
+import com.spaceconquest.engine.market.MarketPurchaseQueue;
 import com.spaceconquest.engine.macrostructure.*;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -64,6 +65,27 @@ class BaseRepairProcessorTest {
         assertEquals(ShipModuleDamage.empty(), find(finished, "second").moduleDamage());
         assertEquals(700, finished.empires().getFirst().treasuryCredits()); assertEquals(300, sales(finished));
         assertEquals(initial.fleets().getFirst().ships().getFirst().moduleDamage(), first.moduleDamage());
+    }
+
+    @Test void stationRepairsIndependentShipsAndRestoresTheirOriginalRepresentation() {
+        var damaged = ship("solo", "owner", 1000, Map.of(2, 40.0));
+        var parked = fleet("solo-fleet", damaged);
+        var independent = new IndependentShip(damaged, parked.currentSystemId(), parked.coordinateX(), parked.coordinateY(),
+                parked.location(), null);
+        var initial = world(parked).toBuilder().fleets(List.of()).independentShips(List.of(independent)).build();
+        assertEquals(50, BaseRepairCatalog.capacity(initial, initial.orbitalStations().getFirst()));
+
+        var partial = BaseRepairProcessor.advanceDay(initial);
+        assertTrue(partial.fleets().isEmpty());
+        assertEquals(ShipModuleDamage.empty(), partial.independentShips().getFirst().ship().moduleDamage());
+        assertEquals(740, partial.empires().getFirst().treasuryCredits());
+        assertEquals(260, sales(partial));
+
+        var complete = BaseRepairProcessor.advanceDay(partial);
+        assertTrue(complete.fleets().isEmpty());
+        assertEquals(ShipModuleDamage.empty(), complete.independentShips().getFirst().ship().moduleDamage());
+        assertEquals(partial.empires(), complete.empires());
+        assertEquals(partial.marketAccounts(), complete.marketAccounts());
     }
 
     @Test void baseUsesWorkshopPriorityAndPaysTheExactRecipeBeforeEarlierWeaponDamage() {
@@ -184,6 +206,20 @@ class BaseRepairProcessorTest {
         var after = engine.getGameState();
         assertEquals(ShipModuleDamage.empty(), find(after, "target").moduleDamage()); assertEquals(970, after.empires().getFirst().treasuryCredits());
         assertEquals(190, stock(after, "steel")); assertEquals(30, sales(after));
+    }
+
+    @Test void sharedTurnQueueSettlesHullRepairMaterials() {
+        var initial = world(fleet("fleet", ship("target", "owner", 999, Map.of())));
+        var purchases = MarketPurchaseQueue.openFor(initial);
+
+        var after = BaseRepairProcessor.advanceDay(initial, purchases);
+        var settlement = purchases.finish();
+
+        assertEquals(1000, find(after, "target").currentHullHealth());
+        assertEquals(1, settlement.receipts().size());
+        assertEquals("steel", settlement.receipts().getFirst().resourceId());
+        assertEquals(1, settlement.receipts().getFirst().purchasedKg(), 1e-9);
+        assertEquals(199, stock(after, "steel"), 1e-9);
     }
     @Test void paidBaseRestoresUsefulGenerationBeforeSensorsAndFallsThroughWhenCopperRunsOut() {
         var modules = List.of(CombatModuleCatalog.GUN, SensorModuleCatalog.BASIC, ShipComponentCatalog.FISSION_REACTOR_ID);

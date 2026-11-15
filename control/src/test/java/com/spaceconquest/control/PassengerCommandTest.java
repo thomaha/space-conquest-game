@@ -34,6 +34,12 @@ public class PassengerCommandTest {
     private CommandQueue commandQueue;
     private GameState initialState;
 
+    private static List<String> passengerModules(int count) {
+        return java.util.stream.IntStream.range(0, count)
+                .mapToObj(index -> List.of("mod_pressurized_accommodation", "mod_ship_life_support_oxygen"))
+                .flatMap(List::stream).toList();
+    }
+
     @BeforeEach
     void setUp() {
         commandQueue = new CommandQueue();
@@ -59,7 +65,8 @@ public class PassengerCommandTest {
                                 "terrestrial", "none", false, 0, List.of(), List.of(), List.of())),
                         List.of())))
                 .shipDesigns(List.of(new ShipDesign("design_troop", "Transport",
-                        "terran_confederation", ShipRole.CARGO_TRANSPORT, "steel", List.of(),
+                        "terran_confederation", ShipRole.CARGO_TRANSPORT, "steel",
+                        passengerModules(63),
                         "steel", 0, 1_000, 30_000, 0, 1, 0, 450_000, true, false)))
                 .empires(List.of(new Empire("terran_confederation", "Terran", "human",
                         "Individualist", 1_000_000, 0.1, List.of("sol"), List.of(),
@@ -97,6 +104,15 @@ public class PassengerCommandTest {
                 .withLocation(initialState.fleets().getFirst().location().depart(
                         FleetLocation.Site.orbit("earth"), 1))));
         assertFalse(cmd.validate(ascending));
+        assertFalse(new LoadPassengersCommand("fleet_sol_transport", "transport_alpha",
+                "human", 253, null, "mars").validate(initialState));
+        ShipDesign withoutLifeSupport = new ShipDesign("design_troop", "Transport",
+                "terran_confederation", ShipRole.CARGO_TRANSPORT, "steel",
+                java.util.Collections.nCopies(63, "mod_pressurized_accommodation"),
+                "steel", 0, 1_000, 30_000, 0, 1, 0, 450_000, true, false);
+        assertFalse(new LoadPassengersCommand("fleet_sol_transport", "transport_alpha",
+                "human", 100, null, "mars").validate(initialState.toBuilder()
+                .shipDesigns(List.of(withoutLifeSupport)).build()));
     }
 
     @Test
@@ -159,7 +175,7 @@ public class PassengerCommandTest {
     void consciousPassengersConsumeCarriedSuppliesAndShortagesReduceArrivals() throws Exception {
         ShipInstance loaded = new ShipInstance("transport_alpha", "design_troop",
                 "terran_confederation", 500, 200, 100,
-                Map.of("oxygen_gas", 5.0, "food_matrix", 10.0));
+                Map.of("oxygen_gas", 84.0, "food_matrix", 10.0));
         GameState stocked = initialState.withFleets(List.of(initialState.fleets().getFirst()
                 .withShips(List.of(loaded))));
         GameState boarded = new LoadPassengersCommand("fleet_sol_transport",
@@ -183,7 +199,7 @@ public class PassengerCommandTest {
     void stockedPassengersCanCompleteAnUnresearchedSublightCrossing() throws Exception {
         ShipInstance stockedShip = new ShipInstance("transport_alpha", "design_troop",
                 "terran_confederation", 500, 200, 100,
-                Map.of("oxygen_gas", 5.0, "food_matrix", 10.0));
+                Map.of("oxygen_gas", 60.0, "food_matrix", 60.0));
         Planet destination = new Planet("new_world", "New world", "", 1, 9.81,
                 1, 0, 12_000, "terrestrial", "breathable", true, 1,
                 List.of(), List.of(), List.of());
@@ -218,7 +234,7 @@ public class PassengerCommandTest {
         assertEquals("alpha", state.fleets().getFirst().currentSystemId());
         assertEquals(10, state.passengerManifests().getFirst().headcount());
         assertTrue(state.fleets().getFirst().ships().getFirst()
-                .storedCargoKg().get("food_matrix") < 10.0);
+                .storedCargoKg().get("food_matrix") < 60.0);
         GameState landed = state.withFleets(List.of(state.fleets().getFirst()
                 .withLocation(FleetLocation.at(FleetLocation.Site.surface("new_world")))));
         GameState arrived = PassengerTransitProcessor.disembarkArrivals(landed);

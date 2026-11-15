@@ -105,7 +105,7 @@ class AccessibleIndustryLayoutTest {
             assertTrue(list.getHeight() > first * 1.25, "Industry list must grow with viewport height");
             assertTrue(list.getHeight() > 450, "The larger viewport should display more than six rows");
             planetRows = (HBox) ((VBox) root.getChildren().get(2)).getChildren().getFirst();
-            assertEquals(planetRows.getWidth() * .15, ((VBox) planetRows.getChildren().getFirst()).getWidth(), 3);
+            assertEquals(sidebarWidth(planetRows.getWidth()), ((VBox) planetRows.getChildren().getFirst()).getWidth(), 3);
             var columns = (GridPane) list.getParent();
             assertEquals(30, columns.getColumnConstraints().getFirst().getPercentWidth());
             assertEquals(columns.getWidth() * .3, list.getWidth(), 4);
@@ -121,7 +121,7 @@ class AccessibleIndustryLayoutTest {
                 root.resize(width, 800); root.applyCss(); root.layout(); root.layout();
                 var planets = (HBox) ((VBox) root.getChildren().get(2)).getChildren().getFirst();
                 var sidebar = (VBox) planets.getChildren().getFirst(); var detail = planets.getChildren().get(1);
-                assertEquals(planets.getWidth() * .15, sidebar.getWidth(), 2, "Overview sidebar must not shrink to satisfy the detail pane's preferred width");
+                assertEquals(sidebarWidth(planets.getWidth()), sidebar.getWidth(), 2, "Overview sidebar must remain readable and bounded at each resolution");
                 assertTrue(sidebar.getLayoutX() + sidebar.getWidth() <= detail.getLayoutX() + .5);
                 for (var child : sidebar.getChildren()) assertTrue(child.getBoundsInParent().getMaxX() <= sidebar.getWidth() + .5,
                         "Sidebar controls must not overflow behind the detail pane: " + child.getClass().getSimpleName());
@@ -132,6 +132,7 @@ class AccessibleIndustryLayoutTest {
         });
     }
     private static Color surface(Region node) { return (Color) node.getBackground().getFills().getLast().getFill(); }
+    private static double sidebarWidth(double availableWidth) { return Math.clamp(availableWidth * .25, 180, 280); }
     private static void assertContrast(Color text, Color background) { assertTrue(contrast(text, background) >= 4.5, text + " on " + background); }
     private static double contrast(Color a, Color b) { double x = luminance(a), y = luminance(b); return (Math.max(x, y) + .05) / (Math.min(x, y) + .05); }
     private static double luminance(Color c) { return .2126 * linear(c.getRed()) + .7152 * linear(c.getGreen()) + .0722 * linear(c.getBlue()); }

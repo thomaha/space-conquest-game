@@ -6,6 +6,8 @@ import java.util.*;
 
 /** Immutable researched generations. A discovered legacy catalog ID supplies level one only. */
 public record DevelopmentKnowledge(Map<String, Map<String, Integer>> levelsByEmpire) {
+    private static final Map<String, DevelopmentDefinition> DEFINITIONS = loadDefinitions();
+
     public DevelopmentKnowledge {
         var copy = new HashMap<String, Map<String, Integer>>();
         if (levelsByEmpire != null) levelsByEmpire.forEach((owner, levels) -> {
@@ -31,12 +33,18 @@ public record DevelopmentKnowledge(Map<String, Map<String, Integer>> levelsByEmp
         return new DevelopmentKnowledge(all);
     }
     public static DevelopmentDefinition definition(String target) {
+        return DEFINITIONS.get(target);
+    }
+
+    private static Map<String, DevelopmentDefinition> loadDefinitions() {
         try {
+            var definitions = new HashMap<String, DevelopmentDefinition>();
             for (var technology : DataModelLoader.loadTechnologies()) {
-                if (technology.id().equals(target)) return technology.development();
-                for (var app : technology.applications()) if (app.id().equals(target)) return app.development();
+                if (technology.development() != null) definitions.put(technology.id(), technology.development());
+                for (var app : technology.applications()) if (app.development() != null)
+                    definitions.put(app.id(), app.development());
             }
-            return null;
+            return Map.copyOf(definitions);
         } catch (IOException e) { throw new UncheckedIOException(e); }
     }
 }

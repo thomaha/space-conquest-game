@@ -8,10 +8,7 @@ import com.spaceconquest.engine.governance.DiplomacyProcessor;
 /** Travel saves optional shield energy unless the shared view has live or recent hostile observations. */
 public final class FleetShieldPolicy {
     public enum Mode {
-        AUTOMATIC("Automatic"), ALWAYS_CHARGE("Always charge"), CONSERVE_ENERGY("Conserve energy");
-        private final String label;
-        Mode(String label) { this.label = label; }
-        @Override public String toString() { return label; }
+        AUTOMATIC, ALWAYS_CHARGE, CONSERVE_ENERGY
     }
     public record Decision(boolean recharge, String reason) {}
     private FleetShieldPolicy() {}

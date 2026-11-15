@@ -24,8 +24,11 @@ final class AuxiliaryBuildRows {
         var rows = new ArrayList<AuxiliarySupplyCard.Row>();
         for (var order : state.auxiliaryForces().orders()) if (owner.equals(order.ownerId()) && body.equals(order.bodyId())
                 && (includeWings || order.hardware().kind().equals("BATTERY")))
-            rows.add(new AuxiliarySupplyCard.Row(order.id(), String.format(Locale.ROOT, "Building %s: %.1f / %.1f work hours; materials paid as work advances",
-                    order.hardware().kind().equals("WING") ? "wing" : "battery", order.completedHours(), order.requiredHours()), null, false));
+            rows.add(new AuxiliarySupplyCard.Row(order.id(), LocalizationCatalog.format("ui.auxiliary_build.progress",
+                    LocalizationCatalog.text(order.hardware().kind().equals("WING")
+                            ? "ui.auxiliary_supply.wing" : "ui.auxiliary_supply.battery"),
+                    String.format(Locale.getDefault(), "%.1f", order.completedHours()),
+                    String.format(Locale.getDefault(), "%.1f", order.requiredHours())), null, false));
         for (var chassis : AuxiliaryApplicationCatalog.applications()) {
             if (!AuxiliaryApplicationCatalog.researched(state, owner, chassis.id())) continue;
             for (var weaponId : CombatModuleCatalog.IDS) {
@@ -38,8 +41,12 @@ final class AuxiliaryBuildRows {
                     if (!command.validate(state)) continue;
                     var quote = AuxiliaryConstruction.order(state, owner, system, body, host, chassis.id(), weaponApp.id(), 1);
                     String key = "build-" + chassis.id() + "-" + weaponId + "-" + (host == null ? body : host);
-                    String text = String.format(Locale.ROOT, "Queue %s with %s%s: %.1f work hours; %s",
-                            chassis.name(), weaponApp.name(), host == null ? "" : " for " + host, quote.requiredHours(), quote.requiredKg());
+                    String chassisName = TechnologyDisplayNames.application(chassis.id(), chassis.name());
+                    String weaponName = TechnologyDisplayNames.application(weaponApp.id(), weaponApp.name());
+                    String text = LocalizationCatalog.format(host == null ? "ui.auxiliary_build.queue" : "ui.auxiliary_build.queue_host",
+                            chassisName, weaponName, host == null ? "" : FleetDisplayNames.ship(state, host),
+                            String.format(Locale.getDefault(), "%.1f", quote.requiredHours()),
+                            MaterialDisplayNames.quantitiesKg(quote.requiredKg()));
                     rows.add(new AuxiliarySupplyCard.Row(key, text, command, true));
                 }
             }

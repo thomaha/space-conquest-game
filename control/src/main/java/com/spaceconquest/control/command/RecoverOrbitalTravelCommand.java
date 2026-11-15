@@ -13,6 +13,7 @@ public record RecoverOrbitalTravelCommand(String ownerEntityId, String fleetId, 
         if (state == null || ownerEntityId == null || fleetId == null) return null;
         var fleet = FleetOrganization.find(state, fleetId);
         if (fleet == null || !ownerEntityId.equals(fleet.ownerEntityId()) || !OrbitalRecovery.applies(fleet)
+                || !com.spaceconquest.engine.galaxy.CommandLinkCoverage.canReceiveOrders(state, fleet)
                 || expectedFrame != null && !expectedFrame.equals(OrbitalRecovery.frame(fleet))) return null;
         var plan = OrbitalRecovery.plan(state, fleet, radiusMeters, phaseRadians);
         return plan != null && PassengerDepartureReadiness.ready(state, fleet, plan.days()) ? plan : null;

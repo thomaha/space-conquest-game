@@ -49,10 +49,52 @@ public record ShipDesign(
         ShipSensorProfile sensorProfile,
         java.util.Map<String, ShipModule> combatModules,
         ShipHullFrame hullFrame,
-        ShipBlueprintAssembly assembly
+        ShipBlueprintAssembly assembly,
+        ShipMissionProfile missionProfile,
+        String returnProtectionMaterialId,
+        ShipHullGeometry hullGeometry
 ) {
+    public ShipDesign(String id, String name, String ownerEntityId, String role, String hullMaterialId,
+            List<String> equippedModuleIds, String armorMaterialId, double armorThicknessCm, double totalDryMassKg,
+            double maxCargoMassKg, double fuelCapacityKg, double powerBalanceKw, double calculatedStructuralIntegrity,
+            double minLaunchThrustRequiredN, double totalThrustN, boolean isValidForLaunch,
+            boolean isProprietaryCorporateDesign, ShipManufacturingProfile manufacturingProfile,
+            ShipPowerProfile powerProfile, ShipSensorProfile sensorProfile, java.util.Map<String, ShipModule> combatModules,
+            ShipHullFrame hullFrame, ShipBlueprintAssembly assembly, ShipMissionProfile missionProfile,
+            String returnProtectionMaterialId) {
+        this(id, name, ownerEntityId, role, hullMaterialId, equippedModuleIds, armorMaterialId, armorThicknessCm,
+                totalDryMassKg, maxCargoMassKg, fuelCapacityKg, powerBalanceKw, calculatedStructuralIntegrity,
+                minLaunchThrustRequiredN, totalThrustN, isValidForLaunch, isProprietaryCorporateDesign,
+                manufacturingProfile, powerProfile, sensorProfile, combatModules, hullFrame, assembly, missionProfile,
+                returnProtectionMaterialId, null);
+    }
+    public ShipDesign(String id, String name, String ownerEntityId, String role, String hullMaterialId,
+            List<String> equippedModuleIds, String armorMaterialId, double armorThicknessCm, double totalDryMassKg,
+            double maxCargoMassKg, double fuelCapacityKg, double powerBalanceKw, double calculatedStructuralIntegrity,
+            double minLaunchThrustRequiredN, double totalThrustN, boolean isValidForLaunch,
+            boolean isProprietaryCorporateDesign, ShipManufacturingProfile manufacturingProfile,
+            ShipPowerProfile powerProfile, ShipSensorProfile sensorProfile, java.util.Map<String, ShipModule> combatModules,
+            ShipHullFrame hullFrame, ShipBlueprintAssembly assembly, ShipMissionProfile missionProfile) {
+        this(id, name, ownerEntityId, role, hullMaterialId, equippedModuleIds, armorMaterialId, armorThicknessCm,
+                totalDryMassKg, maxCargoMassKg, fuelCapacityKg, powerBalanceKw, calculatedStructuralIntegrity,
+                minLaunchThrustRequiredN, totalThrustN, isValidForLaunch, isProprietaryCorporateDesign,
+                manufacturingProfile, powerProfile, sensorProfile, combatModules, hullFrame, assembly, missionProfile, null);
+    }
+    public ShipDesign(String id, String name, String ownerEntityId, String role, String hullMaterialId, List<String> equippedModuleIds,
+                      String armorMaterialId, double armorThicknessCm, double totalDryMassKg, double maxCargoMassKg, double fuelCapacityKg,
+                      double powerBalanceKw, double calculatedStructuralIntegrity, double minLaunchThrustRequiredN, double totalThrustN,
+                      boolean isValidForLaunch, boolean isProprietaryCorporateDesign, ShipManufacturingProfile manufacturingProfile,
+                      ShipPowerProfile powerProfile, ShipSensorProfile sensorProfile, java.util.Map<String, ShipModule> combatModules,
+                      ShipHullFrame hullFrame, ShipBlueprintAssembly assembly) {
+        this(id, name, ownerEntityId, role, hullMaterialId, equippedModuleIds, armorMaterialId, armorThicknessCm,
+                totalDryMassKg, maxCargoMassKg, fuelCapacityKg, powerBalanceKw, calculatedStructuralIntegrity,
+                minLaunchThrustRequiredN, totalThrustN, isValidForLaunch, isProprietaryCorporateDesign,
+                manufacturingProfile, powerProfile, sensorProfile, combatModules, hullFrame, assembly,
+                ShipMissionProfile.GENERAL_PURPOSE);
+    }
     public ShipDesign {
         manufacturingProfile = manufacturingProfile == null ? ShipManufacturingProfile.baseline() : manufacturingProfile;
+        missionProfile = missionProfile == null ? ShipMissionProfile.GENERAL_PURPOSE : missionProfile;
         if (equippedModuleIds == null) equippedModuleIds = List.of();
         equippedModuleIds = List.copyOf(equippedModuleIds);
         combatModules = combatModules == null ? CombatModuleCatalog.capture(equippedModuleIds.stream()
@@ -66,6 +108,36 @@ public record ShipDesign(
         if (assembly != null && !assembly.installations().stream().map(item -> item.hardware().id()).toList().equals(equippedModuleIds))
             throw new IllegalArgumentException("Assembly does not match blueprint components");
     }
+
+    /** Construction-time equipment snapshots are runtime ship configurations, not editable blueprints. */
+    public boolean isRealizedEquipmentSnapshot() {
+        return id != null && id.startsWith("built_equipment_");
+    }
+
+    /** Captured resident capacity from installed modules, grouped by their declared atmosphere profile. */
+    public java.util.Map<String, Long> habitationCapacityByAtmosphereProfile() {
+        var capacity = new java.util.HashMap<String, Long>();
+        var modules = assembly == null ? equippedModuleIds.stream().map(ShipComponentCatalog::module)
+                .filter(java.util.Objects::nonNull).toList()
+                : assembly.installations().stream().map(ShipComponentInstallation::hardware).toList();
+        modules.stream().filter(module -> module.habitationCapacityResidents() > 0)
+                .forEach(module -> capacity.merge(module.habitationAtmosphereProfileId(),
+                        module.habitationCapacityResidents(), Math::addExact));
+        return java.util.Map.copyOf(capacity);
+    }
+
+    /** Captured resident life-support capacity, grouped by the atmosphere profile each system sustains. */
+    public java.util.Map<String, Long> lifeSupportCapacityByAtmosphereProfile() {
+        var capacity = new java.util.HashMap<String, Long>();
+        var modules = assembly == null ? equippedModuleIds.stream().map(ShipComponentCatalog::module)
+                .filter(java.util.Objects::nonNull).toList()
+                : assembly.installations().stream().map(ShipComponentInstallation::hardware).toList();
+        modules.stream().filter(module -> module.lifeSupportCapacityResidents() > 0)
+                .forEach(module -> capacity.merge(module.lifeSupportAtmosphereProfileId(),
+                        module.lifeSupportCapacityResidents(), Math::addExact));
+        return java.util.Map.copyOf(capacity);
+    }
+
     public ShipDesign(String id, String name, String ownerEntityId, String role, String hullMaterialId, List<String> equippedModuleIds,
                       String armorMaterialId, double armorThicknessCm, double totalDryMassKg, double maxCargoMassKg, double fuelCapacityKg,
                       double powerBalanceKw, double calculatedStructuralIntegrity, double minLaunchThrustRequiredN, double totalThrustN,

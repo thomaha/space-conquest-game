@@ -17,6 +17,18 @@ class ShipCombatStatsTest {
     private Fleet fleet(ShipDesign design, ShipInstance ship) {
         return new Fleet(design.id(), design.id(), "owner", "sol", "", 0, 0, 0, false, "PASSIVE", List.of(ship));
     }
+    @Test void armorMaterialStrengthAndThicknessCombineIntoOneSharedRating() {
+        assertEquals(2.0, ArmorRating.calculate("steel", 2.0), 1e-9);
+        assertEquals(2.0, ArmorRating.calculate("steel_armor_plate_l10", 2.0), 1e-9);
+        assertEquals(8.0, ArmorRating.calculate("inconel_alloy", 2.0), 1e-9);
+        var steel = design("steel-armor", 1000);
+        var inconel = new ShipDesign(steel.id(), steel.name(), steel.ownerEntityId(), steel.role(), steel.hullMaterialId(),
+                steel.equippedModuleIds(), "inconel_alloy", 2, steel.totalDryMassKg(), steel.maxCargoMassKg(),
+                steel.fuelCapacityKg(), steel.powerBalanceKw(), steel.calculatedStructuralIntegrity(), steel.minLaunchThrustRequiredN(),
+                steel.totalThrustN(), steel.isValidForLaunch(), steel.isProprietaryCorporateDesign());
+        assertEquals(0.1, ShipCombatStats.of(steel, ship(steel, 100, 0)).armorDeflection(), 1e-9);
+        assertEquals(0.4, ShipCombatStats.of(inconel, ship(inconel, 100, 0)).armorDeflection(), 1e-9);
+    }
     @Test void installedWeaponsSupplyFirepowerAndNeitherMassNorRoleInventsWeapons() {
         var unarmed = design("unarmed", 1e9); var armed = design("armed", 1000, CombatModuleCatalog.GUN);
         var a = ship(unarmed, 100, 500); var b = ship(armed, 100, 0);

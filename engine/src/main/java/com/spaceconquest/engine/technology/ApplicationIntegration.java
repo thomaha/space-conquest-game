@@ -14,6 +14,9 @@ public final class ApplicationIntegration {
             "cryogenic_stasis_pod", "pressurized_cargo_holds", "scanners");
     private ApplicationIntegration() {}
     public static Support describe(TechnicalApplication app) {
+        if (app.asteroidMiningBase() != null) return new Support(Status.AVAILABLE,
+                "BuildAsteroidMiningBaseCommand / asteroid base cargo transfers",
+                "Research-defined construction materials, work and finite belt-local storage preserve ore lot assays for later delivery.");
         if (app.surveyCapability() != null) return new Support(Status.PARTIAL, "SurveyOperations / HouseholdEconomyProcessor",
                 "Persistent field teams use paid local work and supplies. Automated orbital teams use paid equipment, healthy sensors, real travel and electrical reserves. Repeat coverage and current-format persistence work; detailed geology remains future work.");
         if (app.infrastructureService() != null) return new Support(Status.PARTIAL, "InfrastructureService / LaunchService",

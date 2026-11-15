@@ -11,7 +11,7 @@ public record RequestAIShipBuildCommand(String ownerEntityId, String designId, S
         if (state == null || ownerEntityId == null || designId == null || systemId == null) return false;
         var empire = state.empires().stream().filter(item -> ownerEntityId.equals(item.id())).findFirst().orElse(null);
         var design = state.shipDesigns().stream().filter(item -> designId.equals(item.id())
-                && ownerEntityId.equals(item.ownerEntityId())).findFirst().orElse(null);
+                && ownerEntityId.equals(item.ownerEntityId()) && !item.isRealizedEquipmentSnapshot()).findFirst().orElse(null);
         if (empire == null || design == null || !EmpireFleetPlanner.needsShip(state, empire, design)
                 || state.shipConstructionOrders().stream().anyMatch(order -> ownerEntityId.equals(order.ownerEntityId()))) return false;
         var current = AIShipResearchRevision.current(state, design); var preview = AIShipResearchRevision.register(state, current);
@@ -27,7 +27,8 @@ public record RequestAIShipBuildCommand(String ownerEntityId, String designId, S
 
     @Override public GameState apply(GameState state) {
         if (!validate(state)) return state;
-        var source = state.shipDesigns().stream().filter(design -> designId.equals(design.id()) && ownerEntityId.equals(design.ownerEntityId())).findFirst().orElseThrow();
+        var source = state.shipDesigns().stream().filter(design -> designId.equals(design.id())
+                && ownerEntityId.equals(design.ownerEntityId()) && !design.isRealizedEquipmentSnapshot()).findFirst().orElseThrow();
         var current = AIShipResearchRevision.current(state, source); var registered = AIShipResearchRevision.register(state, current);
         return com.spaceconquest.control.ai.AIShipDeploymentIntent.capture(new QueueShipBuildCommand(ownerEntityId, current.id(), systemId).apply(registered), ownerEntityId);
     }

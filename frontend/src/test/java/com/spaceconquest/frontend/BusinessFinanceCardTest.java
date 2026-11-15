@@ -43,7 +43,8 @@ class BusinessFinanceCardTest {
             assertEquals(List.of("Release replacement reserve to cash"), card.getChildren().stream()
                     .filter(Button.class::isInstance).map(Button.class::cast).map(Button::getText).toList());
             assertTrue(card.getChildren().stream().filter(Label.class::isInstance).map(Label.class::cast)
-                    .anyMatch(label -> label.getText().contains("harvested crops; available 0.00 / required 100.00")));
+                    .anyMatch(label -> label.getText().contains(MaterialDisplayNames.name("harvested_crops")
+                            + "; available 0.00 / required 100.00")));
             ((Button) card.lookup("#business-release-reserve")).fire();
             assertEquals(100, state.businessLedger().account("owner").replacementReserveCredits());
             assertEquals(1000, state.empires().getFirst().treasuryCredits());

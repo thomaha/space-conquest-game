@@ -23,16 +23,26 @@ public record FacilityExpansionProject(
         double costCredits,
         Map<String, Double> requiredMaterialsKg,
         Map<String, Double> consumedMaterialsKg,
-        ProductionEquipment targetEquipment
+        ProductionEquipment targetEquipment,
+        Map<String, Double> consumedMaterialSourcesKg
 ) {
     public FacilityExpansionProject(String projectId, String facilityId, int targetTier, double accumulatedWorkHours,
                                     double requiredWorkHours, double costCredits, Map<String, Double> requiredMaterialsKg,
                                     Map<String, Double> consumedMaterialsKg) {
-        this(projectId, facilityId, targetTier, accumulatedWorkHours, requiredWorkHours, costCredits, requiredMaterialsKg, consumedMaterialsKg, null);
+        this(projectId, facilityId, targetTier, accumulatedWorkHours, requiredWorkHours, costCredits,
+                requiredMaterialsKg, consumedMaterialsKg, null, Map.of());
+    }
+    public FacilityExpansionProject(String projectId, String facilityId, int targetTier,
+                                    double accumulatedWorkHours, double requiredWorkHours, double costCredits,
+                                    Map<String, Double> requiredMaterialsKg, Map<String, Double> consumedMaterialsKg,
+                                    ProductionEquipment targetEquipment) {
+        this(projectId, facilityId, targetTier, accumulatedWorkHours, requiredWorkHours, costCredits,
+                requiredMaterialsKg, consumedMaterialsKg, targetEquipment, Map.of());
     }
     public FacilityExpansionProject {
         requiredMaterialsKg = requiredMaterialsKg == null ? Map.of() : Map.copyOf(requiredMaterialsKg);
         consumedMaterialsKg = consumedMaterialsKg == null ? Map.of() : Map.copyOf(consumedMaterialsKg);
+        consumedMaterialSourcesKg = consumedMaterialSourcesKg == null ? Map.of() : Map.copyOf(consumedMaterialSourcesKg);
     }
 
     public FacilityExpansionProject(String projectId, String facilityId, int targetTier,

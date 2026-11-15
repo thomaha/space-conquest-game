@@ -8,7 +8,7 @@ Nitrate, phosphate and potash mining now also use generation 1 machinery and sha
 
 ## Implemented scope
 
-Iron ore, copper ore, aluminum ore, silicates and carbon extraction use application-defined generation 1 factories and shared sizes 1 through 10. Iron ore and carbon use industrial size-one baselines with 1,000 miners each. Copper ore has its own industrial baseline; see [Copper industry](CopperIndustry.md). Bauxite, furnace quartz and rock salt now also have 1,000-miner size-one baselines supplying the new aluminum and silicon chains. Generic silicates retain their earlier provisional baseline and cannot substitute for furnace quartz. Higher generations and specialized equipment families remain undefined.
+Iron ore, copper ore, aluminum ore, silicates and carbon extraction use application-defined generation 1 factories and shared sizes 1 through 10. Iron ore and carbon use industrial size-one baselines with 1,000 miners each. Copper ore has its own industrial baseline; see [Copper industry](CopperIndustry.md). Bauxite, furnace quartz, rock salt, metallurgical coal and thermal coal have distinct application-defined sources. Generic silicates retain their earlier provisional baseline and cannot substitute for furnace quartz. Higher generations remain undefined; use generic metalworking tools as construction placeholders rather than adding specialized equipment families. See [Fossil energy and chemical feedstocks](FossilEnergyAndChemistry.md) for coal-grade roles.
 
 | Application | Material extracted per batch | Electricity per batch |
 | --- | --- | --- |
@@ -17,6 +17,8 @@ Iron ore, copper ore, aluminum ore, silicates and carbon extraction use applicat
 | `aluminum_ore_mining` | 450,000 kg bauxite | 50,000 kWh |
 | `quartz_rock_mining` | 280,000 kg furnace quartz | 30,000 kWh |
 | `rock_salt_mining` | 17,550 kg rock salt | 10,000 kWh |
+| `metallurgical_coal_mining` | 780,000 kg metallurgical coal | 60,000 kWh |
+| `thermal_coal_mining` | 780,000 kg thermal coal | 60,000 kWh |
 | `silicates_mining` | 1,000 kg silicates | 50 kWh |
 | `carbon_mining` | 177,500 kg carbon | 17,750 kWh |
 

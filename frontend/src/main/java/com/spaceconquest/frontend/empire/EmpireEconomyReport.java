@@ -14,5 +14,6 @@ public record EmpireEconomyReport(
         double totalCosts,
         double netBudgetBalance,
         List<ColonyEconomyEntry> colonyEntries,
-        List<CorporateEconomyEntry> corporateEntries
+        List<CorporateEconomyEntry> corporateEntries,
+        boolean hasBalanceSheet
 ) {}

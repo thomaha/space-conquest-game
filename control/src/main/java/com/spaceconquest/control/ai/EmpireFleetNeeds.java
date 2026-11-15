@@ -69,15 +69,15 @@ public final class EmpireFleetNeeds {
     }
     public static int combatShips(GameState state, Fleet fleet) {
         return (int) fleet.ships().stream().filter(ship -> ship.currentHullHealth() > 0).filter(ship -> state.shipDesigns().stream().anyMatch(design ->
-                ship.designId().equals(design.id()) && EmpireFleetPlanner.combat(design.role()) && CombatModuleCatalog.weaponDamage(design) > 0)).count();
+                ship.designId().equals(design.id()) && EmpireFleetPlanner.combat(design) && CombatModuleCatalog.weaponDamage(design) > 0)).count();
     }
     private static boolean cargo(GameState state, Fleet fleet) {
-        return fleet.ships().stream().anyMatch(ship -> state.shipDesigns().stream().anyMatch(design -> ship.designId().equals(design.id()) && ShipRole.CARGO_TRANSPORT.equals(design.role())));
+        return fleet.ships().stream().anyMatch(ship -> state.shipDesigns().stream().anyMatch(design -> ship.designId().equals(design.id()) && com.spaceconquest.engine.ship.ShipCapabilities.cargo(design)));
     }
     public static boolean urgentApplication(GameState state, Empire empire, TechnicalApplication app) {
-        boolean installed = state.shipDesigns().stream().filter(design -> empire.id().equals(design.ownerEntityId()) && EmpireFleetPlanner.combat(design.role()))
+        boolean installed = state.shipDesigns().stream().filter(design -> empire.id().equals(design.ownerEntityId()) && EmpireFleetPlanner.combat(design))
                 .flatMap(design -> design.equippedModuleIds().stream()).anyMatch(module -> app.id().equals(ShipApplicationProduction.applicationId(module)));
-        boolean structural = state.shipDesigns().stream().anyMatch(design -> empire.id().equals(design.ownerEntityId()) && EmpireFleetPlanner.combat(design.role())
+        boolean structural = state.shipDesigns().stream().anyMatch(design -> empire.id().equals(design.ownerEntityId()) && EmpireFleetPlanner.combat(design)
                 && design.hullFrame() != null && app.id().equals(design.hullFrame().applicationId()));
         return installed || structural || app.combatModule() != null && app.combatModule().operationalStats().getOrDefault("weaponDamage", 0.0) > 0;
     }

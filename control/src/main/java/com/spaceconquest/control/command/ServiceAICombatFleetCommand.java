@@ -15,7 +15,7 @@ public record ServiceAICombatFleetCommand(String ownerEntityId, String fleetId) 
     private GameState service(GameState state) {
         if (state == null || ownerEntityId == null || fleetId == null
                 || state.empires().stream().noneMatch(empire -> ownerEntityId.equals(empire.id()))) return state;
-        var fleet = FleetOrganization.find(state, fleetId);
+        var fleet = findFleet(state, fleetId);
         if (fleet == null || ShipRefitPlan.reserved(state, fleet) || !ownerEntityId.equals(fleet.ownerEntityId()) || fleet.ships().isEmpty()
                 || !FleetReturnTravel.available(fleet)
                 || fleet.ships().stream().anyMatch(ship -> !ownerEntityId.equals(ship.ownerEntityId())
@@ -24,7 +24,7 @@ public record ServiceAICombatFleetCommand(String ownerEntityId, String fleetId) 
                     || !ownerEntityId.equals(FleetSupplySimulation.design(state, ship).ownerEntityId()))) return state;
         var ships = fleet.ships().stream().filter(ship -> {
             var design = FleetSupplySimulation.design(state, ship);
-            return design != null && ownerEntityId.equals(design.ownerEntityId()) && EmpireFleetPlanner.combat(design.role());
+            return design != null && ownerEntityId.equals(design.ownerEntityId()) && EmpireFleetPlanner.combat(design);
         }).sorted(Comparator.comparing(ShipInstance::id)).toList();
         if (ships.isEmpty()) return state;
         if (!available(state, fleet)) return state;
@@ -35,7 +35,7 @@ public record ServiceAICombatFleetCommand(String ownerEntityId, String fleetId) 
             var repair = FleetRepairOrders.advance(state, fleetId);
             if (repair != state) {
                 if (fleet.guardOrder() == null && fleet.escortOrder() == null && fleet.interceptOrder() == null) return repair;
-                var repairing = FleetOrganization.find(repair, fleetId);
+                var repairing = findFleet(repair, fleetId);
                 return FleetReturnTravel.replace(repair, repairing.withInterceptOrder(repairing.interceptOrder()
                         .withProtection(repairing.interceptOrder().protection().forWeapons())));
             }
@@ -44,7 +44,7 @@ public record ServiceAICombatFleetCommand(String ownerEntityId, String fleetId) 
                 || fleet.interceptOrder() != null && fleet.interceptOrder().protection() == null;
         var prepared = mission && FleetWeaponRecovery.needs(state, fleet)
                 ? FleetReturnTravel.replace(state, FleetWeaponRecovery.pause(fleet)) : state;
-        return resupply(prepared, FleetOrganization.find(prepared, fleetId), ships);
+        return resupply(prepared, findFleet(prepared, fleetId), ships);
     }
 
     private GameState resupply(GameState state, Fleet fleet, List<ShipInstance> ships) {
@@ -73,11 +73,11 @@ public record ServiceAICombatFleetCommand(String ownerEntityId, String fleetId) 
                     .filter(item -> item.id().equals(ship.id())).findFirst().orElseThrow()).toList();
             var supplied = quoteSupply(projected, arrivingShips);
             if (supplied == projected || FleetWeaponRecovery.active(fleet)
-                    && !returnFunded(supplied, FleetOrganization.find(supplied, fleetId))) continue;
+                    && !returnFunded(supplied, findFleet(supplied, fleetId))) continue;
             var departing = command.apply(state);
             if (FleetWeaponRecovery.active(fleet)) {
                 var assignment = fleet.interceptOrder().protection().at(FleetProtectionAssignment.Stage.RESUPPLYING, station.id());
-                var moved = FleetOrganization.find(departing, fleetId).withInterceptOrder(fleet.interceptOrder().withProtection(assignment));
+                var moved = findFleet(departing, fleetId).withInterceptOrder(fleet.interceptOrder().withProtection(assignment));
                 departing = FleetReturnTravel.replace(departing, moved);
             }
             return departing;
@@ -103,7 +103,7 @@ public record ServiceAICombatFleetCommand(String ownerEntityId, String fleetId) 
     }
 
     private GameState supply(GameState state, List<ShipInstance> ships) {
-        var fleet = FleetOrganization.find(state, fleetId);
+        var fleet = findFleet(state, fleetId);
         boolean returnReserve = FleetWeaponRecovery.active(fleet) && !FleetWeaponRecovery.needs(state, fleet)
                 && FleetWeaponRecovery.needsBeforeReturn(state, fleet);
         for (var ship : ships) {
@@ -131,10 +131,10 @@ public record ServiceAICombatFleetCommand(String ownerEntityId, String fleetId) 
                 double amount = fuelAvailable(state, source, fuel, room);
                 var paid = new ResupplyShipPowerCommand(ship.id(), source, feed, amount).apply(state);
                 if (paid != state) {
-                    var supplied = FleetOrganization.find(paid, fleetId).ships().stream().filter(item -> item.id().equals(ship.id())).findFirst().orElseThrow();
+                    var supplied = findFleet(paid, fleetId).ships().stream().filter(item -> item.id().equals(ship.id())).findFirst().orElseThrow();
                     int before = readiness.weapons().stream().mapToInt(ShipWeaponReadiness.Weapon::fundedShots).sum();
                     if (readiness(paid, supplied).weapons().stream().mapToInt(ShipWeaponReadiness.Weapon::fundedShots).sum() > before
-                            || returnReserve && returnFunded(paid, FleetOrganization.find(paid, fleetId))) return paid;
+                            || returnReserve && returnFunded(paid, findFleet(paid, fleetId))) return paid;
                 }
             }
         }
@@ -159,7 +159,7 @@ public record ServiceAICombatFleetCommand(String ownerEntityId, String fleetId) 
         var result = state;
         // Diagnostic work cap, independent of actual weapon capacity.
         for (int pass = 0; pass < Math.min(10000, requests); pass++) {
-            var currentFleet = FleetOrganization.find(result, fleetId);
+            var currentFleet = findFleet(result, fleetId);
             var ids = ships.stream().map(ShipInstance::id).toList();
             var next = supply(result, currentFleet.ships().stream().filter(ship -> ids.contains(ship.id())).toList());
             if (next == result) break;
@@ -177,7 +177,7 @@ public record ServiceAICombatFleetCommand(String ownerEntityId, String fleetId) 
             if (order == null || !Double.isFinite(order.pricePerKg()) || order.pricePerKg() < 0
                     || !Double.isFinite(order.supplyKg())) return 0;
             room = Math.min(room, order.supplyKg() / ingredient.getValue());
-            unitPrice += order.pricePerKg() * ingredient.getValue();
+            unitPrice += com.spaceconquest.engine.market.MarketHubPricing.buyerPrice(hub, order.pricePerKg()) * ingredient.getValue();
         }
         double cash = state.empires().stream().filter(empire -> ownerEntityId.equals(empire.id())).findFirst().orElseThrow().treasuryCredits();
         return unitPrice > 0 ? Math.min(room, cash / unitPrice) : room;
@@ -187,7 +187,7 @@ public record ServiceAICombatFleetCommand(String ownerEntityId, String fleetId) 
         var design = FleetSupplySimulation.design(state, ship);
         var profile = design.powerProfile(ship);
         var power = ShipPowerProcessor.reserves(ShipElectricalDamage.clampCharge(design, ship));
-        var fleet = FleetOrganization.find(state, fleetId);
+        var fleet = findFleet(state, fleetId);
         String source = fleet.location().current().entityId();
         var grid = state.powerGrids().stream().filter(item -> source.equals(item.entityId())).findFirst().orElse(null);
         if (grid == null) return state;
@@ -196,5 +196,12 @@ public record ServiceAICombatFleetCommand(String ownerEntityId, String fleetId) 
                 Math.min(profile.chargeKw() * 24 - power.chargedInputKwhToday(),
                         Math.min(grid.currentStoredKwh(), cash / PowerBillingProcessor.PRICE_PER_KWH)));
         return new ChargeShipBatteryCommand(ship.id(), source, input).apply(state);
+    }
+
+    private Fleet findFleet(GameState state, String id) {
+        var fleet = FleetOrganization.find(state, id);
+        if (fleet != null) return fleet;
+        return state.independentShips().stream().filter(ship -> (IndependentShip.FLEET_PROXY_PREFIX + ship.id()).equals(id))
+                .findFirst().map(IndependentShip::asFleetProxy).orElse(null);
     }
 }

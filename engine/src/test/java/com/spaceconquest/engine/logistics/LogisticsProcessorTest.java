@@ -7,6 +7,7 @@ import com.spaceconquest.engine.GameState;
 import com.spaceconquest.engine.MarketOrder;
 import com.spaceconquest.engine.economy.MarketAccount;
 import com.spaceconquest.engine.economy.CorporateValuation;
+import com.spaceconquest.engine.galaxy.CommandLinkCoverage;
 import com.spaceconquest.engine.macrostructure.OrbitalStation;
 import com.spaceconquest.engine.industry.IndustrialFacility;
 import com.spaceconquest.engine.Planet;
@@ -33,20 +34,24 @@ public class LogisticsProcessorTest {
         var sourceStation = station("source_station"); var destinationStation = station("destination_station");
         var source = new CommercialHub("source", sourceStation.id(), 0, 100000, 1000, 10,
                 Map.of("copper_ore", new MarketOrder("copper_ore", 1000, 0, 50, 0, inventory)));
-        var destination = new CommercialHub("target", destinationStation.id(), 0, 100000, 0, 10,
-                Map.of("copper_ore", new MarketOrder("copper_ore", 0, 1000, 4, 0)));
+        var destination = new CommercialHub("target", destinationStation.id(), 0.10, 100000, 0, 10,
+                Map.of("copper_ore", new MarketOrder("copper_ore", 0, 1000, 4, 0)))
+                .withTransactionProfitMarginRate(0.10);
         var owner = new Empire("emp", "Empire", "human", "Individualist", 100000, 0,
                 List.of("sol"), List.of(), Map.of(), List.of(), List.of());
-        var design = new ShipDesign("design", "Freighter", "emp", ShipRole.CARGO_TRANSPORT, "steel", List.of(),
+        var design = new ShipDesign("design", "Freighter", "carrier", ShipRole.CARGO_TRANSPORT, "steel", List.of(),
                 "steel", 0, 1000, 100, 0, 1, 0, 0, true, false);
-        var ship = new ShipInstance("ship", design.id(), "emp", 100, 0, 100, Map.of());
-        var fleet = new Fleet("fleet", "Fleet", "emp", "sol", "", 0, 0, 0, false, "PASSIVE", List.of(ship),
+        var ship = new ShipInstance("ship", design.id(), "carrier", 100, 0, 100, Map.of());
+        var fleet = new Fleet("fleet", "Fleet", "carrier", "sol", "", 0, 0, 0, false, "PASSIVE", List.of(ship),
                 FleetLocation.at(FleetLocation.Site.docked(sourceStation.id())));
-        var route = new TradeRoute("route", "Ore route", "emp", "source", "target", "copper_ore", 100, 0, 1000, List.of("ship"), 0, true);
+        var route = new TradeRoute("route", "Ore route", "carrier", "source", "target", "copper_ore", 100, 0, 1000, List.of("ship"), 0, true);
+        var carrier = new Corporation("carrier", "Carrier", "emp", "earth", "TRANSPORT", 100000,
+                List.of(), List.of("ship"), List.of());
         var state = GameState.builder().orbitalStations(List.of(sourceStation, destinationStation)).commercialHubs(List.of(source, destination))
-                .empires(List.of(owner)).fleets(List.of(fleet)).shipDesigns(List.of(design)).tradeRoutes(List.of(route))
+                .empires(List.of(owner)).corporations(List.of(carrier)).fleets(List.of(fleet)).shipDesigns(List.of(design)).tradeRoutes(List.of(route))
                 .marketAccounts(List.of(new MarketAccount("source", 0), new MarketAccount("target", 100000))).build();
         var processor = new LogisticsProcessor(); var loaded = processor.processTradeRoutes(state).state();
+        double carrierCreditsBeforeDelivery = loaded.corporations().getFirst().liquidCapitalReserves();
         var carrying = loaded.fleets().getFirst().ships().getFirst();
         assertEquals(100, carrying.storedCargoKg().get("copper_ore"), 1e-8);
         assertEquals(25, carrying.oreInventory().elementsKg("copper_ore", 100).get("Cu"), 1e-8);
@@ -56,6 +61,9 @@ public class LogisticsProcessorTest {
         assertEquals(100, stock.supplyKg(), 1e-8);
         assertEquals(25, stock.oreInventory().elementsKg("copper_ore", 100).get("Cu"), 1e-8);
         assertEquals(92000, cash(delivered, "target"), 1e-8);
+        assertEquals(101100, delivered.empires().getFirst().treasuryCredits(), 1e-8);
+        assertEquals(carrierCreditsBeforeDelivery + 6900,
+                delivered.corporations().getFirst().liquidCapitalReserves(), 1e-8);
     }
 
     @Test
@@ -170,7 +178,7 @@ public class LogisticsProcessorTest {
         Empire empire = new Empire("emp", "Empire", "human", "Individualist",
                 0, 0.2, List.of("sol"), List.of(), Map.of(), List.of(), List.of());
         ShipDesign design = new ShipDesign("design", "Freighter", "corp",
-                ShipRole.CARGO_TRANSPORT, "steel", List.of(), "steel", 0,
+                ShipRole.CARGO_TRANSPORT, "steel", List.of("mod_uncrewed_control_module"), "steel", 0,
                 1_000, 100, 0, 1, 0, 0, true, true);
         Fleet fleet = new Fleet("fleet", "Freighter", "corp", "sol", "",
                 0, 0, 0, false, "PASSIVE", List.of(new ShipInstance("ship", "design",
@@ -185,14 +193,16 @@ public class LogisticsProcessorTest {
                 .corporations(List.of(corporation)).empires(List.of(empire))
                 .shipDesigns(List.of(design)).fleets(List.of(fleet))
                 .tradeRoutes(List.of(route)).build();
+        assertFalse(CommandLinkCoverage.canReceiveOrders(state, fleet),
+                "This active autonomous freighter has no command relay");
         double openingNetWorth = CorporateValuation.value(state, corporation).netWorthCredits();
         double openingCredits = trackedCredits(state);
         double openingSteel = trackedMaterial(state, "steel");
         LogisticsProcessor processor = new LogisticsProcessor();
         GameState loaded = processor.processTradeRoutes(state).state();
-        assertEquals(960, loaded.corporations().getFirst().liquidCapitalReserves(), 0.001);
-        assertEquals(40, cash(loaded, source.id()), 0.001);
-        assertEquals(40, loaded.tradeRoutes().getFirst().onboardCostCredits(), 0.001);
+        assertEquals(958, loaded.corporations().getFirst().liquidCapitalReserves(), 0.001);
+        assertEquals(42, cash(loaded, source.id()), 0.001);
+        assertEquals(42, loaded.tradeRoutes().getFirst().onboardCostCredits(), 0.001);
         assertEquals(openingNetWorth, CorporateValuation.value(loaded,
                 loaded.corporations().getFirst()).netWorthCredits(), 0.001);
         assertEquals(openingCredits, trackedCredits(loaded), 0.001);
@@ -204,11 +214,11 @@ public class LogisticsProcessorTest {
                 new MarketAccount(destination.id(), 40)));
         GameState partlySold = processor.processTradeRoutes(arrived).state();
         assertEquals(10, partlySold.tradeRoutes().getFirst().onboardKg(), 0.001);
-        assertEquals(20, partlySold.tradeRoutes().getFirst().onboardCostCredits(), 0.001);
-        assertEquals(19.2, partlySold.tradeRoutes().getFirst().dailyOperatingResultCredits(), 0.001);
-        assertEquals(999.2, partlySold.corporations().getFirst().liquidCapitalReserves(), 0.001);
+        assertEquals(21, partlySold.tradeRoutes().getFirst().onboardCostCredits(), 0.001);
+        assertEquals(17.95, partlySold.tradeRoutes().getFirst().dailyOperatingResultCredits(), 0.001);
+        assertEquals(996.95, partlySold.corporations().getFirst().liquidCapitalReserves(), 0.001);
         assertEquals(0, cash(partlySold, destination.id()), 0.001);
-        assertEquals(openingNetWorth + 19.2, CorporateValuation.value(partlySold,
+        assertEquals(openingNetWorth + 17.95, CorporateValuation.value(partlySold,
                 partlySold.corporations().getFirst()).netWorthCredits(), 0.001);
         assertEquals(openingCredits, trackedCredits(partlySold), 0.001);
         assertEquals(openingSteel, trackedMaterial(partlySold, "steel"), 0.001);
@@ -220,7 +230,7 @@ public class LogisticsProcessorTest {
                 new MarketAccount(destination.id(), 40)));
         GameState completed = processor.processTradeRoutes(funded).state();
         assertEquals(20, completed.tradeRoutes().getFirst().totalVolumeMovedKg(), 0.001);
-        assertEquals(38.4, completed.tradeRoutes().getFirst().cumulativeOperatingResultCredits(), 0.001);
+        assertEquals(35.9, completed.tradeRoutes().getFirst().cumulativeOperatingResultCredits(), 0.001);
         assertEquals(0, completed.tradeRoutes().getFirst().onboardKg(), 0.001);
         assertEquals(0, completed.fleets().getFirst().ships().getFirst().storedCargoKg()
                 .get("steel"), 0.001);
@@ -230,7 +240,7 @@ public class LogisticsProcessorTest {
                 "TRANSPORT", 30, List.of(), List.of("ship"), List.of());
         GameState limited = processor.processTradeRoutes(state.withCorporations(
                 List.of(shortOfCash))).state();
-        assertEquals(15, limited.tradeRoutes().getFirst().onboardKg(), 0.001);
+        assertEquals(30 / 2.1, limited.tradeRoutes().getFirst().onboardKg(), 0.001);
         assertEquals(0, limited.corporations().getFirst().liquidCapitalReserves(), 0.001);
     }
 

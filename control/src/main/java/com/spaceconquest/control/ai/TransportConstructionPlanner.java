@@ -31,7 +31,7 @@ public final class TransportConstructionPlanner {
             if (observation.count() < policy.observationTurns()) continue;
             for (String owner : owners) {
                 var designs = new ArrayList<>(state.shipDesigns().stream().filter(item -> owner.equals(item.ownerEntityId())
-                        && ShipRole.CARGO_TRANSPORT.equals(item.role())).map(ShipDesign::id).sorted().toList());
+                        && com.spaceconquest.engine.ship.ShipCapabilities.cargo(item)).map(ShipDesign::id).sorted().toList());
                 if (!owner.equals(empire.id())) designs.add("");
                 for (String designId : designs) {
                     for (String system : empire.controlledSystemIds().stream().sorted().toList()) {

@@ -16,6 +16,10 @@ Before hiring, each private process compares full, half and quarter allocated st
 
 Accepted funded contracts continue to guide production when prices rise and the target margin is lost, provided physical inputs, working capital and power remain available. Contract escrow is buyer money for delivery rather than a producer advance. It cannot buy missing inputs for the supplier. Public operation retains explicit funding policy. These forecasts do not guarantee profitability, continuous supply or fulfillment.
 
+## State industry policy
+
+Empire policies are defined in `engine/src/main/resources/empire_policies.json`. Each option carries data-defined effects that the shared policy consumers read independently of its display name or option ID. The game state and current-format saves preserve selections and reject unknown empire IDs, options or duplicate entries for the same empire-policy pair; queued commands in the Empire view's Policies tab change them. State industry defaults to `follow_orders`: requested output from local stock targets, market demand and contracts can proceed without a profitability test. The policy does not create unlimited stockpiling; ordinary production still stops at local replenishment needs, storage limits and available funding, inputs, power and staffing. An empire can select `profitability_first` to apply the funded-receipts operating test to state-owned factories. Private corporations retain their profitability policy. Hive-grid facilities and power-plant grid dispatch are outside this factory policy for now.
+
 ## Funded local supply contracts
 
 The industry view can queue a local order specifying a material, quantity, wholesale price and delivery deadline of up to 360 days. Tick validation checks buyer authority, installed researched capacity, supportable inputs and electricity, first-delivery delay, existing commitments, buyer storage and actual buyer money. The price must cover the current wholesale ask. Acceptance moves real market cash into escrow without creating inventory or paying the supplier.

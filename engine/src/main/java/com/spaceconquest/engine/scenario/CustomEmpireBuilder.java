@@ -150,13 +150,65 @@ public class CustomEmpireBuilder {
         if (state == null || profile == null) return state;
 
         Empire customEmpire = buildEmpire(profile);
+        Empire startingEmpire = state.empires().stream()
+                .filter(empire -> "terran_confederation".equals(empire.id())).findFirst().orElse(null);
+        if (startingEmpire != null) {
+            customEmpire = inheritStartingAssets(customEmpire, startingEmpire, profile.startingTreasuryBonus());
+            if (!startingEmpire.id().equals(customEmpire.id()))
+                state = transferStartingOwnership(state, startingEmpire.id(), customEmpire.id());
+        }
+        Empire empireToInstall = customEmpire;
         List<Empire> updatedEmpires = new ArrayList<>(state.empires());
 
-        // Remove if exists then add
-        updatedEmpires.removeIf(e -> e.id().equals(customEmpire.id()));
-        updatedEmpires.add(customEmpire);
+        if (startingEmpire != null && !startingEmpire.id().equals(empireToInstall.id()))
+            updatedEmpires.removeIf(empire -> empire.id().equals(startingEmpire.id()));
+        updatedEmpires.removeIf(e -> e.id().equals(empireToInstall.id()));
+        updatedEmpires.add(empireToInstall);
 
         return state.withEmpires(updatedEmpires);
+    }
+
+    private Empire inheritStartingAssets(Empire custom, Empire starting, double treasuryBonus) {
+        var technologies = new java.util.LinkedHashSet<>(starting.unlockedTechIds());
+        technologies.addAll(custom.unlockedTechIds());
+        var designs = new java.util.LinkedHashSet<>(starting.activeShipDesignIds());
+        designs.addAll(custom.activeShipDesignIds());
+        return new Empire(custom.id(), custom.name(), custom.raceId(), custom.societyStructure(),
+                starting.treasuryCredits() + treasuryBonus, custom.corporateTaxRate(), starting.controlledSystemIds(),
+                custom.ministries(), starting.systemGovernorAssignments(), List.copyOf(technologies),
+                List.copyOf(designs));
+    }
+
+    private GameState transferStartingOwnership(GameState state, String oldId, String newId) {
+        var updated = state.toBuilder();
+        updated.systemEconomies(state.systemEconomies().stream().map(value -> value.empireId().equals(oldId)
+                ? new com.spaceconquest.engine.economy.SystemEconomy(value.systemId(), newId,
+                value.educationAllocation(), value.lawAndOrderAllocation(), value.healthAndWelfareAllocation(),
+                value.infrastructureAllocation(), value.planetaryMilitiasAllocation(), value.totalBudgetCredits(),
+                value.accumulatedMilitiaInvestment(), value.educationLevel(), value.lawAndOrderLevel(),
+                value.healthAndWelfareLevel(), value.infrastructureLevel(),
+                value.planetaryMilitiaLevel(), value.employedTeachers(), value.employedScientists(),
+                value.employedPolice(), value.employedMedics(), value.employedEngineers(), value.employedTechnicians(),
+                value.employedSoldiers(), value.recruitableSoldiers(), value.taxRate(), value.empireContributionRate(),
+                value.budgetCreditsPerResident())
+                : value).toList());
+        updated.householdAccounts(state.householdAccounts().stream().map(account -> account.empireId().equals(oldId)
+                ? new com.spaceconquest.engine.economy.HouseholdAccount(account.bodyId(), account.systemId(), newId,
+                account.raceId(), account.professionId(), account.headcount(), account.savingsCredits(),
+                account.wageIncomeCredits(), account.welfareIncomeCredits(), account.incomeTaxPaidCredits(),
+                account.marketSpendingCredits(), account.unmetBasicKg(), account.secondaryNeedsMetFraction(),
+                account.luxuryNeedsMetFraction(), account.electricitySpendingCredits(), account.unmetBasicElectricityKwh(),
+                account.wellbeing(), account.employment(), account.durables(), account.water(), account.skills()) : account).toList());
+        updated.industrialFacilities(state.industrialFacilities().stream().map(facility -> facility.ownerEntityId().equals(oldId)
+                ? new com.spaceconquest.engine.industry.IndustrialFacility(facility.id(), facility.planetId(),
+                facility.applicationId(), newId, facility.ownershipType(), facility.tier(), facility.allocatedWorkers(),
+                facility.workerProfessionId(), facility.isUndergoingExpansion(), facility.expansionProgress(),
+                facility.productionEquipment()) : facility).toList());
+        updated.corporations(state.corporations().stream().map(corporation -> oldId.equals(corporation.empireId())
+                ? new com.spaceconquest.engine.Corporation(corporation.id(), corporation.name(), newId,
+                corporation.headquartersEntityId(), corporation.marketOrientation(), corporation.liquidCapitalReserves(),
+                corporation.ownedFacilityIds(), corporation.ownedShipIds(), corporation.claimedVeinIds()) : corporation).toList());
+        return updated.build();
     }
 
     private Map<String, SpeciesTrait> getTraitMap() {

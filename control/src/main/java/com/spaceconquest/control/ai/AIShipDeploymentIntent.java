@@ -11,12 +11,12 @@ public final class AIShipDeploymentIntent {
     public static ShipDeploymentIntent choose(GameState state, ShipDesign design, String system, String yard) {
         var home = EconomicOwnership.empireFor(state, design.ownerEntityId());
         if (home == null || !home.controlledSystemIds().contains(system) || !design.ownerEntityId().equals(home.id()) && !EconomicOwnership.corporationsAllowed(home)) return null;
-        if (ShipRole.CARGO_TRANSPORT.equals(design.role())) {
+        if (com.spaceconquest.engine.ship.ShipCapabilities.cargo(design)) {
             var need = FacilitySupplyNeeds.shortages(state, home, LogisticsPolicy.current()).stream().findFirst().orElse(null);
             return need == null ? intent(state, design, ShipDeploymentIntent.Kind.TRADE, "", "")
                     : intent(state, design, ShipDeploymentIntent.Kind.SUPPLY, need.hubId(), need.materialId());
         }
-        if (!EmpireFleetPlanner.combat(design.role()) || !design.ownerEntityId().equals(home.id())) return null;
+        if (!EmpireFleetPlanner.combat(design) || !design.ownerEntityId().equals(home.id())) return null;
         return StrategicDeploymentPlanner.choose(state, design, system, yard);
     }
     public static boolean idle(Fleet fleet) {

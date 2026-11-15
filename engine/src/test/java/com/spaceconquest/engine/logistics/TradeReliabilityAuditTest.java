@@ -2,6 +2,7 @@ package com.spaceconquest.engine.logistics;
 
 import com.spaceconquest.engine.*;
 import com.spaceconquest.engine.economy.MarketAccount;
+import com.spaceconquest.engine.market.MarketPurchaseQueue;
 import com.spaceconquest.engine.macrostructure.OrbitalStation;
 import com.spaceconquest.engine.ship.*;
 import org.junit.jupiter.api.Test;
@@ -312,6 +313,20 @@ class TradeReliabilityAuditTest {
         var distant = fleet.withLocation(FleetLocation.at(FleetLocation.Site.deepSpace()));
         var outside = state.withFleets(List.of(distant));
         assertSame(outside, TradePortMaintenance.supply(outside, distant));
+    }
+
+    @Test void logisticsRegistersPortMaintenanceAndCargoAgainstTheTurnQueue() {
+        var state = emptyWaitingTrader();
+        var purchases = MarketPurchaseQueue.openFor(state);
+
+        var result = new LogisticsProcessor().processTradeRoutes(state, purchases);
+        var settlement = purchases.finish();
+
+        assertFalse(result.state().fleets().getFirst().ships().getFirst().powerState().generatorMaterialsKg().isEmpty());
+        assertTrue(settlement.receipts().stream().anyMatch(receipt -> receipt.hubId().equals("port_0")
+                && Set.of("rp1_kerosene", "liquid_oxygen").contains(receipt.resourceId())));
+        assertTrue(settlement.receipts().stream().anyMatch(receipt -> receipt.hubId().equals("port_0")
+                && receipt.resourceId().equals("steel")));
     }
 
     @Test void portUpkeepBuysPartialReservesWhenStockOrCashCannotCoverTheTarget() {

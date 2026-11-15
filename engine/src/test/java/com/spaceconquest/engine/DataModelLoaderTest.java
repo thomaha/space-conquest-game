@@ -200,10 +200,10 @@ public class DataModelLoaderTest {
         assertEquals("Sulfur", sulfur.name());
         assertEquals(100.0, sulfur.composition().get("S"));
 
-        Material iridium = materials.stream().filter(m -> m.id().equals("iridium")).findFirst().orElseThrow();
-        assertTrue(iridium.foundInNature());
-        assertEquals("Iridium", iridium.name());
-        assertEquals(100.0, iridium.composition().get("Ir"));
+        Material platinumOre = materials.stream().filter(m -> m.id().equals("platinum_ore")).findFirst().orElseThrow();
+        assertTrue(platinumOre.foundInNature());
+        assertEquals(0.0003, platinumOre.composition().get("Pt"), 1e-12);
+        assertEquals(0.00002, platinumOre.composition().get("Ir"), 1e-12);
 
         for (Material m : materials) {
             if (m.foundInNature()) {
@@ -253,9 +253,9 @@ public class DataModelLoaderTest {
         assertTrue(limestone.foundInNature());
         assertEquals(40.0, limestone.composition().get("Ca"));
 
-        Material pgm = materials.stream().filter(m -> m.id().equals("platinum_group_metals")).findFirst().orElseThrow();
-        assertTrue(pgm.foundInNature());
-        assertEquals(30.0, pgm.composition().get("Pt"));
+        Material refinedIridium = materials.stream().filter(m -> m.id().equals("refined_iridium")).findFirst().orElseThrow();
+        assertFalse(refinedIridium.foundInNature());
+        assertEquals(100.0, refinedIridium.composition().get("Ir"));
 
         Material hydrocarbons = materials.stream().filter(m -> m.id().equals("hydrocarbons")).findFirst().orElseThrow();
         assertTrue(hydrocarbons.foundInNature());
@@ -340,6 +340,35 @@ public class DataModelLoaderTest {
         Material metallicH2 = materials.stream().filter(m -> m.id().equals("stabilized_metallic_hydrogen")).findFirst().orElseThrow();
         assertFalse(metallicH2.foundInNature());
         assertEquals(2500.0, metallicH2.strength());
+    }
+
+    @Test
+    public void materialCatalogUsesProcessablePlatinumGroupOre() throws IOException {
+        List<Material> materials = DataModelLoader.loadMaterials();
+        assertFalse(materials.stream().anyMatch(material -> List.of("cobalt_ore", "iridium", "platinum_group_metals",
+                "aluminum_tailings", "copper_anode_slime")
+                .contains(material.id())));
+        Material platinumOre = materials.stream().filter(material -> material.id().equals("platinum_ore"))
+                .findFirst().orElseThrow();
+        assertTrue(platinumOre.foundInNature());
+        assertEquals(0.0003, platinumOre.composition().get("Pt"), 1e-12);
+        assertEquals(0.00002, platinumOre.composition().get("Ir"), 1e-12);
+        Material refinedIridium = materials.stream().filter(material -> material.id().equals("refined_iridium"))
+                .findFirst().orElseThrow();
+        assertFalse(refinedIridium.foundInNature());
+        assertEquals(100.0, refinedIridium.composition().get("Ir"));
+    }
+
+    @Test
+    public void antimatterApplicationDescribesProductionWithoutClaimingAGameRecipe() throws IOException {
+        TechnicalApplication application = DataModelLoader.loadTechnologies().stream()
+                .flatMap(technology -> technology.applications().stream())
+                .filter(candidate -> candidate.id().equals("antimatter_harvesting_storage"))
+                .findFirst().orElseThrow();
+
+        assertNull(application.productionRecipe());
+        assertTrue(application.description().contains("proton-target collisions"));
+        assertTrue(application.description().contains("Campaign-scale production rates"));
     }
 
     @Test
@@ -461,6 +490,12 @@ public class DataModelLoaderTest {
         List<Profession> professions = DataModelLoader.loadProfessions();
         assertNotNull(professions);
         assertEquals(12, professions.size());
+        for (Profession profession : professions) {
+            assertTrue(profession.baseWageCreditsPerTurn() > 0,
+                    profession.id() + " must declare a base wage in profession data");
+            assertEquals(profession.baseWageCreditsPerTurn(),
+                    Profession.getBaseWageForProfession(profession.id()), 0.0);
+        }
 
         List<Race> races = DataModelLoader.loadRaces();
         Race human = races.stream().filter(r -> r.id().equals("human")).findFirst().orElseThrow();

@@ -13,7 +13,9 @@ public record ShipCombatStats(double firepower, double hull, double shields, dou
                 ? ship.moduleDamage().capability(design, "weaponDamage") * condition : 0;
         double shields = powered && ShipServicePower.funded(ship, ShipServicePower.SHIELDS)
                 ? Math.clamp(ship.currentShieldHealth(), 0, ship.moduleDamage().capability(design, "shieldCapacity")) : 0;
-        return new ShipCombatStats(firepower, hull, shields, Math.clamp(design.armorThicknessCm() * .05, 0, .6));
+        double armorRating = com.spaceconquest.engine.ArmorRating.calculate(
+                design.armorMaterialId(), design.armorThicknessCm());
+        return new ShipCombatStats(firepower, hull, shields, Math.clamp(armorRating * .05, 0, .6));
     }
     public double endurance() { return (hull + shields) / (1 - armorDeflection); }
     private static boolean powered(ShipDesign design, ShipInstance ship) {

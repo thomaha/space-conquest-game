@@ -13,19 +13,19 @@ public record FacilityTransportBuildQuote(GameState registered, QueueShipBuildCo
         if (state.shipyardLedger().deployments().values().stream().anyMatch(intent -> EconomicOwnership.transportOperator(state, empire, intent.ownerId())
                 && (intent.kind() == ShipDeploymentIntent.Kind.SUPPLY || intent.kind() == ShipDeploymentIntent.Kind.TRADE))) return true;
         return state.shipConstructionOrders().stream().anyMatch(order -> EconomicOwnership.transportOperator(state, empire, order.ownerEntityId())
-                && state.shipDesigns().stream().anyMatch(design -> order.designId().equals(design.id()) && ShipRole.CARGO_TRANSPORT.equals(design.role())));
+                && state.shipDesigns().stream().anyMatch(design -> order.designId().equals(design.id()) && com.spaceconquest.engine.ship.ShipCapabilities.cargo(design)));
     }
     public static long carriers(GameState state, Empire empire) {
         return state.fleets().stream().filter(fleet -> EconomicOwnership.transportOperator(state, empire, fleet.ownerEntityId())).flatMap(fleet -> fleet.ships().stream())
                 .filter(ship -> ship.currentHullHealth() > 0 && state.shipDesigns().stream().anyMatch(design -> ship.designId().equals(design.id())
-                        && ship.ownerEntityId().equals(design.ownerEntityId()) && ShipRole.CARGO_TRANSPORT.equals(design.role()))).count();
+                        && ship.ownerEntityId().equals(design.ownerEntityId()) && com.spaceconquest.engine.ship.ShipCapabilities.cargo(design))).count();
     }
     public static FacilityTransportBuildQuote quote(GameState state, String ownerId, String designId, String systemId, String hubId, String materialId) {
         if (state == null || ownerId == null || designId == null || systemId == null || hubId == null || materialId == null) return null;
         var empire = EconomicOwnership.empireFor(state, ownerId); var policy = TransportConstructionPolicy.current();
         if (!EconomicOwnership.transportOperator(state, empire, ownerId) || pending(state, empire) || carriers(state, empire) >= policy.maximumCarriersPerEmpire()) return null;
         var source = state.shipDesigns().stream().filter(design -> designId.equals(design.id()) && ownerId.equals(design.ownerEntityId())
-                && ShipRole.CARGO_TRANSPORT.equals(design.role()) && design.maxCargoMassKg() > 0).findFirst().orElse(null);
+                && com.spaceconquest.engine.ship.ShipCapabilities.cargo(design) && design.maxCargoMassKg() > 0).findFirst().orElse(null);
         var need = FacilitySupplyNeeds.shortages(state, empire, LogisticsPolicy.current()).stream()
                 .filter(item -> hubId.equals(item.hubId()) && materialId.equals(item.materialId())).findFirst().orElse(null);
         if (need == null) return null;

@@ -41,6 +41,93 @@ class ShipLifecyclePlannerTest {
         assertNotNull(committed.shipConstructionOrders().getFirst().refit()); assertTrue(ShipLifecyclePlanner.plan(committed, committed.empires().getFirst(), Set.of()).commands().isEmpty());
         assertEquals(state.empires(), committed.empires());
     }
+    @Test void independentShipReceivesAutomaticLifecycleRefit() throws Exception {
+        var state = world(1000, true); var fleet = state.fleets().getFirst();
+        var independent = new IndependentShip(fleet.ships().getFirst(), fleet.currentSystemId(), fleet.coordinateX(), fleet.coordinateY(),
+                fleet.location(), null);
+        state = state.toBuilder().fleets(List.of()).independentShips(List.of(independent)).build();
+        var quote = AIShipLifecycleQuote.inspect(state, "owner", "ship"); assertNotNull(quote);
+        assertEquals(AIShipLifecycleQuote.Action.REFIT, quote.action());
+        var planned = ShipLifecyclePlanner.plan(state, state.empires().getFirst(), Set.of());
+        assertEquals(1, planned.commands().size()); assertEquals(Set.of(IndependentShip.FLEET_PROXY_PREFIX + "ship"), planned.reservedFleetIds());
+        var command = (RequestAIShipLifecycleCommand) planned.commands().getFirst();
+        var queued = command.apply(state);
+        assertTrue(queued.fleets().isEmpty()); assertEquals(1, queued.independentShips().size());
+        assertEquals("improved", queued.shipConstructionOrders().getFirst().designId());
+    }
+
+    @Test void centralAIReconfigurationNeedsContactWithItsAutonomousShip() throws Exception {
+        var state = world(1000, true);
+        var design = state.shipDesigns().getFirst();
+        var autonomous = new ShipDesign(design.id(), design.name(), design.ownerEntityId(), design.role(),
+                design.hullMaterialId(), List.of("mod_uncrewed_control_module"), design.armorMaterialId(),
+                design.armorThicknessCm(), design.totalDryMassKg(), design.maxCargoMassKg(), design.fuelCapacityKg(),
+                design.powerBalanceKw(), design.calculatedStructuralIntegrity(), design.minLaunchThrustRequiredN(),
+                design.totalThrustN(), design.isValidForLaunch(), design.isProprietaryCorporateDesign(),
+                design.manufacturingProfile(), design.powerProfile());
+        var disconnected = state.withShipDesigns(List.of(autonomous, state.shipDesigns().getLast()));
+        var command = new RequestAIShipLifecycleCommand("owner", "ship");
+        assertNotNull(AIShipLifecycleQuote.inspect(disconnected, "owner", "ship"));
+
+        assertFalse(command.validate(disconnected));
+        assertSame(disconnected, command.apply(disconnected));
+    }
+
+    @Test void independentReplacementKeepsItsStatusThroughCommissionAndRetiresItsSource() throws Exception {
+        var state = world(100, false); var fleet = state.fleets().getFirst();
+        var independent = new IndependentShip(fleet.ships().getFirst(), fleet.currentSystemId(), fleet.coordinateX(), fleet.coordinateY(),
+                fleet.location(), null);
+        state = state.toBuilder().fleets(List.of()).independentShips(List.of(independent)).build();
+        var quote = AIShipLifecycleQuote.inspect(state, "owner", "ship"); assertNotNull(quote);
+        assertEquals(AIShipLifecycleQuote.Action.REPLACE, quote.action());
+        var request = new RequestAIShipLifecycleCommand("owner", "ship"); var queued = request.apply(state);
+        assertTrue(queued.fleets().isEmpty()); assertEquals(1, queued.independentShips().size());
+        assertTrue(ShipReplacementPlan.pending(queued, "ship")); assertTrue(ShipReplacementPlan.committed(queued, "ship"));
+        var saves = new SaveGameManager(directory); var buildSave = directory.resolve("independent-replacement-build.scsave").toFile();
+        var partialBuild = new ShipConstructionProcessor().process(queued.withTurn(queued.turn() + 1));
+        assertFalse(partialBuild.shipConstructionOrders().isEmpty());
+        assertTrue(partialBuild.shipConstructionOrders().getFirst().replacement().independentSource());
+        saves.save(buildSave, partialBuild, 1, GameClock.START_TIME.toString());
+        var built = saves.load(buildSave).toGameState(partialBuild.turn(), partialBuild.status());
+        assertEquals(partialBuild.shipConstructionOrders(), built.shipConstructionOrders());
+        assertEquals(partialBuild.independentShips(), built.independentShips());
+        for (int turn = (int) built.turn() + 1; turn < 100 && !built.shipConstructionOrders().isEmpty(); turn++)
+            built = new ShipConstructionProcessor().process(built.withTurn(turn));
+        assertTrue(built.shipConstructionOrders().isEmpty()); assertEquals(2, built.independentShips().size());
+        assertTrue(built.fleets().isEmpty()); var replacementId = built.shipyardLedger().replacements().get("ship");
+        assertNotNull(replacementId); assertNotNull(ShipRetirementPlan.fleet(built, replacementId));
+        built = new ShipConstructionProcessor().process(built.withTurn(built.turn() + 1));
+        assertEquals(replacementId, built.shipyardLedger().replacements().get("ship"), "Payroll must preserve links to independent source ships");
+        assertFalse(built.shipyardLedger().deployments().containsKey(replacementId));
+        var service = new ServiceAICombatFleetCommand("owner", IndependentShip.FLEET_PROXY_PREFIX + replacementId);
+        for (int attempt = 0; attempt < 20; attempt++) {
+            var advanced = service.apply(built);
+            if (advanced == built) break;
+            built = advanced;
+        }
+        var replacementFleet = ShipRetirementPlan.fleet(built, replacementId);
+        assertTrue(ShipReplacementPlan.operational(built, "ship", replacementId,
+                ShipRetirementPolicy.current().minimumReplacementHullFraction()),
+                "weaponsNeedService=" + FleetWeaponRecovery.needs(built, replacementFleet));
+        assertTrue(ShipReplacementPlan.committed(built, "ship"));
+        var plan = ShipLifecyclePlanner.plan(built, built.empires().getFirst(), Set.of());
+        assertInstanceOf(RequestAIShipRetirementCommand.class, plan.commands().getFirst());
+        var retiring = plan.commands().getFirst().apply(built);
+        assertEquals(2, retiring.independentShips().size()); assertTrue(ShipRefitPlan.reserved(retiring, "ship"));
+        var retirementSave = directory.resolve("independent-replacement-retirement.scsave").toFile();
+        saves.save(retirementSave, retiring, 1, GameClock.START_TIME.toString());
+        var restoredRetirement = saves.load(retirementSave).toGameState(retiring.turn(), retiring.status());
+        assertEquals(retiring.shipConstructionOrders(), restoredRetirement.shipConstructionOrders());
+        assertEquals(retiring.independentShips(), restoredRetirement.independentShips());
+        assertTrue(ShipRefitPlan.reserved(restoredRetirement, "ship"));
+        assertFalse(new RequestAIShipRetirementCommand("owner", "ship").validate(restoredRetirement));
+        var complete = restoredRetirement;
+        for (int turn = (int) complete.turn() + 1; turn < 100 && !complete.shipConstructionOrders().isEmpty(); turn++)
+            complete = new ShipConstructionProcessor().process(complete.withTurn(turn));
+        assertTrue(complete.shipConstructionOrders().isEmpty()); assertEquals(1, complete.independentShips().size());
+        assertTrue(complete.fleets().isEmpty()); assertEquals(replacementId, complete.independentShips().getFirst().id());
+        assertNull(complete.shipyardLedger().replacements().get("ship"));
+    }
     @Test void paidRepairWinsOverReplacingARecoverableHull() throws Exception {
         var state = repairBase(world(400, false)); var quote = AIShipLifecycleQuote.inspect(state, "owner", "ship"); assertNotNull(quote);
         assertEquals(AIShipLifecycleQuote.Action.REPAIR, quote.action()); assertTrue(quote.estimatedCredits() > 0);

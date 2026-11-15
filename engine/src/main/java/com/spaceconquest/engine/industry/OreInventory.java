@@ -37,7 +37,7 @@ public record OreInventory(List<OreLot> lots) {
             if (tracked > available + Math.max(1e-6, Math.abs(available) * 1e-10))
                 throw new IllegalArgumentException("Assayed stock exceeds its bulk mass: " + lot.materialId());
             double ratio = Math.min(1, Math.max(0, available) / tracked);
-            if (ratio > 0) result.add(lot.scale(ratio));
+            addScaledLot(result, lot, ratio);
         }
         return new OreInventory(result);
     }
@@ -51,14 +51,19 @@ public record OreInventory(List<OreLot> lots) {
     }
     public OreInventory take(String material, double kg, double bulkKg) {
         if (!Double.isFinite(kg) || !Double.isFinite(bulkKg) || kg < 0 || bulkKg < 0 || kg > bulkKg + 1e-6
-                || massKg(material) > bulkKg + 1e-6) throw new IllegalArgumentException("Invalid assayed withdrawal");
+                || massKg(material) > bulkKg + 1e-6) throw new IllegalArgumentException("Invalid assayed withdrawal for "
+                + material + ": request=" + kg + ", bulk=" + bulkKg + ", tracked=" + massKg(material));
         if (kg == 0 || bulkKg == 0) return empty();
         var result = new ArrayList<OreLot>();
         double ratio = Math.min(1, kg / bulkKg);
-        for (var lot : lots) if (lot.materialId().equals(material)) result.add(lot.scale(ratio));
+        for (var lot : lots) if (lot.materialId().equals(material)) addScaledLot(result, lot, ratio);
         double untracked = Math.max(0, bulkKg - massKg(material)) * ratio;
         if (untracked > 0) result.add(new OreLot(material, "reference:" + material, untracked, OreAssay.standard(material)));
         return new OreInventory(result);
+    }
+    private static void addScaledLot(List<OreLot> target, OreLot lot, double fraction) {
+        double scaledMass = lot.massKg() * fraction;
+        if (scaledMass > 0) target.add(new OreLot(lot.materialId(), lot.originId(), scaledMass, lot.assay()));
     }
     public OreInventory remove(String material, double kg, double bulkKg) {
         if (kg < 0 || kg > bulkKg + 1e-6 || !Double.isFinite(kg) || !Double.isFinite(bulkKg))
@@ -79,9 +84,16 @@ public record OreInventory(List<OreLot> lots) {
     }
     public OreAssay assay(String material, double bulkKg) {
         if (bulkKg <= 0) return OreAssay.standard(material);
-        var percentages = new TreeMap<String, Double>();
-        // Proportional lots can sum a few ulps above bulk mass, putting a pure element just above 100%.
-        elementsKg(material, bulkKg).forEach((element, kg) -> { if (kg > 0) percentages.put(element, Math.min(100, kg / bulkKg * 100)); });
-        return new OreAssay(percentages);
+        var lots = take(material, bulkKg, bulkKg).lots();
+        if (lots.isEmpty()) return OreAssay.standard(material);
+        if (lots.size() == 1 || lots.stream().allMatch(lot -> lots.getFirst().assay().sameComposition(lot.assay())))
+            return lots.getFirst().assay();
+        OreAssay combined = lots.getFirst().assay();
+        double combinedMass = lots.getFirst().massKg();
+        for (var lot : lots.stream().skip(1).toList()) {
+            combined = combined.blend(combinedMass, lot.assay(), lot.massKg());
+            combinedMass += lot.massKg();
+        }
+        return combined;
     }
 }

@@ -17,19 +17,20 @@ public final class ProductionConstraints {
     public static List<Constraint> inspect(GameState state, IndustrialFacility facility, GridSupplyPricing.Forecast forecast) {
         var result = new ArrayList<Constraint>();
         var owner = EconomicOwnership.empireFor(state, facility.ownerEntityId());
-        var recipe = IndustryRecipeCatalog.forFacility(state, facility);
+        var facilityPlan = IndustryRecipeCatalog.planForFacility(state, facility);
+        var recipe = facilityPlan.recipe();
         if (recipe == null) return generator(state, facility);
         if (!IndustryRecipeCatalog.isUnlocked(state, facility, owner)) result.add(new Constraint("Research", facility.applicationId(), 1, 0));
         if (facility.tier() < recipe.minTier())
             result.add(new Constraint("Manufacturing capacity", facility.applicationId(), recipe.minTier(), Math.max(0, facility.tier())));
         else if (!FacilityManufacturingCapacity.canOperate(state, facility))
             result.add(new Constraint("Manufacturing capacity", facility.applicationId(), 1, 0));
-        var hub = state.commercialHubs().stream().filter(h -> h.entityId().equals(facility.planetId())).findFirst().orElse(null);
+        var hub = FacilityMarketAccess.hub(state, facility);
         if (hub == null) { result.add(new Constraint("Local marketplace", facility.planetId(), 1, 0)); return List.copyOf(result); }
         double batches;
         double energy;
         if (ProductionWork.definition(facility.applicationId()) != null) {
-            var quote = ProductionWork.quote(state, facility, facility.allocatedWorkers());
+            var quote = ProductionWork.quote(state, facility, facility.allocatedWorkers(), facilityPlan);
             batches = quote.batchesPerDay(); energy = quote.energyKwh();
             if (!quote.blocker().isEmpty()) result.add(new Constraint("Work or site", quote.blocker(), 1, 0));
         } else {
@@ -37,20 +38,22 @@ public final class ProductionConstraints {
                     * (owner == null ? 1 : recipe.technologyMultiplier(owner)) / recipe.workersPerBatch();
             energy = PowerProcessor.requestedIndustryKw(facility, facility.allocatedWorkers()) * 24;
         }
-        double inputs = 0, supportedBatches = batches;
-        for (var input : recipe.inputsKg().entrySet()) {
-            var order = hub.activeOrders().get(input.getKey());
-            double required = batches * input.getValue(); double available = order == null ? 0 : order.supplyKg();
-            add(result, "Material", input.getKey(), required, available);
-            supportedBatches = Math.min(supportedBatches, available / input.getValue());
-            inputs += required * (order == null ? 0 : Math.max(0, order.pricePerKg()));
-        }
+        var materialCatalog = MaterialGradePolicy.catalog();
+        var marketStock = MaterialGradePolicy.marketStock(state, facility, hub);
+        var inputPlan = MaterialGradePolicy.planMarketInputs(recipe.inputsKg(), batches, marketStock, materialCatalog);
+        var shortfalls = MaterialGradePolicy.marketShortfallsKg(recipe.inputsKg(), batches, marketStock, materialCatalog);
+        shortfalls.forEach((material, missing) -> add(result, "Material", material,
+                recipe.inputsKg().get(material) * batches, recipe.inputsKg().get(material) * batches - missing));
+        double supportedBatches = Math.min(batches, inputPlan.batches());
+        var deposits = ProcessInput.indexForState(state);
         for (var input : recipe.inputSources()) if (input.source() == ProcessInput.Source.DEPOSIT) {
-            double available = state.geologicalDeposits().stream().filter(d -> d.planetId().equals(facility.planetId())
-                    && d.materialId().equals(input.materialId()) && d.isDiscovered()).mapToDouble(GeologicalDeposit::remainingVolumeKg).sum();
+            double available = deposits.availableKg(facility.planetId(), input.materialId());
             add(result, "Deposit", input.materialId(), batches * input.kgPerBatch(), available);
             supportedBatches = Math.min(supportedBatches, available / input.kgPerBatch());
         }
+        double inputCostPerBatch = inputPlan.batches() <= 0 ? 0
+                : inputPlan.costCredits() / inputPlan.batches();
+        double inputs = inputCostPerBatch * supportedBatches;
         // Input-aware grid requests shrink before dispatch; absent inputs are not evidence of a power shortage.
         add(result, "Electricity", "kWh", batches <= 0 ? 0 : energy * supportedBatches / batches,
                 forecast.productionEnergyKwh().getOrDefault(facility.id(), 0.0));
@@ -79,13 +82,16 @@ public final class ProductionConstraints {
             result.add(new Constraint("Manufacturing capacity", facility.applicationId(), 1, 0));
         double environment = PowerGenerationProcessor.environmentFactor(state.solarSystems(), facility);
         if (environment <= 0) result.add(new Constraint("Generator environment", facility.applicationId(), 1, 0));
-        var hub = state.commercialHubs().stream().filter(h -> h.entityId().equals(facility.planetId())).findFirst().orElse(null);
+        var hub = FacilityMarketAccess.hub(state, facility);
         double scale = GenerationCapacity.scale(facility, plant, facility.allocatedWorkers());
         var fuel = hub == null || plant.fuelMaterialId() == null ? null : hub.activeOrders().get(plant.fuelMaterialId());
         double fuelKg = plant.fuelKgPerTierDay() * scale;
         if (plant.fuelMaterialId() != null) add(result, "Rated generator fuel", plant.fuelMaterialId(), fuelKg, fuel == null ? 0 : fuel.supplyKg());
+        double fuelPrice = fuel == null || hub == null ? 0 : com.spaceconquest.engine.market.MarketTariffPolicy
+                .quote(state, hub, facility.ownerEntityId(), fuel.pricePerKg(),
+                        IndustrialFacility.HIVE_GRID.equals(facility.ownershipType())).totalPricePerKg();
         double cost = facility.allocatedWorkers() * Profession.getBaseWageForProfession(facility.workerProfessionId())
-                + FacilitySupplyPricing.declaredMaintenance(facility) + fuelKg * (fuel == null ? 0 : fuel.pricePerKg());
+                + FacilitySupplyPricing.declaredMaintenance(facility) + fuelKg * Math.max(0, fuelPrice);
         if (!IndustrialFacility.HIVE_GRID.equals(facility.ownershipType()))
             add(result, "Rated generator funding", "credits", cost, FacilitySupplyPricing.cash(state, facility));
         return List.copyOf(result);

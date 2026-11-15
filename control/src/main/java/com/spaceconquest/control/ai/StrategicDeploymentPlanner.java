@@ -20,9 +20,9 @@ public final class StrategicDeploymentPlanner {
         for (var fleet : state.fleets()) {
             if (!home.id().equals(fleet.ownerEntityId()) || !home.controlledSystemIds().contains(fleet.currentSystemId()) || !AIShipDeploymentIntent.idle(fleet)
                     || fleet.ships().stream().anyMatch(ship -> state.shipyardLedger().deployments().containsKey(ship.id()))) continue;
-            if (ShipRole.ESCORT.equals(design.role()) && role(state, fleet, false))
+            if (ShipCapabilities.combat(design) && role(state, fleet, false))
                 candidates.add(new Target(ShipDeploymentIntent.Kind.ESCORT, fleet.id(), fleet.currentSystemId(), fleet.location().current(), policy.escortWeight()));
-            else if (role(state, fleet, true)) candidates.add(new Target(ShipDeploymentIntent.Kind.REINFORCEMENT, fleet.id(), fleet.currentSystemId(), fleet.location().current(), policy.reinforcementWeight()));
+            else if (ShipCapabilities.combat(design) && role(state, fleet, true)) candidates.add(new Target(ShipDeploymentIntent.Kind.REINFORCEMENT, fleet.id(), fleet.currentSystemId(), fleet.location().current(), policy.reinforcementWeight()));
         }
         if (!fallback.isBlank() && home.controlledSystemIds().contains(origin) && candidates.stream().noneMatch(item -> item.system().equals(origin))) candidates.add(new Target(ShipDeploymentIntent.Kind.DEFENSE, fallback, origin,
                 state.orbitalStations().stream().anyMatch(station -> station.id().equals(fallback)) ? FleetLocation.Site.docked(fallback) : FleetLocation.Site.surface(fallback), policy.defenseWeight()));
@@ -65,7 +65,7 @@ public final class StrategicDeploymentPlanner {
     private static boolean military(ShipDeploymentIntent.Kind kind) { return kind == ShipDeploymentIntent.Kind.DEFENSE || kind == ShipDeploymentIntent.Kind.ESCORT || kind == ShipDeploymentIntent.Kind.REINFORCEMENT; }
     private static boolean role(GameState state, Fleet fleet, boolean combat) {
         return fleet.ships().stream().anyMatch(ship -> state.shipDesigns().stream().anyMatch(design -> ship.designId().equals(design.id())
-                && (combat ? EmpireFleetPlanner.combat(design.role()) : ShipRole.CARGO_TRANSPORT.equals(design.role()))));
+                && (combat ? EmpireFleetPlanner.combat(design) : com.spaceconquest.engine.ship.ShipCapabilities.cargo(design))));
     }
     public static String system(GameState state, ShipDeploymentIntent intent) {
         if (!intent.transitSystemId().isBlank()) return intent.transitSystemId();

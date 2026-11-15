@@ -1,6 +1,7 @@
 package com.spaceconquest.engine;
 
 import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.spaceconquest.engine.industry.FacilityManufacturingCapacity;
@@ -21,6 +22,9 @@ public class DataModelLoader {
             .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
 
     private static final Map<String, List<?>> cache = new ConcurrentHashMap<>();
+    private static volatile List<Technology> technologies;
+    private static volatile com.spaceconquest.engine.combat.SpaceDebrisPolicy spaceDebrisPolicy;
+    private static volatile com.spaceconquest.engine.market.MarketStockpileConfiguration marketStockpileConfiguration;
 
     private DataModelLoader() {
     }
@@ -37,8 +41,71 @@ public class DataModelLoader {
         return load("materials.json", new TypeReference<>() {});
     }
 
+    public static com.spaceconquest.engine.market.MarketStockpileConfiguration loadMarketStockpileConfiguration() throws IOException {
+        var loaded = marketStockpileConfiguration;
+        if (loaded != null) return loaded;
+        synchronized (DataModelLoader.class) {
+            if (marketStockpileConfiguration == null) {
+                try (InputStream input = DataModelLoader.class.getClassLoader()
+                        .getResourceAsStream("market_stockpile_policy.json")) {
+                    if (input == null) throw new IOException("Resource not found: market_stockpile_policy.json");
+                    marketStockpileConfiguration = objectMapper.readValue(input,
+                            com.spaceconquest.engine.market.MarketStockpileConfiguration.class);
+                }
+            }
+            return marketStockpileConfiguration;
+        }
+    }
+
     public static List<Technology> loadTechnologies() throws IOException {
-        return load("technologies.json", new TypeReference<>() {});
+        List<Technology> loaded = technologies;
+        if (loaded != null) return loaded;
+        synchronized (DataModelLoader.class) {
+            loaded = technologies;
+            if (loaded == null) {
+                List<JsonNode> definitions = load("technologies.json", new TypeReference<>() {});
+                var combined = new java.util.ArrayList<>(definitions.stream()
+                        .map(DataModelLoader::flattenApplications).toList());
+                combined.addAll(load("ship_equipment_technologies.json", new TypeReference<>() {}));
+                combined.addAll(load("geoengineering_technologies.json", new TypeReference<>() {}));
+                loaded = List.copyOf(combined);
+                technologies = loaded;
+            }
+        }
+        return loaded;
+    }
+
+    public static com.spaceconquest.engine.combat.SpaceDebrisPolicy loadSpaceDebrisPolicy() throws IOException {
+        var loaded = spaceDebrisPolicy;
+        if (loaded != null) return loaded;
+        synchronized (DataModelLoader.class) {
+            if (spaceDebrisPolicy == null) {
+                try (InputStream input = DataModelLoader.class.getClassLoader().getResourceAsStream("space_debris_policy.json")) {
+                    if (input == null) throw new IOException("Resource not found: space_debris_policy.json");
+                    spaceDebrisPolicy = objectMapper.readValue(input, com.spaceconquest.engine.combat.SpaceDebrisPolicy.class);
+                }
+            }
+            return spaceDebrisPolicy;
+        }
+    }
+
+    private static Technology flattenApplications(JsonNode definition) {
+        try {
+            Technology technology = objectMapper.treeToValue(definition, Technology.class);
+            var applications = new java.util.ArrayList<TechnicalApplication>();
+            JsonNode entries = definition.path("applications");
+            if (entries.isArray()) for (JsonNode entry : entries) flattenApplication(entry, applications);
+            return new Technology(technology.id(), technology.name(), technology.description(), technology.complexity(),
+                    technology.requiredTechnologies(), applications, technology.researchPoints(), technology.development());
+        } catch (IOException exception) {
+            throw new java.io.UncheckedIOException("Cannot load technology application tree", exception);
+        }
+    }
+
+    private static void flattenApplication(JsonNode definition, List<TechnicalApplication> result) throws IOException {
+        result.add(objectMapper.treeToValue(definition, TechnicalApplication.class));
+        JsonNode nested = definition.path("applications");
+        if (nested.isArray()) for (JsonNode application : nested) flattenApplication(application, result);
     }
 
     public static List<FacilityManufacturingCapacity.Limit> loadFacilityManufacturingLimits() throws IOException {
@@ -65,6 +132,10 @@ public class DataModelLoader {
 
     public static List<Corporation> loadCorporations() throws IOException {
         return load("scenarios/sol/corporations.json", new TypeReference<>() {});
+    }
+
+    public static List<com.spaceconquest.engine.espionage.PirateBase> loadPirateBases() throws IOException {
+        return load("scenarios/sol/pirate_bases.json", new TypeReference<>() {});
     }
 
     public static List<MinistryPortfolio> loadMinistries() throws IOException {
@@ -104,6 +175,7 @@ public class DataModelLoader {
      */
     public static void clearCache() {
         cache.clear();
+        marketStockpileConfiguration = null;
     }
 
     @SuppressWarnings("unchecked")

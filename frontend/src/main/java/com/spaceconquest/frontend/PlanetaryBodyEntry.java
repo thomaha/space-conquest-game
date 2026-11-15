@@ -32,6 +32,46 @@ public record PlanetaryBodyEntry(
         int resourceCount,
         PlanetBiomeGrid biomeGrid
 ) {
+    public String nameFieldId() {
+        return "body." + id + ".name";
+    }
+
+    public String localizedName() {
+        return LocalizationCatalog.textOr(nameFieldId(), name);
+    }
+
+    public String systemNameFieldId() {
+        return "system." + systemId + ".name";
+    }
+
+    public String localizedSystemName() {
+        return LocalizationCatalog.textOr(systemNameFieldId(), systemName);
+    }
+
+    public String localizedAtmosphere() {
+        return atmosphereName(getAtmosphere());
+    }
+
+    public static String atmosphereName(String atmosphere) {
+        if (atmosphere == null || atmosphere.isBlank()) return LocalizationCatalog.text("atmosphere.none.name");
+        String key = atmosphere.toLowerCase(java.util.Locale.ROOT).replace('-', '_').replace(' ', '_');
+        return LocalizationCatalog.textOr("atmosphere." + key + ".name", LocalizationCatalog.text("atmosphere.unknown.name"));
+    }
+
+    public static String typeName(String type) {
+        if (type == null || type.isBlank()) return LocalizationCatalog.text("planet.type.unknown.name");
+        String key = type.toLowerCase(java.util.Locale.ROOT).replace('-', '_').replace(' ', '_');
+        return LocalizationCatalog.textOr("planet.type." + key + ".name", LocalizationCatalog.text("planet.type.unknown.name"));
+    }
+
+    public List<String> localizedResources() {
+        return resourceNames(getResources());
+    }
+
+    public static List<String> resourceNames(List<String> resources) {
+        return resources == null ? List.of() : resources.stream().map(MaterialDisplayNames::name).toList();
+    }
+
     public static PlanetaryBodyEntry fromPlanet(Planet p, SolarSystem system, List<GeologicalDeposit> allDeposits) {
         if (p == null) return null;
         long pop = calculatePopulation(p.populations());
@@ -42,7 +82,7 @@ public record PlanetaryBodyEntry(
         boolean colonizable = !colonized && !isGas && p.gravity() >= 0.5 && p.gravity() <= 30.0;
 
         BiomeAdjacencyProcessor proc = new BiomeAdjacencyProcessor();
-        PlanetBiomeGrid grid = proc.generateDefaultGrid(p, allDeposits != null ? allDeposits : List.of());
+        PlanetBiomeGrid grid = proc.generateDefaultGrid(p, discoveredDeposits(allDeposits));
 
         return new PlanetaryBodyEntry(
                 p.id(),
@@ -78,7 +118,7 @@ public record PlanetaryBodyEntry(
                 0.0, m.diameter(), "MOON", m.atmosphere(), m.hasLiquidWater(),
                 m.waterLevel(), m.resources(), List.of(), m.populations()
         );
-        PlanetBiomeGrid grid = proc.generateDefaultGrid(dummyPlanet, allDeposits != null ? allDeposits : List.of());
+        PlanetBiomeGrid grid = proc.generateDefaultGrid(dummyPlanet, discoveredDeposits(allDeposits));
 
         return new PlanetaryBodyEntry(
                 m.id(),
@@ -114,6 +154,11 @@ public record PlanetaryBodyEntry(
             }
         }
         return total;
+    }
+
+    private static List<GeologicalDeposit> discoveredDeposits(List<GeologicalDeposit> deposits) {
+        if (deposits == null || deposits.isEmpty()) return List.of();
+        return deposits.stream().filter(GeologicalDeposit::isDiscovered).toList();
     }
 
     public String getAtmosphere() {

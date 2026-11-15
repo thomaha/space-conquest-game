@@ -1,6 +1,10 @@
 # Fleets
 
-A fleet is a named collection of ships that travel and operate together. It can contain combat ships, cargo ships, passenger transports, miners, construction ships or any mixture of roles. Every ship belongs to one fleet. A single ship is a fleet of one; removing a ship gives it its own fleet rather than leaving it without a location or movement orders.
+A fleet is a named collection of ships that travel and operate together. Fleets can combine combat ships with designated support such as resupply vessels. Civilian cargo ships, passenger transports, miners, explorers and construction ships normally operate independently unless an order or mission calls for them to join a fleet. A single ship must be able to travel, receive orders and fight without being represented as a fleet.
+
+Civilian status does not make a ship immune to attack. Any ship may be attacked by a hostile combatant; a civilian ship can defend itself only with the weapons and other systems on its design. Resupply ships assigned to fleets travel and fight as fleet members.
+
+Ship construction currently creates a one-ship fleet. A stationary ship can be detached into saved independent-ship state, assigned a subsystem targeting priority, attacked as an individual combatant, given local or cross-system travel orders, refitted or retired at a suitable paid shipyard, repaired at an accessible orbital repair workshop and rejoined to a colocated fleet. The AI lifecycle planner also considers eligible independent ships for paid refit or replacement. Independent ships contribute their own sensor coverage and appear on the system map when owned or detected. Their travel uses the same launch, fuel, power and daily movement rules as fleets. Independent ships can deploy solar arrays and buy electrical generator fuel or stored grid electricity at a local source. They can also buy and load local cargo at surface launch sites and docked orbital hubs, including ammunition for installed weapons. Independent ships can exchange cargo, electrical fuel and propellant with a co-located ship under the same ownership. Independent cargo ships can carry automated trade routes, and mining ships can receive mining orders and progress through the shared daily industry pipeline. At an asteroid belt, an independent ship can transfer assayed ore and fuel through a mining base or deploy a base if it is a construction ship. Docked independent ships can also transfer assayed ore and propellant through an orbital mining station. Single ships in fleets also fight individually. Fleet behavior must not be treated as a requirement for ship combat.
 
 ## Travel and operation
 
@@ -16,7 +20,7 @@ The fleet page provides an Organize fleets panel:
 
 1. Choose a source fleet and select one or more ships.
 2. Choose a destination and move the selection into it or merge the whole source into it.
-3. To remove ships, enter a new fleet name and detach the selection. Select several ships to split a fleet into two groups.
+3. Detach selected ships to operate independently. Select several ships to split a fleet into two groups.
 4. Rename a fleet without changing its ID or orders.
 
 Selection shows blueprint name, ship role and ship ID when the blueprint is available. Ctrl or Shift selects several ships and Select all ships selects the entire fleet. Controls stage commands for the next tick and report completed, rejected or cancelled execution from command receipts. They do not alter the snapshot directly.

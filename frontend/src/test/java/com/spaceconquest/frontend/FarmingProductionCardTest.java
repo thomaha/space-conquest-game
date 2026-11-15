@@ -49,7 +49,7 @@ class FarmingProductionCardTest {
                 var text = card.getChildren().stream().map(n -> ((Label) n).getText()).reduce("", (a, b) -> a + b);
                 assertTrue(text.contains("2000 m³")); assertTrue(text.contains("250 m² footprint"));
                 assertTrue(text.contains("98.0%")); assertTrue(text.contains("lighting 44800 kWh"));
-                assertTrue(text.contains("Reserved station slots: 4")); assertTrue(text.contains("890.9 kg purified water"));
+                assertTrue(text.contains("Reserved station slots: 4")); assertTrue(text.contains("890.9 kg Purified water"));
                 assertEquals(0, state.orbitalStations().getFirst().getAllocatedSlots());
                 done.complete(null);
             } catch (Throwable failure) { done.completeExceptionally(failure); }

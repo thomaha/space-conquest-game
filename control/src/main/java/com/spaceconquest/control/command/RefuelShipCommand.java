@@ -12,11 +12,12 @@ public record RefuelShipCommand(String shipId, String sourceBodyId,
 
     @Override
     public boolean validate(GameState state) {
-        return ShipFueling.canRefuel(state, shipId, sourceBodyId, quantityKg, reactorFuelId);
+        return com.spaceconquest.engine.galaxy.CommandLinkCoverage.shipCanReceiveOrders(state, shipId)
+                && ShipFueling.canRefuel(state, shipId, sourceBodyId, quantityKg, reactorFuelId);
     }
 
     @Override
     public GameState apply(GameState state) {
-        return ShipFueling.refuel(state, shipId, sourceBodyId, quantityKg, reactorFuelId);
+        return validate(state) ? ShipFueling.refuel(state, shipId, sourceBodyId, quantityKg, reactorFuelId) : state;
     }
 }

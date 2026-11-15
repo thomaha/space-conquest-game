@@ -2,6 +2,7 @@ package com.spaceconquest.engine.combat;
 
 import com.spaceconquest.engine.GameState;
 import com.spaceconquest.engine.industry.ConstructionMaterials;
+import com.spaceconquest.engine.market.MarketPurchaseQueue;
 import com.spaceconquest.engine.ship.*;
 import java.util.*;
 
@@ -20,6 +21,12 @@ public final class BatteryMaintenance {
         return app == null ? AuxiliaryApplicationCatalog.baseline("BATTERY").value(key) : app.auxiliaryHardware().value(key);
     }
     public static GameState advance(GameState state, Map<String, Double> remainingWork, Map<String, Integer> paidWorkers) {
+        return advance(state, remainingWork, paidWorkers, null);
+    }
+
+    public static GameState advance(GameState state, Map<String, Double> remainingWork,
+                                   Map<String, Integer> paidWorkers,
+                                   MarketPurchaseQueue sharedPurchases) {
         var current = state;
         for (var owned : state.auxiliaryForces().batteries()) {
             var battery = owned.battery(); String owner = owned.ownerEntityId();
@@ -35,11 +42,12 @@ public final class BatteryMaintenance {
             double remaining = remainingWork.computeIfAbsent(key, ignored -> ShipyardWorkCapacity.forYard(before, owner,
                     system, battery.planetId(), paidWorkers).workPerDay());
             var mount = buy(current, owner, battery, battery.weapon().materialCostsKg(), ShipModuleDamage.DURABILITY,
-                    battery.moduleDamage().damageByMount().getOrDefault(0, 0.0), hoursPerPoint(battery.hardware(), "repairMountWorkHoursPerPoint"), remaining);
+                    battery.moduleDamage().damageByMount().getOrDefault(0, 0.0), hoursPerPoint(battery.hardware(), "repairMountWorkHoursPerPoint"), remaining,
+                    sharedPurchases);
             current = mount.state(); remaining -= mount.hours();
             var hull = buy(current, owner, battery, battery.hardware().materialCostsKg(), battery.hardware().value("hullHealth"),
                     Math.max(0, battery.hardware().value("hullHealth") - battery.hullHealth()),
-                    hoursPerPoint(battery.hardware(), "repairHullWorkHoursPerPoint"), remaining);
+                    hoursPerPoint(battery.hardware(), "repairHullWorkHoursPerPoint"), remaining, sharedPurchases);
             current = hull.state(); remainingWork.put(key, Math.max(0, remaining - hull.hours()));
             if (mount.points() > 0 || hull.points() > 0) current = current.toBuilder().auxiliaryForces(current.auxiliaryForces().withBattery(
                     battery.withDamage(battery.hullHealth() + hull.points(), battery.moduleDamage().repair(0, mount.points())))).build();
@@ -47,14 +55,16 @@ public final class BatteryMaintenance {
         return current;
     }
     private static Work buy(GameState state, String owner, PlanetaryDefenseBattery battery, Map<String, Double> materials,
-            double maximum, double missing, double hoursPerPoint, double remaining) {
+            double maximum, double missing, double hoursPerPoint, double remaining,
+            MarketPurchaseQueue sharedPurchases) {
         if (!Double.isFinite(hoursPerPoint) || hoursPerPoint <= 0 || remaining <= 1e-9 || missing <= 1e-9)
             return new Work(state, 0, 0);
         double points = Math.min(missing, remaining / hoursPerPoint);
         var bill = new HashMap<String, Double>();
         materials.forEach((id, kg) -> { if (kg > 0) bill.put(id, kg * points / maximum); });
         if (bill.isEmpty()) return new Work(state, 0, 0);
-        var purchase = ConstructionMaterials.buyUpTo(state, battery.planetId(), owner, bill);
+        var purchase = ConstructionMaterials.buyUpTo(state, battery.planetId(), owner, bill,
+                Double.POSITIVE_INFINITY, sharedPurchases);
         return purchase.covers(bill) ? new Work(purchase.state(), points, points * hoursPerPoint) : new Work(state, 0, 0);
     }
 }

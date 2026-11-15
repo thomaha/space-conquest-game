@@ -25,11 +25,14 @@ class SupplyInvestmentStatusCardTest {
     private SupplyInvestmentStatus status(String reason) {
         return new SupplyInvestmentStatus(List.of(new SupplyInvestmentStatus.Row("earth", "purified_water", "surface_water_treatment", "Expand supplier", reason)));
     }
+    private SupplyInvestmentStatus status(String action, String reason) {
+        return new SupplyInvestmentStatus(List.of(new SupplyInvestmentStatus.Row("earth", "purified_water", "surface_water_treatment", action, reason)));
+    }
     @Test void rowsExposeSiteProductActionAndBlockerWithoutMutatingControls() throws Exception {
         fx(() -> {
             var box = new VBox(); SupplyInvestmentStatusCard.render(box, status("Insufficient uncommitted generation for expansion"));
             String text = ((Label) box.lookup("#investment-row")).getText();
-            assertTrue(text.contains("earth")); assertTrue(text.contains("purified water"));
+            assertTrue(text.contains("earth"), text); assertTrue(text.contains("Purified water"), text);
             assertTrue(text.contains("Expand supplier")); assertTrue(text.contains("generation"));
             assertTrue(box.getChildren().stream().allMatch(node -> node instanceof Label));
         });
@@ -41,8 +44,8 @@ class SupplyInvestmentStatusCardTest {
             box.set(new VBox()); SupplyInvestmentStatusCard.refresh(box.get(), state, current::get, () -> old);
             SupplyInvestmentStatusCard.refresh(box.get(), state, current::get, () -> newer);
         });
-        newer.complete(status("Current")); old.complete(status("Stale"));
-        fx(() -> assertTrue(((Label) box.get().lookup("#investment-row")).getText().endsWith("Current")));
+        newer.complete(status("Standing survey", "Current")); old.complete(status("Expand supplier", "Stale"));
+        fx(() -> assertTrue(((Label) box.get().lookup("#investment-row")).getText().contains("Standing survey")));
         var pending = new CompletableFuture<SupplyInvestmentStatus>();
         fx(() -> SupplyInvestmentStatusCard.refresh(box.get(), state, current::get, () -> pending));
         current.set(state.withTurn(1)); pending.complete(status("Wrong snapshot"));

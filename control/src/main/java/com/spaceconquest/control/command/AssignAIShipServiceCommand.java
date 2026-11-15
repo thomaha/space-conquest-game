@@ -16,7 +16,8 @@ public record AssignAIShipServiceCommand(String ownerEntityId, String fleetId) i
         if (home == null || !ownerEntityId.equals(home.id()) && !com.spaceconquest.engine.economy.EconomicOwnership.corporationsAllowed(home)) return null;
         var fleet = state.fleets().stream().filter(item -> fleetId.equals(item.id())
                 && ownerEntityId.equals(item.ownerEntityId())).findFirst().orElse(null);
-        if (fleet == null || ShipRefitPlan.reserved(state, fleet) || fleet.hasInterstellarOrder() || fleet.location().inTransit() || fleet.ships().isEmpty()
+        if (fleet == null || !com.spaceconquest.engine.galaxy.CommandLinkCoverage.canReceiveOrders(state, fleet)
+                || ShipRefitPlan.reserved(state, fleet) || fleet.hasInterstellarOrder() || fleet.location().inTransit() || fleet.ships().isEmpty()
                 || fleet.ships().stream().anyMatch(ship -> state.shipyardLedger().deployments().containsKey(ship.id()))
                 || !"PASSIVE".equalsIgnoreCase(fleet.fleetStance())
                 || fleet.ships().stream().anyMatch(ship -> !ownerEntityId.equals(ship.ownerEntityId()))
@@ -25,7 +26,7 @@ public record AssignAIShipServiceCommand(String ownerEntityId, String fleetId) i
                         .anyMatch(id -> fleet.ships().stream().anyMatch(ship -> id.equals(ship.id()))))) return null;
         var ship = fleet.ships().stream().filter(item -> state.shipDesigns().stream().anyMatch(design ->
                 design.id().equals(item.designId()) && ownerEntityId.equals(design.ownerEntityId())
-                        && ShipRole.CARGO_TRANSPORT.equals(design.role()) && design.maxCargoMassKg() > 0))
+                        && com.spaceconquest.engine.ship.ShipCapabilities.cargo(design) && design.maxCargoMassKg() > 0))
                 .sorted(Comparator.comparing(ShipInstance::id)).findFirst().orElse(null);
         if (ship == null) return null;
         var port = state.commercialHubs().stream().filter(hub -> FleetPositioning.atHub(state, fleet, hub)).findFirst().orElse(null);

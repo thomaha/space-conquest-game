@@ -7,7 +7,9 @@ import com.spaceconquest.control.command.ProposeDiplomaticPactCommand;
 import com.spaceconquest.control.command.ResolveDiplomaticProposalCommand;
 import com.spaceconquest.control.command.WithdrawDiplomaticProposalCommand;
 import com.spaceconquest.engine.Empire;
+import com.spaceconquest.engine.Corporation;
 import com.spaceconquest.engine.GameState;
+import com.spaceconquest.engine.governance.DiplomaticParticipant;
 import com.spaceconquest.engine.governance.DiplomacyProcessor;
 import com.spaceconquest.engine.governance.DiplomaticPact;
 import com.spaceconquest.engine.governance.DiplomaticProposal;
@@ -146,6 +148,37 @@ public class DiplomaticCommandTest {
                 new DiplomacyProcessor().getDiplomaticTier("terran", "vulkan", peace.diplomaticRelations()));
         assertEquals(atWar.warDeclarations(), peace.warDeclarations());
         assertFalse(command.validate(peace));
+    }
+
+    @Test
+    void independentCorporationCanDeclareAndEndFormalWar() {
+        var independent = new Corporation("free_company", "Free Company", "", "deep_space",
+                "TRANSPORT", 1000, List.of(), List.of(), List.of());
+        GameState withIndependent = initialState.withCorporations(List.of(independent));
+        var empireParty = DiplomaticParticipant.empire("terran");
+        var corporationParty = DiplomaticParticipant.corporation("free_company");
+        DeclareWarCommand declaration = DeclareWarCommand.forParticipants(empireParty, corporationParty, null);
+
+        assertTrue(declaration.validate(withIndependent));
+        GameState atWar = declaration.apply(withIndependent);
+        var record = atWar.warDeclarations().getFirst();
+        assertEquals(DiplomaticParticipant.Type.EMPIRE, record.initiatorType());
+        assertEquals(DiplomaticParticipant.Type.CORPORATION, record.targetType());
+        assertEquals(DiplomacyProcessor.TOTAL_WAR, new DiplomacyProcessor().getDiplomaticTier(
+                empireParty, corporationParty, atWar.diplomaticRelations()));
+
+        EndWarCommand peaceCommand = EndWarCommand.forParticipants(empireParty, corporationParty);
+        assertTrue(peaceCommand.validate(atWar));
+        GameState peace = peaceCommand.apply(atWar);
+        assertEquals(DiplomacyProcessor.NEUTRAL, new DiplomacyProcessor().getDiplomaticTier(
+                empireParty, corporationParty, peace.diplomaticRelations()));
+        assertEquals(atWar.warDeclarations(), peace.warDeclarations());
+
+        GameState corporateWar = DeclareWarCommand.forParticipants(corporationParty, empireParty, null).apply(peace);
+        assertEquals(DiplomaticParticipant.Type.CORPORATION,
+                corporateWar.warDeclarations().getLast().initiatorType());
+        assertEquals(0.0, corporateWar.warDeclarations().getLast().corporateTrustPenalty());
+        assertTrue(EndWarCommand.forParticipants(corporationParty, empireParty).validate(corporateWar));
     }
 
     @Test

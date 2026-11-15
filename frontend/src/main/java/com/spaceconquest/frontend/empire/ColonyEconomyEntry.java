@@ -3,6 +3,7 @@ package com.spaceconquest.frontend.empire;
 public record ColonyEconomyEntry(
         String bodyId,
         String bodyName,
+        String systemId,
         String systemName,
         boolean isMoon,
         long population,
@@ -10,5 +11,6 @@ public record ColonyEconomyEntry(
         double taxCollectedCredits,
         double localGovernanceCostCredits,
         double netContributionCredits,
-        double outstandingDebtCredits
+        double outstandingDebtCredits,
+        boolean hasBalanceSheet
 ) {}

@@ -120,6 +120,8 @@ public class CrimeProcessor {
         }
 
         Map<String, Double> dailyTradingByBody = dailyTradingByBody(state);
+        Map<String, String> systemsByBody = systemsByBody(state);
+        Map<String, Empire> empiresBySystem = empiresBySystem(state);
         Map<String, Integer> hubsByBody = new HashMap<>();
         for (CommercialHub hub : state.commercialHubs())
             hubsByBody.merge(hub.entityId(), 1, Integer::sum);
@@ -128,7 +130,8 @@ public class CrimeProcessor {
 
         for (CommercialHub hub : state.commercialHubs()) {
             // Find empire associated with hub
-            Empire empire = findEmpireForHub(hub, state);
+            String sysId = systemsByBody.get(hub.entityId());
+            Empire empire = empireForHub(hub, sysId, state, empiresBySystem);
             if (empire == null) continue;
 
             boolean isHiveMind = "Hive Mind".equalsIgnoreCase(empire.societyStructure())
@@ -139,7 +142,6 @@ public class CrimeProcessor {
                 continue;
             }
 
-            String sysId = com.spaceconquest.engine.industry.ConstructionMaterials.systemForBody(state, hub.entityId());
             SystemGovernor governor = governorMap.get(sysId);
             double governorBonus = governor == null ? 0.0 : governor.crimeReductionBonus();
             double systemLawLevel = sysId != null ? systemLawMap.getOrDefault(sysId, 1.0) : 1.0;
@@ -200,9 +202,29 @@ public class CrimeProcessor {
         return trading;
     }
 
-    private Empire findEmpireForHub(CommercialHub hub, GameState state) {
-        String system = com.spaceconquest.engine.industry.ConstructionMaterials.systemForBody(state, hub.entityId());
-        if (system != null) return state.empires().stream().filter(e -> e.controlledSystemIds().contains(system)).findFirst().orElse(null);
+    private Map<String, String> systemsByBody(GameState state) {
+        Map<String, String> systems = new HashMap<>();
+        for (var station : state.orbitalStations()) systems.putIfAbsent(station.id(), station.systemId());
+        for (var system : state.solarSystems()) {
+            for (var belt : system.asteroidBelts()) systems.putIfAbsent(belt.id(), system.id());
+            for (var planet : system.planets()) {
+                systems.putIfAbsent(planet.id(), system.id());
+                for (var moon : planet.moons()) systems.putIfAbsent(moon.id(), system.id());
+            }
+        }
+        return systems;
+    }
+
+    private Map<String, Empire> empiresBySystem(GameState state) {
+        Map<String, Empire> owners = new HashMap<>();
+        for (Empire empire : state.empires())
+            for (String systemId : empire.controlledSystemIds()) owners.putIfAbsent(systemId, empire);
+        return owners;
+    }
+
+    private Empire empireForHub(CommercialHub hub, String system, GameState state,
+                                Map<String, Empire> empiresBySystem) {
+        if (system != null) return empiresBySystem.get(system);
         // A context-free single-empire quote is unambiguous; never assign an unknown multi-empire hub arbitrarily.
         return state.empires().size() == 1 ? state.empires().getFirst() : null;
     }

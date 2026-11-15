@@ -49,6 +49,23 @@ Metal has an explicit smaller branch: chloride preparation consumes 52.857 t car
 
 Existing `lco_black_mass_leaching` recovers 52.857 t industrial carbonate alongside 100 t cobalt from 400 t high-cobalt LCO black mass with paid acid, reductants, water and neutralizers. Approximately 756.757 t of this specific black mass supplies 100 t industrial carbonate; approximately 794.595 t supplies the 105 t carbonate needed for 100 t purified product. These are joint recovered outputs from the same feed. Lithium recovery is not a second independent consumption of that feed. Generic EV black-mass estimates cannot be imposed on this different LCO composition. New NMC or LFP recycling is outside this change.
 
+## Spacecraft battery materials
+
+The grade 1 spacecraft pack consumes 490 kg of modeled lithium-ion electrolyte and 140 kg of separator film per 500 kWh module. The electrolyte is a provisional 1 M LiPF6 salt in a 1:1 ethylene carbonate/dimethyl carbonate blend. Argonne describes common lithium-ion electrolytes as LiPF6 in carbonate solvents, and its GREET work uses an 80/20 PP/PE separator assumption ([Argonne electrolyte overview](https://www.aps.anl.gov/APS-Science-Highlight/2019-03-05/unexpected-nanoclusters-in-lithium-ion-battery-electrolytes), [Argonne GREET report](https://publications.anl.gov/anlpubs/2012/06/73645.pdf)). These are reference material choices, not a cell qualification claim.
+
+| Application | Daily inputs | Products | Electricity |
+| --- | --- | --- | ---: |
+| `battery_separator_film_manufacturing` | 800 kg polypropylene and 200 kg polyethylene | 1,000 kg microporous separator-film proxy | 1.2 MWh |
+| `battery_electrolyte_manufacturing` | 22.237 kg lithium fluoride, 26.513 kg refined phosphorus, 81.25 kg fluorine gas, 138.409 kg ethylene, 430.167 kg carbon dioxide, 79.091 kg oxygen and 309.333 kg methanol | 1,000 kg electrolyte proxy and 87 kg purified water | 10 MWh |
+
+The electrolyte application is a conserved aggregate synthesis proxy for LiPF6 and carbonate solvents; it does not model solvent purification, concentrated-salt handling, cell filling or certification. The separator model abstracts pore formation, thickness and shutdown behavior. The battery module declares `spent_lco_battery_packs` as its retirement feedstock; ship retirement emits this mass-accounted composite using the captured module bill and existing condition-sensitive component recovery factor.
+
+`lco_battery_pack_recycling` accepts the composite feedstock and returns separated spent-electrode feed, electrolyte, separator film and metal-scrap fractions. The recovered spent electrodes can enter the existing `lco_electrode_shredding` and `lco_black_mass_leaching` chain. The application tracks unrecovered material as assayed refinery tailings. Its single factory application abstracts the order of operations: real processes discharge and safely handle packs, remove electrolyte before further mechanical processing, then separate electrode material from current collectors. Argonne and ORNL describe those separation steps and electrolyte recovery as active process-development areas ([U.S. DRIVE 2019 battery report](https://www.energy.gov/eere/vehicles/downloads/2019-annual-progress-report-batteries), [U.S. DRIVE 2021 accomplishments](https://www.energy.gov/sites/default/files/2022-05/2021_U.S._DRIVE_Accomplishments_Report__1.pdf), [Argonne electrolyte recovery](https://www.anl.gov/amd/article/recovering-and-purifying-lithium-electrolyte-salts-from-battery-waste)). The game's recovery fractions, one-day throughput and 1 MWh per 1,000 kg are provisional calibration, not reported industrial yields or a certified safety process. Recovered electrolyte and separator are process stocks, not automatically qualified for reuse in new cells.
+
+| Application | Feed per batch | Products | Electricity |
+| --- | --- | --- | ---: |
+| `lco_battery_pack_recycling` | 1,000 kg spent LCO spacecraft packs | Spent LCO electrode feed, recovered electrolyte and separator film, steel, aluminum and copper scrap; assay remainder retained as tailings | 1 MWh |
+
 ## Construction and remaining calibration
 
 Every affected application owns its size-one equipment, construction materials and work requirements. Shared sizes 1 to 10 scale production and installed capital by `1.9^(size - 1)`. Processes operate automatically against local inputs and finite deposits; there are no manual batch orders. Earth has discoverable spodumene and salar-brine resource definitions rather than unlimited opening stock.

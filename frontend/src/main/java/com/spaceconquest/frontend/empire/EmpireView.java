@@ -5,6 +5,8 @@ import com.spaceconquest.engine.industry.FacilityManufacturingCapacity;
 import com.spaceconquest.frontend.Menubar;
 import com.spaceconquest.frontend.PostConstructionInitializer;
 import com.spaceconquest.frontend.PlanetaryBodyEntry;
+import com.spaceconquest.frontend.LocalizationCatalog;
+import com.spaceconquest.frontend.TechnologyDisplayNames;
 import com.spaceconquest.frontend.components.SurfaceBiomeGridView;
 
 import com.spaceconquest.control.HumanController;
@@ -28,8 +30,6 @@ import com.spaceconquest.engine.industry.IndustryAccount;
 import com.spaceconquest.engine.industry.IndustryRecipeCatalog;
 import com.spaceconquest.engine.industry.PowerGridState;
 import com.spaceconquest.engine.industry.PowerPlantCatalog;
-import com.spaceconquest.engine.industry.refinement.RefinementProcessor;
-import com.spaceconquest.engine.industry.refinement.RefinementRecipe;
 import com.spaceconquest.engine.macrostructure.ConstructionDeploymentProject;
 import com.spaceconquest.engine.macrostructure.OrbitalStation;
 import com.spaceconquest.engine.macrostructure.SpaceElevator;
@@ -109,6 +109,7 @@ public class EmpireView {
     private StationsTab stationsTab;
     private CorporationsTab corporationsTab;
     private MegastructuresTab megastructuresTab;
+    private PoliciesTab policiesTab;
 
     public EmpireView(Menubar menubar) {
         this.menubar = menubar;
@@ -116,6 +117,7 @@ public class EmpireView {
 
     public void initializeAfterConstruction() {
         economyTab = new EconomyTab(this);
+        policiesTab = new PoliciesTab(this);
         cabinetTab = new CabinetTab(this);
         planetsTab = new PlanetsTab(this);
         stationsTab = new StationsTab(this);
@@ -177,10 +179,14 @@ public class EmpireView {
     }
     public FilterCategory getCurrentFilter() { return currentFilter; }
     public void setCurrentFilter(FilterCategory filter) {
+        setCurrentFilter(filter, true);
+    }
+
+    public void setCurrentFilter(FilterCategory filter, boolean shouldRender) {
         if (filter != null && this.currentFilter != filter) {
             this.currentFilter = filter;
             this.selectedBody = null;
-            renderCurrentTab();
+            if (shouldRender) renderCurrentTab();
         }
     }
     public SortOption getCurrentSort() { return currentSort; }
@@ -205,15 +211,25 @@ public class EmpireView {
         }
     }
 
+    public void showPlanetaryBody(PlanetaryBodyEntry entry) {
+        if (entry == null) return;
+        setCurrentFilter(FilterCategory.ALL_BODIES, false);
+        setSelectedBody(entry, false);
+        show(Tab.PLANETS);
+    }
+
     public VBox createBodyCard(PlanetaryBodyEntry entry) {
         VBox card = new VBox(8);
         card.setPadding(new Insets(12));
         card.setStyle("-fx-background-color: rgba(30, 50, 90, 0.7); -fx-background-radius: 8; -fx-border-color: #3498db; -fx-border-width: 1; -fx-border-radius: 8;");
-        Label name = new Label(entry.name() + " (" + (entry.isMoon() ? "Moon" : entry.getBodyType()) + ")");
+        String bodyType = entry.isMoon() ? LocalizationCatalog.text("ui.planet.body.type.moon.name")
+                : PlanetaryBodyEntry.typeName(entry.getBodyType());
+        Label name = new Label(LocalizationCatalog.format("ui.planet.body.name_with_type", entry.localizedName(), bodyType));
         name.setTextFill(Color.GOLD);
         name.setFont(Font.font("Verdana", FontWeight.BOLD, 16));
         name.setWrapText(true);
-        Label details = new Label("System: " + entry.systemName() + " | Population: " + String.format("%,d", entry.totalPopulation()));
+        Label details = new Label(LocalizationCatalog.format("ui.planet.body.system_population_details",
+                entry.localizedSystemName(), String.format("%,d", entry.totalPopulation())));
         details.setTextFill(Color.WHITE);
         details.setWrapText(true);
         card.getChildren().addAll(name, details);
@@ -224,15 +240,16 @@ public class EmpireView {
         VBox box = new VBox(8);
         box.setPadding(new Insets(10));
         box.setStyle("-fx-background-color: rgba(20, 35, 65, 0.6); -fx-background-radius: 6;");
-        Text title = new Text("Population & demographics");
+        Text title = new Text(LocalizationCatalog.text("ui.planet.population.title"));
         title.setFill(Color.AQUA);
         title.setFont(Font.font("Verdana", FontWeight.BOLD, 12));
         box.getChildren().add(title);
 
         if (body.isColonized()) {
-            box.getChildren().add(createDetailRow("Total population:", String.format("%,d", body.totalPopulation())));
+            box.getChildren().add(createDetailRow(LocalizationCatalog.text("ui.planet.population.total"),
+                    String.format(java.util.Locale.getDefault(), "%,d", body.totalPopulation())));
         } else {
-            Label empty = new Label("No colonial presence detected.");
+            Label empty = new Label(LocalizationCatalog.text("ui.planet.population.empty"));
             empty.setTextFill(Color.LIGHTGRAY);
             empty.setFont(Font.font("Verdana", 11));
             box.getChildren().add(empty);
@@ -251,33 +268,33 @@ public class EmpireView {
         card.setPadding(new Insets(8));
         card.setStyle("-fx-background-color: rgba(30, 50, 90, 0.7); -fx-background-radius: 5;");
 
-        Text name = new Text((com.spaceconquest.engine.industry.FactoryDefinition.find(facility.applicationId()) == null
-                ? readableIndustryName(facility.applicationId()) : IndustryRecipeCatalog.applicationName(facility.applicationId()))
-                + " [" + facility.id() + "]");
+        Text name = new Text(com.spaceconquest.frontend.IndustrialFacilityDisplayNames.name(latestGameState, facility.id()));
         name.setFill(Color.GOLD);
         name.setFont(Font.font("Verdana", FontWeight.BOLD, 12));
         card.getChildren().add(name);
 
         var installation = com.spaceconquest.engine.industry.DevelopedFactory.installation(facility);
-        String level = installation == null ? "Tier " + facility.tier()
-                : "Generation " + installation.sophistication() + "; size " + installation.size();
-        String size = String.format("%s; %.2fx effective throughput%s", level,
-                facility.getEffectiveThroughputMultiplier() * (installation == null ? 1
-                        : com.spaceconquest.engine.industry.FactorySizing.multiplier(installation.size())),
-                facility.isUndergoingExpansion() ? " during expansion" : "");
-        card.getChildren().add(createIndustryDetailRow("Size:", size));
-        card.getChildren().add(createIndustryDetailRow("Manufacturing complexity:",
-                FacilityManufacturingCapacity.required(latestGameState, facility.ownerEntityId(), facility.applicationId())
-                        + " required / " + FacilityManufacturingCapacity.available(facility.applicationId(), facility.tier())
-                        + " available" + (FacilityManufacturingCapacity.canOperate(latestGameState, facility) ? "" : "; production paused")));
+        String level = installation == null
+                ? industryCardText("tier", facility.tier())
+                : industryCardText("generation_size", installation.sophistication(), installation.size());
+        String size = industryCardText("effective_throughput", level,
+                String.format(java.util.Locale.getDefault(), "%.2f", facility.getEffectiveThroughputMultiplier() * (installation == null ? 1
+                        : com.spaceconquest.engine.industry.FactorySizing.multiplier(installation.size()))),
+                facility.isUndergoingExpansion() ? industryCardText("during_expansion") : "");
+        card.getChildren().add(createIndustryDetailRow(industryCardText("label.size"), size));
+        card.getChildren().add(createIndustryDetailRow(industryCardText("label.manufacturing_complexity"), industryCardText(
+                "manufacturing_complexity", FacilityManufacturingCapacity.required(latestGameState, facility.ownerEntityId(), facility.applicationId()),
+                FacilityManufacturingCapacity.available(facility.applicationId(), facility.tier()),
+                FacilityManufacturingCapacity.canOperate(latestGameState, facility) ? "" : industryCardText("production_paused"))));
         if (facility.tier() == 0) {
-            card.getChildren().add(createIndustryDetailRow("Construction:",
-                    String.format("%.0f%% complete", facility.expansionProgress() * 100.0)));
+            card.getChildren().add(createIndustryDetailRow(industryCardText("label.construction"),
+                    industryCardText("construction_progress", String.format(java.util.Locale.getDefault(), "%.0f", facility.expansionProgress() * 100.0))));
         }
-        card.getChildren().add(createIndustryDetailRow("Workers:", String.format("%,d assigned %s", facility.allocatedWorkers(),
-                readableIndustryName(facility.workerProfessionId()))));
-        card.getChildren().add(createIndustryDetailRow("Owner:", readableIndustryName(facility.ownerEntityId())));
-        card.getChildren().add(createIndustryDetailRow("Configured products:", configuredProducts(facility.applicationId())));
+        card.getChildren().add(createIndustryDetailRow(industryCardText("label.workers"), industryCardText("workers",
+                String.format(java.util.Locale.getDefault(), "%,d", facility.allocatedWorkers()),
+                com.spaceconquest.frontend.PeopleDisplayNames.profession(facility.workerProfessionId()))));
+        card.getChildren().add(createIndustryDetailRow(industryCardText("label.owner"), readableIndustryName(facility.ownerEntityId())));
+        card.getChildren().add(createIndustryDetailRow(industryCardText("label.configured_products"), configuredProducts(facility.applicationId())));
         addProductionWorkRows(card, facility);
         card.getChildren().add(new com.spaceconquest.frontend.FarmingProductionCard(latestGameState, facility));
         card.getChildren().add(new com.spaceconquest.frontend.BusinessFinanceCard(latestGameState, facility, playerEmpireId, humanController, () -> latestGameState));
@@ -285,16 +302,19 @@ public class EmpireView {
         IndustryRecipeCatalog.Recipe recipe = IndustryRecipeCatalog.forFacility(latestGameState, facility);
         PowerPlantCatalog.Plant plant = PowerPlantCatalog.find(facility.applicationId());
         if (recipe != null) {
-            card.getChildren().add(createIndustryDetailRow("Recipe inputs:",
-                    recipe.inputsKg().isEmpty() ? "None purchased" : formatIndustryQuantities(recipe.inputsKg())));
+            card.getChildren().add(createIndustryDetailRow(industryCardText("label.recipe_inputs"),
+                    recipe.inputsKg().isEmpty() ? industryCardText("none_purchased") : formatIndustryQuantities(recipe.inputsKg())));
             var localInputs = recipe.inputSources().stream().filter(input -> input.source() != com.spaceconquest.engine.industry.ProcessInput.Source.MARKET)
-                    .map(input -> String.format("%s: %s kg %s/batch", input.source().name().toLowerCase().replace('_', ' '),
-                            input.kgPerBatch(), readableIndustryName(input.materialId()))).collect(java.util.stream.Collectors.joining(", "));
-            if (!localInputs.isEmpty()) card.getChildren().add(createIndustryDetailRow("Local inputs:", localInputs));
+                    .map(input -> industryCardText("local_input", com.spaceconquest.frontend.IndustryProcessDisplayNames.source(input.source()),
+                            String.format(java.util.Locale.getDefault(), "%,.2f", input.kgPerBatch()),
+                            com.spaceconquest.frontend.MaterialDisplayNames.name(input.materialId())))
+                    .collect(java.util.stream.Collectors.joining(LocalizationCatalog.text("ui.material.quantity_separator")));
+            if (!localInputs.isEmpty()) card.getChildren().add(createIndustryDetailRow(industryCardText("label.local_inputs"), localInputs));
         }
-        card.getChildren().add(createIndustryDetailRow("Required technology:", recipe == null
-                ? (plant == null ? "No production recipe configured" : plant.requiredTechnology())
-                : String.join(", ", recipe.requiredTechnologies())));
+        card.getChildren().add(createIndustryDetailRow(industryCardText("label.required_technology"), recipe == null
+                ? (plant == null ? industryCardText("no_recipe") : TechnologyDisplayNames.technology(plant.requiredTechnology()))
+                : recipe.requiredTechnologies().stream().map(TechnologyDisplayNames::technology)
+                        .collect(java.util.stream.Collectors.joining(LocalizationCatalog.text("ui.material.quantity_separator")))));
         if (recipe != null) {
             String ownerEmpireId = facility.ownerEntityId();
             if (IndustrialFacility.PRIVATE_CORPORATE.equals(facility.ownershipType())) {
@@ -303,43 +323,44 @@ public class EmpireView {
             }
             String empireId = ownerEmpireId;
             empires.stream().filter(empire -> empire.id().equals(empireId)).findFirst().ifPresent(empire ->
-                    card.getChildren().add(createIndustryDetailRow("Technology output:",
-                            String.format("%.0f%% (including researched improvements)",
-                                    recipe.technologyMultiplier(empire) * 100.0))));
+                    card.getChildren().add(createIndustryDetailRow(industryCardText("label.technology_output"),
+                            industryCardText("technology_output", String.format(java.util.Locale.getDefault(), "%.0f",
+                                    recipe.technologyMultiplier(empire) * 100.0)))));
         }
         IndustryAccount account = industryAccounts.stream()
                 .filter(item -> item.facilityId().equals(facility.id())).findFirst().orElse(null);
         if (account != null) {
             if (PowerPlantCatalog.find(facility.applicationId()) != null) {
-                card.getChildren().add(createIndustryDetailRow("Generated:",
-                        String.format("%,.0f kWh", account.generatedKwh())));
+                card.getChildren().add(createIndustryDetailRow(industryCardText("label.generated"),
+                        industryCardText("energy_amount", String.format(java.util.Locale.getDefault(), "%,.0f", account.generatedKwh()))));
             }
-            card.getChildren().add(createIndustryDetailRow("Produced:", formatIndustryQuantities(account.producedKg())));
-            if (plant == null) card.getChildren().add(createIndustryDetailRow("Sold:", formatIndustryQuantities(account.soldKg())));
-            card.getChildren().add(createIndustryDetailRow("Unsold stock:", formatIndustryQuantities(account.unsoldStockKg())));
-            card.getChildren().add(createIndustryDetailRow("Input costs:", String.format("%,.2f credits", account.inputCostsCredits())));
-            card.getChildren().add(createIndustryDetailRow("Maintenance:", String.format("%,.2f credits", account.maintenanceCostsCredits())));
-            card.getChildren().add(createIndustryDetailRow("Electricity:", String.format("%,.2f credits", account.powerCostsCredits())));
-            card.getChildren().add(createIndustryDetailRow("Wages:", String.format("%,.2f credits", account.wageCostsCredits())));
-            card.getChildren().add(createIndustryDetailRow("Sales:", String.format("%,.2f credits", account.salesCredits())));
-            card.getChildren().add(createIndustryDetailRow("Pretax profit/loss:", String.format("%,.2f credits", account.realizedResultCredits())));
+            card.getChildren().add(createIndustryDetailRow(industryCardText("label.produced"), formatIndustryQuantities(account.producedKg())));
+            if (plant == null) card.getChildren().add(createIndustryDetailRow(industryCardText("label.sold"), formatIndustryQuantities(account.soldKg())));
+            if (!account.capturedKg().isEmpty()) card.getChildren().add(createIndustryDetailRow(industryCardText("label.captured_stock"),
+                    formatIndustryQuantities(account.capturedKg())));
+            card.getChildren().add(createIndustryDetailRow(industryCardText("label.unsold_stock"), formatIndustryQuantities(account.unsoldStockKg())));
+            card.getChildren().add(createIndustryDetailRow(industryCardText("label.input_costs"), industryCardText("credits", money(account.inputCostsCredits()))));
+            card.getChildren().add(createIndustryDetailRow(industryCardText("label.maintenance"), industryCardText("credits", money(account.maintenanceCostsCredits()))));
+            card.getChildren().add(createIndustryDetailRow(industryCardText("label.electricity"), industryCardText("credits", money(account.powerCostsCredits()))));
+            card.getChildren().add(createIndustryDetailRow(industryCardText("label.wages"), industryCardText("credits", money(account.wageCostsCredits()))));
+            card.getChildren().add(createIndustryDetailRow(industryCardText("label.sales"), industryCardText("credits", money(account.salesCredits()))));
+            card.getChildren().add(createIndustryDetailRow(industryCardText("label.pretax_result"), industryCardText("credits", money(account.realizedResultCredits()))));
         } else {
-            card.getChildren().add(createIndustryDetailRow("Sales:", "Unavailable before the first simulation day"));
-            card.getChildren().add(createIndustryDetailRow("Pretax profit/loss:", "Unavailable before the first simulation day"));
+            card.getChildren().add(createIndustryDetailRow(industryCardText("label.sales"), industryCardText("unavailable_before_first_day")));
+            card.getChildren().add(createIndustryDetailRow(industryCardText("label.pretax_result"), industryCardText("unavailable_before_first_day")));
         }
         if (IndustrialFacility.PUBLIC_STATE.equals(facility.ownershipType())) {
-            double cash = account == null ? 0.0 : account.operatingCashCredits();
-            card.getChildren().add(createIndustryDetailRow("Operating balance:",
-                    String.format("%,.2f credits", cash)));
-            card.getChildren().add(createIndustryDetailRow("Local support:",
-                    account != null && account.publicSubsidyEnabled() ? "Enabled" : "Disabled"));
+            card.getChildren().add(createIndustryDetailRow(industryCardText("label.operating_balance"),
+                    account == null ? industryCardText("unavailable_before_first_day") : industryCardText("credits", money(account.operatingCashCredits()))));
+            card.getChildren().add(createIndustryDetailRow(industryCardText("label.local_support"),
+                    industryCardText(account != null && account.publicSubsidyEnabled() ? "enabled" : "disabled")));
             if (account != null && account.subsidyCredits() > 0.0) {
-                card.getChildren().add(createIndustryDetailRow("Local subsidy:",
-                        String.format("%,.2f credits last day", account.subsidyCredits())));
+                card.getChildren().add(createIndustryDetailRow(industryCardText("label.local_subsidy"),
+                        industryCardText("last_day_credits", money(account.subsidyCredits()))));
             }
             if (playerEmpireId.equals(facility.ownerEntityId()) && humanController != null) {
                 boolean enabled = account != null && account.publicSubsidyEnabled();
-                Button support = new Button(enabled ? "Stop local industry support" : "Support from infrastructure budget");
+                Button support = new Button(industryCardText(enabled ? "stop_local_support" : "start_local_support"));
                 support.setOnAction(event -> humanController.stageCommand(
                         new SetPublicIndustrySubsidyCommand(playerEmpireId, facility.id(), !enabled)));
                 card.getChildren().add(support);
@@ -348,24 +369,37 @@ public class EmpireView {
         return card;
     }
 
+    private static String industryCardText(String field, Object... values) {
+        String fieldId = "ui.planet.industry.card." + field;
+        return values.length == 0 ? LocalizationCatalog.text(fieldId) : LocalizationCatalog.format(fieldId, values);
+    }
+
+    private static String money(double value) { return String.format(java.util.Locale.getDefault(), "%,.2f", value); }
+
     private String formatIndustryQuantities(Map<String, Double> quantities) {
-        if (quantities.isEmpty()) return "None";
+        if (quantities.isEmpty()) return LocalizationCatalog.text("ui.material.none");
         return quantities.entrySet().stream().sorted(Map.Entry.comparingByKey())
-                .map(entry -> String.format("%s (%,.1f kg)", readableIndustryName(entry.getKey()), entry.getValue()))
-                .reduce((left, right) -> left + ", " + right).orElse("None");
+                .map(entry -> industryCardText("quantity", com.spaceconquest.frontend.MaterialDisplayNames.name(entry.getKey()),
+                        String.format(java.util.Locale.getDefault(), "%,.1f", entry.getValue())))
+                .collect(java.util.stream.Collectors.joining(LocalizationCatalog.text("ui.material.quantity_separator")));
     }
 
     private void addProductionWorkRows(VBox card, IndustrialFacility facility) {
         var equipment = facility.productionEquipment();
         if (equipment == null) return;
         var work = com.spaceconquest.engine.industry.ProductionWork.definition(facility.applicationId());
-        card.getChildren().add(createIndustryDetailRow("Process:", equipment.processType().toLowerCase().replace('_', ' ')));
-        if (work != null) card.getChildren().add(createIndustryDetailRow("Base recipe work:",
-                String.format("%,.0f work units/batch; %s kWh/batch", work.workPerBatch(), new java.text.DecimalFormat("#,##0.###").format(work.energyKwhPerBatch()))));
-        card.getChildren().add(createIndustryDetailRow("Equipment capacity:", String.format("%,.0f work units/day across %,.3f equivalent lines",
-                equipment.ratedWorkPerDay() * facility.getEffectiveThroughputMultiplier(), equipment.effectiveLines())));
-        card.getChildren().add(createIndustryDetailRow("Operator skill:", String.format("%.0f%% of reference proficiency", equipment.operatorSkill() * 100)));
-        card.getChildren().add(createIndustryDetailRow("Automation:", String.format("%.0f%% autonomous capacity", equipment.autonomousFraction() * 100)));
+        card.getChildren().add(createIndustryDetailRow(industryCardText("label.process"),
+                com.spaceconquest.frontend.IndustryProcessDisplayNames.type(equipment.processType())));
+        if (work != null) card.getChildren().add(createIndustryDetailRow(industryCardText("label.base_recipe_work"),
+                industryCardText("base_recipe_work", String.format(java.util.Locale.getDefault(), "%,.0f", work.workPerBatch()),
+                        String.format(java.util.Locale.getDefault(), "%,.3f", work.energyKwhPerBatch()))));
+        card.getChildren().add(createIndustryDetailRow(industryCardText("label.equipment_capacity"), industryCardText("equipment_capacity",
+                String.format(java.util.Locale.getDefault(), "%,.0f", equipment.ratedWorkPerDay() * facility.getEffectiveThroughputMultiplier()),
+                String.format(java.util.Locale.getDefault(), "%,.3f", equipment.effectiveLines()))));
+        card.getChildren().add(createIndustryDetailRow(industryCardText("label.operator_skill"), industryCardText("operator_skill",
+                String.format(java.util.Locale.getDefault(), "%.0f", equipment.operatorSkill() * 100))));
+        card.getChildren().add(createIndustryDetailRow(industryCardText("label.automation"), industryCardText("automation",
+                String.format(java.util.Locale.getDefault(), "%.0f", equipment.autonomousFraction() * 100))));
     }
 
     private HBox createIndustryDetailRow(String heading, String value) {
@@ -382,51 +416,43 @@ public class EmpireView {
     }
 
     private String configuredProducts(String applicationId) {
-        if (PowerPlantCatalog.find(applicationId) != null) return "Electricity (kWh)";
+        if (PowerPlantCatalog.find(applicationId) != null) return industryCardText("electricity_product");
         var liveRecipe = IndustryRecipeCatalog.find(applicationId);
         if (liveRecipe != null) return liveRecipe.outputsKg().entrySet().stream()
                 .sorted(Map.Entry.comparingByKey())
-                .map(output -> String.format("%s (%s kg/recipe)", readableIndustryName(output.getKey()),
-                        new java.text.DecimalFormat("#,##0.########").format(output.getValue())))
-                .collect(java.util.stream.Collectors.joining(", "));
-        return RefinementProcessor.STANDARD_RECIPES.stream()
-                .filter(recipe -> recipe.id().equals(applicationId))
-                .findFirst()
-                .map(RefinementRecipe::outputMaterialsKg)
-                .filter(outputs -> !outputs.isEmpty())
-                .map(outputs -> outputs.entrySet().stream()
-                        .sorted(Map.Entry.comparingByKey())
-                        .map(output -> String.format("%s (%,.0f kg/recipe)",
-                                readableIndustryName(output.getKey()), output.getValue()))
-                        .reduce((first, next) -> first + ", " + next)
-                        .orElse("No product defined"))
-                .orElseGet(() -> {
-                    IndustryRecipeCatalog.Recipe recipe = IndustryRecipeCatalog.find(applicationId);
-                    return recipe == null ? "No product defined for this application"
-                            : formatIndustryQuantities(recipe.outputsKg());
-                });
+                .map(output -> industryCardText("configured_product_per_recipe", com.spaceconquest.frontend.MaterialDisplayNames.name(output.getKey()),
+                        String.format(java.util.Locale.getDefault(), "%,.6g", output.getValue())))
+                .collect(java.util.stream.Collectors.joining(LocalizationCatalog.text("ui.material.quantity_separator")));
+        return LocalizationCatalog.text("ui.industry.product_definition_unavailable");
     }
 
     private String readableIndustryName(String id) {
-        if (id == null || id.isBlank()) return "Unknown";
-        String words = id.replace('_', ' ');
-        return Character.toUpperCase(words.charAt(0)) + words.substring(1);
+        if (id == null || id.isBlank()) return LocalizationCatalog.text("ui.industry.unknown_owner");
+        return corporations.stream().filter(corporation -> corporation.id().equals(id)).map(Corporation::name).findFirst()
+                .orElseGet(() -> empires.stream().filter(empire -> empire.id().equals(id)).map(Empire::name).findFirst()
+                        .orElse(LocalizationCatalog.text("ui.industry.unknown_owner")));
     }
 
     public VBox createSurfaceBiomeSection(PlanetaryBodyEntry body) {
         VBox box = new VBox(8);
         box.setPadding(new Insets(10));
         box.setStyle("-fx-background-color: rgba(20, 35, 65, 0.6); -fx-background-radius: 6;");
-        Text title = new Text("Surface biome & environmental telemetry");
+        Text title = new Text(LocalizationCatalog.text("ui.planet.surface.telemetry_title"));
         title.setFill(Color.AQUA);
         title.setFont(Font.font("Verdana", FontWeight.BOLD, 12));
         box.getChildren().add(title);
 
-        box.getChildren().add(createDetailRow("Body type:", body.getBodyType()));
-        box.getChildren().add(createDetailRow("Surface gravity:", String.format("%.2f m/s²", body.gravity())));
-        box.getChildren().add(createDetailRow("Diameter:", String.format("%,.0f km", body.diameter())));
-        box.getChildren().add(createDetailRow("Atmosphere:", body.getAtmosphere()));
-        box.getChildren().add(createDetailRow("Liquid water:", body.hasLiquidWater() ? "Present" : "None"));
+        String type = PlanetaryBodyEntry.typeName(body.getBodyType());
+        box.getChildren().add(createDetailRow(LocalizationCatalog.text("ui.planet.body.type_label"), type));
+        box.getChildren().add(createDetailRow(LocalizationCatalog.text("ui.planet.body.gravity_label"),
+                String.format("%.2f m/s²", body.gravity())));
+        box.getChildren().add(createDetailRow(LocalizationCatalog.text("ui.planet.body.diameter_label"),
+                String.format("%,.0f km", body.diameter())));
+        box.getChildren().add(createDetailRow(LocalizationCatalog.text("ui.planet.body.atmosphere_label"),
+                body.localizedAtmosphere()));
+        box.getChildren().add(createDetailRow(LocalizationCatalog.text("ui.planet.body.liquid_water_label"),
+                LocalizationCatalog.text(body.hasLiquidWater()
+                        ? "ui.planet.body.liquid_water_present" : "ui.planet.body.liquid_water_none")));
 
         SurfaceBiomeGridView biomeGrid = PostConstructionInitializer.initialize(
                 new SurfaceBiomeGridView(body, humanController, playerEmpireId, (id, tileIdx) -> {
@@ -434,7 +460,8 @@ public class EmpireView {
                 humanController.stageCommand(new PlaceFacilityOnTileCommand(
                         id, tileIdx, "solar_power_array", playerEmpireId, "PUBLIC_STATE", 50, "technician"
                 ));
-                setFeedback("Commissioned facility on surface tile #" + tileIdx + " of " + body.name(), true);
+                setFeedback(LocalizationCatalog.format("ui.planet.surface.facility_built_feedback",
+                        tileIdx, body.localizedName()), true);
             }
         }), SurfaceBiomeGridView::initializeAfterConstruction);
         biomeGrid.setPrefHeight(520);
@@ -447,14 +474,28 @@ public class EmpireView {
         VBox box = new VBox(8);
         box.setPadding(new Insets(10));
         box.setStyle("-fx-background-color: rgba(20, 35, 65, 0.6); -fx-background-radius: 6;");
-        Text title = new Text("Power grid & geological resources");
+        Text title = new Text(LocalizationCatalog.text("ui.planet.body.power_section.title"));
         title.setFill(Color.AQUA);
         title.setFont(Font.font("Verdana", FontWeight.BOLD, 12));
         box.getChildren().add(title);
 
-        box.getChildren().add(createDetailRow("Geological deposits:", String.valueOf(body.resourceCount())));
+        if (latestGameState != null) {
+            var grid = latestGameState.powerGrids().stream().filter(g -> body.id().equals(g.entityId())).findFirst();
+            if (grid.isPresent()) {
+                var g = grid.get();
+                box.getChildren().add(createDetailRow(LocalizationCatalog.text("ui.planet.body.power_balance_label"),
+                        String.format("%+,.1f kW", g.netBalanceKw())));
+                box.getChildren().add(createDetailRow(LocalizationCatalog.text("ui.planet.body.power_generation_demand_label"),
+                        String.format("%,.1f / %,.1f kW", g.totalGenerationKw(), g.totalDemandKw())));
+            } else box.getChildren().add(new Label(LocalizationCatalog.text("ui.planet.body.no_grid_report")));
+            long surveyed = latestGameState.geologicalDeposits().stream()
+                    .filter(d -> body.id().equals(d.planetId()) && d.isDiscovered()).count();
+            box.getChildren().add(createDetailRow(LocalizationCatalog.text("ui.planet.body.mapped_deposits_label"),
+                    String.format("%,d", surveyed)));
+        }
         if (!body.getResources().isEmpty()) {
-            box.getChildren().add(createDetailRow("Detected resources:", String.join(", ", body.getResources())));
+            box.getChildren().add(createDetailRow(LocalizationCatalog.text("ui.planet.body.detected_resources_label"),
+                    String.join(", ", body.localizedResources())));
         }
         
         return box;
@@ -464,29 +505,42 @@ public class EmpireView {
         VBox box = new VBox(8);
         box.setPadding(new Insets(10));
         box.setStyle("-fx-background-color: rgba(45, 55, 80, 0.7); -fx-background-radius: 8;");
-        Text title = new Text("Technology-gated contextual operations");
+        Text title = new Text(LocalizationCatalog.text("ui.planet.body.economy_section.title"));
         title.setFill(Color.GOLD);
-        title.setFont(Font.font("Verdana", FontWeight.BOLD, 12));
         box.getChildren().add(title);
-
-        Label info = new Label("Administrative and engineering actions available based on colonial status and technology.");
-        info.setTextFill(Color.LIGHTGRAY);
-        info.setFont(Font.font("Verdana", 10));
-        info.setWrapText(true);
-        info.setMaxWidth(Double.MAX_VALUE);
-        box.getChildren().add(info);
+        var sheet = getPlanetaryBalanceSheets().stream().filter(s -> body.id().equals(s.planetId())
+                && body.systemId().equals(s.systemId()) && playerEmpireId.equals(s.empireId())).findFirst();
+        if (sheet.isPresent()) {
+            var ledger = sheet.get();
+            box.getChildren().add(createDetailRow(LocalizationCatalog.text("ui.planet.body.gross_output_label"),
+                    LocalizationCatalog.format("ui.economy.currency_amount",
+                            String.format("%,.0f", ledger.grossPlanetaryProduct()))));
+            box.getChildren().add(createDetailRow(LocalizationCatalog.text("ui.planet.body.receipts_spending_label"),
+                    LocalizationCatalog.format("ui.economy.currency_amount_pair",
+                            String.format("%,.0f", ledger.totalRevenueCredits()),
+                            String.format("%,.0f", ledger.totalExpenditureCredits()))));
+            box.getChildren().add(createDetailRow(LocalizationCatalog.text("ui.planet.body.settled_balance_label"),
+                    LocalizationCatalog.format("ui.economy.currency_amount",
+                            String.format("%+,.0f", ledger.netBalanceCredits()))));
+        } else box.getChildren().add(new Label(LocalizationCatalog.text("ui.planet.body.no_municipal_balance_sheet")));
         
         return box;
     }
 
     private HBox createDetailRow(String label, String value) {
         HBox row = new HBox(10);
+        row.setMaxWidth(Double.MAX_VALUE);
         Label lbl = new Label(label);
         lbl.setTextFill(Color.LIGHTBLUE);
         lbl.setFont(Font.font("Verdana", 11));
-        lbl.setPrefWidth(140);
+        lbl.setMinWidth(0);
+        lbl.setMaxWidth(Double.MAX_VALUE);
+        lbl.setWrapText(true);
+        lbl.prefWidthProperty().bind(row.widthProperty().multiply(0.38));
 
         Label val = new Label(value);
+        val.setMinWidth(0);
+        val.setMaxWidth(Double.MAX_VALUE);
         val.setTextFill(Color.WHITE);
         val.setFont(Font.font("Verdana", FontWeight.BOLD, 11));
         val.setWrapText(true);
@@ -507,7 +561,7 @@ public class EmpireView {
         HBox topBar = new HBox(12);
         topBar.setAlignment(Pos.CENTER_LEFT);
 
-        Text title = new Text("Empire management");
+        Text title = new Text(LocalizationCatalog.text("ui.empire.view.title"));
         title.setFill(Color.WHITE);
         title.setFont(Font.font("Verdana", FontWeight.BOLD, 20));
 
@@ -529,14 +583,14 @@ public class EmpireView {
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
 
-        Button closeButton = new Button("Close");
+        Button closeButton = new Button(LocalizationCatalog.text("ui.empire.view.close"));
         closeButton.setStyle("-fx-background-color: #c0392b; -fx-text-fill: white; -fx-font-weight: bold; -fx-background-radius: 4; -fx-cursor: hand;");
         closeButton.setCursor(javafx.scene.Cursor.HAND);
         closeButton.setOnAction(e -> hide());
 
         topBar.getChildren().addAll(title, tabHeaderBar, spacer, closeButton);
 
-        feedbackLabel = new Label("Ready | Manage imperial administration and celestial planetary assets.");
+        feedbackLabel = new Label(LocalizationCatalog.text("ui.empire.view.ready"));
         feedbackLabel.setTextFill(Color.LIGHTCYAN);
         feedbackLabel.setFont(Font.font("Verdana", 11));
 
@@ -787,6 +841,7 @@ public class EmpireView {
                 VBox content = economyTab.buildEconomyTabContent();
                 if (content != null) tabContentContainer.getChildren().add(content);
             }
+            case POLICIES -> tabContentContainer.getChildren().add(policiesTab.buildPoliciesTabContent());
             case CABINET -> {
                 VBox content = cabinetTab.buildCabinetTabContent();
                 if (content != null) tabContentContainer.getChildren().add(content);

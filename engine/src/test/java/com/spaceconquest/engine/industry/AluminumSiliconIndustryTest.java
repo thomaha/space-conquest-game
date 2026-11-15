@@ -2,6 +2,7 @@ package com.spaceconquest.engine.industry;
 
 import com.spaceconquest.engine.*;
 import com.spaceconquest.engine.economy.MarketAccount;
+import com.spaceconquest.engine.market.MarketProcessor;
 import com.spaceconquest.engine.scenario.ScenarioFactoryAssets;
 import com.spaceconquest.engine.technology.DevelopmentKnowledge;
 import java.util.*;
@@ -12,6 +13,7 @@ class AluminumSiliconIndustryTest {
     private static final List<String> APPS = List.of("aluminum_ore_mining", "bayer_alumina_refining", "aluminum_refining",
             "aluminum_scrap_refining", "rock_salt_mining", "caustic_soda_production", "anode_carbon_feedstocks",
             "carbon_anode_manufacturing", "fluoride_recovery", "cryolite_synthesis", "hydrogen_chloride_synthesis",
+            "carbon_monoxide_methanol_synthesis",
             "quartz_rock_mining", "wood_chip_preparation", "silicon_refining", "polysilicon_refining");
 
     @Test void completeRoutesConserveElementsAndUseActualInputsEnergyGradesAndOpeningSupply() throws Exception {
@@ -49,6 +51,78 @@ class AluminumSiliconIndustryTest {
             var hub = opening.commercialHubs().stream().filter(h -> h.entityId().equals(facility.planetId())).findFirst().orElseThrow();
             for (String id : recipe(app).inputsKg().keySet()) assertTrue(hub.activeOrders().get(id).supplyKg() > 0, app + "/" + id);
         }
+    }
+
+    @Test void competingChipConsumersSettleAgainstOneSharedLocalStockpile() throws Exception {
+        var silicon = recipe("silicon_refining");
+        var pulp = recipe("cellulose_pulp_preparation");
+        var technologies = DataModelLoader.loadTechnologies();
+        var known = new ArrayList<String>();
+        technologies.forEach(technology -> {
+            known.add(technology.id());
+            technology.applications().forEach(application -> known.add(application.id()));
+        });
+        var owner = new Empire("owner", "Owner", "human", "Individualist", 1e12, 0,
+                List.of("sol"), List.of(), Map.of(), known, List.of());
+        var siliconPlant = ScenarioFactoryAssets.commission(new IndustrialFacility("silicon", "earth",
+                silicon.applicationId(), owner.id(), IndustrialFacility.PUBLIC_STATE, 1, 1_000,
+                "industrial_worker", false, 0));
+        var pulpPlant = ScenarioFactoryAssets.commission(new IndustrialFacility("pulp", "earth",
+                pulp.applicationId(), owner.id(), IndustrialFacility.PUBLIC_STATE, 1, 1_000,
+                "industrial_worker", false, 0));
+        var orders = new TreeMap<String, MarketOrder>();
+        for (var recipe : List.of(silicon, pulp)) {
+            recipe.inputsKg().forEach((id, kg) -> orders.put(id,
+                    new MarketOrder(id, id.equals("wood_chips") ? 40_000 : kg,
+                            id.equals("wood_chips") ? 80_000 : 0, 1, 0)));
+            recipe.outputsKg().forEach((id, kg) -> orders.put(id, new MarketOrder(id, 0, kg, 1, 0)));
+        }
+        double stored = orders.values().stream().mapToDouble(MarketOrder::supplyKg).sum();
+        var hub = new CommercialHub("hub", "earth", 0, 1e9, stored, 10, orders);
+        var state = GameState.builder().solarSystems(DataModelLoader.loadSolarSystems()).empires(List.of(owner))
+                .industrialFacilities(List.of(siliconPlant, pulpPlant)).commercialHubs(List.of(hub))
+                .industryAccounts(List.of(IndustryAccount.empty("silicon").withOperatingCash(1e12),
+                        IndustryAccount.empty("pulp").withOperatingCash(1e12)))
+                .marketAccounts(List.of(new MarketAccount("hub", 1e12))).build();
+        var result = new IndustryMarketProcessor().process(state, Map.of("silicon", 1_000, "pulp", 1_000),
+                Map.of(), Map.of("silicon", 1_000, "pulp", 1_000),
+                Map.of("silicon", new ProductionWork.EnergyBudget(silicon.work().energyKwhPerBatch(), 0),
+                        "pulp", new ProductionWork.EnergyBudget(pulp.work().energyKwhPerBatch(), 0)));
+
+        var siliconAccount = result.industryAccounts().stream().filter(account -> account.facilityId().equals("silicon"))
+                .findFirst().orElseThrow();
+        var pulpAccount = result.industryAccounts().stream().filter(account -> account.facilityId().equals("pulp"))
+                .findFirst().orElseThrow();
+        assertTrue(siliconAccount.producedKg().getOrDefault("metallurgical_silicon", 0.0) > 0);
+        assertTrue(pulpAccount.producedKg().isEmpty(), "Pulp processing must not reuse chips already purchased by silicon refining");
+        assertEquals(0, result.hubs().getFirst().activeOrders().get("wood_chips").supplyKg(), 1e-6);
+        assertEquals(1, result.hubs().getFirst().activeOrders().get("wood_chips").pricePerKg(), 1e-9,
+                "The posted price should not change during same-day settlement");
+
+        var reversedState = state.toBuilder().industrialFacilities(List.of(pulpPlant, siliconPlant)).build();
+        var reversed = new IndustryMarketProcessor().process(reversedState, Map.of("silicon", 1_000, "pulp", 1_000),
+                Map.of(), Map.of("silicon", 1_000, "pulp", 1_000),
+                Map.of("silicon", new ProductionWork.EnergyBudget(silicon.work().energyKwhPerBatch(), 0),
+                        "pulp", new ProductionWork.EnergyBudget(pulp.work().energyKwhPerBatch(), 0)));
+        var reversedSilicon = reversed.industryAccounts().stream()
+                .filter(account -> account.facilityId().equals("silicon")).findFirst().orElseThrow();
+        var reversedPulp = reversed.industryAccounts().stream()
+                .filter(account -> account.facilityId().equals("pulp")).findFirst().orElseThrow();
+        assertTrue(reversedPulp.producedKg().getOrDefault("cellulose_pulp", 0.0) > 0);
+        assertTrue(reversedSilicon.producedKg().isEmpty(), "The later purchase request cannot reuse stock already sold");
+        assertEquals(1, reversed.hubs().getFirst().activeOrders().get("wood_chips").pricePerKg(), 1e-9,
+                "The posted price remains fixed for the full daily clearing pass");
+
+        var dayTwoHub = new MarketProcessor().updateHub(result.hubs().getFirst());
+        var dayTwoChips = dayTwoHub.activeOrders().get("wood_chips");
+        double target = new MarketProcessor().calculateSpotPrice(
+                MarketProcessor.basePricePerKg("wood_chips"), 0, 80_000);
+        double onceAdjustedPrice = com.spaceconquest.engine.market.SupplyPricingPolicy.current()
+                .adjustMarketPrice(1, target);
+        assertEquals(0, dayTwoChips.supplyKg(), 1e-6);
+        assertEquals(80_000, dayTwoChips.demandKg(), 1e-6);
+        assertEquals(onceAdjustedPrice, dayTwoChips.pricePerKg(), 1e-9,
+                "The next day's update should adjust the posted price exactly once against the remaining shortage");
     }
 
     private void verifyAssaysAndPartialProduction() throws Exception {
@@ -92,7 +166,7 @@ class AluminumSiliconIndustryTest {
         var recipe = recipe(app); var orders = new TreeMap<String, MarketOrder>();
         recipe.inputsKg().forEach((id, kg) -> orders.put(id, new MarketOrder(id, kg, 0, 1, 0)));
         recipe.outputsKg().forEach((id, kg) -> orders.put(id, new MarketOrder(id, 0, kg, 1, 0)));
-        var known = new ArrayList<>(APPS); known.addAll(List.of("electricity", "industrial_production", "hydrogen_fluoride_production",
+        var known = new ArrayList<>(APPS); known.addAll(List.of("electricity", "industrial_production", "pyro_iron_smelting", "hydrogen_fluoride_production",
                 "fluorite_extraction", "sulfuric_acid_production"));
         var owner = new Empire("owner", "Owner", "human", "Individualist", 1e12, 0, List.of("sol"), List.of(), Map.of(), known, List.of());
         var facility = ScenarioFactoryAssets.commission(new IndustrialFacility("factory", "earth", app, "owner", IndustrialFacility.PUBLIC_STATE,

@@ -19,39 +19,53 @@ final class FleetGuardCard {
         var targets = new ComboBox<Target>();
         if (state != null && playerEmpireId.equals(fleet.ownerEntityId())) {
             state.orbitalStations().forEach(station -> add(state, fleet, targets,
-                    new Target(FleetGuardOrder.TargetType.STATION, station.id(), station.name())));
+                    new Target(FleetGuardOrder.TargetType.STATION, station.id(), targetName(state, FleetGuardOrder.TargetType.STATION, station.id()))));
             state.solarSystems().stream().filter(system -> system.id().equals(fleet.currentSystemId())).forEach(system ->
                     system.planets().forEach(planet -> {
-                        add(state, fleet, targets, new Target(FleetGuardOrder.TargetType.BODY, planet.id(), planet.name()));
+                        add(state, fleet, targets, new Target(FleetGuardOrder.TargetType.BODY, planet.id(), targetName(state, FleetGuardOrder.TargetType.BODY, planet.id())));
                         planet.moons().forEach(moon -> add(state, fleet, targets,
-                                new Target(FleetGuardOrder.TargetType.BODY, moon.id(), moon.name())));
+                                new Target(FleetGuardOrder.TargetType.BODY, moon.id(), targetName(state, FleetGuardOrder.TargetType.BODY, moon.id()))));
                     }));
             state.fleets().forEach(target -> add(state, fleet, targets,
                     new Target(FleetGuardOrder.TargetType.FLEET, target.id(), target.name())));
         }
-        targets.setPromptText("Object at current site");
+        targets.setPromptText(LocalizationCatalog.text("ui.fleets.guard_target_prompt"));
         targets.getSelectionModel().selectFirst();
-        var guard = new Button("Guard object");
+        var guard = new Button(LocalizationCatalog.text("ui.fleets.guard_action"));
         guard.setDisable(controller == null || targets.getItems().isEmpty());
-        guard.setTooltip(new Tooltip("Hold at an owned object's current site. Move there first; moving targets require escort."));
+        guard.setTooltip(new Tooltip(LocalizationCatalog.text("ui.fleets.guard_tooltip")));
         guard.setOnAction(event -> {
             var target = targets.getValue();
-            if (target != null) controller.stageCommand(new GuardObjectCommand(playerEmpireId, fleet.id(), target.type(), target.id()));
-            feedback.setText("Guard order queued; it takes effect next tick.");
+            if (target == null) return;
+            controller.stageCommand(new GuardObjectCommand(playerEmpireId, fleet.id(), target.type(), target.id()));
+            feedback.setText(LocalizationCatalog.format("ui.fleets.guard_queued", target.label()));
             feedback.setTextFill(Color.LIGHTGREEN);
         });
-        var cancel = new Button("Cancel guard");
+        var cancel = new Button(LocalizationCatalog.text("ui.fleets.guard_cancel_action"));
         cancel.setDisable(controller == null || !new CancelGuardObjectCommand(playerEmpireId, fleet.id()).validate(state));
         cancel.setOnAction(event -> {
             controller.stageCommand(new CancelGuardObjectCommand(playerEmpireId, fleet.id()));
-            feedback.setText("Guard cancellation queued.");
+            feedback.setText(LocalizationCatalog.text("ui.fleets.guard_cancel_queued"));
             feedback.setTextFill(Color.LIGHTGREEN);
         });
         var recovery = fleet.interceptOrder() == null ? null : fleet.interceptOrder().protection();
         var saved = recovery == null || recovery.repairIntent() == null ? null : recovery.repairIntent().guard();
-        var status = new Label(fleet.guardOrder() != null ? "Guarding " + fleet.guardOrder().targetId()
-                : saved == null ? "Holding orders: none" : "Guard paused for repair: " + saved.targetId());
+        var status = new Label(fleet.guardOrder() != null
+                ? LocalizationCatalog.format("ui.fleets.guarding", targetName(state,
+                        fleet.guardOrder().targetType(), fleet.guardOrder().targetId()))
+                : saved == null ? LocalizationCatalog.text("ui.fleets.holding_orders_none")
+                : LocalizationCatalog.format("ui.fleets.guard_paused_for_repair",
+                        targetName(state, saved.targetType(), saved.targetId())));
         return new HBox(8, status, targets, guard, cancel);
+    }
+
+    static String targetName(GameState state, FleetGuardOrder.TargetType type, String id) {
+        if (state == null || type == null || id == null) return LocalizationCatalog.text("ui.fleets.unknown_guard_target");
+        return switch (type) {
+            case BODY, STATION -> FleetDisplayNames.body(state, id);
+            case FLEET -> state.fleets().stream().filter(target -> target.id().equals(id))
+                    .map(Fleet::name).findFirst().orElse(LocalizationCatalog.text("ui.fleets.unknown_guard_target"));
+        };
     }
 
     private static void add(GameState state, Fleet fleet, ComboBox<Target> targets, Target target) {

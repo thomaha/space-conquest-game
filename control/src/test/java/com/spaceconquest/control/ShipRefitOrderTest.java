@@ -33,7 +33,74 @@ class ShipRefitOrderTest {
         assertEquals(original.powerState(), upgraded.powerState()); assertEquals(original.supplyState(), upgraded.supplyState());
         assertEquals(quote.retainedDamage(), upgraded.moduleDamage());
         assertEquals(quote.materialCostCredits(), cash - finished.empires().getFirst().treasuryCredits(), 1e-6);
+        var materialReceipt = finished.shipyardLedger().materialReceipts().get(upgraded.id());
+        assertNotNull(materialReceipt);
+        assertEquals(finished.shipDesigns().stream().filter(item -> item.id().equals(upgraded.designId())).findFirst().orElseThrow()
+                .assembly().installations().size(), materialReceipt.componentMaterialsKg().size());
         assertTrue(finished.shipyardLedger().history().stream().anyMatch(row -> row.status().equals("Refit completed")));
+    }
+    @Test void independentShipCanQueueAndCompletePaidYardRefitWithoutJoiningFleet() throws Exception {
+        var initial = world();
+        var sourceFleet = initial.fleets().getFirst();
+        var independent = new IndependentShip(sourceFleet.ships().getFirst(), sourceFleet.currentSystemId(),
+                sourceFleet.coordinateX(), sourceFleet.coordinateY(), sourceFleet.location(), null);
+        var state = initial.toBuilder().fleets(List.of()).independentShips(List.of(independent)).build();
+        var quote = ShipRefitQuote.inspect(state, "owner", "ship", "laser");
+        assertTrue(quote.ready(), quote.blockers().toString());
+        var command = new QueueShipRefitCommand("owner", "ship", "laser");
+        assertTrue(command.validate(state));
+        state = command.apply(state);
+        assertTrue(state.fleets().isEmpty());
+        assertEquals("old", state.independentShips().getFirst().ship().designId());
+        assertTrue(ShipRefitPlan.reserved(state, "ship"));
+
+        for (int day = 1; day < 100 && !state.shipConstructionOrders().isEmpty(); day++)
+            state = new ShipConstructionProcessor().process(state.withTurn(day));
+
+        assertTrue(state.shipConstructionOrders().isEmpty());
+        assertEquals("laser", state.independentShips().getFirst().ship().designId());
+        assertTrue(state.fleets().isEmpty());
+        assertTrue(state.shipyardLedger().history().stream().anyMatch(row -> row.status().equals("Refit completed")));
+    }
+    @Test void independentDockedShipCanBuyAndLoadLocalCargo() throws Exception {
+        var initial = world(); var fleet = initial.fleets().getFirst(); var ship = fleet.ships().getFirst();
+        var independent = new IndependentShip(ship, fleet.currentSystemId(), fleet.coordinateX(), fleet.coordinateY(), fleet.location(), null);
+        var state = initial.toBuilder().fleets(List.of()).independentShips(List.of(independent)).build();
+        var command = new LoadDockedCargoCommand(ship.id(), "yard", "steel", 1);
+        assertTrue(command.validate(state));
+
+        var loaded = command.apply(state);
+
+        assertTrue(loaded.fleets().isEmpty()); assertEquals(1, loaded.independentShips().size());
+        assertEquals(1, loaded.independentShips().getFirst().ship().storedCargoKg().get("steel"));
+        assertEquals(0, loaded.independentShips().getFirst().ship().oreInventory().massKg("steel"));
+    }
+    @Test void independentDockedCombatShipCanResupplyItsInstalledWeapon() throws Exception {
+        var initial = world(); var fleet = initial.fleets().getFirst(); var ship = fleet.ships().getFirst();
+        var independent = new IndependentShip(ship, fleet.currentSystemId(), fleet.coordinateX(), fleet.coordinateY(), fleet.location(), null);
+        var state = initial.toBuilder().fleets(List.of()).independentShips(List.of(independent)).build();
+
+        var quote = AmmunitionResupplyQuote.inspect(state, "owner", ship.id(), CombatModuleCatalog.GUN);
+
+        assertTrue(quote.available(), quote.reason());
+        var loaded = quote.command().apply(state);
+        assertTrue(loaded.fleets().isEmpty());
+        assertTrue(loaded.independentShips().getFirst().ship().storedCargoKg().containsKey(quote.ammunitionId()));
+    }
+    @Test void independentLandedShipCanBuyLocalSurfaceCargo() throws Exception {
+        var initial = world(); var fleet = initial.fleets().getFirst(); var ship = fleet.ships().getFirst();
+        var landed = fleet.withLocation(FleetLocation.at(FleetLocation.Site.surface("earth")));
+        var independent = new IndependentShip(ship, fleet.currentSystemId(), fleet.coordinateX(), fleet.coordinateY(), landed.location(), null);
+        var surfaceHub = new CommercialHub("earth-hub", "earth", 0, 1000000, 0, 10, initial.commercialHubs().getFirst().activeOrders());
+        var state = initial.toBuilder().fleets(List.of()).independentShips(List.of(independent))
+                .commercialHubs(List.of(initial.commercialHubs().getFirst(), surfaceHub)).build();
+        var command = new LoadSurfaceCargoCommand(ship.id(), "earth", "steel", 1);
+        assertTrue(command.validate(state));
+
+        var loaded = command.apply(state);
+
+        assertTrue(loaded.fleets().isEmpty());
+        assertEquals(1, loaded.independentShips().getFirst().ship().storedCargoKg().get("steel"));
     }
     @Test void sharedYardPartialWorkAndReservationSurviveReload() throws Exception {
         var state = world(); double capacity = ShipyardWorkCapacity.forYard(state, "owner", "sol", "yard").workPerDay();

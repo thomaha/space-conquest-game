@@ -39,7 +39,8 @@ public record SetTariffRateCommand(
                         hub.storageCapacityKg(),
                         hub.currentStoredWeightKg(),
                         hub.logisticsRangeUnits(),
-                        hub.activeOrders(), hub.stockTargets(), hub.stockHistory(), hub.reservedTradeFuel()
+                        hub.activeOrders(), hub.stockTargets(), hub.stockHistory(), hub.reservedTradeFuel(),
+                        hub.transactionProfitMarginRate()
                 ));
             } else {
                 updatedHubs.add(hub);

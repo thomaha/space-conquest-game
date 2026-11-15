@@ -3,6 +3,9 @@ package com.spaceconquest.frontend.empire;
 import com.spaceconquest.engine.Empire;
 import com.spaceconquest.engine.SystemGovernor;
 import com.spaceconquest.engine.MinistryAssignment;
+import com.spaceconquest.frontend.LocalizationCatalog;
+import com.spaceconquest.frontend.MinistryDisplayNames;
+import com.spaceconquest.frontend.PeopleDisplayNames;
 import javafx.geometry.Insets;
 import javafx.scene.control.Label;
 import javafx.scene.control.ScrollPane;
@@ -45,13 +48,13 @@ public class CabinetTab {
             content.getChildren().add(createMinistriesSection(playerEmpire));
             content.getChildren().add(createGovernorsSection(playerEmpire));
         } else {
-            Text noEmpireText = new Text("No sovereign empire data available.");
+            Text noEmpireText = new Text(LocalizationCatalog.text("ui.cabinet.no_empire"));
             noEmpireText.setFill(Color.LIGHTCORAL);
             content.getChildren().add(noEmpireText);
         }
 
         if (parent.getEmpires().size() > 1) {
-            Text otherTitle = new Text("Other sovereign galactic empires:");
+            Text otherTitle = new Text(LocalizationCatalog.text("ui.cabinet.other_empires_title"));
             otherTitle.setFill(Color.LIGHTSKYBLUE);
             otherTitle.setFont(Font.font("Verdana", FontWeight.BOLD, 14));
             content.getChildren().add(otherTitle);
@@ -72,13 +75,13 @@ public class CabinetTab {
         box.setStyle("-fx-background-color: rgba(20, 35, 65, 0.65); -fx-background-radius: 8; " +
                 "-fx-border-color: rgba(120, 170, 255, 0.4); -fx-border-width: 1; -fx-border-radius: 8;");
 
-        Text title = new Text("Imperial cabinet ministries and ministerial portfolios");
+        Text title = new Text(LocalizationCatalog.text("ui.cabinet.ministries_title"));
         title.setFill(Color.AQUA);
         title.setFont(Font.font("Verdana", FontWeight.BOLD, 14));
         box.getChildren().add(title);
 
         if (empire.ministries().isEmpty()) {
-            Text empty = new Text("No active ministerial portfolio appointments.");
+            Text empty = new Text(LocalizationCatalog.text("ui.cabinet.ministries_empty"));
             empty.setFill(Color.LIGHTGRAY);
             box.getChildren().add(empty);
         } else {
@@ -88,15 +91,17 @@ public class CabinetTab {
 
             int row = 0;
             for (MinistryAssignment assignment : empire.ministries()) {
-                Label portLabel = new Label("• " + EmpireView.formatTitle(assignment.portfolioId()) + ":");
+                Label portLabel = new Label(LocalizationCatalog.format("ui.cabinet.portfolio",
+                        MinistryDisplayNames.name(assignment.portfolioId())));
                 portLabel.setTextFill(Color.GOLD);
                 portLabel.setFont(Font.font("Verdana", FontWeight.BOLD, 12));
 
-                Label appointeeLabel = new Label(EmpireView.formatTitle(assignment.assignedCitizenProfessionId()));
+                Label appointeeLabel = new Label(PeopleDisplayNames.profession(assignment.assignedCitizenProfessionId()));
                 appointeeLabel.setTextFill(Color.WHITE);
                 appointeeLabel.setFont(Font.font("Verdana", 12));
 
-                Label synergyLabel = new Label(String.format("Efficiency multiplier: %.2fx", assignment.calculatedEfficiencyModifier()));
+                Label synergyLabel = new Label(LocalizationCatalog.format("ui.cabinet.efficiency",
+                        String.format("%.2f", assignment.calculatedEfficiencyModifier())));
                 synergyLabel.setTextFill(Color.LIGHTGREEN);
                 synergyLabel.setFont(Font.font("Verdana", 11));
 
@@ -116,13 +121,13 @@ public class CabinetTab {
         box.setStyle("-fx-background-color: rgba(20, 35, 65, 0.65); -fx-background-radius: 8; " +
                 "-fx-border-color: rgba(120, 170, 255, 0.4); -fx-border-width: 1; -fx-border-radius: 8;");
 
-        Text title = new Text("System governors and regional jurisdiction assignments");
+        Text title = new Text(LocalizationCatalog.text("ui.cabinet.governors_title"));
         title.setFill(Color.AQUA);
         title.setFont(Font.font("Verdana", FontWeight.BOLD, 14));
         box.getChildren().add(title);
 
         if (parent.getSystemGovernors().isEmpty()) {
-            Text empty = new Text("No regional system governors assigned.");
+            Text empty = new Text(LocalizationCatalog.text("ui.cabinet.governors_empty"));
             empty.setFill(Color.LIGHTGRAY);
             box.getChildren().add(empty);
         } else {
@@ -140,10 +145,14 @@ public class CabinetTab {
                 }
                 if (assignedEmpire == null || !assignedEmpire.equalsIgnoreCase(empire.id())) continue;
 
-                Label name = new Label("• Governor " + EmpireView.formatTitle(gov.professionId()) + ":");
+                Label name = new Label(LocalizationCatalog.format("ui.cabinet.governor",
+                        PeopleDisplayNames.profession(gov.professionId())));
                 name.setTextFill(Color.GOLD);
                 name.setFont(Font.font("Verdana", FontWeight.BOLD, 12));
-                Label jurisdiction = new Label("System " + gov.solarSystemId());
+                String systemName = parent.getSystems().stream().filter(system -> system.id().equals(gov.solarSystemId()))
+                        .map(system -> LocalizationCatalog.textOr("system." + system.id() + ".name", system.name()))
+                        .findFirst().orElse(LocalizationCatalog.text("ui.cabinet.unknown_system"));
+                Label jurisdiction = new Label(LocalizationCatalog.format("ui.cabinet.system", systemName));
                 jurisdiction.setTextFill(Color.WHITE);
                 jurisdiction.setFont(Font.font("Verdana", 12));
                 grid.add(name, 0, row);
@@ -159,10 +168,11 @@ public class CabinetTab {
         VBox box = new VBox(5);
         box.setPadding(new Insets(10));
         box.setStyle("-fx-background-color: rgba(45, 55, 80, 0.7); -fx-background-radius: 6; -fx-border-color: #3498db; -fx-border-width: 1; -fx-border-radius: 6;");
-        Text nameText = new Text(EmpireView.formatTitle(other.id()));
+        Text nameText = new Text(other.name());
         nameText.setFill(Color.WHITE);
         nameText.setFont(Font.font("Verdana", FontWeight.BOLD, 13));
-        Text detail = new Text("Controlled systems: " + other.controlledSystemIds().size() + " | Treasury: " + String.format("%.0f", other.treasuryCredits()) + " ₵");
+        Text detail = new Text(LocalizationCatalog.format("ui.cabinet.other_empire_details",
+                other.controlledSystemIds().size(), String.format("%.0f", other.treasuryCredits())));
         detail.setFill(Color.LIGHTGRAY);
         detail.setFont(Font.font("Verdana", 11));
         box.getChildren().addAll(nameText, detail);

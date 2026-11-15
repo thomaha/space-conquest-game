@@ -110,6 +110,8 @@ public class SystemEconomyCommandTest {
         assertEquals(0.15, updatedEconomy.infrastructureAllocation(), 0.001);
         assertEquals(0.15, updatedEconomy.planetaryMilitiasAllocation(), 0.001);
         assertEquals(4000.0, updatedEconomy.totalBudgetCredits(), 0.001);
+        assertEquals(0.002, updatedEconomy.budgetCreditsPerResident(), 0.000001,
+                "The selected budget becomes the per-resident spending rate at the current population");
         assertEquals(0.25, updatedEconomy.taxRate(), 0.001);
         assertEquals(-0.50, updatedEconomy.empireContributionRate(), 0.001);
 

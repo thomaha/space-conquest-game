@@ -132,7 +132,7 @@ class PausedTravelCommandTest {
         var station = new OrbitalStation("station", "Station", "a", "earth", "owner", OrbitalStation.OWNERSHIP_PUBLIC_STATE,
                 20, List.of(), Map.of(), 0, 0, 0, 0, 100, 100, "steel", 1, true);
         var empire = new Empire("owner", "Owner", "human", "Individualist", 100000, 0, List.of("a"), List.of(), Map.of(),
-                List.of("space_stations", "electricity", "solar_power"), List.of());
+                List.of("space_stations", "electricity", "solar_power", "orbital_station_assembly"), List.of());
         var ready = initial.toBuilder().orbitalStations(List.of(station)).empires(List.of(empire)).build();
         var command = new AddStationModuleCommand("station", "Solar array", StationModule.TYPE_SOLAR_ARRAY,
                 4, 2500, 0, 500, "technician", 0);
@@ -144,5 +144,10 @@ class PausedTravelCommandTest {
                 List.of("space_stations", "electricity"), List.of());
         var noSolar = ready.toBuilder().empires(List.of(missing)).build();
         assertSame(noSolar, command.apply(noSolar));
+        var generationTwo = AddStationModuleCommand.fromTemplate("station", "orbital_solar_array_l2");
+        assertFalse(generationTwo.validate(ready));
+        var researchedGenerationTwo = ready.toBuilder().developmentKnowledge(
+                ready.developmentKnowledge().learn("owner", "solar_power", 2)).build();
+        assertTrue(generationTwo.validate(researchedGenerationTwo));
     }
 }

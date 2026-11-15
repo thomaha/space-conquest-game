@@ -43,17 +43,30 @@ class PowerGenerationProcessorTest {
 
         assertEquals(10_000.0, result.generationKw().get("earth"), 0.001);
         assertEquals(240_000.0, result.accounts().getFirst().generatedKwh(), 0.001);
-        assertEquals(20.0, result.accounts().getFirst().inputCostsCredits(), 0.001);
+        assertEquals(21.0, result.accounts().getFirst().inputCostsCredits(), 0.001);
         assertEquals(500.0, result.empires().getFirst().treasuryCredits(), 0.001);
-        assertEquals(480.0, result.industryAccounts().getFirst().operatingCashCredits(), 0.001);
+        assertEquals(479.0, result.industryAccounts().getFirst().operatingCashCredits(), 0.001);
         assertEquals(0.0, result.hubs().getFirst().activeOrders().get("refined_uranium").supplyKg(), 0.001);
-        assertEquals(20.0, result.marketAccounts().getFirst().unsettledSalesCredits(), 0.001);
+        assertEquals(21.0, result.marketAccounts().getFirst().unsettledSalesCredits(), 0.001);
 
         GameState fueled = state.toBuilder().empires(result.empires()).commercialHubs(result.hubs())
                 .marketAccounts(result.marketAccounts()).build();
         var grid = new PowerProcessor().balanceDay(fueled, result.generationKw(), Map.of()).grids().getFirst();
         assertEquals(10_000.0, grid.totalGenerationKw(), 0.001);
         assertFalse(grid.isDeficitBrownoutActive());
+    }
+
+    @Test
+    void generatorFuelFundingIncludesHubProfitMargin() {
+        GameState state = state(List.of("electricity", "nuclear_fission"), 10.0, 22.0);
+        var hub = state.commercialHubs().getFirst().withTransactionProfitMarginRate(0.10);
+        state = state.toBuilder().commercialHubs(List.of(hub)).build();
+
+        var result = generator.process(state, Map.of("reactor", 100), Map.of("reactor", 40.0), false);
+
+        assertEquals(10_000.0, result.generationKw().get("earth"), 0.001);
+        assertEquals(22.0, result.accounts().getFirst().inputCostsCredits(), 0.001);
+        assertEquals(22.0, result.marketAccounts().getFirst().unsettledSalesCredits(), 0.001);
     }
 
     @Test
@@ -87,11 +100,42 @@ class PowerGenerationProcessorTest {
         assertEquals(29_500.0, result.generationKw().get("earth"), 0.001);
         assertEquals(0.0, result.accounts().getFirst().generatedKwh(), 0.001);
         assertEquals(0.0, result.accounts().getFirst().inputCostsCredits(), 0.001);
-        assertEquals(200.0, result.accounts().get(1).inputCostsCredits(), 0.001);
-        assertEquals(10.0, result.accounts().get(2).inputCostsCredits(), 0.001);
+        assertEquals(210.0, result.accounts().get(1).inputCostsCredits(), 0.001);
+        assertEquals(10.5, result.accounts().get(2).inputCostsCredits(), 0.001);
         assertEquals(0.0, result.hubs().getFirst().activeOrders().get("hydrocarbons").supplyKg(), 0.001);
         assertEquals(0.0, result.hubs().getFirst().activeOrders().get("fusion_fuel_pellets").supplyKg(), 0.001);
     }
+
+    @Test
+    void cokeOvenGasPowerRequiresItsSteelmakingPrerequisiteAndConsumesLocalGas() {
+        var applicationId = "coke_oven_gas_power";
+        var owner = new com.spaceconquest.engine.Empire("empire", "Empire", "human", "Individualist", 100_000,
+                0.2, List.of("sol"), List.of(), Map.of(),
+                List.of("electricity", "industrial_production", applicationId), List.of());
+        var plant = com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(new IndustrialFacility(
+                "gas-generator", "earth", applicationId, "empire", IndustrialFacility.PUBLIC_STATE,
+                1, 100, "technician", false, 0));
+        var gas = new MarketOrder("coke_oven_gas", 25_000, 0, 0.5, 0);
+        var hub = new CommercialHub("hub", "earth", 0, 100_000, 25_000, 10, Map.of("coke_oven_gas", gas));
+        var state = GameState.builder().empires(List.of(owner)).industrialFacilities(List.of(plant))
+                .commercialHubs(List.of(hub)).marketAccounts(List.of(new MarketAccount("hub", 0)))
+                .industryAccounts(List.of(IndustryAccount.empty(plant.id()).withOperatingCash(100_000))).build();
+
+        var blocked = generator.process(state, Map.of(plant.id(), 100), Map.of(), false);
+        assertEquals(0, blocked.generationKw().get("earth"), 0.001);
+        assertEquals(25_000, blocked.hubs().getFirst().activeOrders().get("coke_oven_gas").supplyKg(), 0.001);
+
+        owner = new com.spaceconquest.engine.Empire(owner.id(), owner.name(), owner.raceId(), owner.societyStructure(),
+                owner.treasuryCredits(), owner.corporateTaxRate(), owner.controlledSystemIds(), owner.ministries(),
+                owner.systemGovernorAssignments(), List.of("electricity", "industrial_production", "coke_production", applicationId),
+                owner.activeShipDesignIds());
+        var running = generator.process(state.toBuilder().empires(List.of(owner)).build(), Map.of(plant.id(), 100), Map.of(), false);
+        assertEquals(4_500, running.generationKw().get("earth"), 0.001);
+        assertEquals(5_000, running.hubs().getFirst().activeOrders().get("coke_oven_gas").supplyKg(), 0.001);
+        assertEquals(10_500, running.accounts().getFirst().inputCostsCredits(), 0.001);
+        assertEquals(108_000, running.accounts().getFirst().generatedKwh(), 0.001);
+    }
+
 
     @Test
     void airlessDryMoonSupportsSolarButNotWindOrHydro() {
@@ -102,7 +146,8 @@ class PowerGenerationProcessorTest {
                 List.of(), List.of(moon), List.of());
         SolarSystem sol = new SolarSystem("sol", "Sol", "", 0.0, 0.0, 0.0,
                 1.989e30, 1.0, "Yellow", List.of(earth), List.of());
-        GameState state = state(List.of("electricity", "solar_power", "wind_power", "hydropower"), 0.0, 500.0).toBuilder()
+        GameState state = state(List.of("electricity", "industrial_production", "electronics", "electronic_computers",
+                        "solar_power", "solar_panel_manufacturing", "wind_power", "hydropower"), 0.0, 500.0).toBuilder()
                 .solarSystems(List.of(sol))
                 .industrialFacilities(List.of(plant("solar", "solar_power", "moon"),
                         plant("wind", "wind_power", "moon"),
@@ -114,12 +159,32 @@ class PowerGenerationProcessorTest {
         assertEquals(0.0, result.accounts().get(2).generatedKwh(), 0.001);
     }
 
+    @Test
+    void orbitalStationGenerationAndModuleDemandJoinItsLocalIndustryGrid() {
+        var solar = new com.spaceconquest.engine.macrostructure.StationModule("solar", "Solar array",
+                com.spaceconquest.engine.macrostructure.StationModule.TYPE_SOLAR_ARRAY, 4, 2500,
+                0, 500, Map.of(), "technician", 0, true);
+        var station = new com.spaceconquest.engine.macrostructure.OrbitalStation("station", "Orbital base", "sol",
+                "earth", "empire", "PUBLIC_STATE", 12, List.of(solar), Map.of(), 500, 100,
+                0, 0, 1000, 1000, "steel", 0, true);
+        var state = state(List.of("electricity", "solar_power"), 0, 500).toBuilder()
+                .orbitalStations(List.of(station)).industrialFacilities(List.of()).build();
+
+        var generated = generator.process(state, Map.of(), Map.of(), false);
+        var grid = new PowerProcessor().balanceDay(state, generated.generationKw(), Map.of()).grids().stream()
+                .filter(item -> item.entityId().equals(station.id())).findFirst().orElseThrow();
+
+        assertEquals(500, generated.generationKw().get(station.id()), 0.001);
+        assertEquals(100, grid.totalDemandKw(), 0.001);
+        assertEquals(400, grid.netBalanceKw(), 0.001);
+    }
+
     @Test void normalDispatchBuysOnlyFuelForDemandAndAvailableBatteryRoom() {
         var state = state(List.of("electricity", "nuclear_fission"), 10, 500).toBuilder()
                 .powerGrids(List.of(new PowerGridState("earth", 0, 0, 0, 2000, 0, false))).build();
         var result = generator.process(state, Map.of("reactor", 100), Map.of());
         assertEquals(2000, result.accounts().getFirst().generatedKwh(), 1e-8);
-        assertEquals(10.0 * 2000 / 240000 * 2, result.accounts().getFirst().inputCostsCredits(), 1e-8);
+        assertEquals(10.0 * 2000 / 240000 * 2 * 1.05, result.accounts().getFirst().inputCostsCredits(), 1e-8);
         var full = state.toBuilder().powerGrids(List.of(new PowerGridState("earth", 0, 0, 0, 2000, 2000, false))).build();
         var idle = generator.process(full, Map.of("reactor", 100), Map.of());
         assertEquals(0, idle.accounts().getFirst().generatedKwh());

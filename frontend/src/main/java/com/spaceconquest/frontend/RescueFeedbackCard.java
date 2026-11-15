@@ -7,7 +7,6 @@ import com.spaceconquest.engine.ship.ShipInstance;
 import javafx.scene.control.Label;
 import javafx.scene.layout.VBox;
 import javafx.scene.paint.Color;
-import java.util.Locale;
 
 /** Renders persisted rescue feedback independently of the request controls and selected donor. */
 final class RescueFeedbackCard {
@@ -17,17 +16,18 @@ final class RescueFeedbackCard {
         var status = ship.powerState() == null ? null : ship.powerState().rescueStatus();
         if (status == null) return box;
         var order = status.order();
-        String detail = status.explanation();
+        String detail = LocalizationCatalog.text("ui.rescue.phase." + status.phase().name().toLowerCase(java.util.Locale.ROOT));
         if (status.phase() == RescueStatus.Phase.APPROACHING) {
             var rescuer = RescueRendezvous.find(state, status.rescuerFleetId());
             var motion = rescuer == null ? null : rescuer.flightMotion();
             if (motion != null && motion.trajectory() != null && order.equals(motion.trajectory().rescueOrder()))
-                detail += String.format(Locale.ROOT, " %.2f days to planned contact.",
+                detail = LocalizationCatalog.format("ui.rescue.approaching_days", detail,
                         Math.max(0, motion.trajectory().totalSeconds() - motion.elapsedSeconds()) / 86400);
-            else detail += " The rescue approach is no longer available in this snapshot.";
+            else detail = LocalizationCatalog.format("ui.rescue.approaching_unavailable", detail);
         }
-        Label heading = new Label(String.format(Locale.ROOT, "Rescue for %s from %s: %.3f kg %s | Updated turn %d",
-                order.receiverShipId(), order.donorShipId(), order.quantityKg(), order.fuelId(), status.turn()));
+        Label heading = new Label(LocalizationCatalog.format("ui.rescue.heading",
+                FleetDisplayNames.ship(state, order.receiverShipId()), FleetDisplayNames.ship(state, order.donorShipId()),
+                order.quantityKg(), MaterialDisplayNames.name(order.fuelId()), status.turn()));
         Label result = new Label(detail);
         heading.setWrapText(true);
         result.setWrapText(true);

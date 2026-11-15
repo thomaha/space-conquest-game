@@ -24,7 +24,7 @@ public record UpdateShipDesignCommand(ShipDesignSpecification specification) imp
                 && state.shipConstructionOrders().stream().noneMatch(order -> specification.id().equals(order.designId()))
                 && state.shipDesigns().stream().anyMatch(design ->
                 design.id().equals(specification.id()) && design.ownerEntityId().equals(specification.ownerEntityId())
-                        && !design.isProprietaryCorporateDesign());
+                        && !design.isProprietaryCorporateDesign() && !design.isRealizedEquipmentSnapshot());
     }
 
     @Override

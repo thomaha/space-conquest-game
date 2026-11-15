@@ -85,7 +85,7 @@ public record AssayProcess(String feedstock, Map<String, Map<String, Double>> ou
             if (recipe.refineryProcess() != null || recipe.assayProcess() != null
                     && (recipe.assayProcess().feedstock.equals(input) || recipe.assayProcess().balanced != null
                     && recipe.assayProcess().balanced.feedstocks().contains(input))) continue;
-            if (!order.oreInventory().assay(input, order.supplyKg()).sameComposition(OreAssay.standard(input))) return false;
+            if (!order.oreInventory().assay(input, order.supplyKg()).sameElementalComposition(OreAssay.standard(input))) return false;
         }
         return true;
     }

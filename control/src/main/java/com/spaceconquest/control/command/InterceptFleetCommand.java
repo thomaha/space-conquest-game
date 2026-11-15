@@ -9,6 +9,7 @@ public record InterceptFleetCommand(String ownerEntityId, String fleetId, String
         if (state == null || ownerEntityId == null || fleetId == null || targetFleetId == null) return false;
         var fleet = FleetOrganization.find(state, fleetId);
         return fleet != null && ownerEntityId.equals(fleet.ownerEntityId())
+                && com.spaceconquest.engine.galaxy.CommandLinkCoverage.canReceiveOrders(state, fleet)
                 && (!fleet.location().inTransit() || BodyFleetRendezvous.ballisticAvailable(fleet)) && !fleet.hasInterstellarOrder() && !fleet.isInWarp()
                 && fleet.flightMotion() == null && fleet.interstellarMode().isBlank()
                 && fleet.location().current().kind() != FleetLocation.Kind.SURFACE

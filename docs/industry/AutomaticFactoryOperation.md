@@ -8,7 +8,7 @@ Factories, farms, mines and power plants operate automatically. Players make inf
 
 The existing daily path in `SpaceConquestEngine.updateMarketsAndEconomy` refreshes market demand, prepares funded local procurement, advances investment and logistics, prepares operating decisions, pays workers and runs industry and power settlement. `SupplyProcurement.prepare` automatically creates affordable forward contracts and expires invalid commitments. `BusinessOperatingPlan` supplies corporate commercial staffing decisions and public capacity reports. `HouseholdEconomyProcessor` settles payroll.
 
-`IndustryMarketProcessor` buys local physical inputs, limits work by paid staffing, funds and electricity, advances timed cultivation, consumes finite deposits and sells available products against local buyer demand and cash. `PowerGenerationProcessor` dispatches researched plants against local demand and buys physical fuel. These paths already execute without factory production-order commands. Blocked output remains visible through operating diagnostics.
+`IndustryMarketProcessor` buys local physical inputs, limits work by paid staffing, funds and electricity, advances timed cultivation, consumes finite deposits and sells available products against local demand and cash. Local stockpile targets now provide a general demand backstop for every catalog material; the target quantities and overrides are defined in `market_stockpile_policy.json`. Actual sale still requires local storage and buyer funds. `PowerGenerationProcessor` dispatches researched plants against local demand and buys physical fuel. These paths already execute without factory production-order commands. Blocked output remains visible through operating diagnostics.
 
 ## Removed manual dependencies
 
@@ -18,7 +18,7 @@ The refinery card now shows automatic operation, application-defined recovery co
 
 ## Physical constraints
 
-Automatic selection retains application-defined feedstocks, research gates, recovery fractions, work, reagent purchases, energy budgets, funding limits and elemental conservation. Unrecoverable full storage still blocks processing. Automatic operation does not remove the need for suitable sites, discovered deposits, local inputs, transportation, staffing or funded buyers. No goods are credited before actual production and delivery.
+Automatic selection retains application-defined feedstocks, research gates, recovery fractions, work, reagent purchases, energy budgets, funding limits and elemental conservation. Unrecoverable full storage still blocks processing. Automatic operation does not remove the need for suitable sites, discovered deposits, local inputs, transportation or staffing. Private market-oriented factories pause when expected receipts do not cover modeled costs; public production retains its explicit funding policy. No goods are credited before actual production and delivery.
 
 ## Focused verification
 

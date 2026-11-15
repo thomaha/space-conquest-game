@@ -1,6 +1,6 @@
 # Fuel factory development
 
-Hydrocarbon extraction has subsequently been recalibrated to 500 t/day with 1,000 operators and 5,000 t installed machinery at size one. Its site environment is preserved and existing fuel refineries keep their previous process definitions. See [Synthetic polymers and rubber](PolymersAndRubber.md). Quantities and earlier verification below retain their historical baseline.
+Hydrocarbon extraction has subsequently been recalibrated to 500 t/day with 1,000 operators and 5,000 t installed machinery at size one. Its site environment is preserved and existing fuel refineries keep their previous process definitions. See [Synthetic polymers and rubber](PolymersAndRubber.md) and the current [fossil energy and chemical feedstock map](FossilEnergyAndChemistry.md).
 
 Methane-ice extraction and methane liquefaction have subsequently migrated to generation 1 machinery and shared sizes, with a paid methane-and-oxygen campaign and methalox voyage. See [Methane fuel factory development](MethaneFuelDevelopment.md).
 
@@ -14,7 +14,7 @@ Hydrocarbon extraction, RP-1 refining, hydrogen liquefaction and oxygen liquefac
 
 | Application | Size-one metalworking equipment | Research, construction and product supporting levels | Baseline batch | Electricity per batch |
 | --- | ---: | --- | --- | ---: |
-| `hydrocarbons_mining` | 200 kg at level 0 or higher | Industrial production 1 | Extract 1,000 kg of hydrocarbons | 50 kWh |
+| `hydrocarbons_mining` | 5,000,000 kg at level 0 or higher | Industrial production 1 | Extract 500,000 kg of hydrocarbons | 20,000 kWh |
 | `rp1_refining` | 100 kg at level 0 or higher | Industrial production 1, rocketry 1 and electricity 1 | 1,000 kg hydrocarbons yield 850 kg RP-1 | 36,000 kWh |
 | `hydrogen_liquefaction` | 100 kg at level 0 or higher | Industrial production 1, hydrolox propulsion 1 and electricity 1 | 1,000 kg hydrogen gas yield 1,000 kg liquid hydrogen | 144,000 kWh |
 | `oxygen_liquefaction` | 100 kg at level 0 or higher | Industrial production 1, rocketry 1 and electricity 1 | 1,000 kg oxygen gas yield 1,000 kg liquid oxygen | 72,000 kWh |

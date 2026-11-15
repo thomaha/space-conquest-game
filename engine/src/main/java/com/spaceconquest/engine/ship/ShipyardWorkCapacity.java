@@ -126,8 +126,9 @@ public final class ShipyardWorkCapacity {
         for (StationModule module : station.modules()) {
             if (!module.isOnline()) continue;
             var capability = ShipyardTechnology.yard(module.type());
-            if (capability == null || !capability.buildsShips()) continue;
-            double moduleCapacity = capability.workPerDay();
+            double moduleCapacity = capability != null && capability.buildsShips()
+                    ? capability.workPerDay() : ShipyardTechnology.shipRefitWorkPerDay(module);
+            if (moduleCapacity <= 0) continue;
             capacity += moduleCapacity;
             modules.merge(module.type(), 1, Integer::sum);
             String profession = moduleProfession(module);

@@ -51,6 +51,7 @@ class ShipPowerCommandTest {
         assertNotSame(charged, stowed);
         assertEquals(exposure, stowed.fleets().getFirst().ships().getFirst().powerState().cargoPreservation());
     }
+
     private GameState state(String powerId, boolean researched) {
         var technologies = researched ? List.of("rocketry", "electricity", "solar_power", "nuclear_fission", "warp")
                 : List.of("rocketry");
@@ -171,6 +172,29 @@ class ShipPowerCommandTest {
         assertTrue(new SetShipSolarArraysCommand("ship", true).validate(inTransit));
         assertFalse(new ChargeShipBatteryCommand("ship", "yard", 100).validate(inTransit));
         assertFalse(new ResupplyShipPowerCommand("ship", "yard", "rp1", 100).validate(inTransit));
+    }
+
+    @Test void autonomousShipPowerOrdersRequireACommandLink() {
+        var initial = state(ShipComponentCatalog.SOLAR_ARRAY_ID, true);
+        var previous = initial.shipDesigns().getFirst();
+        var modules = new java.util.ArrayList<>(previous.equippedModuleIds());
+        modules.add("mod_uncrewed_control_module");
+        var design = new ShipDesign(previous.id(), previous.name(), previous.ownerEntityId(), previous.role(),
+                previous.hullMaterialId(), modules, previous.armorMaterialId(), previous.armorThicknessCm(),
+                previous.totalDryMassKg(), previous.maxCargoMassKg(), previous.fuelCapacityKg(), previous.powerBalanceKw(),
+                previous.calculatedStructuralIntegrity(), previous.minLaunchThrustRequiredN(), previous.totalThrustN(),
+                previous.isValidForLaunch(), previous.isProprietaryCorporateDesign(), previous.manufacturingProfile(),
+                ShipPowerProfile.capture(modules.stream().map(ShipComponentCatalog::module).toList()));
+        var autonomous = initial.withShipDesigns(List.of(design));
+
+        var arrays = new SetShipSolarArraysCommand("ship", false);
+        var fuel = new ResupplyShipPowerCommand("ship", "yard", "rp1", 100);
+        var charge = new ChargeShipBatteryCommand("ship", "yard", 10);
+        assertFalse(arrays.validate(autonomous));
+        assertFalse(fuel.validate(autonomous));
+        assertFalse(charge.validate(autonomous));
+        assertSame(autonomous, fuel.apply(autonomous));
+        assertSame(autonomous, charge.apply(autonomous));
     }
 
     @Test void departureRetainsFailureDetailsAndCannotExecuteWithoutElectricalReserves() {

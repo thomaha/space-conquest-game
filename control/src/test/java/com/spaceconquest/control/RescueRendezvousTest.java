@@ -115,6 +115,27 @@ class RescueRendezvousTest {
         assertEquals(fleet(first, "target"), fleet(second, "target"));
     }
 
+    @Test void acceptedRescueContinuesAfterItsAutonomousShipLosesCentralContact() {
+        var launched = command().apply(state());
+        var modules = new java.util.ArrayList<>(design.equippedModuleIds());
+        modules.add("mod_uncrewed_control_module");
+        var autonomous = new ShipDesign(design.id(), design.name(), design.ownerEntityId(), design.role(),
+                design.hullMaterialId(), modules, design.armorMaterialId(), design.armorThicknessCm(),
+                design.totalDryMassKg(), design.maxCargoMassKg(), design.fuelCapacityKg(), design.powerBalanceKw(),
+                design.calculatedStructuralIntegrity(), design.minLaunchThrustRequiredN(), design.totalThrustN(),
+                design.isValidForLaunch(), design.isProprietaryCorporateDesign(), design.manufacturingProfile(),
+                design.powerProfile());
+        var disconnected = launched.withShipDesigns(List.of(autonomous));
+        assertFalse(com.spaceconquest.engine.galaxy.CommandLinkCoverage.canReceiveOrders(disconnected,
+                fleet(disconnected, "rescuer")));
+
+        var arrived = run(disconnected);
+
+        assertEquals(RescueStatus.Phase.DELIVERED,
+                fleet(arrived, "target").ships().getFirst().powerState().rescueStatus().phase());
+        assertTrue(RescueRendezvous.contact(fleet(arrived, "rescuer"), fleet(arrived, "target")));
+    }
+
     @Test void unreachableTargetsMissingPayloadAndDepletedPowerRejectWithoutMutation() {
         var initial = state();
         var rescuer = fleet(initial, "rescuer");

@@ -2,6 +2,7 @@ package com.spaceconquest.engine.logistics;
 
 import com.spaceconquest.engine.CommercialHub;
 import com.spaceconquest.engine.GameState;
+import com.spaceconquest.engine.market.MarketPurchaseQueue;
 import com.spaceconquest.engine.ship.*;
 import java.util.HashMap;
 import java.util.List;
@@ -148,10 +149,21 @@ public final class TradeLegReadiness {
 
     /** Full working-store attempt, isolated by the caller when used only for forecasting. */
     public static GameState refillAtPort(GameState state, Fleet fleet, CommercialHub port) {
-        return FleetPositioning.atHub(state, fleet, port) ? prepareFull(state, fleet, port) : state;
+        return refillAtPort(state, fleet, port, null);
+    }
+
+    public static GameState refillAtPort(GameState state, Fleet fleet, CommercialHub port,
+                                         MarketPurchaseQueue sharedPurchases) {
+        return FleetPositioning.atHub(state, fleet, port)
+                ? prepareFull(state, fleet, port, sharedPurchases) : state;
     }
 
     static GameState prepareFull(GameState state, Fleet fleet, CommercialHub destination) {
+        return prepareFull(state, fleet, destination, null);
+    }
+
+    static GameState prepareFull(GameState state, Fleet fleet, CommercialHub destination,
+                                 MarketPurchaseQueue sharedPurchases) {
         if (fleet.hasInterstellarOrder() || fleet.location().inTransit()
                 || fleet.location().current().kind() == FleetLocation.Kind.DEEP_SPACE) return state;
         String source = fleet.location().current().entityId();
@@ -161,7 +173,7 @@ public final class TradeLegReadiness {
             var design = FleetSupplySimulation.design(current, ship);
             if (design == null) continue;
             double kg = design.fuelCapacityKg() - ship.currentFuelKg();
-            if (kg > 1e-6) current = buyLargest(current, ship.id(), source, kg, null);
+            if (kg > 1e-6) current = buyLargest(current, ship.id(), source, kg, null, sharedPurchases);
             var p = design.powerProfile();
             if (p == null) continue;
             for (String feed : List.of(ShipPowerProcessor.reserves(ship).chemicalMixture(), ShipPowerProcessor.reserves(ship).reactorFuel())) {
@@ -170,9 +182,10 @@ public final class TradeLegReadiness {
                 double capacity = fuel.oxidizerId() == null ? p.reactorTankKg() : p.generatorTankKg();
                 double occupied = fuel.materials(1).keySet().stream().mapToDouble(id ->
                         ShipPowerProcessor.reserves(original).generatorMaterialsKg().getOrDefault(id, 0.0)).sum();
-                if (capacity - occupied > 1e-6) current = buyLargest(current, ship.id(), source, capacity - occupied, feed);
+                if (capacity - occupied > 1e-6) current = buyLargest(current, ship.id(), source, capacity - occupied, feed, sharedPurchases);
             }
         }
+        if (sharedPurchases != null) return current;
         return inspect(current, find(current, fleet.id()), destination).ready() ? current : state;
     }
 
@@ -181,8 +194,16 @@ public final class TradeLegReadiness {
     }
 
     static GameState buyLargest(GameState state, String ship, String source, double kg, String electricalFeed) {
+        return buyLargest(state, ship, source, kg, electricalFeed, null);
+    }
+
+    static GameState buyLargest(GameState state, String ship, String source, double kg, String electricalFeed,
+                                MarketPurchaseQueue sharedPurchases) {
         if (kg <= 1e-5) return state;
-        var full = buy(state, ship, source, kg, electricalFeed);
+        var full = buy(state, ship, source, kg, electricalFeed, sharedPurchases);
+        // A shared queue settles each purchase immediately. Retrying a failed candidate
+        // would reserve stock repeatedly, so queue-backed refills make one bounded attempt.
+        if (sharedPurchases != null) return full;
         if (full != state) return full;
         var vessel = state.fleets().stream().flatMap(item -> item.ships().stream()).filter(item -> item.id().equals(ship)).findFirst().orElse(null);
         var design = vessel == null ? null : FleetSupplySimulation.design(state, vessel);
@@ -204,16 +225,17 @@ public final class TradeLegReadiness {
         GameState best = state;
         for (int attempt = 0; attempt < 32; attempt++) {
             double middle = (low + high) / 2;
-            var paid = buy(state, ship, source, middle, electricalFeed);
+            var paid = buy(state, ship, source, middle, electricalFeed, sharedPurchases);
             if (paid == state) high = middle;
             else { low = middle; best = paid; }
         }
         return best;
     }
 
-    private static GameState buy(GameState state, String ship, String source, double kg, String electricalFeed) {
+    private static GameState buy(GameState state, String ship, String source, double kg, String electricalFeed,
+                                 MarketPurchaseQueue sharedPurchases) {
         if (kg <= 1e-5) return state;
-        return electricalFeed == null ? ShipFueling.refuel(state, ship, source, kg)
-                : ShipPowerResupply.buy(state, ship, source, electricalFeed, kg);
+        return electricalFeed == null ? ShipFueling.refuel(state, ship, source, kg, null, sharedPurchases)
+                : ShipPowerResupply.buy(state, ship, source, electricalFeed, kg, sharedPurchases);
     }
 }

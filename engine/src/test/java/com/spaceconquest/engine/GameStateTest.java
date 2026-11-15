@@ -8,6 +8,10 @@ import com.spaceconquest.engine.economy.HouseholdEmployment;
 import com.spaceconquest.engine.economy.HouseholdWellbeing;
 import com.spaceconquest.engine.economy.MarketAccount;
 import com.spaceconquest.engine.industry.IndustryAccount;
+import com.spaceconquest.engine.industry.IndustrialFacility;
+import com.spaceconquest.engine.industry.OreAssay;
+import com.spaceconquest.engine.industry.OreInventory;
+import com.spaceconquest.engine.industry.OreLot;
 import com.spaceconquest.engine.macrostructure.ConstructionDeploymentProject;
 import com.spaceconquest.engine.macrostructure.StationModule;
 import com.spaceconquest.engine.macrostructure.OrbitalStation;
@@ -15,16 +19,21 @@ import com.spaceconquest.engine.ship.ShipConstructionOrder;
 import com.spaceconquest.engine.ship.ShipyardWorkCapacity;
 import com.spaceconquest.engine.ship.Fleet;
 import com.spaceconquest.engine.ship.FleetLocation;
+import com.spaceconquest.engine.ship.LocalSiteGeometry;
 import com.spaceconquest.engine.ship.ShipConstructionProcessor;
 import com.spaceconquest.engine.ship.ShipDesign;
 import com.spaceconquest.engine.ship.ShipRole;
+import com.spaceconquest.engine.ship.ShipyardLedger;
+import com.spaceconquest.engine.ship.ShipyardMaterialReceipt;
 import com.spaceconquest.engine.logistics.TradeRoute;
 import com.spaceconquest.engine.logistics.LaunchServiceActivity;
 import com.spaceconquest.engine.governance.WarDeclarationRecord;
 import com.spaceconquest.engine.governance.DiplomaticProposal;
 import com.spaceconquest.engine.combat.FleetEngagementRecord;
+import com.spaceconquest.engine.combat.SpaceDebrisField;
 import com.spaceconquest.engine.habitation.PassengerManifest;
 import com.spaceconquest.engine.technology.ApplicationOptimization;
+import com.spaceconquest.engine.technology.ResearchInsight;
 import com.spaceconquest.engine.technology.ResearchVarianceResult;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -147,6 +156,13 @@ public class GameStateTest {
                 "MUTUAL_TRADE_AGREEMENT", 35, DiplomaticProposal.STATUS_PENDING);
         FleetEngagementRecord battle = new FleetEngagementRecord(4, "sol", "ORBIT", "earth",
                 "fleet_a", "terran", "fleet_b", "silicon", "terran", List.of("ship_b"), 3);
+        OreAssay wreckAssay = new OreAssay(Map.of("Cu", 32.0, "Fe", 8.0, "Si", 60.0));
+        LocalSiteGeometry.Point wreckOrigin = new LocalSiteGeometry.Point(123.5, -456.25, 789.0);
+        SpaceDebrisField partialWreck = new SpaceDebrisField("wreck:ship_a", "silicon", "design_a",
+                "sol", "ORBIT", "earth", 1_500, Map.of("steel", 500.0, "copper_concentrate", 1_000.0),
+                List.of("foreign_smelting_application"), 0.25, 1_500, wreckOrigin,
+                new OreInventory(List.of(new OreLot("copper_concentrate", "asteroid-7", 500, wreckAssay))));
+        battle = battle.withDebrisFields(List.of(partialWreck));
         PassengerManifest troopDeployment = new PassengerManifest("troop_ship", "earth", "mars",
                 "human", Map.of(25, 50L), true);
         LaunchServiceActivity launch = new LaunchServiceActivity("terminal_1", "corp_1",
@@ -169,7 +185,7 @@ public class GameStateTest {
                         "farmer", 1_000, 25.0, 10.0, 0.0, 1.0, 4.0,
                         Map.of("food_matrix", 5.0), 0.5, 0.0, 2.0, 3.0,
                         HouseholdWellbeing.healthy(), HouseholdEmployment.none())))
-                .marketAccounts(List.of(new MarketAccount("hub_1", 90.0)))
+                .marketAccounts(List.of(new MarketAccount("hub_1", 90.0, 25.0)))
                 .industryAccounts(List.of(new IndustryAccount("facility_1", Map.of("ore", 3.0),
                         Map.of("ore", 5.0), Map.of("ore", 2.0), 4.0, 6.0, 12.0, 1.0, 24.0, 2.0)
                         .withOperatingCash(-10.0).withPublicSubsidy(true).withSubsidy(7.0)
@@ -181,6 +197,7 @@ public class GameStateTest {
                 .warDeclarations(List.of(declaration))
                 .diplomaticProposals(List.of(proposal))
                 .fleetEngagements(List.of(battle))
+                .researchInsights(List.of(new ResearchInsight("terran", "foreign_smelting_application", 20)))
                 .applicationOptimizations(List.of(new ApplicationOptimization(
                         "terran", "fission_engine", "PATH_A",
                         new ResearchVarianceResult(ResearchVarianceResult.OPTIMIZED_SUCCESS, 1.15, 1.20, 1))))
@@ -231,11 +248,20 @@ public class GameStateTest {
         assertEquals(state.applicationOptimizations(), loaded.applicationOptimizations());
         assertEquals(state.applicationOptimizations(), loaded.toGameState(state.turn(), state.status()).applicationOptimizations());
         assertEquals(List.of(battle), loaded.fleetEngagements());
+        assertEquals(state.researchInsights(), loaded.researchInsights());
+        assertEquals(state.researchInsights(), loaded.toGameState(state.turn(), state.status()).researchInsights());
         assertEquals(List.of(troopDeployment), loaded.passengerManifests());
         assertEquals(state, loaded.toGameState(5, "RUNNING"));
         GameState restored = new SpaceConquestEngine(loaded).getGameState();
         assertEquals(List.of(declaration), restored.warDeclarations());
         assertEquals(List.of(battle), restored.fleetEngagements());
+        assertEquals(state.researchInsights(), restored.researchInsights());
+        SpaceDebrisField loadedWreck = restored.fleetEngagements().getFirst().debrisFields().getFirst();
+        assertEquals(wreckOrigin, loadedWreck.origin());
+        assertEquals(1_000.0, loadedWreck.recoverableMaterialsKg().get("copper_concentrate"), 1e-9);
+        assertEquals(500.0, loadedWreck.recoverableOreInventory().massKg("copper_concentrate"), 1e-9);
+        assertTrue(loadedWreck.recoverableOreInventory().assay("copper_concentrate", 500)
+                .sameComposition(wreckAssay));
         assertEquals(List.of(courier), restored.courierShips());
         assertEquals(750.0, restored.planetaryBalanceSheets().getFirst().uncollectedLocalCredits(), 0.001);
         assertEquals(400.0, restored.planetaryBalanceSheets().getFirst().outstandingDebtCredits(), 0.001);
@@ -246,6 +272,21 @@ public class GameStateTest {
         assertEquals(state.corporateTaxAccounts(), restored.corporateTaxAccounts());
         assertEquals(state.launchUsageKg(), restored.launchUsageKg());
         assertEquals(state.launchActivities(), restored.launchActivities());
+    }
+
+    @Test
+    void perResidentSystemBudgetRateSurvivesSaveRoundTrip() throws IOException {
+        SystemEconomy economy = SystemEconomy.createDefault("sol", "terran", 1_000_000L);
+        GameState state = GameState.builder().turn(4).status("RUNNING")
+                .systemEconomies(List.of(economy)).build();
+        SaveGameManager manager = new SaveGameManager(tempDir);
+        File saveFile = manager.save("system-budget-rate", state, 1,
+                "2027-01-05T00:00:00", "2027-01-01T00:00:00").toFile();
+
+        GameState restored = manager.load(saveFile).toGameState(state.turn(), state.status());
+
+        assertEquals(economy, restored.systemEconomies().getFirst());
+        assertEquals(0.002, restored.systemEconomies().getFirst().budgetCreditsPerResident(), 0.000001);
     }
 
     @Test
@@ -274,10 +315,15 @@ public class GameStateTest {
     public void constructionProgressAndMaterialReceiptsSurviveSave() throws IOException {
         ShipConstructionOrder ship = new ShipConstructionOrder("ship_order", "terran", "design",
                 "sol", "station", 100.0, 500.0, Map.of("steel", 1_000.0),
-                Map.of("steel", 200.0));
+                Map.of("steel", 200.0)).withProgress(100.0, Map.of("steel", 200.0),
+                Map.of("steel", 200.0), null, null);
+        var materialReceipt = new ShipyardMaterialReceipt(
+                Map.of("formed_aluminum_lithium_2195_structure_l10", 100.0), Map.of(), Map.of(), Map.of(),
+                Map.of("formed_aluminum_lithium_2195_structure_l10", 100.0));
         StationModule module = new StationModule("module", "Shipyard grid",
                 StationModule.TYPE_SHIPYARD_GRID, 4, 1_000.0, 10.0, 0.0,
-                Map.of(), "industrial_worker", 20, true).withPayroll(17, 425.0);
+                Map.of(), "industrial_worker", 20, true).withInstalledMaterialSources(
+                Map.of("formed_ship_structure_l10", 50.0)).withPayroll(17, 425.0);
         ConstructionDeploymentProject stationWork = new ConstructionDeploymentProject(
                 "module_order", "", "sol", "earth",
                 ConstructionDeploymentProject.TYPE_STATION_MODULE, 1.0, 2.0,
@@ -286,6 +332,16 @@ public class GameStateTest {
         OrbitalStation station = new OrbitalStation("station", "Yard", "sol", "earth",
                 "terran", OrbitalStation.OWNERSHIP_PUBLIC_STATE, 30, List.of(module),
                 Map.of(), 100, 100, 0, 0, 100, 100, "steel", 1, true);
+        var factoryInstallation = new com.spaceconquest.engine.industry.FactoryInstallation(1, 1,
+                List.of(), List.of(), Map.of("formed_ship_structure", 200.0), Map.of(), Map.of())
+                .withInstalledMaterialSources(Map.of("formed_ship_structure_l10", 200.0))
+                .withConstructionMaterialReceipts(List.of(new com.spaceconquest.engine.industry.FactoryConstructionMaterialReceipt(
+                        "formed_ship_structure_l10", 200.0, Map.of("steel_scrap", 0.8), 0.2)));
+        var factoryEquipment = new com.spaceconquest.engine.industry.ProductionEquipment("factory-line",
+                "PROCESSING", 100, 10, "industrial_worker", 0, 1, 1, factoryInstallation);
+        var facility = new com.spaceconquest.engine.industry.IndustrialFacility("factory", "earth",
+                "uranium_groundwater_extraction", "terran", IndustrialFacility.PUBLIC_STATE,
+                1, 10, "industrial_worker", false, 0, factoryEquipment);
         Empire owner = new Empire("terran", "Terran", "human", "Individualist", 50_000,
                 0, List.of("sol"), List.of(), Map.of(), List.of(), List.of());
         CommercialHub orbitalHub = new CommercialHub("yard_market", "station", 0,
@@ -295,7 +351,9 @@ public class GameStateTest {
                 ShipRole.CARGO_TRANSPORT, "steel", List.of(), "steel", 0,
                 10_000, 1_000, 0, 1, 0, 0, true, false);
         GameState state = GameState.builder().shipConstructionOrders(List.of(ship))
+                .shipyardLedger(ShipyardLedger.empty().materialReceipt("commissioned_ship", materialReceipt))
                 .constructionProjects(List.of(stationWork)).orbitalStations(List.of(station))
+                .industrialFacilities(List.of(facility))
                 .commercialHubs(List.of(orbitalHub)).shipDesigns(List.of(design))
                 .empires(List.of(owner)).build();
         File file = tempDir.resolve("construction.scsave").toFile();
@@ -303,20 +361,28 @@ public class GameStateTest {
         manager.save(file, state, 1, "2027-01-01T00:00:00Z");
         GameState restored = manager.load(file).toGameState(0, "INITIALIZING");
         assertEquals(state.shipConstructionOrders(), restored.shipConstructionOrders());
+        assertEquals(materialReceipt, restored.shipyardLedger().materialReceipts().get("commissioned_ship"));
         assertEquals(state.constructionProjects(), restored.constructionProjects());
         assertEquals(state.orbitalStations(), restored.orbitalStations());
         StationModule restoredGrid = restored.orbitalStations().getFirst().modules().getFirst();
         assertEquals(17, restoredGrid.paidWorkers());
         assertEquals(425.0, restoredGrid.dailyWageCostsCredits(), 0.001);
+        assertEquals(Map.of("formed_ship_structure_l10", 50.0), restoredGrid.installedMaterialSourcesKg());
+        assertEquals(Map.of("formed_ship_structure_l10", 200.0), restored.industrialFacilities().getFirst()
+                .productionEquipment().installation().installedMaterialSourcesKg());
+        assertEquals(factoryInstallation.constructionMaterialReceipts(), restored.industrialFacilities().getFirst()
+                .productionEquipment().installation().constructionMaterialReceipts());
         assertEquals(85.0, ShipyardWorkCapacity.forYard(
                 restored, "terran", "sol", "station").workPerDay(), 0.001);
         assertEquals(100.0, restored.shipConstructionOrders().getFirst().accumulatedWorkHours(), 0.001);
         assertEquals(Map.of("steel", 200.0),
                 restored.shipConstructionOrders().getFirst().consumedMaterialsKg());
+        assertEquals(Map.of("steel", 200.0), restored.shipConstructionOrders().getFirst().consumedSourcesKg());
         GameState resumed = new ShipConstructionProcessor().process(restored);
         ShipConstructionOrder resumedOrder = resumed.shipConstructionOrders().getFirst();
         assertEquals(185.0, resumedOrder.accumulatedWorkHours(), 0.001);
         assertEquals(Map.of("steel", 370.0), resumedOrder.consumedMaterialsKg());
+        assertEquals(Map.of("steel", 370.0), resumedOrder.consumedSourcesKg());
         assertEquals(830.0, resumed.commercialHubs().getFirst().activeOrders()
                 .get("steel").supplyKg(), 0.001);
     }

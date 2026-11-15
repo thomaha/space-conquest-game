@@ -9,20 +9,23 @@ import java.util.*;
 /** Concrete player benefits from the same catalogs used by operational consumers. */
 final class ResearchBenefitText {
     private ResearchBenefitText() {}
-    static String describe(TechnicalApplication app, List<Material> materials) {
+    static String describe(TechnicalApplication app) {
         var benefits = new ArrayList<String>();
-        if (PowerPlantCatalog.find(app.id()) != null) benefits.add("Build: " + app.name() + " power plant.");
+        String appName = TechnologyDisplayNames.application(app.id(), app.name());
+        if (PowerPlantCatalog.find(app.id()) != null)
+            benefits.add(LocalizationCatalog.format("ui.technology.benefit.power_plant", appName));
         var recipe = IndustryRecipeCatalog.find(app.id());
-        if (recipe != null) benefits.add("Build: " + app.name() + " facility. Produces: "
-                + String.join(", ", recipe.outputsKg().keySet().stream().sorted().map(id -> materials.stream()
-                .filter(material -> id.equals(material.id())).map(Material::name).findFirst().orElse(id.replace('_', ' '))).toList()) + ".");
-        if (app.combatModule() != null) benefits.add("Ship equipment: " + app.combatModule().name() + ".");
-        if (app.auxiliaryHardware() != null) benefits.add("Build: " + app.name() + ".");
+        if (recipe != null) benefits.add(LocalizationCatalog.format("ui.technology.benefit.facility",
+                appName, String.join(", ", recipe.outputsKg().keySet().stream().sorted().map(MaterialDisplayNames::name).toList())));
+        if (app.combatModule() != null) benefits.add(LocalizationCatalog.format("ui.technology.benefit.ship_equipment",
+                ShipModuleDisplayNames.name(app.combatModule().id())));
+        if (app.auxiliaryHardware() != null) benefits.add(LocalizationCatalog.format("ui.technology.benefit.build", appName));
         var modules = ShipApplicationProduction.moduleIdsForApplication(app.id()).stream().map(ShipComponentCatalog::module)
-                .filter(Objects::nonNull).map(ShipModule::name).distinct().toList();
-        if (!modules.isEmpty()) benefits.add("Improves new ship components: " + String.join(", ", modules) + ".");
+                .filter(Objects::nonNull).map(module -> ShipModuleDisplayNames.name(module.id())).distinct().toList();
+        if (!modules.isEmpty()) benefits.add(LocalizationCatalog.format("ui.technology.benefit.ship_components", String.join(", ", modules)));
         if (benefits.isEmpty()) benefits.add(ApplicationIntegration.describe(app).status() == ApplicationIntegration.Status.PLANNED
-                ? "Usable benefit: none yet." : "Current upgrade: " + ApplicationIntegration.describe(app).description());
+                ? LocalizationCatalog.text("ui.technology.benefit.none")
+                : LocalizationCatalog.text("ui.technology.benefit.recorded_in_description"));
         return String.join("\n", benefits);
     }
 }

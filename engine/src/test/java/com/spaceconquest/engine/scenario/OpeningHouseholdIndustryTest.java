@@ -79,4 +79,22 @@ class OpeningHouseholdIndustryTest {
             assertTrue(state.industryAccounts().stream().anyMatch(a -> a.facilityId().equals(facility.id()) && a.operatingCashCredits() > 0));
         }
     }
+
+    @Test void openingFieldCropSeedReserveCoversOneLocalGrowingCycle() throws Exception {
+        var state = new GalaxyGenerator().generateGameState(2, 0, GameStartScenario.PRE_SPACE_FLIGHT);
+        var farm = state.industrialFacilities().stream()
+                .filter(facility -> facility.applicationId().equals("industrial_soil_cultivation"))
+                .findFirst().orElseThrow();
+        var recipe = IndustryRecipeCatalog.forFacility(state, farm);
+        var quote = ProductionWork.quote(state, farm, farm.allocatedWorkers());
+        double dailySeedDemand = quote.batchesPerDay() * recipe.inputsKg().get("field_crop_seed_stock");
+        assertTrue(dailySeedDemand > 0);
+        var hub = state.commercialHubs().stream().filter(candidate -> candidate.entityId().equals(farm.planetId()))
+                .findFirst().orElseThrow();
+        assertEquals(dailySeedDemand * (recipe.farming().growingDays() + 7),
+                hub.activeOrders().get("field_crop_seed_stock").supplyKg(), 1e-3);
+        assertFalse(state.commercialHubs().stream().filter(candidate -> !candidate.entityId().equals(farm.planetId()))
+                .anyMatch(candidate -> candidate.activeOrders().containsKey("field_crop_seed_stock")
+                        && candidate.activeOrders().get("field_crop_seed_stock").supplyKg() > 0));
+    }
 }

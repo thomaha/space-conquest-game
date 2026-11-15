@@ -28,6 +28,25 @@ class SurfaceBatteryCampaignTest {
                 .auxiliaryForces(new AuxiliaryForces(List.of(), List.of(new AuxiliaryForces.OwnedBattery("own", battery)))).build();
     }
     private GameState fight(GameState state) { return SurfaceBatteryEncounterResolver.resolve(state, new TacticalCombatProcessor(new Random(42))); }
+    @Test void campaignCombatIncludesSurfaceBatteriesWithoutCallingSurfaceResolver() {
+        var state = world();
+        var schedule = new CombatEncounterSchedule(new TacticalCombatProcessor(new Random(42)), List::of);
+        schedule.setMinuteMode(true);
+        var result = schedule.resolveMinute(state);
+        assertTrue(result.fleetEngagements().stream().anyMatch(record -> "SURFACE_BATTERY".equals(record.siteKind())
+                && record.attackerFleetId().startsWith("surface-defense-")));
+        assertTrue(result.auxiliaryForces().batteries().getFirst().battery().stores().ammunitionKg().isEmpty());
+        assertEquals(List.of("own", "enemy"), result.fleets().stream().map(Fleet::id).toList());
+    }
+    @Test void campaignCombatPersistsDestroyedSurfaceBatteryWrecks() {
+        var state = world(CombatModuleCatalog.PARTICLE_BEAM);
+        var resolver = new TacticalFleetEncounterResolver(new TacticalCombatProcessor(new Random(42)));
+        var result = resolver.resolveEncounters(state);
+        var battery = result.auxiliaryForces().batteries().getFirst().battery();
+        assertEquals(0, battery.hullHealth());
+        assertFalse(battery.isOperational());
+        assertEquals(result.auxiliaryForces(), resolver.resolveEncounters(result).auxiliaryForces());
+    }
     @Test void surfaceFirePaysOneProjectileAndCampaignResultsRetainDepletionWithoutProxyFleets() {
         var state = world(); var result = fight(state);
         assertEquals(1, result.fleetEngagements().size()); assertEquals("SURFACE_BATTERY", result.fleetEngagements().getFirst().siteKind());
@@ -53,6 +72,28 @@ class SurfaceBatteryCampaignTest {
         var battery = state.auxiliaryForces().batteries().getFirst().battery();
         var dry = state.toBuilder().auxiliaryForces(state.auxiliaryForces().withBattery(battery.withStores(AuxiliaryWeaponStores.empty()))).build();
         assertTrue(fight(dry).fleetEngagements().isEmpty());
+    }
+    @Test void surfaceDefensesEngageEveryHostileFleetTheyCanDetectAndReach() {
+        var state = world();
+        var enemy = state.fleets().getLast();
+        var design = state.shipDesigns().stream().filter(item -> item.ownerEntityId().equals("enemy")).findFirst().orElseThrow();
+        var second = new Fleet("enemy-2", "Second target", "enemy", "sol", "", 0, 0, 0, false,
+                "PASSIVE", List.of(fixture.ship("target-2", design, 0)), enemy.location());
+        var battery = state.auxiliaryForces().batteries().getFirst().battery();
+        var weapon = battery.weapon();
+        var stores = new AuxiliaryWeaponStores(Map.of(weapon.ammunitionId(), 2 * weapon.operationalStats().get("ammunitionMassKg")),
+                2 * (weapon.powerDrawKw() / 60 + weapon.operationalStats().get("weaponSalvoKwh")));
+        var defenses = state.auxiliaryForces().withBattery(battery.withStores(stores));
+        var combatState = state.withFleets(List.of(state.fleets().getFirst(), enemy, second))
+                .toBuilder().auxiliaryForces(defenses).build();
+        var result = new TacticalFleetEncounterResolver(new TacticalCombatProcessor(new Random(42)), List::of, 1)
+                .resolveEncounters(combatState);
+        assertEquals(2, result.fleetEngagements().size());
+        var participants = result.fleetEngagements().stream()
+                .flatMap(record -> java.util.stream.Stream.of(record.attackerFleetId(), record.defenderFleetId()))
+                .collect(java.util.stream.Collectors.toSet());
+        assertTrue(participants.containsAll(Set.of(enemy.id(), second.id())));
+        assertTrue(result.auxiliaryForces().batteries().getFirst().battery().stores().ammunitionKg().isEmpty());
     }
     @Test void projectilesUseEnemyPointDefenseAndIonCounterfireDamagesElectronicsWithoutBatteryHullDamage() {
         var defended = fight(world(CombatModuleCatalog.LASER_POINT_DEFENSE));

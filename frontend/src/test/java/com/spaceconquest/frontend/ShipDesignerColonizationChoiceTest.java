@@ -1,0 +1,71 @@
+package com.spaceconquest.frontend;
+
+import com.spaceconquest.engine.Empire;
+import com.spaceconquest.engine.GameState;
+import javafx.application.Platform;
+import javafx.scene.layout.HBox;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+
+import java.lang.reflect.Field;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.FutureTask;
+
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class ShipDesignerColonizationChoiceTest {
+    @BeforeAll
+    static void initializeJavaFx() {
+        try {
+            Platform.startup(() -> {});
+        } catch (IllegalStateException ignored) {
+            // The JavaFX toolkit may already be running in the test process.
+        }
+    }
+
+    @Test
+    void colonizationModuleIsHiddenUntilItsApplicationIsResearched() throws Exception {
+        onFxThread(() -> {
+            var unavailable = designer(List.of("rocketry", "rocket_structural_materials"));
+            assertFalse(colonizationRow(unavailable).isVisible());
+            assertFalse(colonizationRow(unavailable).isManaged());
+
+            var researched = designer(List.of("rocketry", "rocket_structural_materials",
+                    "planetary_colonization", "planetary_colonization_module_production"));
+            assertTrue(colonizationRow(researched).isVisible());
+            assertTrue(colonizationRow(researched).isManaged());
+        });
+    }
+
+    private ShipDesignerView designer(List<String> research) {
+        var empire = new Empire("owner", "Owner", "human", "Individualist", 0, 0,
+                List.of(), List.of(), Map.of(), research, List.of());
+        var view = new ShipDesignerView(null);
+        view.setPlayerEmpireId("owner");
+        view.initializeAfterConstruction();
+        view.updateData(GameState.builder().empires(List.of(empire)).build());
+        view.show();
+        return view;
+    }
+
+    private HBox colonizationRow(ShipDesignerView view) {
+        try {
+            Field field = ShipDesignerView.class.getDeclaredField("colonizationModuleRow");
+            field.setAccessible(true);
+            return (HBox) field.get(view);
+        } catch (ReflectiveOperationException failure) {
+            throw new AssertionError(failure);
+        }
+    }
+
+    private void onFxThread(Runnable assertions) throws Exception {
+        var task = new FutureTask<Void>(() -> {
+            assertions.run();
+            return null;
+        });
+        Platform.runLater(task);
+        task.get();
+    }
+}

@@ -12,9 +12,10 @@ record ShipPowerOption(String label, String primaryId, boolean solarSupport) {
         boolean solar = ShipComponentCatalog.powerResearched(List.of(ShipComponentCatalog.SOLAR_ARRAY_ID), technologies);
         for (String id : ShipComponentCatalog.POWER_MODULE_IDS) {
             if (ShipComponentCatalog.powerResearched(List.of(id), technologies)) {
-                options.add(new ShipPowerOption(ShipComponentCatalog.module(id).name(), id, false));
+                options.add(new ShipPowerOption(ShipModuleDisplayNames.name(ShipComponentCatalog.module(id)), id, false));
                 if (solar && !ShipComponentCatalog.SOLAR_ARRAY_ID.equals(id))
-                    options.add(new ShipPowerOption("Solar arrays + " + ShipComponentCatalog.module(id).name(), id, true));
+                    options.add(new ShipPowerOption(LocalizationCatalog.format("ui.ship_designer.solar_plus_power",
+                            ShipModuleDisplayNames.name(ShipComponentCatalog.module(id))), id, true));
             }
         }
         return List.copyOf(options);

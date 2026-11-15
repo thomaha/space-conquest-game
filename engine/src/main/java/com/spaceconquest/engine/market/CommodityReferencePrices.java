@@ -1,22 +1,50 @@
 package com.spaceconquest.engine.market;
 
-import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import java.io.*;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 
-/** Optional data-defined commodity price references, independent of application execution. */
+/** Data-defined baseline prices before local supply-and-demand adjustments. */
 final class CommodityReferencePrices {
+    private static final Configuration CONFIG = load();
+
     private CommodityReferencePrices() {}
-    private static final Map<String, Double> PRICES = load();
-    static Double find(String material) { return PRICES.get(material); }
-    private static Map<String, Double> load() {
+
+    static double forMaterial(String materialId) {
+        if (materialId == null) return CONFIG.defaultPricePerKg();
+        Double configured = CONFIG.pricesPerKg().get(materialId);
+        if (configured != null) return configured;
+        return materialId.endsWith("_ore") ? CONFIG.defaultOrePricePerKg() : CONFIG.defaultPricePerKg();
+    }
+
+    private static Configuration load() {
         try (var input = CommodityReferencePrices.class.getResourceAsStream("/commodity_reference_prices.json")) {
             if (input == null) throw new IOException("Missing commodity reference prices");
-            Map<String, Double> prices = new ObjectMapper().readValue(input, new TypeReference<>() {});
-            if (prices.values().stream().anyMatch(v -> !Double.isFinite(v) || v < 0))
+            Configuration config = new ObjectMapper().readValue(input, Configuration.class);
+            if (!validPrice(config.defaultPricePerKg()) || !validPrice(config.defaultOrePricePerKg())
+                    || config.pricesPerKg().values().stream().anyMatch(value -> !validPrice(value)))
                 throw new IllegalArgumentException("Invalid commodity reference price");
-            return Map.copyOf(prices);
-        } catch (IOException failure) { throw new UncheckedIOException(failure); }
+            Set<String> materialIds = com.spaceconquest.engine.DataModelLoader.loadMaterials().stream()
+                    .map(com.spaceconquest.engine.Material::id).collect(Collectors.toSet());
+            if (!materialIds.containsAll(config.pricesPerKg().keySet()))
+                throw new IllegalArgumentException("Commodity reference prices contain an unknown material ID");
+            return config;
+        } catch (IOException failure) {
+            throw new UncheckedIOException(failure);
+        }
+    }
+
+    private static boolean validPrice(double value) {
+        return Double.isFinite(value) && value >= 0;
+    }
+
+    private record Configuration(double defaultPricePerKg, double defaultOrePricePerKg,
+                                 Map<String, Double> pricesPerKg) {
+        private Configuration {
+            pricesPerKg = Map.copyOf(pricesPerKg);
+        }
     }
 }

@@ -17,7 +17,8 @@ import java.util.function.Consumer;
  */
 public class MenubarClockController {
 
-    private static final DateTimeFormatter TIME_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
+    private static final DateTimeFormatter TIME_FORMAT = DateTimeFormatter.ofPattern(
+            LocalizationCatalog.text("ui.time.date_time_format"), java.util.Locale.getDefault());
     private static final GameClock.ClockSpeed[] SPEEDS = {
             GameClock.ClockSpeed.SPEED_1_MIN,
             GameClock.ClockSpeed.SPEED_1_HOUR,
@@ -39,6 +40,12 @@ public class MenubarClockController {
     private boolean manuallyPaused;
     private Consumer<Double> pulseAction;
     private Consumer<GameClock.ClockSpeed> speedChangeAction;
+    private Button pauseButton;
+
+    public void bindPauseButton(Button button) {
+        pauseButton = button;
+        updatePauseButton();
+    }
 
     public void init(Consumer<Double> onPulse, Consumer<GameClock.ClockSpeed> onSpeedChange) {
         this.pulseAction = onPulse;
@@ -85,7 +92,7 @@ public class MenubarClockController {
 
     public void showNoCampaign() {
         clock.stop();
-        clockLabel.setText("No active game");
+        clockLabel.setText(LocalizationCatalog.text("ui.time.no_active_game"));
         speedLabel.setText("");
     }
 
@@ -96,11 +103,21 @@ public class MenubarClockController {
     }
 
     public void togglePaused(Button pauseButton) {
+        if (pauseButton != null) this.pauseButton = pauseButton;
         paused = !paused;
         manuallyPaused = paused;
-        if (pauseButton != null) {
-            pauseButton.setText(paused ? "▶" : "Ⅱ");
-        }
+        updatePauseButton();
+        restartClock();
+    }
+
+    public void pauseForEvent(Button pauseButton) {
+        if (paused) return;
+        paused = true;
+        manuallyPaused = true;
+        savedSpeedIndex = speedIndex;
+        if (pauseButton != null) this.pauseButton = pauseButton;
+        updatePauseButton();
+        updateClockLabels();
         restartClock();
     }
 
@@ -108,6 +125,7 @@ public class MenubarClockController {
         if (!paused) {
             savedSpeedIndex = speedIndex;
             paused = true;
+            updatePauseButton();
             restartClock();
             updateClockLabels();
         }
@@ -117,6 +135,7 @@ public class MenubarClockController {
         if (!manuallyPaused) {
             paused = false;
             speedIndex = savedSpeedIndex;
+            updatePauseButton();
             restartClock();
             updateClockLabels();
         }
@@ -143,9 +162,14 @@ public class MenubarClockController {
         clockLabel.setTextFill(Color.WHITE);
         clockLabel.setStyle("-fx-font-size: 14px; -fx-font-weight: bold;");
 
-        speedLabel.setText(paused ? "PAUSED" : SPEEDS[speedIndex].getLabel());
+        speedLabel.setText(LocalizationCatalog.text(paused ? "ui.time.paused"
+                : "ui.time.speed." + SPEEDS[speedIndex].name().toLowerCase(java.util.Locale.ROOT)));
         speedLabel.setTextFill(paused ? Color.SALMON : Color.LIGHTGRAY);
         speedLabel.setStyle("-fx-font-size: 11px;");
+    }
+
+    private void updatePauseButton() {
+        if (pauseButton != null) pauseButton.setText(paused ? "▶" : "Ⅱ");
     }
 
     public void stop() {

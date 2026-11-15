@@ -4,6 +4,10 @@ import com.spaceconquest.engine.macrostructure.OrbitalStation;
 import com.spaceconquest.engine.macrostructure.SpaceElevator;
 import com.spaceconquest.engine.macrostructure.StationModule;
 import com.spaceconquest.engine.SolarRadiation;
+import com.spaceconquest.frontend.CorporateDisplayNames;
+import com.spaceconquest.frontend.LocalizationCatalog;
+import com.spaceconquest.frontend.MaterialDisplayNames;
+import com.spaceconquest.frontend.StationModuleDisplayNames;
 import com.spaceconquest.control.command.AddStationModuleCommand;
 import javafx.geometry.Insets;
 import javafx.scene.control.ScrollPane;
@@ -40,13 +44,13 @@ public class StationsTab {
         List<OrbitalStation> stations = parent.getOrbitalStationsForPlayerEmpire();
         List<SpaceElevator> elevators = parent.getSpaceElevatorsForPlayerEmpire();
 
-        Text title = new Text("Orbital assets and spaceborne infrastructure");
+        Text title = new Text(LocalizationCatalog.text("ui.stations.empire_tab.title"));
         title.setFill(Color.AQUA);
         title.setFont(Font.font("Verdana", FontWeight.BOLD, 16));
         content.getChildren().add(title);
 
         if (stations.isEmpty() && elevators.isEmpty()) {
-            Text empty = new Text("No orbital assets deployed. Foundation of space-based industry requires orbital presence.");
+            Text empty = new Text(LocalizationCatalog.text("ui.stations.empire_tab.empty"));
             empty.setFill(Color.LIGHTGRAY);
             content.getChildren().add(empty);
         } else {
@@ -67,33 +71,63 @@ public class StationsTab {
         card.setPadding(new Insets(12));
         card.setStyle("-fx-background-color: rgba(30, 45, 75, 0.7); -fx-background-radius: 8; -fx-border-color: #3498db; -fx-border-width: 1;");
         
-        Text name = new Text(station.name() + " (Orbital Station)");
+        Text name = new Text(LocalizationCatalog.format("ui.stations.station_name", station.name()));
         name.setFill(Color.GOLD);
         name.setFont(Font.font("Verdana", FontWeight.BOLD, 14));
         
-        Text details = new Text("Location: " + station.planetOrbitId() + " | Modules: " + (station.modules() != null ? station.modules().size() : 0));
+        String location = CorporateDisplayNames.headquarters(parent.getLatestGameState(), station.planetOrbitId());
+        Text details = new Text(LocalizationCatalog.format("ui.stations.location_modules", location,
+                station.modules() != null ? station.modules().size() : 0));
         details.setFill(Color.WHITE);
         
         card.getChildren().addAll(name, details);
-        Text power = new Text(String.format("Power: %.1f/%.1f kW demand/generation",
+        Text power = new Text(LocalizationCatalog.format("ui.stations.summary.power",
                 station.currentPowerDemandKw(), station.currentPowerGenerationKw()));
         power.setFill(Color.LIGHTCYAN);
         card.getChildren().add(power);
         var state = parent.getLatestGameState();
+        var combatPower = com.spaceconquest.frontend.OrbitalCombatPowerStatus.forStation(state, station);
+        if (combatPower != null) {
+            Text combat = new Text(combatPower.displayText());
+            combat.setFill(Color.LIGHTCYAN);
+            card.getChildren().add(combat);
+        }
+        var batteryStatus = com.spaceconquest.frontend.OrbitalBatteryStatus.forStation(state, station);
+        if (batteryStatus != null) {
+            Text battery = new Text(batteryStatus.displayText());
+            battery.setFill(Color.LIGHTCYAN);
+            card.getChildren().add(battery);
+        }
         if (state != null) {
-            Text sunlight = new Text(String.format("Solar illumination: %.3f times Sol at 1 AU",
+            Text sunlight = new Text(LocalizationCatalog.format("ui.stations.summary.solar_illumination",
                     SolarRadiation.stationFactor(state.solarSystems(), station)));
             sunlight.setFill(Color.LIGHTCYAN);
             card.getChildren().add(sunlight);
-            var command = new AddStationModuleCommand(station.id(), "Solar array (500 kW at Sol, 1 AU)",
-                    StationModule.TYPE_SOLAR_ARRAY, 4, 2500, 0, 500, "technician", 0);
-            if (parent.getHumanController() != null && command.validate(state)) {
-                Button build = new Button("Build solar array (4 slots, 500 kW at Sol, 1 AU)");
-                build.setOnAction(event -> {
-                    parent.getHumanController().stageCommand(command);
-                    build.setDisable(true);
-                });
-                card.getChildren().add(build);
+            for (var entry : com.spaceconquest.engine.ship.ShipyardTechnology
+                    .allStationModuleTemplates().entrySet()) {
+                String templateId = entry.getKey();
+                var template = entry.getValue();
+                if (template.module().powerOutputKw() <= 0
+                        && template.module().powerStorageCapacityKwh() <= 0) continue;
+                var command = AddStationModuleCommand.fromTemplate(station.id(), templateId);
+                boolean installed = station.modules().stream().anyMatch(module ->
+                        template.module().powerStorageCapacityKwh() > 0
+                                ? module.powerStorageCapacityKwh() > 0
+                                : template.module().powerFuelMaterialId() != null
+                                ? template.module().powerFuelMaterialId().equals(module.powerFuelMaterialId())
+                                : template.module().type().equalsIgnoreCase(module.type()));
+                if (parent.getHumanController() != null && !installed && command.validate(state)) {
+                    Button build = new Button(LocalizationCatalog.format("ui.stations.build_module_slots",
+                            StationModuleDisplayNames.name(template.module()), template.module().slotSize()));
+                    String materials = MaterialDisplayNames.quantitiesKg(command.materialQuote(state));
+                    build.setTooltip(new javafx.scene.control.Tooltip(LocalizationCatalog.format(
+                            "ui.stations.module_materials_tooltip", materials)));
+                    build.setOnAction(event -> {
+                        parent.getHumanController().stageCommand(command);
+                        build.setDisable(true);
+                    });
+                    card.getChildren().add(build);
+                }
             }
         }
         return card;
@@ -104,11 +138,14 @@ public class StationsTab {
         card.setPadding(new Insets(12));
         card.setStyle("-fx-background-color: rgba(45, 55, 90, 0.7); -fx-background-radius: 8; -fx-border-color: #f1c40f; -fx-border-width: 1;");
         
-        Text name = new Text("Space Elevator [" + elevator.id() + "]");
+        String terminalName = CorporateDisplayNames.headquarters(parent.getLatestGameState(), elevator.planetId());
+        Text name = new Text(LocalizationCatalog.format("ui.stations.elevator_name", terminalName));
         name.setFill(Color.GOLD);
         name.setFont(Font.font("Verdana", FontWeight.BOLD, 14));
         
-        Text details = new Text("Terminal: " + elevator.planetId() + " | Operational: " + elevator.isOperational());
+        String operational = LocalizationCatalog.text(elevator.isOperational()
+                ? "ui.stations.operational" : "ui.stations.offline");
+        Text details = new Text(LocalizationCatalog.format("ui.stations.elevator_details", terminalName, operational));
         details.setFill(Color.WHITE);
         
         card.getChildren().addAll(name, details);

@@ -7,7 +7,8 @@
     "minimumIntelligence": 2,
     "minimumStrength": 4,
     "complexity": 2,
-    "retirementLifespanPercentage": 0.76
+    "retirementLifespanPercentage": 0.76,
+    "baseWageCreditsPerTurn": 10.0
   },
   {
     "id": "miner",
@@ -17,7 +18,8 @@
     "minimumIntelligence": 2,
     "minimumStrength": 6,
     "complexity": 3,
-    "retirementLifespanPercentage": 0.65
+    "retirementLifespanPercentage": 0.65,
+    "baseWageCreditsPerTurn": 10.0
   },
   {
     "id": "industrial_worker",
@@ -27,7 +29,8 @@
     "minimumIntelligence": 3,
     "minimumStrength": 5,
     "complexity": 4,
-    "retirementLifespanPercentage": 0.70
+    "retirementLifespanPercentage": 0.70,
+    "baseWageCreditsPerTurn": 25.0
   },
   {
     "id": "technician",
@@ -37,7 +40,8 @@
     "minimumIntelligence": 5,
     "minimumStrength": 4,
     "complexity": 5,
-    "retirementLifespanPercentage": 0.78
+    "retirementLifespanPercentage": 0.78,
+    "baseWageCreditsPerTurn": 25.0
   },
   {
     "id": "engineer",
@@ -47,7 +51,8 @@
     "minimumIntelligence": 7,
     "minimumStrength": 2,
     "complexity": 7,
-    "retirementLifespanPercentage": 0.82
+    "retirementLifespanPercentage": 0.82,
+    "baseWageCreditsPerTurn": 50.0
   },
   {
     "id": "scientist",
@@ -57,7 +62,8 @@
     "minimumIntelligence": 8,
     "minimumStrength": 1,
     "complexity": 9,
-    "retirementLifespanPercentage": 0.85
+    "retirementLifespanPercentage": 0.85,
+    "baseWageCreditsPerTurn": 100.0
   },
   {
     "id": "soldier",
@@ -67,7 +73,8 @@
     "minimumIntelligence": 3,
     "minimumStrength": 7,
     "complexity": 4,
-    "retirementLifespanPercentage": 0.55
+    "retirementLifespanPercentage": 0.55,
+    "baseWageCreditsPerTurn": 25.0
   },
   {
     "id": "ship_crew",
@@ -77,7 +84,8 @@
     "minimumIntelligence": 5,
     "minimumStrength": 5,
     "complexity": 6,
-    "retirementLifespanPercentage": 0.70
+    "retirementLifespanPercentage": 0.70,
+    "baseWageCreditsPerTurn": 25.0
   },
   {
     "id": "police",
@@ -87,7 +95,8 @@
     "minimumIntelligence": 4,
     "minimumStrength": 6,
     "complexity": 4,
-    "retirementLifespanPercentage": 0.68
+    "retirementLifespanPercentage": 0.68,
+    "baseWageCreditsPerTurn": 25.0
   },
   {
     "id": "bureaucrat",
@@ -97,7 +106,8 @@
     "minimumIntelligence": 6,
     "minimumStrength": 1,
     "complexity": 5,
-    "retirementLifespanPercentage": 0.82
+    "retirementLifespanPercentage": 0.82,
+    "baseWageCreditsPerTurn": 50.0
   },
   {
     "id": "medic",
@@ -107,7 +117,8 @@
     "minimumIntelligence": 7,
     "minimumStrength": 3,
     "complexity": 7,
-    "retirementLifespanPercentage": 0.80
+    "retirementLifespanPercentage": 0.80,
+    "baseWageCreditsPerTurn": 50.0
   },
   {
     "id": "teacher",
@@ -117,6 +128,7 @@
     "minimumIntelligence": 6,
     "minimumStrength": 1,
     "complexity": 5,
-    "retirementLifespanPercentage": 0.82
+    "retirementLifespanPercentage": 0.82,
+    "baseWageCreditsPerTurn": 25.0
   }
 ]

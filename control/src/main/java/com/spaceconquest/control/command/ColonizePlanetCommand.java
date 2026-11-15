@@ -15,7 +15,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Command to deploy a colony ship to establish a new colonial settlement on a virgin celestial world.
+ * Command to deploy a module-equipped ship to establish a new settlement on a virgin celestial world.
  */
 public record ColonizePlanetCommand(
         String empireId,
@@ -33,10 +33,21 @@ public record ColonizePlanetCommand(
         if (state == null || empireId == null || targetSystemId == null || targetPlanetId == null || fleetId == null) {
             return false;
         }
+        if (!isUnsettledTarget(state)) return false;
         return state.fleets().stream().anyMatch(f -> f.id().equals(fleetId)
                 && empireId.equals(f.ownerEntityId())
+                && ColonizationProcessor.hasResearchedColonizationModule(state, empireId, f)
+                && com.spaceconquest.engine.galaxy.CommandLinkCoverage.canReceiveOrders(state, f)
                 && targetSystemId.equals(f.currentSystemId()) && !f.hasInterstellarOrder()
                 && f.location().isAt(FleetLocation.Site.orbit(targetPlanetId)));
+    }
+
+    private boolean isUnsettledTarget(GameState state) {
+        return state.solarSystems().stream().filter(system -> targetSystemId.equals(system.id()))
+                .flatMap(system -> system.planets().stream())
+                .filter(planet -> targetPlanetId.equals(planet.id()))
+                .anyMatch(planet -> planet.populations().stream()
+                        .mapToLong(com.spaceconquest.engine.Population::totalCount).sum() == 0);
     }
 
     @Override

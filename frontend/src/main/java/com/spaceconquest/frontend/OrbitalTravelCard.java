@@ -15,54 +15,66 @@ final class OrbitalTravelCard {
     private OrbitalTravelCard() {}
 
     static VBox status(Fleet fleet, HumanController controller, Label feedback) {
+        return status(null, fleet, controller, feedback);
+    }
+
+    static VBox status(GameState state, Fleet fleet, HumanController controller, Label feedback) {
         var box = new VBox(4);
         var flight = fleet.location().orbitalFlight();
         if (flight == null) return box;
         var position = flight.position();
-        var label = new Label(String.format("Orbital %s | %.1f days elapsed | %.1f km/s | %s",
-                flight.status(), flight.elapsedSeconds() / 86400, position.speedMps() / 1000, flight.message()));
+        var label = new Label(LocalizationCatalog.format("ui.orbital_travel.status_line", OrbitalTravelText.status(flight.status()),
+                flight.elapsedSeconds() / 86400, position.speedMps() / 1000, OrbitalTravelText.message(flight)));
         label.setWrapText(true);
-        var cancel = new Button(flight.atSource() ? "Cancel orbital waiting" : "Cancel orbital maneuvers");
+        var cancel = new Button(LocalizationCatalog.text(flight.atSource() ? "ui.orbital_travel.cancel_waiting" : "ui.orbital_travel.cancel_maneuvers"));
         cancel.setId("cancel-orbital-travel");
         cancel.setDisable(controller == null);
         cancel.setOnAction(event -> {
             controller.stageTrackedCommand(new CancelOrbitalTravelCommand(fleet.ownerEntityId(), fleet.id()))
                     .whenComplete((outcome, failure) -> Platform.runLater(() -> feedback.setText(failure == null
-                            ? "Orbital cancellation: " + outcome + ". Existing motion is retained." : "Orbital cancellation failed.")));
+                            ? LocalizationCatalog.format("ui.orbital_travel.cancelled", LocalizationCatalog.text("ui.command.outcome." + outcome.name().toLowerCase(java.util.Locale.ROOT)))
+                            : LocalizationCatalog.text("ui.orbital_travel.cancel_failed"))));
         });
-        box.getChildren().addAll(label, OrbitalJourneyDiagram.create(flight), cancel);
-        if (flight.failed()) box.getChildren().add(new Label(OrbitalTravel.recoveryProblem(fleet)));
+        box.getChildren().addAll(label, OrbitalJourneyDiagram.create(flight, state), cancel);
+        if (flight.failed()) box.getChildren().add(new Label(OrbitalTravelText.recoveryProblem(OrbitalTravel.recoveryProblem(fleet))));
         return box;
     }
 
     static void refresh(Label preview, Button move, GameState state, Fleet fleet, FleetLocation.Site target, boolean emergency) {
         Object request = new Object(); preview.setUserData(request);
-        move.setDisable(true); preview.setText("Calculating local departure...");
+        move.setDisable(true); preview.setText(LocalizationCatalog.text("ui.orbital_travel.calculating"));
+        if (com.spaceconquest.engine.galaxy.CommandLinkCoverage.requiresRemoteCommandLink(state, fleet)
+                && !com.spaceconquest.engine.galaxy.CommandLinkCoverage.canReceiveOrders(state, fleet)) {
+            preview.setText(LocalizationCatalog.text("ui.orbital_travel.no_command_path"));
+            move.setTooltip(new javafx.scene.control.Tooltip(LocalizationCatalog.text("ui.orbital_travel.command_path_tooltip")));
+            return;
+        }
         if (state == null || target == null || fleet.location().inTransit() && !RecoveredParkingTravel.ready(fleet) || fleet.hasInterstellarOrder()) {
-            preview.setText("Choose a stationary fleet and destination."); return;
+            preview.setText(LocalizationCatalog.text("ui.orbital_travel.choose_stationary")); return;
         }
         Fleet planning = emergency ? fleet.withFuelPolicy(new FleetFuelPolicy(0, 0, 0)) : fleet;
-        CompletableFuture.supplyAsync(() -> {
+        FrontendWorkPool.supplyAsync(() -> {
             var plan = LocalTravel.plan(state, planning, target);
-            if (plan == null) return new Result(false, OrbitalTravel.applies(state, planning, target)
-                    ? "Orbital departure unavailable: " + OrbitalTravel.preview(state, planning, target).problem()
-                    : "Local departure unavailable: geometry or fuel requirements cannot be funded.");
+            if (plan == null) return new Result(false, LocalizationCatalog.text(OrbitalTravel.applies(state, planning, target)
+                    ? "ui.orbital_travel.orbital_plan_unavailable" : "ui.orbital_travel.local_plan_unavailable"));
             boolean ready = ShipPowerForecast.ready(ShipPowerForecast.departure(state, planning, target, plan, null));
             String details = FleetFuelReserveCard.localPreview(state, fleet, target, emergency);
-            if (plan.orbital() != null) details = String.format("%s impulse prototype: wait %.1f days | coast %.1f days | funded maneuvers %.1f kg | %s",
-                    plan.orbital().parkingTransfer() ? "Parking transfer" : plan.orbital().lunarTransfer() ? "Lunar transfer" : "Orbital", plan.orbital().waitSeconds() / 86400, plan.orbital().coastDurationSeconds() / 86400,
+            if (plan.orbital() != null) details = LocalizationCatalog.format("ui.orbital_travel.orbital_plan",
+                    LocalizationCatalog.text(plan.orbital().parkingTransfer() ? "ui.orbital_travel.kind.parking" : plan.orbital().lunarTransfer()
+                            ? "ui.orbital_travel.kind.lunar" : "ui.orbital_travel.kind.orbital"),
+                    plan.orbital().waitSeconds() / 86400, plan.orbital().coastDurationSeconds() / 86400,
                     plan.propellantKg().values().stream().mapToDouble(Double::doubleValue).sum(), details);
             else if (plan.physical() != null && plan.physical().vectorTrajectory() != null
                     && plan.physical().vectorTrajectory().gravity() != null && target.kind() == FleetLocation.Kind.DOCKED)
-                details = String.format("%s: %.2f hours | Position and velocity matching | %s", approachName(plan.physical()), plan.days() * 24, details);
-            else details = "Existing local travel model: " + details;
+                details = LocalizationCatalog.format("ui.orbital_travel.physical_plan", approachName(plan.physical()), plan.days() * 24, details);
+            else details = LocalizationCatalog.format("ui.orbital_travel.local_plan", details);
             if (plan.orbital() != null && plan.orbital().docking() != null)
-                details += String.format(" | %s %.2f hours after parking handover | Position and velocity matching",
-                        approachName(plan.orbital().docking().physical()), plan.orbital().docking().physical().days() * 24);
-            return new Result(ready, details + (ready ? " | Electricity and arrival reserve checked." : " | Electrical endurance is insufficient."));
+                details += LocalizationCatalog.format("ui.orbital_travel.docking_phase", approachName(plan.orbital().docking().physical()),
+                        plan.orbital().docking().physical().days() * 24);
+            return new Result(ready, details + LocalizationCatalog.text(ready ? "ui.orbital_travel.power_ready" : "ui.orbital_travel.power_insufficient"));
         }).whenComplete((result, failure) -> Platform.runLater(() -> {
             if (preview.getUserData() != request) return;
-            preview.setText(failure == null ? result.text() : "Local preview failed.");
+            preview.setText(failure == null ? result.text() : LocalizationCatalog.text("ui.orbital_travel.preview_failed"));
             move.setDisable(failure != null || !result.ready());
         }));
     }
@@ -71,7 +83,7 @@ final class OrbitalTravelCard {
 
     private static String approachName(LocalSpaceTravel.Plan physical) {
         var trajectory = physical.vectorTrajectory();
-        return trajectory != null && trajectory.coastSeconds() > 20 * trajectory.burnSeconds()
-                ? "Orbital phasing and station rendezvous" : "Station rendezvous";
+        return LocalizationCatalog.text(trajectory != null && trajectory.coastSeconds() > 20 * trajectory.burnSeconds()
+                ? "ui.orbital_travel.approach.orbital_phasing" : "ui.orbital_travel.approach.station_rendezvous");
     }
 }

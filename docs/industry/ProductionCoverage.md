@@ -8,6 +8,20 @@ Thorium now has application-defined monazite co-extraction, acid and alkaline co
 
 Uranium now has application-defined conventional and in-situ recovery to separate yellowcake, finite local resources, retained residue and paid water treatment. A separate abstract fuel service supplies existing reactors without modeling isotope separation. See [Uranium recovery and fuel preparation](UraniumIndustry.md).
 
+## Live catalog audit
+
+As of 12 November 2026, the current catalog contains 663 technological applications, 1,489 unique material IDs and 1,063 generation-specific production recipes: 1,056 factory processes and seven cultivation processes. The detailed tables below remain a historical snapshot; the current test-generated report is written to `engine/target/production-coverage.md`.
+
+The current catalog coverage check seeds graph closure from both opening industry reserves and scenario live-chain materials. It follows reachable ship-module retirement feedstocks and one-shot construction-yard recyclable outputs. Mass-driver equipment, ship solar-array mounting equipment and the reusable orbital construction module use elemental profiles derived from their balanced production bills. Rounded assays were normalized to 100% so they satisfy the ore assay validator. The catalog closure and elemental balance audit passes, including the phenol and acetone paths after aligning the acetone assay to the integer-mass C3H6O basis used by its recipes.
+
+`managed_forestry` is an environmentally sourced biological process, not a factory requiring purchased feedstocks: its data requires surface liquid water, a `nitrogen_oxygen` atmosphere, an eligible body type and compatible terrain. The terrain share comes from the generated biome grid, area-weighted by latitude and excluding water-covered or locked tiles. Its environmental water and atmosphere inputs are included in the elemental audit, which checks that their catalog assays balance the biomass and oxygen outputs. Recipe quantities account for the catalog's rounded 11% hydrogen / 89% oxygen purified-water assay. Forest cover, age and planting are not modeled. The audit still excludes assembled ship-module output IDs because those product IDs have no elemental assays. The fission-reactor application's legacy `requiredMaterials` list was corrected to match its declared recipe inputs after the audit found invalid collection-property names. The duplicate `space_debris_salvage` foundation/application ID was resolved by renaming the application to `space_debris_salvage_systems`.
+
+Market settlement now lets a byproduct's real market demand create replenishment demand; it still does not run a process solely to fill empty byproduct storage when no market order or contract exists. The inventory cutoff is now `1e-12 kg`, allowing trace outputs such as the level 1 antimatter batch to survive production and sale. The all-recipes market settlement audit passes for material outputs after excluding ship modules, which are assembled at shipyards rather than sold as bulk factory commodities. Assay-dependent checks compare against the output predicted from the input assay, including legitimate zero-yield products. Balanced assay projection now requires every element in a declared standard product's composition, so a process cannot produce a compound if the source assay lacks one of its elements.
+
+The standard steelmaking-slag profile contains only calcium and oxygen by design, so the selective iron-reduction recipe yields no iron from untracked reference stock. Real BOF slag can contain iron-bearing phases such as calcium ferrites and wüstite ([ACS Environmental Science & Technology](https://pubs.acs.org/doi/10.1021/acs.est.7b00874)). Phosphorus tests now seed output demand and include both factory-held and market-held lots; they verify phosphorus transfer through pig iron and steelmaking slag into recovery and confirm that phosphorus-free slag cannot make calcium phosphate. A forestry compatibility test verifies empty purchased inputs and zero capacity on bodies without compatible water, terrain proxy or atmosphere.
+
+The `heavy_sands` resource now has a finite mining application and a mass-balanced beneficiation stage. Zircon concentrate feeds application-defined zirconium/hafnium chlorination and magnesium reduction. The volatile chain now mines ammonia ice, carbon-dioxide ice, carbon-monoxide ice and helium gas from finite local deposits. Processors feed existing ammonia chemistry, atmospheric cultivation, methanol synthesis, fusion-fuel production and a conditional cryogen requirement in the health basket. The latest ship-system bills also give the `electronics` and `electronic_computers` applications operational consumers, so the older no-consumer list below is stale for those two applications. See [Zirconium and hafnium](ZirconiumIndustry.md) and [Volatile resources](VolatileResources.md) for process scope and limitations.
+
 Sodium now uses prepared salt and Downs electrolysis with installed bath charges, paid makeup, chlorine processing and finite coolant-equipment recovery. The historical nitrate-based `sodium_separation` entry below is obsolete. See [Sodium metal and chlorine recovery](SodiumIndustry.md) for current definitions and focused verification.
 
 Boron now has colemanite acid digestion, commercial acid/borax, oxide, elemental powder processing and finite matching-glass recycling. Historical raw-ore nitride and magnet-oxide shortcuts are superseded and BN now has a 44% B/56% N reference assay. See [Borates, elemental boron and recovery](BoronIndustry.md) for current definitions and focused verification.
@@ -160,7 +174,7 @@ All research, installed equipment, site access, discovered declared deposits, po
 | carbon_dioxide_ice | true | [] |
 | carbon_monoxide_ice | true | [] |
 | contained_antimatter | false | [] |
-| fluoride_tailings | false | [] |
+| fluoride_equivalent | false | [fluoride_recovery] |
 | heavy_sands | true | [] |
 | helium_gas | true | [] |
 | hyperdense_neutronium | false | [] |
@@ -169,7 +183,6 @@ All research, installed equipment, site access, discovered declared deposits, po
 | palladium | true | [] |
 | platinum_group_metals | true | [] |
 | polymorphic_nanofluid | false | [] |
-| programmable_matter | false | [] |
 | radioisotopic_thermoelectric_matrix | false | [] |
 | tachyon_condensate | false | [] |
 
@@ -220,4 +233,4 @@ All research, installed equipment, site access, discovered declared deposits, po
 - slag_processing_molecular_reclaiming
 - warp_drive
 
-Fluoride-rich residue is retained as elemental refinery tailings, not credited as a sale of the fluoride_tailings bulk commodity. Hyperdense neutronium, tachyon condensate, programmable matter, polymorphic nanofluid and radioisotopic matrices still need defined production processes or feedstocks. An antimatter containment cell is empty hardware and does not create antimatter. Generators and drives require separate contained_antimatter stock, which has no implemented acquisition or charging path. Power, shipyards and launch services use separate application capabilities. The named opening scenario lineup remains a migration gap. No profitability assertion is made.
+Fluoride recovery produces fluoride-equivalent feed from rare-earth fluoride stock; the material is an elemental-accounting proxy and not elemental fluorine or a specified chemical. Unrecovered rare-earth and precious-metal content remains in refinery residue. The optional output currently has no downstream recipe consumer. Programmable matter now has an application-defined silicon/gallium/gold fabrication route and an advanced-sensor component bill; its production coefficients remain provisional. Hyperdense neutronium, tachyon condensate, polymorphic nanofluid and radioisotopic matrices still need defined production processes or feedstocks. An antimatter containment cell is empty hardware and does not create antimatter. Generators and drives require separate contained_antimatter stock, which has no implemented acquisition or charging path. Power, shipyards and launch services use separate application capabilities. The named opening scenario lineup remains a migration gap. No profitability assertion is made.

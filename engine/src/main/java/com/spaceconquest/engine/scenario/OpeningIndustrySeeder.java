@@ -29,7 +29,7 @@ public final class OpeningIndustrySeeder {
 
     private static GameState seed(GameState state, Empire owner, Planet body, OpeningIndustryDefinition definition) {
         var owners = new HashSet<String>(); owners.add(owner.id());
-        state.corporations().stream().filter(c -> c.empireId().equals(owner.id())).forEach(c -> owners.add(c.id()));
+        state.corporations().stream().filter(c -> owner.id().equals(c.empireId())).forEach(c -> owners.add(c.id()));
         var removed = new HashSet<String>();
         state.industrialFacilities().stream().filter(f -> f.planetId().equals(body.id()) && owners.contains(f.ownerEntityId())
                 && definition.replaceApplications().contains(f.applicationId())).forEach(f -> removed.add(f.id()));
@@ -59,7 +59,7 @@ public final class OpeningIndustrySeeder {
         double stored = orders.values().stream().mapToDouble(MarketOrder::supplyKg).sum();
         var updatedHub = new CommercialHub(hub.id(), hub.entityId(), hub.transactionTariffRate(),
                 Math.max(hub.storageCapacityKg(), stored * 1.5), stored, hub.logisticsRangeUnits(), orders,
-                hub.stockTargets(), hub.stockHistory(), hub.reservedTradeFuel());
+                hub.stockTargets(), hub.stockHistory(), hub.reservedTradeFuel(), hub.transactionProfitMarginRate());
         var builder = state.toBuilder().industrialFacilities(facilities).corporations(corporations)
                 .commercialHubs(state.commercialHubs().stream().map(h -> h.id().equals(hub.id()) ? updatedHub : h).toList())
                 .geologicalDeposits(deposits(state, plan));
@@ -93,7 +93,8 @@ public final class OpeningIndustrySeeder {
             var generation = DevelopmentKnowledge.definition(facility.applicationId()).generation(1);
             double daily = facility.allocatedWorkers() * Profession.getBaseWageForProfession(facility.workerProfessionId());
             if (generation.recipe() != null) {
-                double batches = plan.baseBatches(facility.applicationId()) * plan.units.get(facility.applicationId());
+                double batches = plan.plannedBatchesPerDay.getOrDefault(facility.applicationId(),
+                        plan.baseBatches(facility.applicationId()) * plan.units.get(facility.applicationId()));
                 daily += generation.recipe().inputsKg().entrySet().stream().mapToDouble(e -> e.getValue() * batches * MarketProcessor.basePricePerKg(e.getKey())).sum();
                 daily += generation.recipe().work().energyKwhPerBatch() * batches * PowerBillingProcessor.PRICE_PER_KWH;
             } else if (generation.powerPlant().fuelMaterialId() != null)
@@ -120,7 +121,7 @@ public final class OpeningIndustrySeeder {
         var markets = new ArrayList<>(state.marketAccounts());
         var old = markets.stream().filter(a -> a.hubId().equals(hubId)).findFirst().orElse(null);
         if (old != null) markets.remove(old);
-        markets.add(new MarketAccount(hubId, (old == null ? 0 : old.unsettledSalesCredits()) + market));
+        markets.add((old == null ? new MarketAccount(hubId, 0.0) : old).receive(market));
         var funded = new Empire(owner.id(), owner.name(), owner.raceId(), owner.societyStructure(), owner.treasuryCredits() - total,
                 owner.corporateTaxRate(), owner.controlledSystemIds(), owner.ministries(), owner.systemGovernorAssignments(), owner.unlockedTechIds(), owner.activeShipDesignIds());
         return state.toBuilder().industryAccounts(accounts).marketAccounts(markets)

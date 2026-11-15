@@ -12,7 +12,9 @@ public record CancelOrbitalTravelCommand(String ownerEntityId, String fleetId) i
     @Override public boolean validate(GameState state) {
         if (state == null || ownerEntityId == null || fleetId == null) return false;
         var fleet = FleetOrganization.find(state, fleetId);
-        return fleet != null && ownerEntityId.equals(fleet.ownerEntityId()) && (fleet.location().orbitalFlight() != null
+        return fleet != null && ownerEntityId.equals(fleet.ownerEntityId())
+                && com.spaceconquest.engine.galaxy.CommandLinkCoverage.canReceiveOrders(state, fleet)
+                && (fleet.location().orbitalFlight() != null
                 || fleet.location().localFlight() != null && OrbitalRecovery.applies(fleet) && !fleet.location().localFlight().interrupted());
     }
     @Override public GameState apply(GameState state) {

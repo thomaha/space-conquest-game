@@ -16,16 +16,40 @@ class PublicProductionReportsTest {
         assertEquals(state.industrialFacilities().size(), planned.businessLedger().operatingDecisions().size());
         for (var facility : state.industrialFacilities()) {
             var report = planned.businessLedger().operatingDecisions().get(facility.id());
-            assertNotNull(report, facility.applicationId()); assertTrue(report.operate());
-            assertEquals(facility.allocatedWorkers(), report.requestedWorkers());
+            assertNotNull(report, facility.applicationId());
+            assertEquals(report.requestedWorkers() > 0, report.operate(), facility.applicationId());
+            assertTrue(report.requestedWorkers() <= facility.allocatedWorkers(), facility.applicationId());
             assertFalse(report.constraints().isEmpty(), facility.applicationId());
-            assertTrue(BusinessOperatingPlan.allowed(planned, facility));
+            assertEquals(report.operate(), BusinessOperatingPlan.allowed(planned, facility));
         }
         var reactor = planned.businessLedger().operatingDecisions().get("nuclear_power_app");
         assertTrue(reactor.constraints().stream().anyMatch(c -> c.kind().equals("Rated generator fuel") && c.available() == 0));
         assertEquals(state.industrialFacilities(), planned.industrialFacilities());
         assertEquals(state.empires(), planned.empires()); assertEquals(state.industryAccounts(), planned.industryAccounts());
         assertEquals(state.commercialHubs(), planned.commercialHubs()); assertEquals(state.geologicalDeposits(), planned.geologicalDeposits());
+    }
+
+    @Test void stateIndustryFollowsOrdersByDefaultAndCanRequireProfitabilityByPolicy() throws Exception {
+        var base = BusinessTestWorld.create("household_sewage_containment");
+        var application = "household_sewage_containment";
+        var recipe = IndustryRecipeCatalog.find(application);
+        var equipment = recipe.work().equipment();
+        var facility = ScenarioFactoryAssets.commission(new IndustrialFacility("state-sewage", "site", application,
+                "owner", IndustrialFacility.PUBLIC_STATE, 1, equipment.referenceOperators(),
+                equipment.operatorProfession(), false, 0));
+        var state = base.toBuilder().industrialFacilities(List.of(facility))
+                .industryAccounts(List.of(IndustryAccount.empty(facility.id()))).build();
+        assertEquals("follow_orders", com.spaceconquest.engine.governance.EmpirePolicyCatalog.selectedOption(
+                state, "owner", "state_industry_operation"));
+        var orderDriven = BusinessOperatingPlan.prepare(state).businessLedger().operatingDecisions().get(facility.id());
+        assertTrue(orderDriven.operate());
+        assertEquals("ui.industry.operating.decision.assigned_capacity", orderDriven.reason());
+
+        var restrictive = state.withEmpirePolicySettings(List.of(new com.spaceconquest.engine.governance.EmpirePolicySetting(
+                "owner", "state_industry_operation", "profitability_first")));
+        var decision = BusinessOperatingPlan.prepare(restrictive).businessLedger().operatingDecisions().get(facility.id());
+        assertFalse(decision.operate());
+        assertEquals("No funded profitable demand or available inputs", decision.reason());
     }
 
     @Test void theSamePhysicalChecksApplyAcrossOwnershipWhileHiveFacilitiesHaveNoCashLimits() throws Exception {

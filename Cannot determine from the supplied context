@@ -1,0 +1,10 @@
+I can’t produce a compile-ready implementation without the existing placement, orbital-flight, persistence, and commerce APIs. The snippets provided are policy records and do not show how `space_stations`, `OrbitalTravel`, station parent/altitude, docking, or commercial hubs are represented. Inventing those APIs would risk creating the parallel placement model the requirements explicitly forbid.
+
+Please provide the files that:
+- construct and validate `space_stations` and station placement;
+- define `OrbitalTravel` and parking-altitude or sphere-of-influence checks;
+- save, load, copy, move, and dock stations;
+- create orbital yards and commercial hubs, including ShipAssembly ware storage;
+- contain the existing placement, orbital-flight, and persistence tests.
+
+With those files, I can identify the demonstrated gap and return the exact changed file path(s) with complete source.

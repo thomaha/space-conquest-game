@@ -7,6 +7,7 @@ import com.spaceconquest.engine.technology.*;
 import javafx.application.Platform;
 import javafx.scene.control.*;
 import javafx.scene.layout.*;
+import java.text.Collator;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.*;
@@ -14,12 +15,13 @@ import java.util.function.*;
 /** Searchable construction catalog. Selection is local UI state; quotes use immutable snapshots. */
 final class FactoryBuildBrowser {
     static final class Selection {
-        String site = "", application = "", search = "", filter = "Researched facilities", target = "New facility", type = "All types";
+        String site = "", application = "", search = "", filter = "researched",
+                target = DevelopedFactoryCard.NEW_FACILITY, type = "all";
         Integer generation, size;
     }
     record Choice(TechnicalApplication application, String status, boolean researched, boolean stocked, String facilityType) {
         Choice(TechnicalApplication application, String status, boolean researched, boolean stocked) { this(application, status, researched, stocked, application.id()); }
-        @Override public String toString() { return application.name() + "\n" + status; }
+        @Override public String toString() { return TechnologyDisplayNames.application(application.id(), application.name()) + "\n" + status; }
     }
     private FactoryBuildBrowser() {}
     static VBox create(GameState state, String owner, Supplier<GameState> current, Consumer<GameCommand> submit, Selection selection) {
@@ -27,15 +29,27 @@ final class FactoryBuildBrowser {
     }
     static VBox create(GameState state, String owner, Supplier<GameState> current, Consumer<GameCommand> submit, Selection selection, String fixedSite) {
         var root = new VBox(10); root.setId("factory-build-browser"); root.setMinSize(0, 0); AccessibleUi.apply(root);
-        if (state == null) { root.getChildren().add(label("No industry snapshot available.")); return root; }
+        if (state == null) { root.getChildren().add(label(LocalizationCatalog.text("ui.industry.build.no_snapshot"))); return root; }
         var site = new ComboBox<String>(); site.setId("factory-build-site");
         if (fixedSite != null) { site.getItems().add(fixedSite); selection.site = fixedSite; site.setDisable(true); }
         else state.commercialHubs().stream().map(CommercialHub::entityId).distinct().filter(id -> controlledSite(state, owner, id)).sorted().forEach(site.getItems()::add);
+        site.setConverter(new javafx.util.StringConverter<>() {
+            @Override public String toString(String id) { return CorporateDisplayNames.headquarters(state, id); }
+            @Override public String fromString(String value) { return site.getItems().stream()
+                    .filter(id -> CorporateDisplayNames.headquarters(state, id).equals(value)).findFirst().orElse(null); }
+        });
         site.setValue(site.getItems().contains(selection.site) ? selection.site : site.getItems().stream().findFirst().orElse(null));
         selection.site = site.getValue();
-        var search = new TextField(selection.search); search.setId("factory-build-search"); search.setPromptText("Find a facility or product");
+        var search = new TextField(selection.search); search.setId("factory-build-search");
+        search.setPromptText(LocalizationCatalog.text("ui.industry.build.search.prompt"));
+        search.setAccessibleText(LocalizationCatalog.text("ui.industry.build.search.accessible"));
         var filter = new ComboBox<String>(); filter.setId("factory-build-filter");
-        filter.getItems().setAll("Researched facilities", "Stock ready", "All facilities"); filter.setValue(selection.filter);
+        filter.getItems().setAll("researched", "stocked", "all");
+        filter.setConverter(new javafx.util.StringConverter<>() {
+            @Override public String toString(String id) { return id == null ? "" : LocalizationCatalog.text("ui.industry.build.filter." + id); }
+            @Override public String fromString(String value) { return filter.getItems().stream().filter(id -> toString(id).equals(value)).findFirst().orElse(null); }
+        });
+        filter.setValue(filter.getItems().contains(selection.filter) ? selection.filter : "researched");
         var type = FacilityListGroups.filter("factory-build-type", selection.type);
         var list = new ListView<Choice>(); list.setId("factory-build-list");
         FacilityListGroups.configure(list, choice -> FacilityListGroups.type(choice.application()), Choice::toString);
@@ -43,21 +57,21 @@ final class FactoryBuildBrowser {
         var detail = new VBox(10); detail.setId("factory-build-detail");
         var scroll = new ScrollPane(detail); scroll.setMinWidth(0); scroll.setFitToWidth(true); scroll.setStyle("-fx-background: #101b30; -fx-background-color: transparent;");
         var split = IndustryLayout.columns(list, scroll, 34);
-        var summary = label("Loading facility availability..."); summary.setId("factory-build-summary");
-        root.getChildren().addAll(new FlowPane(8, 8, label("Build site"), site, filter, type), search, summary, split);
+        var summary = label(LocalizationCatalog.text("ui.industry.build.loading")); summary.setId("factory-build-summary");
+        root.getChildren().addAll(new FlowPane(8, 8, label(LocalizationCatalog.text("ui.industry.build.site")), site, filter, type), search, summary, split);
         final List<Choice> choices = new ArrayList<>();
         Runnable filterRows = () -> {
             selection.search = search.getText(); selection.filter = filter.getValue(); selection.type = type.getValue();
             String query = selection.search.strip().toLowerCase(Locale.ROOT);
             var rows = choices.stream().filter(choice -> FacilityListGroups.includes(selection.type, FacilityListGroups.type(choice.application())))
                     .filter(choice -> matches(choice, query))
-                    .filter(choice -> "All facilities".equals(selection.filter) || choice.researched())
-                    .filter(choice -> !"Stock ready".equals(selection.filter) || choice.stocked()).toList();
+                    .filter(choice -> "all".equals(selection.filter) || choice.researched())
+                    .filter(choice -> !"stocked".equals(selection.filter) || choice.stocked()).toList();
             list.getItems().setAll(rows);
             list.getSelectionModel().select(rows.stream().filter(row -> row.facilityType().equals(selection.application)).findFirst().orElse(null));
             if (list.getSelectionModel().getSelectedItem() == null && !rows.isEmpty()) list.getSelectionModel().selectFirst();
-            if (rows.isEmpty()) detail.getChildren().setAll(label("No facilities match. Try another site or show all facilities."));
-            summary.setText(rows.size() + " facilities listed | Availability uses size 1. Preview your selected size before ordering.");
+            if (rows.isEmpty()) detail.getChildren().setAll(label(LocalizationCatalog.text("ui.industry.build.no_matches")));
+            summary.setText(LocalizationCatalog.format("ui.industry.build.summary", rows.size()));
         };
         list.getSelectionModel().selectedItemProperty().addListener((o, old, choice) -> {
             if (choice != null) renderDetail(detail, state, owner, current, submit, selection, choice);
@@ -67,11 +81,11 @@ final class FactoryBuildBrowser {
         type.valueProperty().addListener((o, old, value) -> filterRows.run());
         Runnable load = () -> {
             selection.site = site.getValue(); var request = new Object(); root.setUserData(request);
-            list.getItems().clear(); detail.getChildren().setAll(label("Checking facilities at this site..."));
+            list.getItems().clear(); detail.getChildren().setAll(label(LocalizationCatalog.text("ui.industry.build.checking")));
             String requestedSite = selection.site;
-            CompletableFuture.supplyAsync(() -> choices(state, owner, requestedSite)).whenComplete((rows, failure) -> Platform.runLater(() -> {
+            FrontendWorkPool.supplyAsync(() -> choices(state, owner, requestedSite)).whenComplete((rows, failure) -> Platform.runLater(() -> {
                 if (current.get() != state || root.getUserData() != request) return;
-                if (failure != null) { summary.setText("Facility availability is unavailable. Reopen after the next update."); return; }
+                if (failure != null) { summary.setText(LocalizationCatalog.text("ui.industry.build.unavailable")); return; }
                 choices.clear(); choices.addAll(rows); filterRows.run();
             }));
         };
@@ -79,7 +93,7 @@ final class FactoryBuildBrowser {
     }
     static boolean matches(Choice choice, String query) {
         var app = choice.application();
-        return (app.name() + " " + app.id() + " " + (app.productionRecipe() == null ? "" : app.productionRecipe().outputsKg().keySet()))
+        return (TechnologyDisplayNames.application(app.id(), app.name()) + " " + app.id() + " " + (app.productionRecipe() == null ? "" : app.productionRecipe().outputsKg().keySet().stream().map(MaterialDisplayNames::name).toList()))
                 .toLowerCase(Locale.ROOT).contains(query);
     }
     private static boolean controlledSite(GameState state, String owner, String site) {
@@ -106,19 +120,23 @@ final class FactoryBuildBrowser {
                 boolean stocked = researched && quote.valid() && hub != null && quote.materialsKg().entrySet().stream()
                         .allMatch(entry -> hub.activeOrders().containsKey(entry.getKey())
                                 && hub.activeOrders().get(entry.getKey()).supplyKg() + 1e-6 >= entry.getValue());
-                String status = !researched ? "Research required" : !quote.valid() ? quote.blocker()
-                        : stocked ? "Stock ready" : "Construction materials needed";
+                String status = !researched ? LocalizationCatalog.text("ui.industry.build.choice.research_required")
+                        : !quote.valid() ? FactoryQuoteBlockerDisplay.text(quote) : stocked ? LocalizationCatalog.text("ui.industry.build.choice.stock_ready")
+                        : LocalizationCatalog.text("ui.industry.build.choice.materials_needed");
                 result.add(new Choice(app, status, researched, stocked));
             }
+            Collator names = Collator.getInstance(Locale.getDefault());
             result.sort(Comparator.comparing((Choice choice) -> FacilityListGroups.type(choice.application()))
-                    .thenComparing(choice -> choice.application().name()).thenComparing(Choice::facilityType)); return List.copyOf(result);
+                    .thenComparing(choice -> TechnologyDisplayNames.application(choice.application().id()), names)
+                    .thenComparing(choice -> choice.application().id())
+                    .thenComparing(Choice::facilityType)); return List.copyOf(result);
         } catch (java.io.IOException failure) { throw new java.io.UncheckedIOException(failure); }
     }
     private static void renderDetail(VBox detail, GameState state, String owner, Supplier<GameState> current,
                                      Consumer<GameCommand> submit, Selection selection, Choice choice) {
         boolean changed = !selection.application.equals(choice.facilityType());
         selection.application = choice.facilityType();
-        if (changed) { selection.generation = null; selection.size = null; selection.target = "New facility"; }
+        if (changed) { selection.generation = null; selection.size = null; selection.target = DevelopedFactoryCard.NEW_FACILITY; }
         detail.getChildren().clear();
         if (choice.application().development() == null) { TransportFacilityCard.render(detail, state, owner, selection.site, current, submit, choice); return; }
         DevelopedFactoryCard.render(detail, state, owner, current, submit, List.of(choice.application()));
@@ -127,7 +145,7 @@ final class FactoryBuildBrowser {
         @SuppressWarnings("unchecked") var size = (ComboBox<Integer>) detail.lookup("#factory-generation-size");
         @SuppressWarnings("unchecked") var target = (ComboBox<String>) detail.lookup("#factory-generation-target");
         site.setValue(selection.site);
-        target.getItems().removeIf(id -> !"New facility".equals(id) && state.industrialFacilities().stream()
+        target.getItems().removeIf(id -> !DevelopedFactoryCard.NEW_FACILITY.equals(id) && state.industrialFacilities().stream()
                 .noneMatch(f -> f.id().equals(id) && f.planetId().equals(selection.site)));
         if (target.getItems().contains(selection.target)) target.setValue(selection.target);
         int known = state.developmentKnowledge().level(state, owner, choice.application().id());

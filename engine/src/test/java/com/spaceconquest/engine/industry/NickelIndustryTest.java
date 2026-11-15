@@ -77,6 +77,40 @@ class NickelIndustryTest {
         assertEquals(9800, account.producedKg().get("austenitic_stainless_steel") * OreAssay.standard("austenitic_stainless_steel").fraction("Ni"), 1e-6);
         assertFalse(account.producedKg().containsKey("nickel"));
     }
+
+    @Test void measuredLateriteAssaysChangeNickelRecovery() throws Exception {
+        DevelopmentCatalogValidation.validate(DataModelLoader.loadTechnologies(), DataModelLoader.loadMaterials());
+        assertMeasuredNickelRecovery("nickel_ore", "ferronickel_rkef_smelting", "ferronickel", 0.20);
+        assertMeasuredNickelRecovery("nickel_limonite_ore", "nickel_hpal_leaching",
+                "nickel_mixed_hydroxide", 0.40);
+    }
+
+    private void assertMeasuredNickelRecovery(String oreId, String application, String productId,
+                                             double productNickelFraction) throws Exception {
+        var material = DataModelLoader.loadMaterials().stream().filter(item -> item.id().equals(oreId))
+                .findFirst().orElseThrow();
+        assertEquals(1, material.depositAssays().size(), oreId);
+        var recipe = recipe(application);
+        var baseAssay = OreAssay.standard(oreId);
+        for (var assay : List.of(baseAssay, material.depositAssays().getFirst())) {
+            var state = world(application);
+            var orders = orders(state);
+            var feed = orders.get(oreId);
+            orders.put(oreId, feed.withInventory(new OreInventory(List.of(
+                    new OreLot(oreId, "measured:" + oreId, feed.supplyKg(), assay)))));
+            state = withOrders(state, orders);
+            var facility = state.industrialFacilities().getFirst();
+            var plan = RefineryProcess.plan(state, facility, RefineryState.empty());
+            double outputKg = plan.recipe().outputsKg().getOrDefault(productId, 0.0);
+            var account = execute(state, application).industryAccounts().getFirst();
+            assertEquals(outputKg, account.producedKg().getOrDefault(productId, 0.0), 1e-3, oreId);
+            double productNickelKg = outputKg * OreAssay.standard(productId).fraction("Ni");
+            double expectedNickelKg = recipe.outputsKg().get(productId) * productNickelFraction * assay.fraction("Ni")
+                    / baseAssay.fraction("Ni");
+            assertEquals(expectedNickelKg, productNickelKg, 1e-3, oreId + " plan=" + plan);
+        }
+    }
+
     private void assertConserved(GameState state, IndustryRecipeCatalog.Recipe recipe, IndustryAccount account) {
         var inputs = new TreeMap<String, Double>(); var outputs = new TreeMap<String, Double>();
         for (var source : recipe.inputSources()) {
@@ -95,6 +129,9 @@ class NickelIndustryTest {
     private GameState world(String app) throws Exception {
         var recipe = recipe(app); var orders = new TreeMap<String, MarketOrder>();
         recipe.inputsKg().forEach((id, kg) -> orders.put(id, new MarketOrder(id, kg, 0, 1, 0)));
+        recipe.outputsKg().forEach((id, kg) -> orders.compute(id, (key, existing) -> new MarketOrder(id,
+                existing == null ? 0 : existing.supplyKg(), kg * 2 / 30 + 1, 1, 0,
+                existing == null ? OreInventory.empty() : existing.oreInventory())));
         var known = new ArrayList<>(APPS); known.addAll(List.of("electricity", "industrial_production",
                 "ferrochromium_smelting", "ferromanganese_smelting", "surface_water_treatment"));
         var owner = new Empire("owner", "Owner", "human", "Individualist", 1e12, 0, List.of("sol"), List.of(), Map.of(), known, List.of());

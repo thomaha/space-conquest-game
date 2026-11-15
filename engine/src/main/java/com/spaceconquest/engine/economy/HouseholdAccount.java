@@ -24,8 +24,20 @@ public record HouseholdAccount(
         HouseholdWellbeing wellbeing,
         HouseholdEmployment employment,
         HouseholdDurables durables,
-        HouseholdWater water
+        HouseholdWater water,
+        HouseholdSkills skills
 ) {
+    public HouseholdAccount(String bodyId, String systemId, String empireId, String raceId, String professionId,
+            long headcount, double savingsCredits, double wageIncomeCredits, double welfareIncomeCredits,
+            double incomeTaxPaidCredits, double marketSpendingCredits, Map<String, Double> unmetBasicKg,
+            double secondaryNeedsMetFraction, double luxuryNeedsMetFraction, double electricitySpendingCredits,
+            double unmetBasicElectricityKwh, HouseholdWellbeing wellbeing, HouseholdEmployment employment,
+            HouseholdDurables durables, HouseholdWater water) {
+        this(bodyId, systemId, empireId, raceId, professionId, headcount, savingsCredits, wageIncomeCredits,
+                welfareIncomeCredits, incomeTaxPaidCredits, marketSpendingCredits, unmetBasicKg,
+                secondaryNeedsMetFraction, luxuryNeedsMetFraction, electricitySpendingCredits,
+                unmetBasicElectricityKwh, wellbeing, employment, durables, water, null);
+    }
     public HouseholdAccount(String bodyId, String systemId, String empireId, String raceId, String professionId,
             long headcount, double savingsCredits, double wageIncomeCredits, double welfareIncomeCredits,
             double incomeTaxPaidCredits, double marketSpendingCredits, Map<String, Double> unmetBasicKg,
@@ -89,7 +101,7 @@ public record HouseholdAccount(
                 electricitySpendingCredits + spentCredits,
                 Math.max(0.0, requestedKwh - deliveredKwh),
                 wellbeing.settle(electricityCoverage, secondaryNeedsMetFraction,
-                        luxuryNeedsMetFraction, employment.unemploymentPressure(), water.fulfillment(), water.sanitationCoverage()), employment, durables, water);
+                        luxuryNeedsMetFraction, employment.unemploymentPressure(), water.fulfillment(), water.sanitationCoverage()), employment, durables, water, skills);
     }
 
     public HouseholdAccount withResetAnnualShortfall() {
@@ -97,20 +109,27 @@ public record HouseholdAccount(
                 savingsCredits, wageIncomeCredits, welfareIncomeCredits, incomeTaxPaidCredits,
                 marketSpendingCredits, unmetBasicKg, secondaryNeedsMetFraction,
                 luxuryNeedsMetFraction, electricitySpendingCredits, unmetBasicElectricityKwh,
-                wellbeing.resetAnnualShortfall(), employment, durables, water);
+                wellbeing.resetAnnualShortfall(), employment, durables, water, skills);
     }
 
     public HouseholdAccount withDurables(HouseholdDurables value) {
         return new HouseholdAccount(bodyId, systemId, empireId, raceId, professionId, headcount, savingsCredits,
                 wageIncomeCredits, welfareIncomeCredits, incomeTaxPaidCredits, marketSpendingCredits, unmetBasicKg,
                 secondaryNeedsMetFraction, luxuryNeedsMetFraction, electricitySpendingCredits, unmetBasicElectricityKwh,
-                wellbeing, employment, value, water);
+                wellbeing, employment, value, water, skills);
     }
     public HouseholdAccount withWater(HouseholdWater value) {
         return new HouseholdAccount(bodyId, systemId, empireId, raceId, professionId, headcount, savingsCredits,
                 wageIncomeCredits, welfareIncomeCredits, incomeTaxPaidCredits, marketSpendingCredits, unmetBasicKg,
                 secondaryNeedsMetFraction, luxuryNeedsMetFraction, electricitySpendingCredits, unmetBasicElectricityKwh,
-                wellbeing, employment, durables, value);
+                wellbeing, employment, durables, value, skills);
+    }
+
+    public HouseholdAccount withSkills(HouseholdSkills value) {
+        return new HouseholdAccount(bodyId, systemId, empireId, raceId, professionId, headcount, savingsCredits,
+                wageIncomeCredits, welfareIncomeCredits, incomeTaxPaidCredits, marketSpendingCredits, unmetBasicKg,
+                secondaryNeedsMetFraction, luxuryNeedsMetFraction, electricitySpendingCredits, unmetBasicElectricityKwh,
+                wellbeing, employment, durables, water, value);
     }
 
     public HouseholdAccount withSubsistenceOutcome(HouseholdSubsistence value) {
@@ -121,6 +140,6 @@ public record HouseholdAccount(
                 secondaryNeedsMetFraction, luxuryNeedsMetFraction, electricitySpendingCredits, unmetBasicElectricityKwh,
                 wellbeing.withNeedGroups(value, wellbeing.foodFulfillment()),
                 new HouseholdEmployment((long) (employment.workingAge() * ratio), (long) (employment.publicWorkers() * ratio),
-                        (long) (employment.industryWorkers() * ratio), employment.unemploymentPressure()), durables, water);
+                        (long) (employment.industryWorkers() * ratio), employment.unemploymentPressure()), durables, water, skills);
     }
 }

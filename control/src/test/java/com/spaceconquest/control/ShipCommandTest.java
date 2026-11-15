@@ -4,6 +4,7 @@ import com.spaceconquest.control.command.CommandQueue;
 import com.spaceconquest.control.command.DesignShipCommand;
 import com.spaceconquest.control.command.MoveFleetCommand;
 import com.spaceconquest.control.command.MoveFleetLocalCommand;
+import com.spaceconquest.control.command.MoveIndependentShipCommand;
 import com.spaceconquest.control.command.QueueShipBuildCommand;
 import com.spaceconquest.control.command.SetFleetStanceCommand;
 import com.spaceconquest.control.command.UpdateShipDesignCommand;
@@ -25,6 +26,7 @@ import com.spaceconquest.engine.SolarSystem;
 import com.spaceconquest.engine.ship.Fleet;
 import com.spaceconquest.engine.ship.FleetProcessor;
 import com.spaceconquest.engine.ship.FleetLocation;
+import com.spaceconquest.engine.ship.IndependentShip;
 import com.spaceconquest.engine.ship.ShipInstance;
 import com.spaceconquest.engine.ship.ShipDesign;
 import com.spaceconquest.engine.ship.ShipRole;
@@ -337,7 +339,7 @@ public class ShipCommandTest {
                 original.treasuryCredits(), original.corporateTaxRate(),
                 original.controlledSystemIds(), original.ministries(),
                 original.systemGovernorAssignments(), List.of("rocketry", "computers",
-                "space_stations"), original.activeShipDesignIds()))).build();
+                "space_stations", "orbital_station_assembly"), original.activeShipDesignIds()))).build();
         var deployment = new com.spaceconquest.control.command.BuildOrbitalStationCommand(
                 "Orbital works", "sol", "earth", "emp_terran",
                 OrbitalStation.OWNERSHIP_PUBLIC_STATE, 30, "steel", 1.0);
@@ -574,6 +576,34 @@ public class ShipCommandTest {
     }
 
     @Test
+    void refuelingUsesTheSelectedHubWhenSeveralShareAPlanet() {
+        ShipDesign chemical = new ShipDesign("chemical", "Rocket", "emp_terran",
+                ShipRole.CARGO_TRANSPORT, "steel", List.of("mod_chemical_rocket"),
+                "steel", 0, 10_000, 20_000, 500, 100, 1, 0, 500_000, true, false);
+        ShipInstance empty = new ShipInstance("ship", chemical.id(), "emp_terran", 100, 0, 0, Map.of());
+        Fleet fleet = new Fleet("fleet", "Fuel test", "emp_terran", "sol", "",
+                0, 0, 0, false, "PASSIVE", List.of(empty),
+                FleetLocation.at(FleetLocation.Site.surface("earth")));
+        CommercialHub first = initialState.commercialHubs().getFirst();
+        CommercialHub stockedSecond = new CommercialHub("earth-second-market", "earth", 0,
+                100_000, 600, 1_000, Map.of(
+                "rp1_kerosene", new MarketOrder("rp1_kerosene", 300, 0, 2, 0),
+                "liquid_oxygen", new MarketOrder("liquid_oxygen", 300, 0, 2, 0)));
+        GameState state = initialState.toBuilder().shipDesigns(List.of(chemical)).fleets(List.of(fleet))
+                .commercialHubs(List.of(first, stockedSecond)).build();
+
+        var command = new RefuelShipCommand("ship", stockedSecond.id(), 100);
+        assertTrue(command.validate(state));
+        GameState paid = command.apply(state);
+
+        assertEquals(100, paid.fleets().getFirst().ships().getFirst().currentFuelKg(), 0.001);
+        assertEquals(first.activeOrders(), paid.commercialHubs().stream()
+                .filter(hub -> hub.id().equals(first.id())).findFirst().orElseThrow().activeOrders());
+        assertEquals(272, paid.commercialHubs().stream().filter(hub -> hub.id().equals(stockedSecond.id()))
+                .findFirst().orElseThrow().activeOrders().get("rp1_kerosene").supplyKg(), 0.001);
+    }
+
+    @Test
     void fissionRefuelingAlsoBuysRadioactiveReactorFuel() {
         ShipDesign fission = new ShipDesign("fission", "Thermal rocket", "emp_terran",
                 ShipRole.CARGO_TRANSPORT, "steel", List.of("mod_fission_thruster"),
@@ -672,6 +702,17 @@ public class ShipCommandTest {
                 .apply(warpBuild);
         assertEquals(Fleet.MODE_WARP, warpOrdered.fleets().getFirst().interstellarMode());
         assertEquals(4.0, warpOrdered.fleets().getFirst().interstellarTravelDays(), 0.001);
+        var independentWarpShip = new IndependentShip(warpFleet.ships().getFirst(), warpFleet.currentSystemId(),
+                warpFleet.coordinateX(), warpFleet.coordinateY(), warpFleet.location(),
+                warpFleet.combatTargetSubsystem(), warpFleet.fuelPolicy());
+        var independentState = warpBuild.withFleets(List.of()).withIndependentShips(List.of(independentWarpShip));
+        var independentMove = new MoveIndependentShipCommand(old.id(), independentWarpShip.id(), "alpha_centauri", false);
+        assertTrue(independentMove.validate(independentState));
+        var independentWarp = independentMove.apply(independentState);
+        assertTrue(independentWarp.fleets().isEmpty());
+        assertEquals(Fleet.MODE_WARP, independentWarp.independentShips().getFirst().navigation().interstellarMode());
+        assertEquals("alpha_centauri", independentWarp.independentShips().getFirst().navigation().targetSystemId());
+        assertTrue(independentWarp.independentShips().getFirst().asFleetProxy().hasInterstellarOrder());
         ShipDesign podDesign = new ShipDesign("pod_design", "Stasis transport",
                 old.id(), ShipRole.CARGO_TRANSPORT, "steel",
                 com.spaceconquest.engine.ship.ShipComponentCatalog.workbenchModules("mod_chemical_rocket", true), "steel", 0, 1000,

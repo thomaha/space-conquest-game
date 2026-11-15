@@ -51,12 +51,14 @@ class HubFuelCoverageCardTest {
         var preview = fx(() -> {
             var text = ((Label) card.lookup("#hub-fuel-coverage-details")).getText();
             assertTrue(text.contains("Usable on hand: 100.000 kg | With paid inbound: 100.000 kg"));
-            assertTrue(text.contains("Limiting ingredients on hand: liquid hydrogen"));
+            assertTrue(text.contains("Limiting ingredients on hand: " + MaterialDisplayNames.name("liquid_hydrogen")));
             assertTrue(text.contains("Reorder 34.000 kg | Target 51.000 kg"));
             assertTrue(text.contains("Outstanding request 34.000 kg"));
             assertTrue(text.contains("No completed demand history"));
             var warnings = ((Label) card.lookup("#hub-fuel-coverage-warnings")).getText();
-            assertTrue(warnings.contains("No stock at an accessible source hub: liquid hydrogen"));
+            assertTrue(warnings.contains("No stock at an accessible source hub: " + MaterialDisplayNames.name("liquid_hydrogen")));
+            assertFalse(text.contains("liquid_hydrogen"));
+            assertFalse(warnings.contains("liquid_hydrogen"));
             assertTrue(warnings.contains("No active supplier route"));
             assertEquals(17, state.commercialHubs().getFirst().activeOrders().get("liquid_hydrogen").supplyKg());
             assertTrue(state.commercialHubs().getFirst().stockTargets().get("liquid_hydrogen").refillRequested());
@@ -89,7 +91,7 @@ class HubFuelCoverageCardTest {
         assertEquals(2, pending.size());
         pending.getLast().run();
         var latest = fx(() -> ((Label) card.lookup("#hub-fuel-coverage-details")).getText());
-        assertTrue(latest.contains("RP-1 kerosene"));
+        assertTrue(latest.contains(MaterialDisplayNames.name("rp1_kerosene")));
         assertTrue(latest.contains("Usable on hand: 0.000 kg"));
         pending.getFirst().run();
         assertEquals(latest, fx(() -> ((Label) card.lookup("#hub-fuel-coverage-details")).getText()));

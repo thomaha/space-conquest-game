@@ -9,7 +9,8 @@ public record CancelInterceptFleetCommand(String ownerEntityId, String fleetId) 
     @Override public boolean validate(GameState state) {
         if (state == null || ownerEntityId == null || fleetId == null) return false;
         var fleet = FleetOrganization.find(state, fleetId);
-        if (fleet == null || !ownerEntityId.equals(fleet.ownerEntityId()) || fleet.interceptOrder() == null) return false;
+        if (fleet == null || !ownerEntityId.equals(fleet.ownerEntityId()) || fleet.interceptOrder() == null
+                || !com.spaceconquest.engine.galaxy.CommandLinkCoverage.canReceiveOrders(state, fleet)) return false;
         var assignment = fleet.interceptOrder().protection();
         return assignment == null || assignment.repairIntent() == null || assignment.repairIntent().intercept() != null;
     }

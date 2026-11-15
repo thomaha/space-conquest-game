@@ -195,6 +195,6 @@ Verification includes paid scientist progress, command unlock gates, material-fu
 | `warp_drive` | planned | None | Future work: this application has no operational consumer. Research does not currently provide its described gameplay effects. |
 | `dyson_swarm_assembly` | planned | None | Future work: this application has no operational consumer. Research does not currently provide its described gameplay effects. |
 | `hyperlane_gateway_construction` | planned | None | Future work: this application has no operational consumer. Research does not currently provide its described gameplay effects. |
-| `carrier_hangars` | available | CombatModuleCatalog / ShipApplicationProduction | Installed hardware uses captured application capabilities. Listed effect stats improve new blueprints; existing ships retain their captured values. |
+| `military_hangar` | available | CombatModuleCatalog / ShipApplicationProduction | Installed hardware uses captured application capabilities. Listed effect stats improve new blueprints; existing ships retain their captured values. |
 | `strike_craft_chassis` | available | AuxiliaryApplicationCatalog | Paid auxiliary construction and supplies use application-defined hardware. Existing units retain captured capabilities. |
 | `surface_weapon_emplacements` | available | AuxiliaryApplicationCatalog | Paid auxiliary construction and supplies use application-defined hardware. Existing units retain captured capabilities. |

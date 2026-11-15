@@ -49,6 +49,47 @@ public class PowerProcessorTest {
     }
 
     @Test
+    void orbitalStorageModuleAddsCapacityToItsStationGrid() {
+        var module = com.spaceconquest.engine.ship.ShipyardTechnology
+                .stationModuleTemplate("orbital_power_storage").module();
+        var station = new com.spaceconquest.engine.macrostructure.OrbitalStation("station", "Station", "sys",
+                "orbit", "empire", com.spaceconquest.engine.macrostructure.OrbitalStation.OWNERSHIP_PUBLIC_STATE,
+                20, List.of(module), Map.of(), 0, 100, 0, 0, 100, 100, "steel", 1, true);
+        var state = GameState.builder().orbitalStations(List.of(station)).build();
+
+        var result = powerProcessor.balanceDay(state, Map.of("station", 0.0), Map.of());
+
+        assertEquals(1000, result.grids().getFirst().batteryCapacityKwh(), 1e-9);
+        assertEquals(100, result.grids().getFirst().totalDemandKw(), 1e-9);
+    }
+
+    @Test
+    void orbitalBatteryOnlySuppliesPowerAfterSurplusHasChargedIt() {
+        var module = com.spaceconquest.engine.ship.ShipyardTechnology
+                .stationModuleTemplate("orbital_power_storage").module();
+        var station = new com.spaceconquest.engine.macrostructure.OrbitalStation("station", "Station", "sys",
+                "orbit", "empire", com.spaceconquest.engine.macrostructure.OrbitalStation.OWNERSHIP_PUBLIC_STATE,
+                20, List.of(module), Map.of(), 0, 100, 0, 0, 100, 100, "steel", 1, true);
+        GameState empty = GameState.builder().orbitalStations(List.of(station)).build();
+
+        var uncharged = powerProcessor.balanceDay(empty, Map.of("station", 0.0), Map.of())
+                .grids().getFirst();
+        assertEquals(0, uncharged.currentStoredKwh(), 1e-9);
+        assertTrue(uncharged.isDeficitBrownoutActive());
+
+        GameState unchargedState = empty.toBuilder().powerGrids(List.of(uncharged)).build();
+        var charging = powerProcessor.balanceDay(unchargedState, Map.of("station", 110.0), Map.of())
+                .grids().getFirst();
+        assertEquals(240, charging.currentStoredKwh(), 1e-9);
+
+        GameState chargedState = empty.toBuilder().powerGrids(List.of(charging)).build();
+        var discharging = powerProcessor.balanceDay(chargedState, Map.of("station", 90.0), Map.of())
+                .grids().getFirst();
+        assertEquals(0, discharging.currentStoredKwh(), 1e-9);
+        assertFalse(discharging.isDeficitBrownoutActive());
+    }
+
+    @Test
     public void testEmergencyLoadSheddingProtectsFarmsAndLifeSupport() {
         IndustrialFacility heavyFoundry = new IndustrialFacility(
                 "fac_foundry", "earth", "refining_blast_furnace", "emp_terran",

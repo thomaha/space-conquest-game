@@ -47,7 +47,7 @@ class EarlyRocketLifecycleTest {
         var materials = Map.of("steel", stock("steel", 1), "refined_copper", stock("refined_copper", 1),
                 "silicon", stock("silicon", 1), "rp1_kerosene", stock("rp1_kerosene", 2),
                 "liquid_methane", stock("liquid_methane", 2), "liquid_hydrogen", stock("liquid_hydrogen", 2),
-                "liquid_oxygen", stock("liquid_oxygen", 3));
+                "liquid_oxygen", stock("liquid_oxygen", 3), "mod_chemical_rocket", stock("mod_chemical_rocket", 1));
         return GameState.builder().empires(List.of(owner)).orbitalStations(List.of(yard))
                 .commercialHubs(List.of(new CommercialHub("hub", "yard", 0, 1_000_000, 0, 1, materials)))
                 .solarSystems(List.of(system("a", 0), system("b", 1e-8))).build();

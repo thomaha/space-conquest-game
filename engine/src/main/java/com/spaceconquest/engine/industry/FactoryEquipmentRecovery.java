@@ -18,13 +18,21 @@ public final class FactoryEquipmentRecovery {
                     .filter(machine -> !machine.recoveryOutputsKgPerInputKg().isEmpty()).toList();
             if (recoverable.isEmpty()) continue;
             var outputs = outputMaterials(recoverable);
-            var sale = ShipRetirementSalvage.quote(current, facility.planetId(), outputs);
+            var sale = ShipRetirementSalvage.quote(current, facility.ownerEntityId(),
+                    facility.planetId(), outputs, OreInventory.empty());
             if (!sale.ready()) continue;
             current = ShipRetirementSalvage.settle(current, facility.ownerEntityId(), sale);
             var retained = new ArrayList<>(installation.retiredMachinery());
             retained.removeAll(recoverable);
+            var recoveredSources = new HashMap<String, Double>();
+            recoverable.forEach(machine -> recoveredSources.merge(machine.materialId(), machine.kg(), Double::sum));
+            var remainingInstallation = installation.withoutInstalledMaterialSources(recoveredSources);
             var updatedInstallation = new FactoryInstallation(installation.sophistication(), installation.size(),
-                    installation.machinery(), retained);
+                    installation.machinery(), retained, installation.embodiedMaterialsKg(),
+                    installation.constructionRecoveryOutputsKgPerInputKg(),
+                    installation.constructionRecoveryResidualKgPerInputKg(),
+                    remainingInstallation.installedMaterialGradeMassKg(), remainingInstallation.installedMaterialSourcesKg(),
+                    installation.constructionMaterialReceipts());
             var equipment = facility.productionEquipment().withInstallation(updatedInstallation);
             var updatedFacility = new IndustrialFacility(facility.id(), facility.planetId(), facility.applicationId(),
                     facility.ownerEntityId(), facility.ownershipType(), facility.tier(), facility.allocatedWorkers(),

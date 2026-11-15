@@ -18,6 +18,8 @@ class ProductionChainAuditTest {
         var technologies = DataModelLoader.loadTechnologies();
         var materials = DataModelLoader.loadMaterials();
         var applications = technologies.stream().flatMap(t -> t.applications().stream()).toList();
+        var assembledModuleIds = applications.stream().filter(app -> app.shipModule() != null)
+                .map(app -> app.shipModule().id()).collect(java.util.stream.Collectors.toSet());
         var recipes = IndustryRecipeCatalog.allDefinedRecipes().stream()
                 .sorted(Comparator.comparing(IndustryRecipeCatalog.Recipe::applicationId)).toList();
         var materialIds = new TreeSet<String>();
@@ -72,7 +74,7 @@ class ProductionChainAuditTest {
         var researchBlocked = new TreeSet<>(researchIds); researchBlocked.removeAll(researchReachable);
         report.append("Research nodes unreachable from an empty knowledge set under catalog prerequisites: ")
                 .append(researchBlocked).append(".\n\n");
-        appendRecipes(report, recipes, researchIds, materialIds, reachable, conditional);
+        appendRecipes(report, recipes, researchIds, materialIds, assembledModuleIds, reachable, conditional);
         appendApplications(report, technologies, conditional);
         Files.createDirectories(Path.of("target"));
         Files.writeString(Path.of("target/production-chain-audit.md"), report);
@@ -90,7 +92,7 @@ class ProductionChainAuditTest {
     }
 
     private void appendRecipes(StringBuilder report, List<IndustryRecipeCatalog.Recipe> recipes,
-                               Set<String> researchIds, Set<String> materialIds,
+                               Set<String> researchIds, Set<String> materialIds, Set<String> assembledModuleIds,
                                Set<String> reachable, Set<String> conditional) {
         report.append("## Recipe checks and baseline economics\n\n")
                 .append("One complete recipe batch at tier 1-equivalent staffing; cultivation batches span their declared growing interval. Power includes the recipe's minimum operating tier. ")
@@ -106,7 +108,10 @@ class ProductionChainAuditTest {
         for (var recipe : recipes) {
             assertTrue(researchIds.containsAll(recipe.requiredTechnologies()), recipe.applicationId());
             assertTrue(materialIds.containsAll(recipe.inputsKg().keySet()), recipe.applicationId());
-            assertTrue(materialIds.containsAll(recipe.outputsKg().keySet()), recipe.applicationId());
+            var missingMaterialOutputs = new TreeSet<>(recipe.outputsKg().keySet());
+            missingMaterialOutputs.removeAll(materialIds);
+            missingMaterialOutputs.removeAll(assembledModuleIds);
+            assertTrue(missingMaterialOutputs.isEmpty(), recipe.applicationId());
             var missing = new TreeSet<>(recipe.inputsKg().keySet()); missing.removeAll(reachable);
             var blocked = new TreeSet<>(recipe.inputsKg().keySet()); blocked.removeAll(conditional);
             double input = value(recipe.inputsKg()), sales = value(recipe.outputsKg()) * IndustryMarketProcessor.WHOLESALE_SHARE;
@@ -144,7 +149,19 @@ class ProductionChainAuditTest {
         systems.forEach(system -> system.planets().forEach(planet -> {
             sites.add(planet.id()); planet.moons().forEach(moon -> sites.add(moon.id()));
         }));
-        for (var recipe : IndustryRecipeCatalog.allDefinedRecipes()) {
+        var recipes = IndustryRecipeCatalog.allDefinedRecipes();
+        var assembledModuleIds = DataModelLoader.loadTechnologies().stream().flatMap(t -> t.applications().stream())
+                .filter(app -> app.shipModule() != null).map(app -> app.shipModule().id())
+                .collect(java.util.stream.Collectors.toSet());
+        // Ship modules are assembled at shipyards and are not bulk commodities sold by industrial factories.
+        recipes = recipes.stream().filter(recipe -> java.util.Collections.disjoint(
+                recipe.outputsKg().keySet(), assembledModuleIds)).toList();
+        String selectedApplication = System.getProperty("production.audit.application", "");
+        if (!selectedApplication.isBlank()) recipes = recipes.stream()
+                .filter(recipe -> recipe.applicationId().equals(selectedApplication)).toList();
+        assertFalse(recipes.isEmpty(), "No production recipe selected for audit: " + selectedApplication);
+        double initialHubCash = 1e12;
+        for (var recipe : recipes) {
             String body = sites.stream().filter(id -> recipe.infrastructure() == null || recipe.infrastructure().permitsSite(environment, id))
                     .filter(id -> recipe.farming() == null || recipe.farming().availableHectares(environment, id) > 0)
                     .filter(id -> ProcessInput.environmentAvailable(environment, id, recipe.inputSources())).findFirst()
@@ -156,50 +173,103 @@ class ProductionChainAuditTest {
                     work == null ? "industrial_worker" : work.equipment().operatorProfession(), false, 0);
             facility = installFixtureMachinery(facility, recipe);
             var orders = new HashMap<String, MarketOrder>();
-            recipe.outputsKg().keySet().forEach(id -> orders.put(id, new MarketOrder(id, 0, 1e8, MarketProcessor.basePricePerKg(id), 0)));
-            recipe.inputsKg().forEach((id, kg) -> orders.put(id, new MarketOrder(id, kg * 1000, 1e8, MarketProcessor.basePricePerKg(id), 0)));
+            double refillDays = com.spaceconquest.engine.market.MarketStockpilePolicy.refillHorizonDays();
+            var outputIds = new TreeSet<>(recipe.outputsKg().keySet());
+            if (recipe.assayProcess() != null) outputIds.add(recipe.assayProcess().residue());
+            double inputMass = recipe.inputsKg().values().stream().mapToDouble(Double::doubleValue).sum();
+            double declaredOutputMass = recipe.outputsKg().values().stream().mapToDouble(Double::doubleValue).sum();
+            double outputDemandBudgetKg = inputMass + declaredOutputMass;
+            outputIds.forEach(id -> {
+                double initialSupply = recipe.inputsKg().getOrDefault(id, 0.0) * 1000;
+                double demand = (initialSupply + outputDemandBudgetKg) * 2.0 / refillDays;
+                orders.put(id, new MarketOrder(id, initialSupply, demand, MarketProcessor.basePricePerKg(id), 0));
+            });
+            recipe.inputsKg().forEach((id, kg) -> {
+                if (!recipe.outputsKg().containsKey(id))
+                    orders.put(id, new MarketOrder(id, kg * 1000, 1e8, MarketProcessor.basePricePerKg(id), 0));
+            });
             double stored = orders.values().stream().mapToDouble(MarketOrder::supplyKg).sum();
+            double storageCapacity = stored + outputDemandBudgetKg * 2;
             var deposits = new ArrayList<GeologicalDeposit>();
             recipe.inputSources().stream().filter(input -> input.source() == ProcessInput.Source.DEPOSIT).forEach(input -> deposits.add(
                     new GeologicalDeposit("deposit_" + input.materialId(), body, input.materialId(), 1e9, 1e9, 1, true, "corp")));
-            var state = GameState.builder().solarSystems(systems)
+            int establishmentDays = recipe.farming() == null ? 0 : recipe.farming().establishmentDays();
+            long auditTurn = Math.max(0, establishmentDays - 1L);
+            var auditIndustryAccount = IndustryAccount.empty("factory");
+            if (establishmentDays > 0) auditIndustryAccount = auditIndustryAccount.withFarmingState(
+                    new FarmingState(recipe.applicationId(), -1, -1, 0, 0));
+            boolean releasingMatureBatch = recipe.work() != null && recipe.work().residenceDays() > 0;
+            if (releasingMatureBatch) auditIndustryAccount = auditIndustryAccount.withPendingProduction(List.of(
+                    new PendingProduction(recipe.applicationId(), auditTurn, 1, recipe.outputsKg(), OreInventory.empty())));
+            var state = GameState.builder().turn(auditTurn).solarSystems(systems)
                     .empires(List.of(new Empire("empire", "Empire", "human", "Individualist", 0, 0,
                             List.of(), List.of(), Map.of(), knowledge, List.of())))
                     .corporations(List.of(new Corporation("corp", "Corp", "empire", body, "INDUSTRY", 1e12,
                             List.of("factory"), List.of(), List.of())))
                     .industrialFacilities(List.of(facility)).geologicalDeposits(deposits)
-                    .developmentKnowledge(facility.productionEquipment() != null && facility.productionEquipment().installation() != null
-                            && facility.productionEquipment().installation().sophistication() > 1
-                            ? com.spaceconquest.engine.technology.DevelopmentKnowledge.empty().learn("empire", recipe.applicationId(), facility.productionEquipment().installation().sophistication())
-                            : com.spaceconquest.engine.technology.DevelopmentKnowledge.empty())
-                    .commercialHubs(List.of(new CommercialHub("hub", body, 0, 1e12, stored, 10, orders)))
-                    .marketAccounts(List.of(new MarketAccount("hub", 1e12))).build();
+                    .developmentKnowledge(auditDevelopmentKnowledge(facility, recipe))
+                    .commercialHubs(List.of(new CommercialHub("hub", body, 0, storageCapacity, stored, 10, orders)))
+                    .marketAccounts(List.of(new MarketAccount("hub", initialHubCash)))
+                    .industryAccounts(List.of(auditIndustryAccount)).build();
+            var assayPlan = AssayProcess.plan(recipe, state.commercialHubs().getFirst());
+            var expectedOutputs = assayPlan == null ? recipe.outputsKg() : assayPlan.recipe().outputsKg();
             var refreshed = state.withCommercialHubs(new MarketDemandProcessor().refresh(state, DataModelLoader.loadRaces()));
             for (String id : recipe.outputsKg().keySet())
                 if (com.spaceconquest.engine.market.MarketStockpilePolicy.baseTargetKg(id) == 0 && !recipe.inputsKg().containsKey(id))
                     assertEquals(0, refreshed.commercialHubs().getFirst().activeOrders().get(id).demandKg(), recipe.applicationId());
-            var result = new IndustryMarketProcessor().process(state, Map.of("factory", recipe.workersPerBatch()), Map.of());
+            int auditWorkers = releasingMatureBatch ? 0 : recipe.workersPerBatch();
+            var result = new IndustryMarketProcessor().process(state, Map.of("factory", auditWorkers), Map.of());
             for (int day = 1; recipe.farming() != null && day < recipe.farming().growingDays(); day++) {
-                state = state.toBuilder().turn(day).empires(result.empires()).corporations(result.corporations())
+                state = state.toBuilder().turn(auditTurn + day).empires(result.empires()).corporations(result.corporations())
                         .commercialHubs(result.hubs()).marketAccounts(result.marketAccounts()).industryAccounts(result.industryAccounts()).build();
-                result = new IndustryMarketProcessor().process(state, Map.of("factory", recipe.workersPerBatch()), Map.of());
+                result = new IndustryMarketProcessor().process(state, Map.of("factory", auditWorkers), Map.of());
             }
             var account = result.industryAccounts().getFirst();
-            for (String id : recipe.outputsKg().keySet()) {
-                double output = account.producedKg().getOrDefault(id, 0.0);
-                assertTrue(output > 0, recipe.applicationId() + ": " + id);
-                assertEquals(output, account.soldKg().getOrDefault(id, 0.0), 1e-6, recipe.applicationId());
-                double initial = orders.get(id).supplyKg();
-                double consumed = recipe.inputsKg().getOrDefault(id, 0.0)
-                        * output / recipe.outputsKg().get(id);
-                assertEquals(initial - consumed + output,
-                        result.hubs().getFirst().activeOrders().get(id).supplyKg(), 1e-6, recipe.applicationId());
-            }
+            assertOutputSettlement(recipe, expectedOutputs, state, facility, orders, result, releasingMatureBatch);
             double money = result.corporations().getFirst().liquidCapitalReserves()
                     + result.marketAccounts().getFirst().unsettledSalesCredits();
             assertEquals(2e12 - account.maintenanceCostsCredits(), money, 0.01, recipe.applicationId());
-            assertTrue(account.unsoldStockKg().isEmpty(), recipe.applicationId());
+            assertTrue(account.unsoldStockKg().isEmpty(), recipe.applicationId() + ": " + account.unsoldStockKg());
         }
+    }
+
+    private void assertOutputSettlement(IndustryRecipeCatalog.Recipe recipe, Map<String, Double> expectedOutputs,
+            GameState state, IndustrialFacility facility, Map<String, MarketOrder> orders,
+            IndustryMarketProcessor.TurnResult result, boolean releasingMatureBatch) {
+        var account = result.industryAccounts().getFirst();
+        for (String id : recipe.outputsKg().keySet()) {
+            double output = account.producedKg().getOrDefault(id, 0.0);
+            double expectedPerBatch = expectedOutputs.getOrDefault(id, 0.0);
+            if (expectedPerBatch <= 1e-9) {
+                assertEquals(0, output, 1e-6, recipe.applicationId() + ": input assay yields no " + id);
+                continue;
+            }
+            assertTrue(output > 0, productionFailureDetails(recipe, id, state, facility, account));
+            assertEquals(output, account.soldKg().getOrDefault(id, 0.0), 1e-6,
+                    recipe.applicationId() + ": " + id + ", demand=" + orders.get(id).demandKg()
+                            + ", price=" + orders.get(id).pricePerKg());
+            double initial = orders.get(id).supplyKg();
+            double consumed = releasingMatureBatch ? 0 : recipe.inputsKg().getOrDefault(id, 0.0)
+                    * output / expectedPerBatch;
+            assertEquals(initial - consumed + output,
+                    result.hubs().getFirst().activeOrders().get(id).supplyKg(), 1e-6, recipe.applicationId());
+        }
+        assertTrue(account.unsoldStockKg().isEmpty(), recipe.applicationId() + ": " + account.unsoldStockKg());
+    }
+
+    private String productionFailureDetails(IndustryRecipeCatalog.Recipe recipe, String id, GameState state,
+                                            IndustrialFacility facility, IndustryAccount account) {
+        var quote = ProductionWork.quote(state, facility, recipe.workersPerBatch());
+        var hub = state.commercialHubs().getFirst();
+        return recipe.applicationId() + ": " + id + ", quote=" + quote
+                + ", inputsPaid=" + account.inputCostsCredits() + ", powerPaid=" + account.powerCostsCredits()
+                + ", produced=" + account.producedKg() + ", unsold=" + account.unsoldStockKg()
+                + ", unlocked=" + IndustryRecipeCatalog.isUnlocked(state, facility, state.empires().getFirst())
+                + ", manufacturing=" + FacilityManufacturingCapacity.canOperate(state, facility)
+                + ", inputPlan=" + MaterialGradePolicy.planMarketInputs(recipe.inputsKg(), 1,
+                MaterialGradePolicy.marketStock(hub), MaterialGradePolicy.catalog())
+                + ", replenishment=" + FactoryStaffing.replenishmentBatches(state, facility, recipe, hub)
+                + ", assayAccepted=" + AssayProcess.accepts(recipe, hub);
     }
 
     private String recipeLabel(IndustryRecipeCatalog.Recipe recipe) {
@@ -215,12 +285,29 @@ class ProductionChainAuditTest {
         var generation = development.generations().stream().filter(g -> recipe.equals(g.recipe())).findFirst().orElseThrow();
         for (var need : generation.equipment()) {
             var material = DataModelLoader.loadMaterials().stream().filter(m -> m.equipment() != null
-                    && m.equipment().type().equals(need.type()) && m.equipment().level() >= need.minimumLevel()).findFirst().orElseThrow();
+                    && m.equipment().type().equals(need.type()) && m.equipment().level() >= need.minimumLevel()).findFirst()
+                    .orElseThrow(() -> new AssertionError("Missing fixture equipment for " + facility.applicationId()
+                            + ": " + need.type() + " level " + need.minimumLevel()));
             installed.add(new FactoryInstallation.Machine(material.id(), need.type(), material.equipment().level(), need.quantityKg()));
         }
         return new IndustrialFacility(facility.id(), facility.planetId(), facility.applicationId(), facility.ownerEntityId(), facility.ownershipType(),
                 facility.tier(), facility.allocatedWorkers(), facility.workerProfessionId(), false, 0,
                 recipe.work().equipment().withInstallation(new FactoryInstallation(generation.level(), 1, installed, List.of())));
+    }
+
+    private com.spaceconquest.engine.technology.DevelopmentKnowledge auditDevelopmentKnowledge(
+            IndustrialFacility facility, IndustryRecipeCatalog.Recipe recipe) {
+        var installed = facility.productionEquipment() == null ? null : facility.productionEquipment().installation();
+        var definition = com.spaceconquest.engine.technology.DevelopmentKnowledge.definition(recipe.applicationId());
+        if (installed == null || installed.sophistication() <= 0 || definition == null)
+            return com.spaceconquest.engine.technology.DevelopmentKnowledge.empty();
+        var generation = definition.generation(installed.sophistication());
+        if (generation == null) return com.spaceconquest.engine.technology.DevelopmentKnowledge.empty();
+        var knowledge = com.spaceconquest.engine.technology.DevelopmentKnowledge.empty()
+                .learn("empire", recipe.applicationId(), installed.sophistication());
+        for (var requirement : generation.productRequirements().entrySet())
+            knowledge = knowledge.learn("empire", requirement.getKey(), requirement.getValue());
+        return knowledge;
     }
 
     private double value(Map<String, Double> amounts) {

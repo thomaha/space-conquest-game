@@ -2,14 +2,16 @@ package com.spaceconquest.frontend.empire;
 
 import com.spaceconquest.engine.Empire;
 import com.spaceconquest.engine.SolarSystem;
+import com.spaceconquest.frontend.LocalizationCatalog;
 import javafx.geometry.Insets;
+import javafx.geometry.Orientation;
 import javafx.geometry.Pos;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.layout.HBox;
+import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.Priority;
-import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 import javafx.scene.paint.Color;
 import javafx.scene.text.Font;
@@ -33,6 +35,7 @@ public class EconomyTab {
         VBox container = new VBox(10);
         VBox.setVgrow(container, Priority.ALWAYS);
 
+        com.spaceconquest.frontend.AccessibleUi.apply(container);
         HBox subNav = new HBox(8);
         subNav.setAlignment(Pos.CENTER_LEFT);
         subNav.setPadding(new Insets(2, 0, 6, 0));
@@ -87,8 +90,10 @@ public class EconomyTab {
             content.getChildren().add(EconomyCards.createEmpireTreasuryCard(playerEmpire, report));
             content.getChildren().add(EconomyCards.createMacroFiscalPolicyCard(playerEmpire, report, parent));
 
-            HBox columnsBox = new HBox(12);
-            columnsBox.setAlignment(Pos.TOP_LEFT);
+            VBox columnsBox = new VBox(12);
+            columnsBox.setMinWidth(0);
+            HBox columnsRow = new HBox(12);
+            columnsRow.setAlignment(Pos.TOP_LEFT);
 
             VBox incomesCard = EconomyCards.createRevenuesAndIncomesCard(report);
             HBox.setHgrow(incomesCard, Priority.ALWAYS);
@@ -96,14 +101,14 @@ public class EconomyTab {
             VBox costsCard = EconomyCards.createExpensesAndCostsCard(report);
             HBox.setHgrow(costsCard, Priority.ALWAYS);
 
-            columnsBox.getChildren().addAll(incomesCard, costsCard);
-            content.getChildren().add(columnsBox);
+            configureResponsivePair(columnsBox, columnsRow, incomesCard, costsCard);
+            if (report.hasBalanceSheet()) content.getChildren().add(columnsBox);
 
             content.getChildren().add(EconomyCards.createColonyLedgerCard(report));
             content.getChildren().add(EconomyCards.createCorporateEconomyCard(report));
             content.getChildren().add(ShipyardEconomyCard.create(parent.getLatestGameState(), playerEmpire.id()));
         } else {
-            Text noEmpireText = new Text("No sovereign empire economy data available.");
+            Text noEmpireText = new Text(LocalizationCatalog.text("ui.economy.empire.none_available"));
             noEmpireText.setFill(Color.LIGHTCORAL);
             content.getChildren().add(noEmpireText);
         }
@@ -127,22 +132,20 @@ public class EconomyTab {
 
         Empire playerEmpire = parent.getPlayerEmpire();
         if (playerEmpire == null) {
-            content.getChildren().add(new Text("No sovereign empire data found."));
+            content.getChildren().add(new Text(LocalizationCatalog.text("ui.economy.empire.none_available")));
             container.getChildren().add(scrollPane);
             return container;
         }
 
         List<String> controlledSystems = playerEmpire.controlledSystemIds();
         List<SolarSystem> availableSystems = parent.getSystems().stream()
-                .filter(s -> controlledSystems.isEmpty() || controlledSystems.contains(s.id()))
+                .filter(s -> controlledSystems.contains(s.id()))
                 .toList();
 
-        if (availableSystems.isEmpty()) {
-            availableSystems = parent.getSystems();
-        }
+
 
         if (availableSystems.isEmpty()) {
-            content.getChildren().add(new Text("No star systems available for economic administration."));
+            content.getChildren().add(new Text(LocalizationCatalog.text("ui.economy.system.none_available")));
             container.getChildren().add(scrollPane);
             return container;
         }
@@ -168,41 +171,53 @@ public class EconomyTab {
         }
     }
 
-    private HBox buildSystemSelectorRow(List<SolarSystem> availableSystems, String currentSysId) {
-        HBox selectorRow = new HBox(12);
+    private FlowPane buildSystemSelectorRow(List<SolarSystem> availableSystems, String currentSysId) {
+        FlowPane selectorRow = new FlowPane(Orientation.HORIZONTAL, 12, 8);
         selectorRow.setAlignment(Pos.CENTER_LEFT);
         selectorRow.setPadding(new Insets(4, 8, 4, 8));
         selectorRow.setStyle("-fx-background-color: rgba(20, 35, 65, 0.65); -fx-background-radius: 6;");
 
-        Label selLbl = new Label("Select jurisdiction star system:");
+        Label selLbl = new Label(LocalizationCatalog.text("ui.economy.system.selector.label"));
         selLbl.setTextFill(Color.GOLD);
         selLbl.setFont(Font.font("Verdana", FontWeight.BOLD, 12));
+        selLbl.setWrapText(true);
 
         ComboBox<String> systemCombo = new ComboBox<>();
-        for (SolarSystem sys : availableSystems) {
-            systemCombo.getItems().add(sys.name() + " [" + sys.id() + "]");
-        }
+        availableSystems.stream().map(SolarSystem::id).forEach(systemCombo.getItems()::add);
+        systemCombo.setConverter(new javafx.util.StringConverter<>() {
+            @Override public String toString(String id) {
+                return availableSystems.stream().filter(system -> system.id().equals(id))
+                        .map(system -> LocalizationCatalog.textOr("system." + id + ".name", system.name()))
+                        .findFirst().orElse("");
+            }
+            @Override public String fromString(String name) {
+                return availableSystems.stream().filter(system -> LocalizationCatalog.textOr(
+                        "system." + system.id() + ".name", system.name()).equals(name))
+                        .map(SolarSystem::id).findFirst().orElse(null);
+            }
+        });
+        systemCombo.setPrefWidth(240);
+        systemCombo.setMaxWidth(320);
+        systemCombo.setMinWidth(0);
 
         SolarSystem activeSys = availableSystems.stream().filter(s -> s.id().equals(currentSysId)).findFirst().orElse(availableSystems.getFirst());
-        systemCombo.setValue(activeSys.name() + " [" + activeSys.id() + "]");
+        systemCombo.setValue(activeSys.id());
 
         systemCombo.setOnAction(e -> {
             String val = systemCombo.getValue();
-            if (val != null && val.contains("[") && val.contains("]")) {
-                String extractedId = val.substring(val.indexOf("[") + 1, val.indexOf("]"));
-                parent.setSelectedEconomySystemId(extractedId);
+            if (val != null) {
+                parent.setSelectedEconomySystemId(val);
                 parent.renderCurrentTab();
             }
         });
 
-        Region spacer = new Region();
-        HBox.setHgrow(spacer, Priority.ALWAYS);
-
-        Label helpLbl = new Label("Real-time public sector budget & taxation adjustment workbench");
+        Label helpLbl = new Label(LocalizationCatalog.text("ui.economy.system.selector.help"));
         helpLbl.setTextFill(Color.LIGHTCYAN);
         helpLbl.setFont(Font.font("Verdana", 10));
+        helpLbl.setWrapText(true);
+        helpLbl.setMaxWidth(Double.MAX_VALUE);
 
-        selectorRow.getChildren().addAll(selLbl, systemCombo, spacer, helpLbl);
+        selectorRow.getChildren().addAll(selLbl, systemCombo, helpLbl);
         return selectorRow;
     }
 
@@ -210,10 +225,13 @@ public class EconomyTab {
         SystemEconomyReport sysReport = parent.calculateSystemEconomyReport(currentSysId);
 
         VBox overviewContainer = new VBox(EconomyCards.createSystemEconomyOverviewCard(sysReport));
-        content.getChildren().add(overviewContainer);
+        if (sysReport.fromBalanceSheets()) content.getChildren().add(overviewContainer);
+        else content.getChildren().add(new Label(LocalizationCatalog.text("ui.economy.system.no_balance_sheets")));
 
-        HBox breakdownColumns = new HBox(12);
-        breakdownColumns.setAlignment(Pos.TOP_LEFT);
+        VBox breakdownColumns = new VBox(12);
+        breakdownColumns.setMinWidth(0);
+        HBox breakdownRow = new HBox(12);
+        breakdownRow.setAlignment(Pos.TOP_LEFT);
 
         VBox revCard = EconomyCards.createSystemRevenuesCard(sysReport);
         HBox.setHgrow(revCard, Priority.ALWAYS);
@@ -221,20 +239,40 @@ public class EconomyTab {
         VBox expCard = EconomyCards.createSystemExpensesCard(sysReport);
         HBox.setHgrow(expCard, Priority.ALWAYS);
 
-        breakdownColumns.getChildren().addAll(revCard, expCard);
-        content.getChildren().add(breakdownColumns);
+        configureResponsivePair(breakdownColumns, breakdownRow, revCard, expCard);
+
 
         VBox breakdownContainer = new VBox(12, breakdownColumns);
         VBox ledgerContainer = new VBox(EconomyCards.createSystemCelestialBodiesLedgerCard(sysReport, parent));
 
-        VBox workbenchCard = SystemEconomyWorkbenchCard.createCard(
-                sysReport, overviewContainer, breakdownContainer,
-                ledgerContainer,
-                () -> parent.renderCurrentTab(),
-                parent
-        );
-        content.getChildren().add(workbenchCard);
+        if (sysReport.fromBalanceSheets()) content.getChildren().add(breakdownContainer);
+        if (sysReport.economy() != null)
+            content.getChildren().add(SystemEconomyWorkbenchCard.createCard(sysReport, overviewContainer,
+                    breakdownContainer, ledgerContainer, parent::renderCurrentTab, parent));
+        else content.getChildren().add(new Label(LocalizationCatalog.text("ui.economy.system.no_budget")));
 
         content.getChildren().add(ledgerContainer);
+    }
+
+    private void configureResponsivePair(VBox container, HBox row, VBox first, VBox second) {
+        Runnable update = () -> arrangeResponsivePair(container, row, first, second, container.getWidth());
+        container.widthProperty().addListener((observable, previous, current) -> update.run());
+        update.run();
+    }
+
+    static void arrangeResponsivePair(VBox container, HBox row, VBox first, VBox second, double width) {
+        boolean stack = width < 900.0;
+        boolean currentlyStacked = container.getChildren().size() == 2
+                && container.getChildren().get(0) == first && container.getChildren().get(1) == second;
+        boolean currentlySideBySide = container.getChildren().size() == 1 && container.getChildren().get(0) == row;
+        if (stack && currentlyStacked || !stack && currentlySideBySide) return;
+
+        container.getChildren().clear();
+        row.getChildren().clear();
+        if (stack) container.getChildren().setAll(first, second);
+        else {
+            row.getChildren().setAll(first, second);
+            container.getChildren().add(row);
+        }
     }
 }

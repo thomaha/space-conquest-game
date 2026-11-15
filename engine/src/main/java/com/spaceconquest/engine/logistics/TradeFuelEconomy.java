@@ -9,7 +9,7 @@ final class TradeFuelEconomy {
     private TradeFuelEconomy() {}
 
     static boolean preferFull(GameState state, Fleet fleet, CommercialHub port) {
-        if (port == null || !available(state, port)) return false;
+        if (port == null) return false;
         var required = new HashMap<String, Double>();
         for (var ship : fleet.ships()) {
             var design = FleetSupplySimulation.design(state, ship);
@@ -32,34 +32,6 @@ final class TradeFuelEconomy {
             }
         }
         required.values().removeIf(kg -> kg <= 1e-6);
-        if (required.isEmpty() || !stocked(port, required)) return false;
-        double price = price(port, required);
-        double cheapest = state.commercialHubs().stream().filter(hub -> available(state, hub) && stocked(hub, required))
-                .mapToDouble(hub -> price(hub, required)).min().orElse(Double.POSITIVE_INFINITY);
-        return Double.isFinite(price) && price <= cheapest * 1.10 + 1e-9;
-    }
-
-    private static boolean available(GameState state, CommercialHub hub) {
-        return FleetPositioning.hubSite(state, hub) != null
-                && state.orbitalStations().stream().noneMatch(station -> station.id().equals(hub.entityId()) && !station.isOperational());
-    }
-
-    private static boolean stocked(CommercialHub hub, Map<String, Double> required) {
-        return required.entrySet().stream().allMatch(entry -> {
-            var order = hub.activeOrders().get(entry.getKey());
-            var target = hub.stockTargets().get(entry.getKey());
-            double buffer = target == null ? 0 : target.reorderThresholdKg();
-            return order != null && order.supplyKg() >= entry.getValue() + buffer;
-        });
-    }
-
-    private static double price(CommercialHub hub, Map<String, Double> required) {
-        double total = 0;
-        for (var entry : required.entrySet()) {
-            double price = hub.activeOrders().get(entry.getKey()).pricePerKg();
-            if (!Double.isFinite(price) || price < 0) return Double.POSITIVE_INFINITY;
-            total += entry.getValue() * price;
-        }
-        return total;
+        return ShipFuelPurchasePolicy.normalPrice(state, port, required);
     }
 }

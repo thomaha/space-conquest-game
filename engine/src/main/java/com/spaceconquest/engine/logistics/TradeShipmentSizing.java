@@ -12,6 +12,14 @@ final class TradeShipmentSizing {
     private TradeShipmentSizing() {}
 
     static Selection choose(GameState state, TradeRoute route, double maximumKg) {
+        return select(state, route, maximumKg, true);
+    }
+
+    static Selection quote(GameState state, TradeRoute route, double maximumKg) {
+        return select(state, route, maximumKg, false);
+    }
+
+    private static Selection select(GameState state, TradeRoute route, double maximumKg, boolean requireProfit) {
         double high = quantityLimit(state, route, maximumKg);
         if (!Double.isFinite(high) || high <= 1e-6) return null;
         Selection best = evaluate(state, route, high);
@@ -41,7 +49,7 @@ final class TradeShipmentSizing {
                 if (TradeFuelPriority.better(state, candidate, best)) best = candidate;
             }
         }
-        return best.profit() > 1e-6 ? best : null;
+        return !requireProfit || best.profit() > 1e-6 ? best : null;
     }
 
     private static double quantityLimit(GameState state, TradeRoute route, double maximumKg) {
@@ -59,8 +67,13 @@ final class TradeShipmentSizing {
                 .mapToDouble(account -> account.unsettledSalesCredits()).findFirst().orElse(0);
         double ownerCash = ownerCash(state, route.ownerEntityId());
         buyerCash = Math.min(buyerCash, HubReplenishment.buyerCashAvailable(state, target, route.id()));
+        boolean basePickup = AsteroidBaseFreight.source(state, route.ownerEntityId(), source.entityId()) != null;
+        double sourceBuyerPrice = com.spaceconquest.engine.market.MarketHubPricing
+                .buyerPrice(source, seller.pricePerKg());
+        double sourceCashLimit = basePickup || sourceBuyerPrice == 0
+                ? Double.POSITIVE_INFINITY : ownerCash / sourceBuyerPrice;
         double marketLimit = Math.min(HubReplenishment.requestedKg(state, target, route.materialId(), route.id()), Math.min(buyerCash / bid,
-                seller.pricePerKg() == 0 ? Double.POSITIVE_INFINITY : ownerCash / seller.pricePerKg()));
+                sourceCashLimit));
         double capacity = design.maxCargoMassKg() - ship.passengerCount() * 80
                 - ship.storedCargoKg().values().stream().mapToDouble(Double::doubleValue).sum();
         double room = Math.min(HubReplenishment.storageRoomKg(state, target, route.id()),

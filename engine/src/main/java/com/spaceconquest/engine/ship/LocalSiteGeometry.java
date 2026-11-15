@@ -4,6 +4,7 @@ import com.spaceconquest.engine.GameState;
 import com.spaceconquest.engine.Planet;
 import com.spaceconquest.engine.SolarRadiation;
 import com.spaceconquest.engine.SolarSystem;
+import com.spaceconquest.engine.industry.AsteroidBeltPosition;
 
 /** Stable representative geometry until the model has actual orbital phases or ephemerides. */
 public final class LocalSiteGeometry {
@@ -20,7 +21,93 @@ public final class LocalSiteGeometry {
         }
     }
 
-    public record Leg(Point origin, Point destination, double distanceMeters) {}
+    public record Leg(Point origin, Point destination, double distanceMeters, java.util.List<Point> waypoints) {
+        public Leg(Point origin, Point destination, double distanceMeters) {
+            this(origin, destination, distanceMeters, java.util.List.of());
+        }
+
+        public Leg {
+            if (origin == null || destination == null || !Double.isFinite(distanceMeters) || distanceMeters <= 0)
+                throw new IllegalArgumentException("Invalid local route geometry");
+            waypoints = waypoints == null ? java.util.List.of() : java.util.List.copyOf(waypoints);
+            if (waypoints.stream().anyMatch(java.util.Objects::isNull))
+                throw new IllegalArgumentException("Invalid local route waypoint");
+        }
+
+        public java.util.List<Point> points() {
+            var points = new java.util.ArrayList<Point>();
+            points.add(origin);
+            points.addAll(waypoints);
+            points.add(destination);
+            return java.util.List.copyOf(points);
+        }
+
+        public Point positionAt(double routeDistanceMeters) {
+            if (waypoints.isEmpty()) {
+                double fraction = Math.clamp(routeDistanceMeters / distanceMeters, 0, 1);
+                return interpolate(origin, destination, fraction);
+            }
+            var points = points();
+            double routeLength = routeLength(points);
+            double remaining = Math.clamp(routeDistanceMeters / distanceMeters * routeLength, 0, routeLength);
+            for (int index = 1; index < points.size(); index++) {
+                Point start = points.get(index - 1), end = points.get(index);
+                double segment = distance(start, end);
+                if (remaining <= segment || index == points.size() - 1)
+                    return interpolate(start, end, segment <= 0 ? 0 : remaining / segment);
+                remaining -= segment;
+            }
+            return destination;
+        }
+
+        public Leg withWaypoints(java.util.List<Point> routeWaypoints) {
+            var points = new java.util.ArrayList<Point>();
+            points.add(origin);
+            points.addAll(routeWaypoints);
+            points.add(destination);
+            return new Leg(origin, destination, routeLength(points), routeWaypoints);
+        }
+
+        public Leg remainingFrom(double routeDistanceMeters) {
+            if (!Double.isFinite(routeDistanceMeters) || routeDistanceMeters >= distanceMeters) return null;
+            double traveled = Math.max(0, routeDistanceMeters / distanceMeters * routeLength(points()));
+            var points = points();
+            var remaining = new java.util.ArrayList<Point>();
+            Point current = origin;
+            for (int index = 1; index < points.size(); index++) {
+                Point end = points.get(index);
+                double segment = distance(current, end);
+                if (traveled <= segment) {
+                    remaining.add(interpolate(current, end, segment <= 0 ? 0 : traveled / segment));
+                    remaining.add(end);
+                    remaining.addAll(points.subList(index + 1, points.size()));
+                    break;
+                }
+                traveled -= segment;
+                current = end;
+            }
+            if (remaining.size() < 2) return null;
+            Point start = remaining.removeFirst();
+            return new Leg(start, destination, routeLength(remaining), remaining.subList(0, remaining.size() - 1));
+        }
+
+        private static double routeLength(java.util.List<Point> points) {
+            double length = 0;
+            for (int index = 1; index < points.size(); index++) length += distance(points.get(index - 1), points.get(index));
+            return Math.max(1, length);
+        }
+
+        private static double distance(Point first, Point second) {
+            return Math.hypot(Math.hypot(first.xMeters() - second.xMeters(), first.yMeters() - second.yMeters()),
+                    first.zMeters() - second.zMeters());
+        }
+
+        private static Point interpolate(Point start, Point end, double fraction) {
+            return new Point(start.xMeters() + (end.xMeters() - start.xMeters()) * fraction,
+                    start.yMeters() + (end.yMeters() - start.yMeters()) * fraction,
+                    start.zMeters() + (end.zMeters() - start.zMeters()) * fraction);
+        }
+    }
     private record Body(Point center, double diameterKm, double inclinationDegrees) {}
 
     private LocalSiteGeometry() {}
@@ -50,6 +137,18 @@ public final class LocalSiteGeometry {
             return com.spaceconquest.engine.galaxy.SensorPosition.at(state, systemId, FleetLocation.at(site));
         }
         if (site.kind() == FleetLocation.Kind.DEEP_SPACE) {
+            var deposit = state.geologicalDeposits().stream().filter(item -> site.entityId().equals(item.id()))
+                    .findFirst().orElse(null);
+            if (deposit != null) {
+                var belt = system.asteroidBelts().stream().filter(item -> deposit.planetId().equals(item.id()))
+                        .findFirst().orElse(null);
+                var offset = deposit.beltPosition() == null
+                        ? AsteroidBeltPosition.forDeposit(belt, deposit.id()) : deposit.beltPosition();
+                Point center = belt == null || belt.distanceKm() == null ? null
+                        : circle(belt.distanceKm(), "belt:" + belt.id(), 0);
+                return center == null || offset == null ? null : center.add(new Point(offset.offsetXKm() * 1000,
+                        offset.offsetYKm() * 1000, offset.offsetZKm() * 1000));
+            }
             var belt = system.asteroidBelts().stream().filter(item -> site.entityId().equals(item.id())).findFirst().orElse(null);
             if (belt != null) return belt.distanceKm() == null ? null : circle(belt.distanceKm(), "belt:" + belt.id(), 0);
             if (site.equals(FleetLocation.Site.deepSpace())) return rendezvous(system);

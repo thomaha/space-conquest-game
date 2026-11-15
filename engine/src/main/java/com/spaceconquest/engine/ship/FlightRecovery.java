@@ -175,7 +175,7 @@ public final class FlightRecovery {
     private static Fleet arrive(Fleet fleet) {
         return new Fleet(fleet.id(), fleet.name(), fleet.ownerEntityId(), fleet.targetSystemId(), "",
                 fleet.coordinateX(), fleet.coordinateY(), 0, false, fleet.fleetStance(), fleet.ships(),
-                FleetLocation.at(FleetLocation.Site.deepSpace()), "", 0, 0, 0, 0, 0, Map.of(), null).withFuelPolicy(fleet.fuelPolicy()).withShieldPolicy(fleet.shieldPolicy()).withEscortOrder(fleet.escortOrder());
+                FleetLocation.at(FleetLocation.Site.deepSpace()), "", 0, 0, 0, 0, 0, Map.of(), null).withFuelPolicy(fleet.fuelPolicy()).withShieldPolicy(fleet.shieldPolicy()).withEscortOrder(fleet.escortOrder()).withCombatTargetSubsystem(fleet.combatTargetSubsystem());
     }
 
     private static Fleet copy(Fleet fleet, String mode, FlightMotion motion, Map<String, Double> budget) {
@@ -184,6 +184,6 @@ public final class FlightRecovery {
                 : Math.clamp(motion.positionMeters() / fleet.interstellarDistanceMeters(), 0, 1), false,
                 fleet.fleetStance(), fleet.ships(), fleet.location(), mode, fleet.interstellarTravelDays(),
                 fleet.interstellarDistanceMeters(), fleet.interstellarAccelerationMps2(), fleet.interstellarElapsedDays(),
-                fleet.interstellarPeakSpeedMps(), budget, motion, fleet.journeyPropulsion()).withFuelPolicy(fleet.fuelPolicy()).withShieldPolicy(fleet.shieldPolicy()).withEscortOrder(fleet.escortOrder());
+                fleet.interstellarPeakSpeedMps(), budget, motion, fleet.journeyPropulsion()).withFuelPolicy(fleet.fuelPolicy()).withShieldPolicy(fleet.shieldPolicy()).withEscortOrder(fleet.escortOrder()).withCombatTargetSubsystem(fleet.combatTargetSubsystem());
     }
 }

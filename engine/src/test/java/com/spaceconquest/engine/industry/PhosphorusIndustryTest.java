@@ -34,7 +34,7 @@ class PhosphorusIndustryTest {
             }
             var actual = receipt;
             recipe.outputsKg().forEach((id, kg) -> assertEquals(kg, actual.producedKg().getOrDefault(id, 0.0), 1e-3, app + "/" + id));
-            assertConserved(state, recipe, receipt);
+            assertConserved(state, recipe, receipt, result);
             assertEquals(recipe.work().energyKwhPerBatch(), result.productionEnergyKwh().get("earth"), 1e-3, app);
             var generation = DevelopmentKnowledge.definition(app).generation(1);
             assertEquals(recipe, generation.recipe());
@@ -64,8 +64,9 @@ class PhosphorusIndustryTest {
                 .findFirst().orElseThrow().depositAssays().get(1);
         orders.put("phosphate_rock_concentrate", ore.withInventory(new OreInventory(List.of(new OreLot(
                 "phosphate_rock_concentrate", "lean", ore.supplyKg(), lean)))));
-        state = withOrders(state, orders); var result = execute(state, "wet_phosphoric_acid_production", 1).industryAccounts().getFirst();
-        assertConserved(state, recipe("wet_phosphoric_acid_production"), result);
+        state = withOrders(state, orders); var settlement = execute(state, "wet_phosphoric_acid_production", 1);
+        var result = settlement.industryAccounts().getFirst();
+        assertConserved(state, recipe("wet_phosphoric_acid_production"), result, settlement);
         assertEquals(50000, elements(result, "wet_phosphoric_acid").get("P"), 1e-3);
         for (String app : List.of("wet_phosphoric_acid_production", "phosphorus_refining", "steel_slag_selective_leaching",
                 "steel_slag_phosphate_precipitation", "ferrophosphorus_oxidative_recovery")) {
@@ -84,24 +85,29 @@ class PhosphorusIndustryTest {
 
     @Test void phosphorusFreeSlagCannotGrantPhosphateAndRecoveryPreservesIron() throws Exception {
         var state = world("steel_slag_selective_leaching");
-        var leached = execute(state, "steel_slag_selective_leaching", 1).industryAccounts().getFirst();
-        assertConserved(state, recipe("steel_slag_selective_leaching"), leached);
-        assertEquals(0, elements(leached, "steel_slag_phosphate_leachate").getOrDefault("P", 0.0));
-        state = fromReceipt("steel_slag_phosphate_precipitation", leached);
+        var settlement = execute(state, "steel_slag_selective_leaching", 1);
+        var leached = settlement.industryAccounts().getFirst();
+        assertConserved(state, recipe("steel_slag_selective_leaching"), leached, settlement);
+        assertEquals(0, settledElements(settlement, "steel_slag_phosphate_leachate").getOrDefault("P", 0.0));
+        state = fromSettlementReceipt("steel_slag_phosphate_precipitation", settlement);
         var empty = execute(state, "steel_slag_phosphate_precipitation", 1).industryAccounts().getFirst();
         assertEquals(0, empty.producedKg().getOrDefault("recovered_calcium_phosphate", 0.0));
         state = reference("steel_slag_selective_leaching");
-        leached = execute(state, "steel_slag_selective_leaching", 1).industryAccounts().getFirst();
-        assertEquals(170000, elements(leached, "steel_slag_selective_leaching_residue").get("Fe"), 1e-3);
-        assertEquals(1000000 * .03 * 62 / 142 * .835, elements(leached, "steel_slag_phosphate_leachate").get("P"), 1e-3);
-        var precipitated = execute(fromReceipt("steel_slag_phosphate_precipitation", leached),
-                "steel_slag_phosphate_precipitation", 1).industryAccounts().getFirst();
+        var richLeaching = execute(state, "steel_slag_selective_leaching", 1);
+        leached = richLeaching.industryAccounts().getFirst();
+        assertEquals(170000, settledElements(richLeaching, "steel_slag_selective_leaching_residue").get("Fe"), 1e-3);
+        assertEquals(1000000 * .03 * 62 / 142 * .835,
+                settledElements(richLeaching, "steel_slag_phosphate_leachate").get("P"), 1e-3);
+        var precipitation = execute(fromSettlementReceipt("steel_slag_phosphate_precipitation", richLeaching),
+                "steel_slag_phosphate_precipitation", 1);
+        var precipitated = precipitation.industryAccounts().getFirst();
         assertEquals(1000000 * .03 * 62 / 142 * .835 * .95,
-                elements(precipitated, "recovered_calcium_phosphate").get("P"), 1e-3);
-        assertEquals(0, elements(precipitated, "recovered_calcium_phosphate").getOrDefault("Fe", 0.0));
-        var sorted = execute(reference("steel_slag_phase_sorting"), "steel_slag_phase_sorting", 1).industryAccounts().getFirst();
-        assertEquals(136000, elements(sorted, "slag_iron_rich_fraction").get("Fe"), 1e-3);
-        assertEquals(1000000 * .03 * 62 / 142 * .95, elements(sorted, "phosphate_rich_slag_fraction").get("P"), 1e-3);
+                settledElements(precipitation, "recovered_calcium_phosphate").get("P"), 1e-3);
+        assertEquals(0, settledElements(precipitation, "recovered_calcium_phosphate").getOrDefault("Fe", 0.0));
+        var sorting = execute(reference("steel_slag_phase_sorting"), "steel_slag_phase_sorting", 1);
+        assertEquals(136000, settledElements(sorting, "slag_iron_rich_fraction").get("Fe"), 1e-3);
+        assertEquals(1000000 * .03 * 62 / 142 * .95,
+                settledElements(sorting, "phosphate_rich_slag_fraction").get("P"), 1e-3);
     }
 
     @Test void actualOrePhosphorusTravelsThroughHotMetalIntoFiniteRecoverableSlag() throws Exception {
@@ -109,18 +115,65 @@ class PhosphorusIndustryTest {
         var assay = DataModelLoader.loadMaterials().stream().filter(m -> m.id().equals("iron_ore"))
                 .findFirst().orElseThrow().depositAssays().get(1);
         orders.put("iron_ore", ore.withInventory(new OreInventory(List.of(new OreLot("iron_ore", "phosphatic", ore.supplyKg(), assay)))));
-        var hotMetal = execute(withOrders(state, orders), "pyro_iron_smelting", 1).industryAccounts().getFirst();
+        addOutputDemand("pyro_iron_smelting", orders);
+        var ironmaking = execute(withOrders(state, orders), "pyro_iron_smelting", 1);
+        var hotMetal = ironmaking.industryAccounts().getFirst();
         double inputP = ore.supplyKg() * .002;
-        assertEquals(inputP * .95, elements(hotMetal, "pig_iron").get("P"), 1e-3);
-        assertEquals(inputP * .05, elements(hotMetal, "ironmaking_slag").get("P"), 1e-3);
-        var steel = execute(fromReceipt("alloy_steel", hotMetal), "alloy_steel", 1).industryAccounts().getFirst();
-        assertEquals(inputP * .95, elements(steel, "steelmaking_slag").get("P"), 1e-3);
-        assertEquals(0, elements(steel, "crude_steel").getOrDefault("P", 0.0));
-        var leached = execute(fromReceipt("steel_slag_selective_leaching", steel),
-                "steel_slag_selective_leaching", 1).industryAccounts().getFirst();
-        double recoveredP = elements(leached, "steel_slag_phosphate_leachate").get("P");
+        assertEquals(inputP * .95, settledElements(ironmaking, "pig_iron").get("P"), 1e-3);
+        assertEquals(inputP * .05, settledElements(ironmaking, "ironmaking_slag").get("P"), 1e-3);
+        var steelmakingOrders = orders(world("alloy_steel"));
+        transferReceiptInputs("alloy_steel", ironmaking, steelmakingOrders);
+        addOutputDemand("alloy_steel", steelmakingOrders);
+        var steelmaking = execute(withOrders(world("alloy_steel"), steelmakingOrders), "alloy_steel", 1);
+        assertEquals(inputP * .95, settledElements(steelmaking, "steelmaking_slag").get("P"), 1e-3);
+        assertEquals(0, settledElements(steelmaking, "crude_steel").getOrDefault("P", 0.0));
+        var leachingOrders = orders(world("steel_slag_selective_leaching"));
+        transferReceiptInputs("steel_slag_selective_leaching", steelmaking, leachingOrders);
+        addOutputDemand("steel_slag_selective_leaching", leachingOrders);
+        var leaching = execute(withOrders(world("steel_slag_selective_leaching"), leachingOrders),
+                "steel_slag_selective_leaching", 1);
+        double recoveredP = settledElements(leaching, "steel_slag_phosphate_leachate").get("P");
         assertEquals(inputP * .95 * .835, recoveredP, 1e-3);
         assertTrue(recoveredP < inputP);
+    }
+
+    private void addOutputDemand(String applicationId, Map<String, MarketOrder> orders) {
+        recipe(applicationId).outputsKg().forEach((id, kg) -> orders.putIfAbsent(id,
+                new MarketOrder(id, 0, kg / 30, 1, 0)));
+    }
+
+    private void transferReceiptInputs(String applicationId, IndustryMarketProcessor.TurnResult settlement,
+                                       Map<String, MarketOrder> destinationOrders) {
+        var recipe = recipe(applicationId);
+        for (String id : recipe.inputsKg().keySet()) {
+            var account = settlement.industryAccounts().getFirst();
+            double produced = account.producedKg().getOrDefault(id, 0.0);
+            if (produced <= 0) continue;
+            var inventory = settledInventory(settlement, id);
+            var destination = destinationOrders.get(id);
+            destinationOrders.put(id, destination.withSupply(produced).withInventory(inventory));
+        }
+    }
+
+    private Map<String, Double> settledElements(IndustryMarketProcessor.TurnResult settlement, String materialId) {
+        var account = settlement.industryAccounts().getFirst();
+        double produced = account.producedKg().getOrDefault(materialId, 0.0);
+        return settledInventory(settlement, materialId).assay(materialId, produced).elementsKg(produced);
+    }
+
+    private OreInventory settledInventory(IndustryMarketProcessor.TurnResult settlement, String materialId) {
+        var account = settlement.industryAccounts().getFirst();
+        return settledInventory(account, settlement.hubs().getFirst(), materialId);
+    }
+
+    private OreInventory settledInventory(IndustryAccount account, CommercialHub hub, String materialId) {
+        double unsold = account.unsoldStockKg().getOrDefault(materialId, 0.0);
+        double sold = account.soldKg().getOrDefault(materialId, 0.0);
+        var inventory = unsold <= 0 ? OreInventory.empty()
+                : account.oreInventory().take(materialId, unsold, unsold);
+        var hubOrder = hub.activeOrders().get(materialId);
+        return sold <= 0 || hubOrder == null ? inventory
+                : inventory.plus(hubOrder.oreInventory().take(materialId, sold, hubOrder.supplyKg()));
     }
 
     private GameState reference(String app) throws Exception {
@@ -145,7 +198,14 @@ class PhosphorusIndustryTest {
         }
         return withOrders(state, orders);
     }
-    private void assertConserved(GameState state, IndustryRecipeCatalog.Recipe recipe, IndustryAccount account) {
+
+    private GameState fromSettlementReceipt(String app, IndustryMarketProcessor.TurnResult settlement) throws Exception {
+        var state = world(app); var destinationOrders = orders(state);
+        transferReceiptInputs(app, settlement, destinationOrders);
+        return withOrders(state, destinationOrders);
+    }
+    private void assertConserved(GameState state, IndustryRecipeCatalog.Recipe recipe, IndustryAccount account,
+                                 IndustryMarketProcessor.TurnResult settlement) {
         var inputs = new TreeMap<String, Double>(); var outputs = new TreeMap<String, Double>();
         for (var source : recipe.inputSources()) {
             var order = state.commercialHubs().getFirst().activeOrders().get(source.materialId());
@@ -153,7 +213,8 @@ class PhosphorusIndustryTest {
                     : order.oreInventory().assay(source.materialId(), order.supplyKg());
             assay.elementsKg(source.kgPerBatch()).forEach((e, kg) -> inputs.merge(e, kg, Double::sum));
         }
-        account.producedKg().forEach((id, kg) -> account.oreInventory().assay(id, kg).elementsKg(kg)
+        account.producedKg().forEach((id, kg) -> settledInventory(account, settlement.hubs().getFirst(), id)
+                .assay(id, kg).elementsKg(kg)
                 .forEach((e, amount) -> outputs.merge(e, amount, Double::sum)));
         if (account.refineryState().latestReceipt() != null) account.refineryState().latestReceipt().residue().elementsKg().forEach((e, amount) -> outputs.merge(e, amount, Double::sum)); var elements = new HashSet<>(inputs.keySet()); elements.addAll(outputs.keySet());
         elements.forEach(e -> assertEquals(inputs.getOrDefault(e, 0.0), outputs.getOrDefault(e, 0.0),
@@ -163,6 +224,7 @@ class PhosphorusIndustryTest {
     private GameState world(String app) throws Exception {
         var recipe = recipe(app); var orders = new TreeMap<String, MarketOrder>();
         recipe.inputsKg().forEach((id, kg) -> orders.put(id, new MarketOrder(id, kg, 0, 1, 0)));
+        recipe.outputsKg().forEach((id, kg) -> orders.putIfAbsent(id, new MarketOrder(id, 0, kg / 30, 1, 0)));
         var known = new ArrayList<String>();
         for (var technology : DataModelLoader.loadTechnologies()) {
             known.add(technology.id()); technology.applications().forEach(a -> known.add(a.id()));

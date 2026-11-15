@@ -3,5 +3,8 @@
   "capitalRecoveryDays": 3600,
   "transportOperatingCreditsPerDay": 25,
   "transportMaintenanceDailyFraction": 0.0001,
-  "maximumImportCandidates": 2
+  "maximumImportCandidates": 2,
+  "dailyPriceAdjustmentFraction": 0.1,
+  "minimumSpotPriceMultiplier": 0.4,
+  "maximumSpotPriceMultiplier": 2.0
 }

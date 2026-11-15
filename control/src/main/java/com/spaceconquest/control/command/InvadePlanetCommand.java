@@ -10,6 +10,10 @@ public record InvadePlanetCommand(String attackerEmpireId, String targetSystemId
 
     @Override
     public boolean validate(GameState state) {
+        var fleet = state == null || fleetId == null ? null : state.fleets().stream()
+                .filter(item -> fleetId.equals(item.id())).findFirst().orElse(null);
+        if (fleet == null || !com.spaceconquest.engine.galaxy.CommandLinkCoverage
+                .canReceiveOrders(state, fleet)) return false;
         return PROCESSOR.canInvade(state, attackerEmpireId, targetSystemId,
                 targetPlanetId, fleetId, shipId);
     }

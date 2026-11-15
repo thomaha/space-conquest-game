@@ -7,7 +7,7 @@ import java.util.Map;
 public record ShipRefitPlan(String shipId, String sourceDesignId, Map<String, String> retainedIdentities) {
     public ShipRefitPlan { retainedIdentities = Map.copyOf(retainedIdentities); }
     public String problem(GameState state, ShipConstructionOrder order, ShipDesign target) {
-        var fleet = state.fleets().stream().filter(item -> item.ships().stream().anyMatch(ship -> shipId.equals(ship.id()))).findFirst().orElse(null);
+        var fleet = ShipMiningProcessor.fleet(state, shipId);
         if (fleet == null) return "Refit ship unavailable";
         var ship = fleet.ships().stream().filter(item -> shipId.equals(item.id())).findFirst().orElseThrow();
         if (!sourceDesignId.equals(ship.designId()) || ship.currentHullHealth() <= 0

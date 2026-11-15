@@ -92,20 +92,16 @@ public class SystemEconomyProcessor {
                     0.0,
                     5000.0,
                     1.0, 1.0, 1.0, 1.0, 1.0,
-                    Math.max(10, (long) (systemPopulation * 0.0005)),
-                    Math.max(0, (long) (systemPopulation * 0.0003)),
-                    Math.max(15, (long) (systemPopulation * 0.0008)),
-                    Math.max(10, (long) (systemPopulation * 0.0004)),
-                    Math.max(20, (long) (systemPopulation * 0.0010)),
-                    Math.max(30, (long) (systemPopulation * 0.0015)),
-                    Math.max(25, (long) (systemPopulation * 0.0012)),
-                    Math.max(100, (long) (systemPopulation * 0.0050)),
+                    staff(systemPopulation, 0.0005), staff(systemPopulation, 0.0003),
+                    staff(systemPopulation, 0.0008), staff(systemPopulation, 0.0004),
+                    staff(systemPopulation, 0.0010), staff(systemPopulation, 0.0015),
+                    staff(systemPopulation, 0.0012), staff(systemPopulation, 0.0050),
                     current.taxRate(),
-                    current.empireContributionRate()
+                    current.empireContributionRate(), current.budgetCreditsPerResident()
             );
         }
 
-        double totalBudget = current.totalBudgetCredits();
+        double totalBudget = current.budgetAtPopulation(systemPopulation);
         double eduIndex = calculateSectorEfficiency(totalBudget, current.educationAllocation(), systemPopulation);
         double lawIndex = calculateSectorEfficiency(totalBudget, current.lawAndOrderAllocation(), systemPopulation);
         double healthIndex = calculateSectorEfficiency(totalBudget, current.healthAndWelfareAllocation(), systemPopulation);
@@ -143,14 +139,14 @@ public class SystemEconomyProcessor {
         double turnMilitiaSpending = Math.max(0.0, totalBudget * current.planetaryMilitiasAllocation());
         double updatedMilitiaInvestment = (current.accumulatedMilitiaInvestment() * MILITIA_INVESTMENT_DECAY) + turnMilitiaSpending;
 
-        long teachers = Math.max(10, Math.round(systemPopulation * 0.0005 * eduIndex));
-        long scientists = Math.max(0, Math.round(systemPopulation * 0.0003 * eduIndex));
-        long police = Math.max(15, Math.round(systemPopulation * 0.0008 * lawIndex));
-        long medics = Math.max(10, Math.round(systemPopulation * 0.0004 * healthIndex));
-        long engineers = Math.max(20, Math.round(systemPopulation * 0.0010 * infraIndex));
-        long technicians = Math.max(30, Math.round(systemPopulation * 0.0015 * infraIndex));
-        long soldiers = Math.max(25, Math.round(systemPopulation * 0.0012 * militiaIndex));
-        long recruitable = Math.max(100, Math.round(systemPopulation * 0.0050 * militiaIndex));
+        long teachers = staff(systemPopulation, 0.0005 * eduIndex);
+        long scientists = staff(systemPopulation, 0.0003 * eduIndex);
+        long police = staff(systemPopulation, 0.0008 * lawIndex);
+        long medics = staff(systemPopulation, 0.0004 * healthIndex);
+        long engineers = staff(systemPopulation, 0.0010 * infraIndex);
+        long technicians = staff(systemPopulation, 0.0015 * infraIndex);
+        long soldiers = staff(systemPopulation, 0.0012 * militiaIndex);
+        long recruitable = staff(systemPopulation, 0.0050 * militiaIndex);
         double taxRate = current.taxRate();
 
         return new SystemEconomy(
@@ -161,7 +157,7 @@ public class SystemEconomyProcessor {
                 current.healthAndWelfareAllocation(),
                 current.infrastructureAllocation(),
                 current.planetaryMilitiasAllocation(),
-                current.totalBudgetCredits(),
+                totalBudget,
                 updatedMilitiaInvestment,
                 eduIndex,
                 lawIndex,
@@ -177,8 +173,12 @@ public class SystemEconomyProcessor {
                 soldiers,
                 recruitable,
                 taxRate,
-                current.empireContributionRate()
+                current.empireContributionRate(), current.budgetCreditsPerResident()
         );
+    }
+
+    private long staff(long population, double share) {
+        return Math.max(0, Math.round(Math.max(0, population) * share));
     }
 
     /**
@@ -214,24 +214,21 @@ public class SystemEconomyProcessor {
             long total = 0;
             if (sys.planets() != null) {
                 for (Planet p : sys.planets()) {
-                    if (p.populations() != null) {
-                        for (Population pop : p.populations()) {
-                            total += pop.totalCount();
-                        }
-                    }
+                    total += population(p.populations());
                     if (p.moons() != null) {
                         for (Moon m : p.moons()) {
-                            if (m.populations() != null) {
-                                for (Population pop : m.populations()) {
-                                    total += pop.totalCount();
-                                }
-                            }
+                            total += population(m.populations());
                         }
                     }
                 }
             }
+            if (sys.asteroidBelts() != null) {
+                for (var belt : sys.asteroidBelts()) total += population(belt.populations());
+            }
             systemPopulations.put(sys.id(), total);
         }
+        for (var station : state.orbitalStations())
+            systemPopulations.merge(station.systemId(), population(station.populations()), Long::sum);
 
         Map<String, Empire> empireMap = new HashMap<>();
         for (Empire emp : state.empires()) {
@@ -249,13 +246,17 @@ public class SystemEconomyProcessor {
             SystemEconomy updated = processSystemEconomy(economy, pop, isHiveMind);
             if (!isHiveMind) updated = updated.withAccumulatedMilitiaInvestment(
                     economy.accumulatedMilitiaInvestment() * MILITIA_INVESTMENT_DECAY
-                    + Math.max(0, updated.totalBudgetCredits() * updated.planetaryMilitiasAllocation())
+                    + Math.max(0, updated.budgetAtPopulation(pop) * updated.planetaryMilitiasAllocation())
                     * PublicServiceDelivery.systemFactor(state, updated, "militia"));
             updatedEconomies.add(updated);
 
             happinessBySystem.put(updated.systemId(), calculateHappinessModifier(PublicServiceDelivery.forSystem(state, updated)));
         }
         return new SystemEconomyTurnResult(updatedEconomies, happinessBySystem, state.empires());
+    }
+
+    private long population(List<Population> populations) {
+        return populations == null ? 0 : populations.stream().mapToLong(Population::totalCount).sum();
     }
 
     public record SystemEconomyTurnResult(

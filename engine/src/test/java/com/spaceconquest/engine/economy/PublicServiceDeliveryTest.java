@@ -3,6 +3,9 @@ package com.spaceconquest.engine.economy;
 import com.spaceconquest.engine.*;
 import com.spaceconquest.engine.market.CrimeProcessor;
 import com.spaceconquest.engine.technology.ResearchWorkforce;
+import com.spaceconquest.engine.technology.ResearchProject;
+import com.spaceconquest.engine.technology.ResearchProcessor;
+import com.spaceconquest.engine.technology.ResearchTickProcessor;
 import java.nio.file.Path;
 import java.util.*;
 import org.junit.jupiter.api.Test;
@@ -42,6 +45,176 @@ class PublicServiceDeliveryTest {
         assertEquals(new CrimeProcessor().processCrime(missing).totalLeakedCredits(),
                 new CrimeProcessor().processCrime(missing.withEmpires(List.of(unrelated, owner))).totalLeakedCredits(), 1e-9,
                 "Hub services must follow the controlling empire, not empire-list order");
+    }
+
+    @Test void percentageResearchUsesCurrentPaidScientistsAndEducationEachTick() throws Exception {
+        var project = new ResearchProject("research", "owner", "electricity", false, 0, 1_000_000, 0, 1)
+                .withEffort(50, 0);
+        var full = world(Map.of("education", coverage(100))).withResearchProjects(List.of(project));
+        var limited = world(Map.of("education", coverage(0))).withResearchProjects(List.of(project));
+        var processor = new ResearchProcessor(new java.util.Random(1));
+        var ticks = new ResearchTickProcessor();
+        var races = DataModelLoader.loadRaces();
+        var funded = ticks.process(full, races, processor).projects().getFirst();
+        var reduced = ticks.process(limited, races, processor).projects().getFirst();
+        assertEquals(50, funded.effortPercent());
+        assertEquals(50, reduced.effortPercent());
+        assertTrue(reduced.accumulatedPoints() > 0, "The project must be eligible and funded");
+        assertTrue(funded.accumulatedPoints() > reduced.accumulatedPoints());
+        assertEquals(ResearchWorkforce.capacity(full, full.empires().getFirst()),
+                ResearchWorkforce.capacity(limited, limited.empires().getFirst()));
+
+        var unpaid = full.withHouseholdAccounts(List.of()).withResearchProjects(List.of(funded));
+        var stalled = ticks.process(unpaid, races, processor).projects().getFirst();
+        assertEquals(funded.accumulatedPoints(), stalled.accumulatedPoints());
+        assertEquals(50, stalled.effortPercent());
+        var restored = full.withResearchProjects(List.of(stalled));
+        var resumed = ticks.process(restored, races, processor).projects().getFirst();
+        assertEquals(2 * funded.accumulatedPoints(), resumed.accumulatedPoints(), 1e-9);
+    }
+
+    @Test void scientistProficiencyImprovesForecastAndTickOutputAtTheSameHeadcount() throws Exception {
+        var project = new ResearchProject("research", "owner", "electricity", false, 0, 1_000_000, 0, 1)
+                .withEffort(50, 0);
+        var state = world(Map.of("education", coverage(100))).withResearchProjects(List.of(project));
+        var races = DataModelLoader.loadRaces();
+        var catalog = DataModelLoader.loadTechnologies();
+        var processor = new ResearchProcessor();
+        double[] points = new double[2];
+        for (int index = 0; index < points.length; index++) {
+            var skills = new HouseholdSkills(.5, index == 0 ? .25 : .75);
+            var staffed = state.withHouseholdAccounts(state.householdAccounts().stream()
+                    .map(account -> account.withSkills(skills)).toList());
+            var owner = staffed.empires().getFirst();
+            var funding = com.spaceconquest.engine.technology.ResearchFunding.quote(staffed, owner, races, catalog, processor);
+            var estimate = com.spaceconquest.engine.technology.ResearchFeedback.estimate(owner, project, catalog, funding);
+            assertEquals(10, estimate.fundedScientists());
+            points[index] = estimate.pointsPerDay();
+            assertEquals(points[index], new ResearchTickProcessor().process(staffed, races, processor)
+                    .projects().getFirst().accumulatedPoints(), 1e-9);
+        }
+        assertTrue(points[1] > points[0]);
+    }
+
+    @Test void fundedScientistVacanciesFillAtMonthlyReviews() throws Exception {
+        var state = world(Map.of()).withTurn(2);
+        var expandedEducation = educationBudget(1_000_000);
+        state = state.withSystemEconomies(List.of(expandedEducation));
+        var owner = state.empires().getFirst();
+        var processor = new HouseholdEconomyProcessor();
+        var races = DataModelLoader.loadRaces();
+        assertEquals(20, ResearchWorkforce.capacity(state, owner));
+
+        var ordinaryDay = state.withHouseholdAccounts(processor.process(state, races).householdAccounts());
+        assertEquals(20, ResearchWorkforce.capacity(ordinaryDay, owner));
+
+        var february = ordinaryDay.withTurn(31);
+        var first = february.withHouseholdAccounts(processor.process(february, races).householdAccounts());
+        long firstPayroll = ResearchWorkforce.capacity(first, owner);
+        assertTrue(firstPayroll > 20);
+        assertTrue(firstPayroll < expandedEducation.employedScientists());
+        var nextDay = first.withTurn(32);
+        var held = nextDay.withHouseholdAccounts(processor.process(nextDay, races).householdAccounts());
+        assertEquals(firstPayroll, ResearchWorkforce.capacity(held, owner));
+
+        var march = held.withTurn(59);
+        var second = march.withHouseholdAccounts(processor.process(march, races).householdAccounts());
+        long beforeCut = ResearchWorkforce.capacity(second, owner);
+        assertTrue(beforeCut > firstPayroll);
+        assertTrue(beforeCut < expandedEducation.employedScientists());
+
+        var cut = second.withTurn(60).withSystemEconomies(List.of(educationBudget(0)));
+        var afterCut = cut.withHouseholdAccounts(processor.process(cut, races).householdAccounts());
+        assertEquals(0, afterCut.householdAccounts().stream().mapToLong(a -> a.employment().publicWorkers()).sum());
+        assertEquals(second.householdAccounts().getFirst().skills(), afterCut.householdAccounts().getFirst().skills());
+
+        var restored = afterCut.withTurn(61).withSystemEconomies(List.of(expandedEducation));
+        var beforeReview = restored.withHouseholdAccounts(processor.process(restored, races).householdAccounts());
+        assertEquals(0, ResearchWorkforce.capacity(beforeReview, owner));
+        var april = beforeReview.withTurn(90);
+        var reopened = april.withHouseholdAccounts(processor.process(april, races).householdAccounts());
+        long afterReview = ResearchWorkforce.capacity(reopened, owner);
+        assertTrue(afterReview > 0);
+        assertTrue(afterReview < beforeCut);
+    }
+
+    private SystemEconomy educationBudget(double credits) {
+        return new SystemEconomy("sol", "owner", 1, 0, 0, 0, 0, credits, 0,
+                1, 0, 0, 0, 0, 0, 1_000, 0, 0, 0, 0, 0, 0, 0);
+    }
+
+    @Test void workersCanQualifyForFundedPositionsBeforeTheMonthlyHiringReview() throws Exception {
+        var state = world(Map.of()).withTurn(2).withSystemEconomies(List.of(educationBudget(1_000_000)));
+        var workers = state.householdAccounts().stream().map(account -> new HouseholdAccount(
+                account.bodyId(), account.systemId(), account.empireId(), account.raceId(), "industrial_worker",
+                100_000, 0, 0, 0, 0, 0, Map.of(), 1, 1, 0, 0,
+                HouseholdWellbeing.healthy(), HouseholdEmployment.none())).toList();
+        state = state.withHouseholdAccounts(workers);
+        var processor = new HouseholdEconomyProcessor();
+        var races = DataModelLoader.loadRaces();
+        var trained = processor.process(state, races).householdAccounts().stream()
+                .filter(account -> "scientist".equals(account.professionId())).toList();
+        assertTrue(trained.stream().mapToLong(HouseholdAccount::headcount).sum() > 0);
+        assertEquals(0, trained.stream().mapToLong(account -> account.employment().publicWorkers()).sum());
+
+        var withTeacher = new ArrayList<>(workers);
+        withTeacher.add(teacher("earth", 10, 1, 1));
+        long withoutLocalTeaching = trained.stream().filter(account -> "earth".equals(account.bodyId()))
+                .mapToLong(HouseholdAccount::headcount).sum();
+        var taught = processor.process(state.withHouseholdAccounts(withTeacher), races).householdAccounts();
+        long withLocalTeaching = taught.stream().filter(account -> "earth".equals(account.bodyId())
+                && "scientist".equals(account.professionId())).mapToLong(HouseholdAccount::headcount).sum();
+        assertTrue(withLocalTeaching > withoutLocalTeaching);
+    }
+
+    @Test void dailyLearningUsesBudgetCoverageInsteadOfMaterialDeliveries() {
+        var initial = world(Map.of("education", coverage(0)));
+        var accounts = new ArrayList<>(initial.householdAccounts().stream()
+                .map(account -> account.withSkills(new HouseholdSkills(.4, .5))).toList());
+        accounts.add(teacher("earth", 1, .4, .5));
+        accounts.add(teacher("other", 1, .4, .5));
+        var state = initial.withHouseholdAccounts(accounts).withSystemEconomies(List.of(educationBudget(240)));
+        var learned = WorkforceSkillPolicy.settleDailyLearning(state);
+        assertTrue(learned.getFirst().skills().education() > .4);
+        assertEquals(learned.getFirst().skills().education(), learned.get(1).skills().education());
+        assertTrue(learned.getFirst().skills().proficiency() > .5);
+        assertEquals(learned.getFirst().skills().proficiency(), learned.get(1).skills().proficiency());
+        assertEquals(.4, state.householdAccounts().getFirst().skills().education());
+
+        var halfBudget = WorkforceSkillPolicy.settleDailyLearning(state.withSystemEconomies(List.of(educationBudget(120))));
+        assertEquals((learned.getFirst().skills().education() - .4) / 2,
+                halfBudget.getFirst().skills().education() - .4, 1e-9);
+        var excessBudget = WorkforceSkillPolicy.settleDailyLearning(state.withSystemEconomies(List.of(educationBudget(480))));
+        assertEquals(learned.getFirst().skills().education(), excessBudget.getFirst().skills().education(), 1e-9);
+
+        var withoutSchools = WorkforceSkillPolicy.settleDailyLearning(state.withSystemEconomies(List.of()));
+        assertEquals(.4, withoutSchools.getFirst().skills().education());
+        assertTrue(withoutSchools.getFirst().skills().proficiency() > .5);
+        assertTrue(withoutSchools.getFirst().skills().proficiency() < learned.getFirst().skills().proficiency());
+    }
+
+    @Test void localPaidTeacherCountEducationAndProficiencyAllAffectLearning() {
+        var initial = world(Map.of("education", coverage(100)));
+        var learner = initial.householdAccounts().getFirst().withSkills(new HouseholdSkills(.4, .5));
+        double noLocalTeacher = learnedEducation(initial, learner, teacher("other", 1, 1, 1));
+        double unpaidTeacher = learnedEducation(initial, learner, teacher("earth", 0, 1, 1));
+        double baseline = learnedEducation(initial, learner, teacher("earth", 1, .25, .25));
+        assertEquals(.4, noLocalTeacher);
+        assertEquals(.4, unpaidTeacher);
+        assertTrue(baseline > .4);
+        assertTrue(learnedEducation(initial, learner, teacher("earth", 1, .75, .25)) > baseline);
+        assertTrue(learnedEducation(initial, learner, teacher("earth", 1, .25, .75)) > baseline);
+    }
+
+    private double learnedEducation(GameState state, HouseholdAccount learner, HouseholdAccount teacher) {
+        return WorkforceSkillPolicy.settleDailyLearning(state.withHouseholdAccounts(List.of(learner, teacher)))
+                .getFirst().skills().education();
+    }
+
+    private HouseholdAccount teacher(String body, long paid, double education, double proficiency) {
+        return new HouseholdAccount(body, "sol", "owner", "human", "teacher", 10, 0, 10 * paid, 0, 0, 0,
+                Map.of(), 1, 1, 0, 0, HouseholdWellbeing.healthy(), new HouseholdEmployment(10, paid, 0, 0))
+                .withSkills(new HouseholdSkills(education, proficiency));
     }
 
     @Test void systemHappinessAndNewMilitiaInvestmentUseCoverageWhileOldInvestmentOnlyDecays() {

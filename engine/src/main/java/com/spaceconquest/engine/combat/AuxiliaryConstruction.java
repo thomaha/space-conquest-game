@@ -2,6 +2,7 @@ package com.spaceconquest.engine.combat;
 
 import com.spaceconquest.engine.GameState;
 import com.spaceconquest.engine.industry.*;
+import com.spaceconquest.engine.market.MarketPurchaseQueue;
 import com.spaceconquest.engine.ship.*;
 import com.spaceconquest.engine.technology.ApplicationProduction;
 import java.util.*;
@@ -47,6 +48,12 @@ public final class AuxiliaryConstruction {
                 units, hardware, weapon, complexity, hours, 0, bill, Map.of());
     }
     public static GameState advance(GameState state, Map<String, Double> remainingWork, Map<String, Integer> paidWorkers) {
+        return advance(state, remainingWork, paidWorkers, null);
+    }
+
+    public static GameState advance(GameState state, Map<String, Double> remainingWork,
+                                    Map<String, Integer> paidWorkers,
+                                    MarketPurchaseQueue sharedPurchases) {
         var current = state; var pending = new ArrayList<AuxiliaryConstructionOrder>();
         var reservedOrders = new ArrayList<>(state.auxiliaryForces().orders());
         var wings = new ArrayList<>(state.auxiliaryForces().wings()); var batteries = new ArrayList<>(state.auxiliaryForces().batteries());
@@ -61,7 +68,7 @@ public final class AuxiliaryConstruction {
             double work = remainingWork.computeIfAbsent(key, ignored -> ShipyardWorkCapacity.forYard(state, order.ownerId(),
                     order.systemId(), order.bodyId(), paidWorkers).workPerDay());
             var step = ConstructionProgress.advance(current, order.bodyId(), order.ownerId(), order.requiredKg(),
-                    order.consumedKg(), order.completedHours(), order.requiredHours(), work);
+                    order.consumedKg(), order.completedHours(), order.requiredHours(), work, sharedPurchases);
             remainingWork.put(key, Math.max(0, work - (step.workHours() - order.completedHours()))); current = step.state();
             if (!step.complete()) { pending.add(order.progress(step.workHours(), step.consumedKg())); continue; }
             reservedOrders.removeIf(o -> o.id().equals(order.id()));
@@ -73,6 +80,6 @@ public final class AuxiliaryConstruction {
                     order.hardware(), order.hardware().value("hullHealth"), ShipModuleDamage.empty())));
         }
         return BatteryMaintenance.advance(current.toBuilder().auxiliaryForces(new AuxiliaryForces(wings, batteries, pending)).build(),
-                remainingWork, paidWorkers);
+                remainingWork, paidWorkers, sharedPurchases);
     }
 }

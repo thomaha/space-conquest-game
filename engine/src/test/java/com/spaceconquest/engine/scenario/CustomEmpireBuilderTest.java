@@ -3,6 +3,7 @@ package com.spaceconquest.engine.scenario;
 import com.spaceconquest.engine.Empire;
 import com.spaceconquest.engine.GameState;
 import com.spaceconquest.engine.Race;
+import com.spaceconquest.engine.economy.SystemEconomy;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -122,5 +123,48 @@ class CustomEmpireBuilderTest {
 
         assertNotNull(updatedState);
         assertTrue(updatedState.empires().stream().anyMatch(e -> e.id().equals("lithovore_collective")));
+    }
+
+    @Test
+    void customEmpireTakesOverGeneratedStartingEmpireAndEconomy() {
+        CustomEmpireProfile profile = CustomEmpireProfile.createDefault();
+        Empire starting = new Empire("terran_confederation", "Terran Confederation", "human",
+                "Individualist", 123456.0, 0.1, List.of("sol"), List.of(), java.util.Map.of(),
+                List.of("tech_fission"), List.of("design_pioneer_scout"));
+        GameState base = GameState.builder().empires(List.of(starting))
+                .systemEconomies(List.of(SystemEconomy.createDefault("sol", starting.id(), 1_000_000)))
+                .build();
+
+        GameState updated = builder.applyToGameState(base, profile);
+
+        assertEquals(1, updated.empires().size());
+        assertEquals(List.of("sol"), updated.empires().getFirst().controlledSystemIds());
+        assertEquals(123456.0 + profile.startingTreasuryBonus(), updated.empires().getFirst().treasuryCredits());
+        assertEquals(profile.empireId(), updated.systemEconomies().getFirst().empireId());
+        assertTrue(updated.empires().getFirst().unlockedTechIds().contains("tech_fission"));
+    }
+
+    @Test
+    void customPlayerSetupPreservesAiTerritoryAndHomeworldAssets() throws java.io.IOException {
+        GameState generated = new com.spaceconquest.engine.GalaxyGenerator().generateGameState(5, 2,
+                com.spaceconquest.engine.GameStartScenario.PRE_SPACE_FLIGHT);
+
+        GameState updated = builder.applyToGameState(generated, CustomEmpireProfile.createDefault());
+
+        var aiEmpires = updated.empires().stream().filter(empire -> empire.id().startsWith("ai_empire_")).toList();
+        assertEquals(2, aiEmpires.size());
+        for (Empire ai : aiEmpires) {
+            assertFalse(ai.controlledSystemIds().isEmpty(), ai.id());
+            String homeSystemId = ai.controlledSystemIds().getFirst();
+            var home = updated.solarSystems().stream().filter(system -> system.id().equals(homeSystemId))
+                    .findFirst().orElseThrow();
+            assertTrue(home.planets().stream().flatMap(planet -> planet.populations().stream())
+                    .anyMatch(population -> ai.raceId().equals(population.raceId())), ai.id());
+            assertTrue(updated.systemEconomies().stream().anyMatch(economy ->
+                    ai.id().equals(economy.empireId()) && homeSystemId.equals(economy.systemId())), ai.id());
+            assertTrue(updated.industrialFacilities().stream().anyMatch(facility ->
+                    ai.id().equals(facility.ownerEntityId()) && home.planets().stream()
+                            .anyMatch(planet -> planet.id().equals(facility.planetId()))), ai.id());
+        }
     }
 }

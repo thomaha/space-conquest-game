@@ -5,6 +5,7 @@ import com.spaceconquest.engine.*;
 import com.spaceconquest.engine.ship.*;
 import com.spaceconquest.engine.industry.PowerGridState;
 import com.spaceconquest.engine.macrostructure.OrbitalStation;
+import com.spaceconquest.engine.macrostructure.ConstructionDeploymentProject;
 import javafx.application.Platform;
 import javafx.scene.control.Button;
 import javafx.scene.control.ComboBox;
@@ -97,8 +98,25 @@ class OrbitalControlsTest {
     }
     private GameState state() throws Exception {
         var owner = new Empire("owner", "Owner", "human", "Individualist", 1e6, 0, List.of("sol"), List.of(), Map.of(),
-                List.of("rocketry", "space_stations"), List.of());
+                List.of("rocketry", "space_stations", "orbital_station_assembly"), List.of());
         return GameState.builder().solarSystems(DataModelLoader.loadSolarSystems()).empires(List.of(owner)).build();
+    }
+    @Test void frameLargerThanDefaultMaterialAllowsCanBeQueued() throws Exception {
+        var initial = state().toBuilder().developmentKnowledge(
+                com.spaceconquest.engine.technology.DevelopmentKnowledge.empty().learn("owner", "orbital_station_assembly", 10)).build();
+        var controller = new HumanController();
+        fx(() -> {
+            var card = OrbitalStationConstructionCard.create(initial, "owner", controller);
+            var slots = (Spinner<?>) card.lookup("#station-frame-slot-count");
+            ((javafx.scene.control.SpinnerValueFactory.IntegerSpinnerValueFactory) slots.getValueFactory()).setValue(226);
+            var build = (Button) card.lookup("#queue-altitude-station");
+            assertFalse(build.isDisabled());
+            build.fire();
+            return null;
+        });
+        var project = controller.getCommandQueue().drainAndExecute(initial).constructionProjects().getFirst();
+        assertEquals(226, project.totalSlots());
+        assertNotEquals("formed_ship_structure", project.structuralMaterialId());
     }
     @Test void altitudeControlQueuesConstructionAndRejectsAnOrbitOutsideTheSphere() throws Exception {
         var initial = state();
@@ -107,6 +125,14 @@ class OrbitalControlsTest {
             var card = OrbitalStationConstructionCard.create(initial, "owner", controller);
             var altitude = (Spinner<?>) card.lookup("#station-parking-altitude");
             var build = (Button) card.lookup("#queue-altitude-station");
+            var constructorStatus = (Label) card.lookup("#station-construction-support");
+            assertTrue(constructorStatus.getText().startsWith("No constructor is present at this orbit."));
+            assertTrue(((Label) card.lookup("#station-construction-material-mod_orbital_construction_module"))
+                    .getText().contains("5,000 kg"));
+            var oneShotYard = com.spaceconquest.engine.ship.ShipyardTechnology.yard(
+                    com.spaceconquest.engine.ship.ShipyardTechnology.TEMPORARY_ORBITAL_ASSEMBLY);
+            assertTrue(constructorStatus.getText().contains(String.format(java.util.Locale.ROOT, "%,.0f",
+                    oneShotYard.dryMassKg())));
             ((javafx.scene.control.SpinnerValueFactory.DoubleSpinnerValueFactory) altitude.getValueFactory()).setValue(1e9);
             assertTrue(build.isDisabled());
             ((javafx.scene.control.SpinnerValueFactory.DoubleSpinnerValueFactory) altitude.getValueFactory()).setValue(10000.0);
@@ -119,6 +145,98 @@ class OrbitalControlsTest {
         var next = controller.getCommandQueue().drainAndExecute(initial);
         assertEquals(10000, next.constructionProjects().getFirst().parkingAltitudeKm());
         assertTrue(next.orbitalStations().isEmpty(), "Construction is queued rather than awarded immediately.");
+    }
+    @Test void stationBuilderListsIndependentCargoShipsAtTheSelectedOrbit() throws Exception {
+        var design = new ShipDesign("independent-carrier-design", "Independent carrier", "owner",
+                "GENERAL_PURPOSE", "steel", List.of(), "steel", 0, 1000, 1000, 0, 0, 100, 0, 0, true, false);
+        var ship = new ShipInstance("independent-carrier", design.id(), "owner", 100, 0, 0, Map.of());
+        var independent = new IndependentShip(ship, "sol", 0, 0,
+                FleetLocation.at(FleetLocation.Site.orbit("earth")), "ALL");
+        var initial = state().toBuilder().shipDesigns(List.of(design)).independentShips(List.of(independent)).build();
+        var controller = new HumanController();
+        fx(() -> {
+            var card = OrbitalStationConstructionCard.create(initial, "owner", controller);
+            var armorMaterials = (ComboBox<?>) card.lookup("#station-armor-material");
+            var knownArmorMaterials = com.spaceconquest.engine.ArmorRating.knownMaterialIds();
+            assertEquals(knownArmorMaterials.size(), armorMaterials.getItems().size());
+            assertEquals(10, armorMaterials.getItems().size());
+            assertFalse(knownArmorMaterials.contains("steel"));
+            assertTrue(knownArmorMaterials.contains("steel_armor_plate"));
+            assertEquals(MaterialDisplayNames.name(knownArmorMaterials.getFirst()),
+                    armorMaterials.getItems().getFirst().toString());
+            assertEquals(MaterialDisplayNames.name(com.spaceconquest.engine.ArmorRating.defaultMaterialId()),
+                    armorMaterials.getValue().toString());
+            for (int index = 1; index < knownArmorMaterials.size(); index++)
+                assertTrue(com.spaceconquest.engine.ArmorRating.calculate(knownArmorMaterials.get(index - 1), 1)
+                        >= com.spaceconquest.engine.ArmorRating.calculate(knownArmorMaterials.get(index), 1));
+            var armorDetails = (Label) card.lookup("#station-armor-details");
+            String fiveCentimeterPreview = armorDetails.getText();
+            assertTrue(fiveCentimeterPreview.contains("Materials needed:"));
+            assertTrue(fiveCentimeterPreview.contains("Steel-equivalent armor rating at"));
+            assertTrue(fiveCentimeterPreview.contains("Additional armor installation time:"));
+            assertTrue(fiveCentimeterPreview.contains("Total station construction time:"));
+            var thickness = (javafx.scene.control.Spinner<Double>) card.lookup("#station-armor-thickness");
+            double originalThickness = thickness.getValue();
+            thickness.getValueFactory().setValue(originalThickness + 0.5);
+            assertNotEquals(fiveCentimeterPreview, armorDetails.getText(),
+                    "Changing armor thickness updates mass, materials and construction time.");
+            armorMaterials.getSelectionModel().select(1);
+            assertNotEquals(fiveCentimeterPreview, armorDetails.getText());
+            var bodies = (ComboBox<?>) card.lookup("#station-parking-body");
+            int earthIndex = -1;
+            for (int index = 0; index < bodies.getItems().size(); index++)
+                if (bodies.getItems().get(index).toString().startsWith("Earth (")) earthIndex = index;
+            assertTrue(earthIndex >= 0);
+            bodies.getSelectionModel().select(earthIndex);
+            var constructors = (ComboBox<?>) card.lookup("#station-constructor-ship");
+            assertEquals(2, constructors.getItems().size());
+            assertNotEquals(LocalizationCatalog.text("ui.stations.constructor_auto"),
+                    constructors.getItems().get(1).toString());
+            return null;
+        });
+    }
+    @Test void activeConstructionCardShowsProgressMaterialsAndYardStatus() throws Exception {
+        var oneShot = ShipyardTechnology.yard(ShipyardTechnology.TEMPORARY_ORBITAL_ASSEMBLY);
+        var required = new java.util.HashMap<>(oneShot.materialsKg());
+        required.put("steel", 500.0);
+        var consumed = new java.util.HashMap<>(oneShot.materialsKg());
+        consumed.put("steel", 125.0);
+        var project = new com.spaceconquest.engine.macrostructure.ConstructionDeploymentProject(
+                "station-build", "missing-carrier", "sol", "earth", ConstructionDeploymentProject.TYPE_ORBITAL_STATION,
+                2, 4, "owner", Map.copyOf(required), Map.copyOf(consumed), "Orbital test port",
+                OrbitalStation.OWNERSHIP_PUBLIC_STATE, null, null, 40, "steel", 5, 0, false)
+                .withOrbitalYardMethod(ConstructionDeploymentProject.OrbitalYardMethod.ONE_SHOT)
+                .withDeliveryOrder(ConstructionDeploymentProject.ConstructorDeliveryOrder.UNLOAD_ALL_AND_RELEASE);
+        var initial = state().toBuilder().constructionProjects(List.of(project)).build();
+        fx(() -> {
+            var card = OrbitalConstructionProgressCard.create(initial, "sol");
+            assertTrue(((Label) card.lookup("#orbital-construction-project-title"))
+                    .getText().contains("Orbital test port"));
+            assertTrue(((Label) card.lookup("#orbital-construction-project-progress"))
+                    .getText().contains("50% complete | 375 kg"));
+            assertEquals("Steel: 375 kg remaining",
+                    ((Label) card.lookup("#orbital-construction-material-steel")).getText());
+            assertEquals("Temporary construction yard established.",
+                    ((Label) card.lookup("#orbital-construction-project-yard-status")).getText());
+            assertEquals("Waiting for the assigned cargo carrier to return before construction can progress.",
+                    ((Label) card.lookup("#orbital-construction-project-carrier-status")).getText());
+            return null;
+        });
+    }
+    @Test void frameExpansionCardPreviewsOneShotPackageAndTheCompleteMaterialBill() throws Exception {
+        var station = new OrbitalStation("frame-site", "Frame site", "sol", "earth", "owner",
+                OrbitalStation.OWNERSHIP_PUBLIC_STATE, 40, List.of(), Map.of(), 0, 0,
+                0, 0, 100_000, 100_000, "steel", 5, true);
+        var initial = state().toBuilder().orbitalStations(List.of(station)).build();
+        fx(() -> {
+            var card = OrbitalStationFrameExpansionCard.create(initial, "owner", null, station);
+            assertTrue(((Label) card.lookup("#station-frame-expansion-constructor-status-frame-site"))
+                    .getText().contains("one-shot package (5,000 kg)"));
+            assertTrue(((Label) card.lookup(
+                    "#station-frame-expansion-material-mod_orbital_construction_module"))
+                    .getText().contains("5,000 kg"));
+            return null;
+        });
     }
     @Test void moonChoiceQueuesTheSelectedLunarParkingAltitude() throws Exception {
         var initial = state(); var controller = new HumanController();

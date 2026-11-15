@@ -44,7 +44,8 @@ record ShipyardCapabilityUpgrade(GameCommand command, GameState completed, Map<S
             var completed = new OrbitalStation(station.id(), station.name(), station.systemId(), station.planetOrbitId(), station.ownerEntityId(), station.ownershipType(),
                     station.totalSlots(), modules, station.storedCargoKg(), station.currentPowerGenerationKw(), station.currentPowerDemandKw() + capability.powerDrawKw(),
                     station.currentShieldHealth(), station.maxShieldHealth(), station.currentHullHealth(), station.maxHullHealth(), station.armorMaterialId(), station.armorThicknessCm(),
-                    station.isOperational(), station.populations(), station.parkingAltitudeKm(), station.orbitalPhaseRadians());
+                    station.isOperational(), station.populations(), station.parkingAltitudeKm(), station.orbitalPhaseRadians(),
+                    station.storedOreInventory(), station.storedFuelKg(), station.fuelPreservation(), station.structuralMaterialId(), station.constructionMaterialSourcesKg());
             return new ShipyardCapabilityUpgrade(command, state.toBuilder().orbitalStations(state.orbitalStations().stream()
                     .map(item -> item.id().equals(station.id()) ? completed : item).toList()).build(), capability.materialsKg(),
                     wages(profile) + workers * Profession.getBaseWageForProfession(capability.professionId()), capability.constructionWork(), true);

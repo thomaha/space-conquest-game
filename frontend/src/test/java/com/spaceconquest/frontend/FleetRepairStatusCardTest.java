@@ -38,10 +38,13 @@ class FleetRepairStatusCardTest {
             assertTrue(text(box, "repair-priority").contains("restore missing sensor coverage"));
             assertTrue(text(box, "repair-capacity").contains("20.0 points/day"));
             assertTrue(text(box, "repair-capacity").contains("10.0 points"));
-            assertTrue(text(box, "repair-materials-ship").contains("4.00 kg refined copper"));
+            assertTrue(text(box, "repair-materials-ship").contains(MaterialDisplayNames.name("refined_copper")));
+            assertFalse(text(box, "repair-materials-ship").contains("refined_copper"));
+            assertFalse(text(box, "repair-ship-ship").startsWith("ship:"));
             assertTrue(text(box, "repair-ship-ship").contains("Sensor array #2: 50.0"));
             assertTrue(text(box, "repair-base-quote").contains("28.00 credits"));
-            assertTrue(text(box, "repair-mission").contains("Guard earth"));
+            assertTrue(text(box, "repair-mission").contains("Guard Unknown site"));
+            assertFalse(text(box, "repair-mission").contains("earth"));
             assertTrue(box.lookupAll(".button").isEmpty());
         });
     }
@@ -55,10 +58,13 @@ class FleetRepairStatusCardTest {
             FleetRepairStatusCard.refresh(box.get(), state, current::get, () -> old);
             FleetRepairStatusCard.refresh(box.get(), state, current::get, () -> newer);
         });
-        newer.complete(status("Escort convoy"));
-        fx(() -> assertTrue(text(box.get(), "repair-mission").contains("Escort convoy")));
+        newer.complete(status("Rejoin escort of convoy-id"));
+        fx(() -> {
+            assertTrue(text(box.get(), "repair-mission").contains("Rejoin escort of Unknown fleet"));
+            assertFalse(text(box.get(), "repair-mission").contains("convoy-id"));
+        });
         old.complete(status("Guard old target"));
-        fx(() -> assertTrue(text(box.get(), "repair-mission").contains("Escort convoy")));
+        fx(() -> assertTrue(text(box.get(), "repair-mission").contains("Unknown fleet")));
         var pending = new CompletableFuture<FleetRepairStatus>();
         fx(() -> FleetRepairStatusCard.refresh(box.get(), state, current::get, () -> pending));
         current.set(state.withTurn(1)); pending.complete(status("Stale mission"));

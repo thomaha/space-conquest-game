@@ -11,7 +11,7 @@ public final class FleetNeedsConstructionPlanner {
     public static List<GameCommand> plan(GameState state, Empire empire) {
         int previews = 0;
         for (var need : EmpireFleetNeeds.assess(state, empire))
-            for (var design : state.shipDesigns().stream().filter(item -> empire.id().equals(item.ownerEntityId()) && EmpireFleetPlanner.combat(item.role()))
+            for (var design : state.shipDesigns().stream().filter(item -> empire.id().equals(item.ownerEntityId()) && EmpireFleetPlanner.combat(item))
                     .sorted(Comparator.comparing(ShipDesign::id)).toList())
                 for (String system : empire.controlledSystemIds().stream().sorted(Comparator.comparingInt((String id) -> id.equals(need.systemId()) ? 0 : 1).thenComparing(id -> id)).toList()) {
                     if (++previews > FleetNeedsPolicy.current().maximumBuildPreviews()) return List.of();

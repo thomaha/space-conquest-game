@@ -28,8 +28,10 @@ public final class ShipLifecyclePlanner {
             if (command.validate(state)) return new Plan(List.of(command), Set.of(fleet.id()));
         }
         int previews = 0; AIShipLifecycleQuote best = null;
-        for (var fleet : state.fleets().stream().filter(item -> EconomicOwnership.transportOperator(state, empire, item.ownerEntityId()))
-                .sorted(Comparator.comparing(Fleet::id)).toList()) {
+        var operated = java.util.stream.Stream.concat(state.fleets().stream(), state.independentShips().stream()
+                .map(IndependentShip::asFleetProxy)).filter(item -> EconomicOwnership.transportOperator(state, empire, item.ownerEntityId()))
+                .sorted(Comparator.comparing(Fleet::id)).toList();
+        for (var fleet : operated) {
             if (reservedFleetIds.contains(fleet.id())) continue;
             for (var ship : fleet.ships().stream().sorted(Comparator.comparing(ShipInstance::id)).toList()) {
                 if (++previews > ShipLifecyclePolicy.current().maximumShipPreviews()) break;

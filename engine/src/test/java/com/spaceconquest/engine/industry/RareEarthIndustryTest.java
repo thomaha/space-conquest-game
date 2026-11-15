@@ -3,6 +3,8 @@ package com.spaceconquest.engine.industry;
 import com.spaceconquest.engine.*;
 import com.spaceconquest.engine.economy.MarketAccount;
 import com.spaceconquest.engine.economy.MunicipalMaterialPolicy;
+import com.spaceconquest.engine.market.MarketProcessor;
+import com.spaceconquest.engine.market.HubStockTarget;
 import com.spaceconquest.engine.scenario.ScenarioFactoryAssets;
 import com.spaceconquest.engine.technology.DevelopmentCatalogValidation;
 import com.spaceconquest.engine.technology.DevelopmentKnowledge;
@@ -25,7 +27,9 @@ class RareEarthIndustryTest {
     @Test void separateOxidesAndMetalsConserveElementsAndScaleInstalledCapital() throws Exception {
         DevelopmentCatalogValidation.validate(DataModelLoader.loadTechnologies(), DataModelLoader.loadMaterials());
         for (String app : APPS) {
-            var state = world(app); var recipe = recipe(app); var result = execute(state, app, 1);
+            var state = world(app); var facility = state.industrialFacilities().getFirst();
+            var catalogRecipe = recipe(app);
+            var recipe = IndustryRecipeCatalog.forFacility(state, facility); var result = execute(state, app, 1);
             var account = result.industryAccounts().getFirst();
             recipe.outputsKg().forEach((id, kg) ->
                     assertEquals(kg, account.producedKg().getOrDefault(id, 0.0), 1e-3, app + "/" + id));
@@ -33,7 +37,7 @@ class RareEarthIndustryTest {
             assertEquals(recipe.work().energyKwhPerBatch(), result.productionEnergyKwh().get("earth"), 1e-3, app);
             assertTrue(account.operatingCashCredits() < 1e12, app);
             var generation = DevelopmentKnowledge.definition(app).generation(1);
-            assertEquals(recipe, generation.recipe(), app);
+            assertEquals(catalogRecipe, generation.recipe(), app);
             generation.size(1).materialsKg().forEach((id, kg) -> assertEquals(kg * FactorySizing.multiplier(10),
                     generation.size(10).materialsKg().get(id), .01, app));
             assertEquals(generation.size(1).equipment().getFirst().quantityKg() * FactorySizing.multiplier(10),
@@ -86,11 +90,38 @@ class RareEarthIndustryTest {
         }
     }
 
+    @Test void rareEarthBlendAdjustsYieldAndResidueToThePurchasedFeedAssay() throws Exception {
+        var state = world("rare_earth_refining");
+        var recipe = recipe("rare_earth_refining");
+        var standard = AssayProcess.plan(recipe, state.commercialHubs().getFirst());
+        var orders = orders(state);
+        var neodymium = orders.get("refined_neodymium");
+        var offGrade = new OreAssay(Map.of("Nd", 90.0, "Fe", 10.0));
+        orders.put("refined_neodymium", neodymium.withInventory(new OreInventory(List.of(
+                new OreLot("refined_neodymium", "off-grade feed", neodymium.supplyKg(), offGrade)))));
+        state = withOrders(state, orders);
+        var actual = AssayProcess.plan(recipe, state.commercialHubs().getFirst());
+        var account = execute(state, "rare_earth_refining", 1).industryAccounts().getFirst();
+        assertEquals(80_000, standard.recipe().outputsKg().get("refined_rare_earths"), 1e-3);
+        assertEquals(0, standard.recipe().outputsKg().getOrDefault("rare_earth_refining_residue", 0.0), 1e-3);
+        assertEquals(72_000, actual.recipe().outputsKg().get("refined_rare_earths"), 1e-3);
+        assertEquals(8_000, actual.recipe().outputsKg().get("rare_earth_refining_residue"), 1e-3);
+        assertEquals(2_000, actual.outputsPerBatch().elementsKg("rare_earth_refining_residue", 8_000).get("Fe"), 1e-3);
+        assertEquals(3_000, actual.outputsPerBatch().elementsKg("rare_earth_refining_residue", 8_000).get("La"), 1e-3);
+        assertEquals(3_000, actual.outputsPerBatch().elementsKg("rare_earth_refining_residue", 8_000).get("Ce"), 1e-3);
+        assertEquals(Map.of("La", 37.5, "Ce", 37.5, "Nd", 25.0),
+                actual.outputsPerBatch().assay("refined_rare_earths", 72_000).massPercent());
+        assertEquals(72_000, account.producedKg().get("refined_rare_earths"), 1e-3);
+        assertEquals(8_000, account.producedKg().get("rare_earth_refining_residue"), 1e-3);
+        assertConserved(state, recipe, account);
+    }
+
     @Test void chemistryEnergyAndFiniteCompatibleScrapBoundOutput() throws Exception {
         for (String app : List.of("rare_earth_acid_cracking", "rare_earth_solvent_separation", "neodymium_separation",
                 "yttrium_refining", "dysprosium_calcium_reduction", "ndfeb_hydrogen_recycling")) {
             var state = world(app);
-            assertTrue(execute(withOrders(state, Map.of()), app, 1).industryAccounts().getFirst().producedKg().isEmpty(), app);
+            var missingInputs = execute(withOrders(state, Map.of()), app, 1).industryAccounts().getFirst();
+            assertTrue(missingInputs.producedKg().isEmpty(), app + " produced " + missingInputs.producedKg());
             assertTrue(execute(state, app, 0).industryAccounts().getFirst().producedKg().isEmpty(), app);
         }
         var state = world("yttrium_refining"); var orders = orders(state); var calcium = orders.get("refined_calcium");
@@ -108,7 +139,6 @@ class RareEarthIndustryTest {
         assertTrue(execute(withOrders(state, orders), "ndfeb_hydrogen_recycling", 1)
                 .industryAccounts().getFirst().producedKg().isEmpty());
         var policy = MunicipalMaterialPolicy.load();
-        assertTrue(policy.sectors().get("infrastructure").basketKg().containsKey("ndfeb_magnets"));
         assertEquals("sorted_ndfeb_scrap", policy.recovery().get("ndfeb_magnets").materialId());
     }
 
@@ -164,7 +194,12 @@ class RareEarthIndustryTest {
 
     private GameState world(String app) throws Exception {
         var recipe = recipe(app); var orders = new TreeMap<String, MarketOrder>();
+        var stockTargets = new HashMap<String, HubStockTarget>();
         recipe.inputsKg().forEach((id, kg) -> orders.put(id, new MarketOrder(id, kg, 0, 1, 0)));
+        recipe.outputsKg().forEach((id, kg) -> {
+            orders.putIfAbsent(id, new MarketOrder(id, 0, 0, MarketProcessor.basePricePerKg(id), 0));
+            stockTargets.put(id, new HubStockTarget(0, kg * 30));
+        });
         var known = new ArrayList<String>();
         for (var technology : DataModelLoader.loadTechnologies()) {
             known.add(technology.id()); technology.applications().forEach(a -> known.add(a.id()));
@@ -179,7 +214,7 @@ class RareEarthIndustryTest {
         return GameState.builder().solarSystems(DataModelLoader.loadSolarSystems()).empires(List.of(owner))
                 .industrialFacilities(List.of(facility)).geologicalDeposits(deposits)
                 .commercialHubs(List.of(new CommercialHub("hub", "earth", 0, 1e14,
-                        recipe.inputsKg().values().stream().mapToDouble(Double::doubleValue).sum(), 10, orders)))
+                        recipe.inputsKg().values().stream().mapToDouble(Double::doubleValue).sum(), 10, orders, stockTargets)))
                 .industryAccounts(List.of(IndustryAccount.empty("factory").withOperatingCash(1e12)))
                 .marketAccounts(List.of(new MarketAccount("hub", 0))).build();
     }

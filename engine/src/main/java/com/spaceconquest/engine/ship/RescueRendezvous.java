@@ -115,6 +115,19 @@ public final class RescueRendezvous {
         return supplied == preview ? null : find(supplied, rescuer.id());
     }
 
+    /** Simulates the single transfer at predicted contact without committing state. */
+    public static GameState previewDelivery(GameState state, String rescuerId, RescueOrder order) {
+        if (state == null || rescuerId == null || order == null) return state;
+        Fleet rescuer = find(state, rescuerId), target = order == null ? null : find(state, order.targetFleetId());
+        if (state == null || rescuer == null || !drifting(target) || !drifting(rescuer)
+                || !sameCorridor(rescuer, target)) return state;
+        Fleet contact = corridor(rescuer, target, Fleet.MODE_POWER_INTERRUPTED,
+                new FlightMotion(target.flightMotion().positionMeters(), target.flightMotion().velocityMps(), null, 0), Map.of());
+        GameState projected = state.withFleets(state.fleets().stream()
+                .map(item -> item.id().equals(rescuer.id()) ? contact : item).toList());
+        return transfer(projected, order);
+    }
+
     public static Fleet depart(Fleet rescuer, Fleet target, FlightRecovery.Plan plan) {
         return FlightRecovery.depart(corridor(rescuer, target, Fleet.MODE_POWER_INTERRUPTED,
                 plan.trajectory().at(0), Map.of()), plan);
@@ -182,6 +195,6 @@ public final class RescueRendezvous {
                 fleet.coordinateX(), fleet.coordinateY(), Math.clamp(motion.positionMeters() / target.interstellarDistanceMeters(), 0, 1),
                 false, fleet.fleetStance(), fleet.ships(), FleetLocation.at(FleetLocation.Site.deepSpace()), mode,
                 target.interstellarTravelDays(), target.interstellarDistanceMeters(), target.interstellarAccelerationMps2(),
-                0, target.interstellarPeakSpeedMps(), budget, motion, fleet.journeyPropulsion()).withFuelPolicy(fleet.fuelPolicy()).withShieldPolicy(fleet.shieldPolicy()).withEscortOrder(fleet.escortOrder());
+                0, target.interstellarPeakSpeedMps(), budget, motion, fleet.journeyPropulsion()).withFuelPolicy(fleet.fuelPolicy()).withShieldPolicy(fleet.shieldPolicy()).withEscortOrder(fleet.escortOrder()).withCombatTargetSubsystem(fleet.combatTargetSubsystem());
     }
 }

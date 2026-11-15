@@ -4,6 +4,7 @@ import com.spaceconquest.engine.GameState;
 import com.spaceconquest.engine.governance.DiplomaticPact;
 import com.spaceconquest.engine.governance.DiplomaticProposal;
 import com.spaceconquest.engine.governance.DiplomacyProcessor;
+import com.spaceconquest.engine.governance.DiplomaticParticipant;
 import com.spaceconquest.engine.galaxy.SensorSharing;
 
 import java.util.ArrayList;
@@ -13,29 +14,53 @@ import java.util.List;
 public record ResolveDiplomaticProposalCommand(
         String proposalId,
         String receiverEmpireId,
-        boolean accepted
+        boolean accepted,
+        DiplomaticParticipant.Type receiverType
 ) implements GameCommand {
+
+    public ResolveDiplomaticProposalCommand(String proposalId, String receiverEmpireId, boolean accepted) {
+        this(proposalId, receiverEmpireId, accepted, DiplomaticParticipant.Type.EMPIRE);
+    }
+
+    public static ResolveDiplomaticProposalCommand forReceiver(String proposalId, DiplomaticParticipant receiver,
+                                                                boolean accepted) {
+        return new ResolveDiplomaticProposalCommand(proposalId, receiver == null ? null : receiver.id(), accepted,
+                receiver == null ? null : receiver.type());
+    }
+
     @Override
     public boolean validate(GameState state) {
-        if (state == null || proposalId == null || receiverEmpireId == null) return false;
+        if (state == null || proposalId == null || receiverEmpireId == null || receiverType == null) return false;
         return state.diplomaticProposals().stream().anyMatch(proposal ->
                 proposalId.equals(proposal.id())
-                        && receiverEmpireId.equals(proposal.receiverEmpireId())
+                        && new DiplomaticParticipant(receiverType, receiverEmpireId).equals(proposal.receiver())
                         && proposal.isPendingAtTurn(state.turn())
-                        && SensorSharing.partyExists(state, proposal.senderEmpireId())
-                        && SensorSharing.partyExists(state, proposal.receiverEmpireId())
+                        && exists(state, proposal.sender())
+                        && exists(state, proposal.receiver())
                         && validParties(state, proposal)
-                        && !SensorSharing.atWar(state, proposal.senderEmpireId(), proposal.receiverEmpireId())
+                        && !DiplomacyProcessor.TOTAL_WAR.equalsIgnoreCase(new DiplomacyProcessor()
+                        .getDiplomaticTier(proposal.sender(), proposal.receiver(), state.diplomaticRelations()))
                         && !DiplomacyProcessor.TOTAL_WAR.equalsIgnoreCase(
-                        new DiplomacyProcessor().getDiplomaticTier(proposal.senderEmpireId(),
-                                proposal.receiverEmpireId(), state.diplomaticRelations())));
+                        new DiplomacyProcessor().getDiplomaticTier(proposal.sender(), proposal.receiver(),
+                                state.diplomaticRelations())));
     }
 
     private static boolean validParties(GameState state, DiplomaticProposal proposal) {
-        boolean senderEmpire = state.empires().stream().anyMatch(empire -> empire.id().equals(proposal.senderEmpireId()));
-        boolean receiverEmpire = state.empires().stream().anyMatch(empire -> empire.id().equals(proposal.receiverEmpireId()));
-        return DiplomaticPact.SENSOR_DATA_SHARING.equalsIgnoreCase(proposal.proposalType())
-                ? senderEmpire || receiverEmpire : senderEmpire && receiverEmpire;
+        if (DiplomaticPact.SENSOR_DATA_SHARING.equalsIgnoreCase(proposal.proposalType())) {
+            return proposal.senderType() == DiplomaticParticipant.Type.EMPIRE
+                    && proposal.receiverType() == DiplomaticParticipant.Type.EMPIRE
+                    && SensorSharing.partyExists(state, proposal.senderEmpireId())
+                    && SensorSharing.partyExists(state, proposal.receiverEmpireId());
+        }
+        return exists(state, proposal.sender()) && exists(state, proposal.receiver());
+    }
+
+    private static boolean exists(GameState state, DiplomaticParticipant party) {
+        return switch (party.type()) {
+            case EMPIRE -> state.empires().stream().anyMatch(empire -> empire.id().equals(party.id()));
+            case CORPORATION -> state.corporations().stream().anyMatch(corporation ->
+                    corporation.id().equals(party.id()) && corporation.isIndependentNation());
+        };
     }
 
     @Override
@@ -56,7 +81,7 @@ public record ResolveDiplomaticProposalCommand(
         String tier = DiplomaticPact.MUTUAL_TRADE_AGREEMENT.equalsIgnoreCase(selected.proposalType())
                 ? DiplomacyProcessor.COMMERCIAL_ALLIANCE
                 : DiplomacyProcessor.INTEGRATED_FEDERATION;
-        return new SetDiplomaticTierCommand(selected.senderEmpireId(), selected.receiverEmpireId(), tier)
+        return SetDiplomaticTierCommand.forParticipants(selected.sender(), selected.receiver(), tier)
                 .apply(resolved);
     }
 }

@@ -16,12 +16,22 @@ class AuxiliaryConstructionTest {
     private BuildAuxiliaryWeaponCommand battery() { return new BuildAuxiliaryWeaponCommand("own", "sol", "earth", null, emplacement, weaponApp(), 1); }
     GameState world() throws Exception {
         var technologies = DataModelLoader.loadTechnologies(); var unlocked = new ArrayList<String>();
-        technologies.forEach(t -> { unlocked.add(t.id()); t.applications().forEach(a -> unlocked.add(a.id())); });
+        var developmentKnowledge = com.spaceconquest.engine.technology.DevelopmentKnowledge.empty();
+        for (var technology : technologies) {
+            unlocked.add(technology.id());
+            for (var application : technology.applications()) {
+                unlocked.add(application.id());
+                if (application.development() == null) continue;
+                var generation = application.development().generation(1);
+                if (generation != null) for (var requirement : generation.productRequirements().entrySet())
+                    developmentKnowledge = developmentKnowledge.learn("own", requirement.getKey(), requirement.getValue());
+            }
+        }
         unlocked.remove(ShipyardWorkCapacity.TECH_AUTOMATED_ASSEMBLY);
         var empire = new Empire("own", "Own", "human", "Individualist", 1e9, 0, List.of("sol"), List.of(), Map.of(), unlocked, List.of());
         var earth = new Planet("earth", "Earth", "", 5.97e24, 9.81, 149600000, 0, 12742, "terrestrial", "", true, 0, List.of(), List.of(), List.of());
         var system = new SolarSystem("sol", "Sol", "", 0, 0, 0, 1.989e30, 1392700, "yellow", List.of(earth), List.of());
-        var design = new ShipDesign("carrier-design", "Carrier", "own", ShipRole.CARRIER_SHIP, "steel", List.of("mod_carrier_hangar"),
+        var design = new ShipDesign("carrier-design", "Carrier", "own", ShipRole.CARRIER_SHIP, "steel", List.of("mod_military_hangar"),
                 "steel", 0, 10000, 1000, 0, 0, 100, 0, 0, false, false);
         var carrier = new ShipInstance("carrier", design.id(), "own", 1000, 0, 0, Map.of());
         var fleet = new Fleet("fleet", "Fleet", "own", "sol", "", 0, 0, 0, false, "PASSIVE", List.of(carrier), FleetLocation.at(FleetLocation.Site.surface("earth")));
@@ -30,10 +40,19 @@ class AuxiliaryConstructionTest {
         var hub = new CommercialHub("hub", "earth", 0, 1e9, 1e8, 10, orders);
         var yard = new IndustrialFacility("yard", "earth", "surface_shipyard", "own", "PUBLIC_STATE", 4, 100, "industrial_worker", false, 0);
         return GameState.builder().empires(List.of(empire)).solarSystems(List.of(system)).shipDesigns(List.of(design)).fleets(List.of(fleet))
-                .commercialHubs(List.of(hub)).industrialFacilities(List.of(yard)).build();
+                .commercialHubs(List.of(hub)).industrialFacilities(List.of(yard))
+                .developmentKnowledge(developmentKnowledge).build();
     }
     @Test void queuedCraftRequireResearchAHostAndReservedHangarCapacity() throws Exception {
         var state = world(); assertTrue(wing(1).validate(state)); assertFalse(wing(100).validate(state));
+        var design = state.shipDesigns().getFirst();
+        var autonomousDesign = new ShipDesign(design.id(), design.name(), design.ownerEntityId(), design.role(),
+                design.hullMaterialId(), List.of("mod_military_hangar", "mod_uncrewed_control_module"),
+                design.armorMaterialId(), design.armorThicknessCm(), design.totalDryMassKg(), design.maxCargoMassKg(),
+                design.fuelCapacityKg(), design.powerBalanceKw(), design.calculatedStructuralIntegrity(),
+                design.minLaunchThrustRequiredN(), design.totalThrustN(), design.isValidForLaunch(),
+                design.isProprietaryCorporateDesign(), design.manufacturingProfile(), design.powerProfile());
+        assertFalse(wing(1).validate(state.withShipDesigns(List.of(autonomousDesign))));
         var queue = new CommandQueue(); int capacity = AuxiliaryApplicationCatalog.hangarCapacity(state, state.fleets().getFirst(), state.fleets().getFirst().ships().getFirst());
         var first = queue.submitTracked(wing(capacity)); var second = queue.submitTracked(wing(1)); var queued = queue.drainAndExecute(state);
         assertEquals(CommandOutcome.EXECUTED, first.join()); assertEquals(CommandOutcome.REJECTED, second.join());

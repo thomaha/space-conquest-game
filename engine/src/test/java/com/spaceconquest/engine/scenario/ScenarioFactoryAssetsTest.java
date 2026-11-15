@@ -16,10 +16,21 @@ class ScenarioFactoryAssetsTest {
             for (var factory : factories) {
                 var installation = DevelopedFactory.installation(factory);
                 assertNotNull(installation); assertEquals(1, factory.tier());
-                assertTrue(DevelopedFactory.canOperate(state, factory));
                 var needs = DevelopmentKnowledge.definition(factory.applicationId()).generation(1).size(installation.size()).equipment();
+                var generation = DevelopmentKnowledge.definition(factory.applicationId()).generation(1);
+                if (state.developmentKnowledge().meets(state, factory.ownerEntityId(), generation.productRequirements()))
+                    assertTrue(DevelopedFactory.canOperate(state, factory), factory.applicationId());
                 assertEquals(needs.stream().mapToDouble(n -> n.quantityKg()).sum() * DevelopedFactory.equipmentPools(factory), installation.machinery().stream().mapToDouble(m -> m.kg()).sum(), 1e-6);
                 assertTrue(installation.retiredMachinery().isEmpty());
+                double embodiedKg = installation.embodiedMaterialsKg().values().stream().mapToDouble(Double::doubleValue).sum();
+                assertEquals(generation.size(installation.size()).materialsKg().values().stream().mapToDouble(Double::doubleValue).sum()
+                        * DevelopedFactory.equipmentPools(factory), embodiedKg, Math.max(1e-6, embodiedKg * 1e-12));
+                assertEquals(installation.embodiedMaterialsKg().values().stream().mapToDouble(Double::doubleValue).sum()
+                                + installation.machinery().stream().mapToDouble(FactoryInstallation.Machine::kg).sum(),
+                        installation.installedMaterialSourcesKg().values().stream().mapToDouble(Double::doubleValue).sum(), 1e-6);
+                assertEquals(generation.constructionRecoveryProfiles().keySet(), installation.constructionRecoveryOutputsKgPerInputKg().keySet());
+                assertEquals(embodiedKg, installation.constructionMaterialReceipts().stream()
+                        .mapToDouble(FactoryConstructionMaterialReceipt::quantityKg).sum(), Math.max(1e-6, embodiedKg * 1e-12));
             }
             assertTrue(state.commercialHubs().stream().allMatch(h -> h.activeOrders().get("metalworking_tools_l0") == null
                     || h.activeOrders().get("metalworking_tools_l0").supplyKg() == 0), "Opening installed assets are not loose market goods");

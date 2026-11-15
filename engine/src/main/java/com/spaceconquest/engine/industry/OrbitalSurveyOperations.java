@@ -19,7 +19,7 @@ public final class OrbitalSurveyOperations {
                 || !"PASSIVE".equalsIgnoreCase(fleet.fleetStance()) || ShipRefitPlan.reserved(state, fleet)) return false;
         var ship = fleet.ships().getFirst();
         var design = state.shipDesigns().stream().filter(d -> d.id().equals(ship.designId())).findFirst().orElse(null);
-        return design != null && ShipRole.EXPLORER.equals(design.role()) && owner.equals(ship.ownerEntityId())
+        return design != null && ShipCapabilities.survey(design) && owner.equals(ship.ownerEntityId())
                 && ship.currentHullHealth() > 0 && design.powerProfile() != null
                 && ship.passengerCount() == 0 && ship.supplyState().orders().isEmpty()
                 && !state.shipyardLedger().deployments().containsKey(ship.id())

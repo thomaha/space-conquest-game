@@ -11,12 +11,14 @@ public record EscortFleetCommand(String ownerEntityId, String escortFleetId, Str
         var source = FleetOrganization.find(state, escortFleetId);
         var target = FleetOrganization.find(state, targetFleetId);
         if (source == null || target == null || source.escortOrder() != null || target.escortOrder() != null
+                || !com.spaceconquest.engine.galaxy.CommandLinkCoverage.canReceiveOrders(state, source)
+                || !com.spaceconquest.engine.galaxy.CommandLinkCoverage.canReceiveOrders(state, target)
                 || source.guardOrder() != null || target.guardOrder() != null
                 || source.interceptOrder() != null || target.interceptOrder() != null
                 || !idle(source) || !idle(target) || source.ships().isEmpty()
                 || source.ships().stream().anyMatch(ship -> state.shipDesigns().stream().noneMatch(design ->
                 ship.designId().equals(design.id()) && ownerEntityId.equals(design.ownerEntityId())
-                        && EmpireFleetPlanner.combat(design.role())))
+                        && EmpireFleetPlanner.combat(design)))
                 || state.tradeRoutes().stream().anyMatch(route -> (route.isActive() || route.onboardKg() > 0
                 || !com.spaceconquest.engine.logistics.TradeRoute.LOADING.equals(route.phase()))
                 && route.assignedFreighterIds().stream().anyMatch(id -> source.ships().stream().anyMatch(ship -> id.equals(ship.id()))))) return false;

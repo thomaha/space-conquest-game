@@ -1,11 +1,30 @@
 package com.spaceconquest.engine.ship;
 
+import com.spaceconquest.engine.DataModelLoader;
 import org.junit.jupiter.api.Test;
 import java.util.List;
 import java.util.Map;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ShipSupplyCatalogTest {
+    @Test void supplyEquipmentCapabilitiesAndMaterialBillsComeFromApplications() throws Exception {
+        var materialIds = DataModelLoader.loadMaterials().stream().map(material -> material.id())
+                .collect(java.util.stream.Collectors.toSet());
+        for (String id : List.of(ShipSupplyCatalog.LIQUID_TANK, ShipSupplyCatalog.CRYOGENIC_TANK,
+                ShipSupplyCatalog.REACTOR_MAGAZINE, ShipSupplyCatalog.TRANSFER_PUMP, ShipSupplyCatalog.SERVICE_HOLD)) {
+            var module = ShipSupplyCatalog.module(id);
+            assertNotNull(module, id);
+            assertNotNull(ShipApplicationProduction.applicationId(id), id);
+            assertEquals(module.dryMassKg(), module.materialCostsKg().values().stream()
+                    .mapToDouble(Double::doubleValue).sum(), 1e-6, id);
+            assertTrue(materialIds.containsAll(module.materialCostsKg().keySet()), id);
+        }
+        assertEquals(40000, ShipSupplyCatalog.module(ShipSupplyCatalog.CRYOGENIC_TANK)
+                .operationalStats().get("supplyCapacityKg"), 1e-6);
+        assertEquals(1000, ShipSupplyCatalog.module(ShipSupplyCatalog.TRANSFER_PUMP)
+                .operationalStats().get("supplyTransferKgPerHour"), 1e-6);
+    }
+
     private ShipDesign design(List<String> modules) {
         return new ShipDesign("tanker", "Tanker", "owner", ShipRole.CARGO_TRANSPORT, "steel", modules,
                 "steel", 0, 10000, 1000, 15000, 100, 1, 0, 600000, false, false);

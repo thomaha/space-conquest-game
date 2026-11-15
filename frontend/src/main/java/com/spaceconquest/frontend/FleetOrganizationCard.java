@@ -5,8 +5,10 @@ import com.spaceconquest.control.command.GameCommand;
 import com.spaceconquest.control.command.MergeFleetsCommand;
 import com.spaceconquest.control.command.RenameFleetCommand;
 import com.spaceconquest.control.command.SplitFleetCommand;
+import com.spaceconquest.control.command.DetachIndependentShipsCommand;
 import com.spaceconquest.control.command.TransferFleetShipsCommand;
 import com.spaceconquest.engine.GameState;
+import com.spaceconquest.engine.galaxy.CommandLinkCoverage;
 import com.spaceconquest.engine.ship.Fleet;
 import com.spaceconquest.engine.ship.ShipInstance;
 import javafx.application.Platform;
@@ -33,14 +35,14 @@ final class FleetOrganizationCard {
         VBox box = new VBox(7);
         box.setPadding(new Insets(12));
         box.setStyle("-fx-background-color: rgba(25, 45, 75, 0.75); -fx-background-radius: 8;");
-        Label title = label("Organize fleets");
-        box.getChildren().addAll(title, label("Combat and civilian ships can travel together. Fleet travel is limited by its least capable member."));
+        Label title = label(LocalizationCatalog.text("ui.fleet_organization.title"));
+        box.getChildren().addAll(title, label(LocalizationCatalog.text("ui.fleet_organization.description")));
         if (state == null) return box;
         ComboBox<Fleet> source = fleets();
         source.setId("fleet-source");
         source.getItems().addAll(state.fleets().stream().filter(fleet -> owner.equals(fleet.ownerEntityId()) && !fleet.ships().isEmpty()).toList());
         if (source.getItems().isEmpty()) {
-            box.getChildren().add(label("Commission a ship to create your first fleet."));
+            box.getChildren().add(label(LocalizationCatalog.text("ui.fleet_organization.empty")));
             return box;
         }
         ComboBox<Fleet> destination = fleets();
@@ -54,22 +56,25 @@ final class FleetOrganizationCard {
                 super.updateItem(ship, empty);
                 setText(empty || ship == null ? null : state.shipDesigns().stream()
                         .filter(design -> design.id().equals(ship.designId())).findFirst()
-                        .map(design -> design.name() + " | " + design.role() + " | " + ship.id()).orElse(ship.id()));
+                        .map(design -> design.name() + " | " + ShipCapabilityDisplayNames.summary(design))
+                        .orElse(FleetDisplayNames.ship(state, ship.id())));
             }
         });
         TextField name = new TextField();
         name.setId("fleet-split-name");
-        name.setPromptText("New fleet name");
+        name.setPromptText(LocalizationCatalog.text("ui.fleet_organization.new_name"));
         TextField renamed = new TextField();
         renamed.setId("fleet-rename-name");
         String newId = "fleet_" + UUID.randomUUID();
-        Button transfer = new Button("Move selected ships");
+        Button transfer = new Button(LocalizationCatalog.text("ui.fleet_organization.move"));
         transfer.setId("fleet-transfer");
-        Button merge = new Button("Merge into destination");
+        Button merge = new Button(LocalizationCatalog.text("ui.fleet_organization.merge"));
         merge.setId("fleet-merge");
-        Button split = new Button("Detach selected into new fleet");
+        Button split = new Button(LocalizationCatalog.text("ui.fleet_organization.split"));
         split.setId("fleet-split");
-        Button rename = new Button("Rename fleet");
+        Button detach = new Button(LocalizationCatalog.text("ui.fleet_organization.detach_independent"));
+        detach.setId("fleet-detach-independent");
+        Button rename = new Button(LocalizationCatalog.text("ui.fleet_organization.rename"));
         rename.setId("fleet-rename");
         Label availability = label("");
         Runnable refresh = () -> {
@@ -78,15 +83,26 @@ final class FleetOrganizationCard {
             List<String> ids = selected(ships);
             String targetId = target == null ? null : target.id();
             String splitProblem = new SplitFleetCommand(owner, selected.id(), ids, newId, name.getText()).problem(state);
+            String detachProblem = new DetachIndependentShipsCommand(owner, selected.id(), ids).problem(state);
             String moveProblem = new TransferFleetShipsCommand(owner, selected.id(), targetId, ids).problem(state);
             String mergeProblem = new MergeFleetsCommand(owner, selected.id(), targetId).problem(state);
-            transfer.setDisable(controller == null || moveProblem != null);
-            split.setDisable(controller == null || splitProblem != null);
-            merge.setDisable(controller == null || mergeProblem != null);
+            boolean sourceLinked = CommandLinkCoverage.canReceiveOrders(state, selected);
+            boolean destinationLinked = target == null || CommandLinkCoverage.canReceiveOrders(state, target);
+            String sourceLinkMessage = sourceLinked ? null : CommandLinkStatus.forFleet(state, selected);
+            String destinationLinkMessage = destinationLinked || target == null
+                    ? null : CommandLinkStatus.forFleet(state, target);
+            transfer.setDisable(controller == null || moveProblem != null || !sourceLinked || !destinationLinked);
+            split.setDisable(controller == null || splitProblem != null || !sourceLinked);
+            detach.setDisable(controller == null || detachProblem != null || !sourceLinked);
+            merge.setDisable(controller == null || mergeProblem != null || !sourceLinked || !destinationLinked);
+            linkTooltip(transfer, sourceLinkMessage != null ? sourceLinkMessage : destinationLinkMessage);
+            linkTooltip(split, sourceLinkMessage);
+            linkTooltip(detach, sourceLinkMessage);
+            linkTooltip(merge, sourceLinkMessage != null ? sourceLinkMessage : destinationLinkMessage);
             rename.setDisable(controller == null || !new RenameFleetCommand(owner, selected.id(), renamed.getText()).validate(state));
-            availability.setText("Selected: " + ids.size() + "/" + selected.ships().size() + " ships. "
-                    + (splitProblem == null ? "Can detach selected ships. " : splitProblem + " ")
-                    + (moveProblem == null ? "Can move selected ships to destination." : moveProblem));
+            availability.setText(LocalizationCatalog.format("ui.fleet_organization.availability", ids.size(), selected.ships().size(),
+                    LocalizationCatalog.text(splitProblem == null ? "ui.fleet_organization.available" : "ui.fleet_organization.unavailable"),
+                    LocalizationCatalog.text(moveProblem == null ? "ui.fleet_organization.available" : "ui.fleet_organization.unavailable")));
         };
         Runnable populate = () -> {
             Fleet selected = source.getValue();
@@ -95,7 +111,7 @@ final class FleetOrganizationCard {
             ships.getSelectionModel().selectFirst();
             destination.getItems().setAll(source.getItems().stream().filter(fleet -> !fleet.id().equals(selected.id())).toList());
             destination.setValue(destination.getItems().isEmpty() ? null : destination.getItems().getFirst());
-            name.setText(selected.name() + " detachment");
+            name.setText(LocalizationCatalog.format("ui.fleet_organization.detachment_name", selected.name()));
             renamed.setText(selected.name());
             refresh.run();
         };
@@ -104,20 +120,22 @@ final class FleetOrganizationCard {
         ships.getSelectionModel().getSelectedItems().addListener((javafx.collections.ListChangeListener<ShipInstance>) change -> refresh.run());
         name.textProperty().addListener((observable, old, value) -> refresh.run());
         renamed.textProperty().addListener((observable, old, value) -> refresh.run());
-        List<Button> actions = List.of(transfer, merge, split, rename);
+        List<Button> actions = List.of(transfer, merge, split, detach, rename);
         transfer.setOnAction(event -> stage(new TransferFleetShipsCommand(owner, source.getValue().id(), destination.getValue().id(),
-                selected(ships)), "move selected ships", state, controller, feedback, actions));
+                selected(ships)), "move", state, controller, feedback, actions));
         merge.setOnAction(event -> stage(new MergeFleetsCommand(owner, source.getValue().id(), destination.getValue().id()),
-                "merge fleets", state, controller, feedback, actions));
+                "merge", state, controller, feedback, actions));
         split.setOnAction(event -> stage(new SplitFleetCommand(owner, source.getValue().id(), selected(ships), newId, name.getText()),
-                "detach selected ships", state, controller, feedback, actions));
+                "split", state, controller, feedback, actions));
+        detach.setOnAction(event -> stage(new DetachIndependentShipsCommand(owner, source.getValue().id(), selected(ships)),
+                "detach_independent", state, controller, feedback, actions));
         rename.setOnAction(event -> stage(new RenameFleetCommand(owner, source.getValue().id(), renamed.getText()),
-                "rename fleet", state, controller, feedback, actions));
-        Button selectAll = new Button("Select all ships");
+                "rename", state, controller, feedback, actions));
+        Button selectAll = new Button(LocalizationCatalog.text("ui.fleet_organization.select_all"));
         selectAll.setOnAction(event -> ships.getSelectionModel().selectAll());
-        box.getChildren().addAll(new HBox(7, label("Source fleet:"), source, renamed, rename),
-                label("Select ships below (Ctrl or Shift selects multiple). Removing a ship creates a separate fleet."), ships, selectAll,
-                new HBox(7, label("Destination fleet:"), destination, transfer, merge), new HBox(7, name, split), availability);
+        box.getChildren().addAll(new HBox(7, label(LocalizationCatalog.text("ui.fleet_organization.source")), source, renamed, rename),
+                label(LocalizationCatalog.text("ui.fleet_organization.selection_help")), ships, selectAll,
+                new HBox(7, label(LocalizationCatalog.text("ui.fleet_organization.destination")), destination, transfer, merge), new HBox(7, name, split, detach), availability);
         source.setValue(source.getItems().getFirst());
         return box;
     }
@@ -125,27 +143,33 @@ final class FleetOrganizationCard {
     private static List<String> selected(ListView<ShipInstance> ships) {
         return ships.getSelectionModel().getSelectedItems().stream().map(ShipInstance::id).toList();
     }
+
+    private static void linkTooltip(Button button, String message) {
+        button.setTooltip(message == null ? null : new javafx.scene.control.Tooltip(message));
+    }
+
     private static void stage(GameCommand command, String action, GameState state, HumanController controller,
                               Label feedback, List<Button> buttons) {
         if (controller == null || !command.validate(state)) {
-            feedback.setText("Fleet organization unavailable. Refresh the fleet selection and check location, ownership and commitments.");
+            feedback.setText(LocalizationCatalog.text("ui.fleet_organization.unavailable_feedback"));
             return;
         }
         buttons.forEach(button -> button.setDisable(true));
-        feedback.setText("Queued request to " + action + ".");
+        String actionName = LocalizationCatalog.text("ui.fleet_organization.action." + action);
+        feedback.setText(LocalizationCatalog.format("ui.fleet_organization.queued", actionName));
         controller.stageTrackedCommand(command).whenComplete((outcome, failure) -> Platform.runLater(() -> {
-            feedback.setText(failure != null ? "Fleet organization failed during execution."
+            feedback.setText(failure != null ? LocalizationCatalog.text("ui.fleet_organization.failed")
                     : switch (outcome) {
-                        case EXECUTED -> "Completed request to " + action + ".";
-                        case REJECTED -> "Fleet organization rejected: membership, ownership, location or commitments changed before execution.";
-                        case CANCELLED -> "Fleet organization request cancelled.";
+                        case EXECUTED -> LocalizationCatalog.format("ui.fleet_organization.completed", actionName);
+                        case REJECTED -> LocalizationCatalog.text("ui.fleet_organization.rejected");
+                        case CANCELLED -> LocalizationCatalog.text("ui.fleet_organization.cancelled");
                     });
         }));
     }
     private static ComboBox<Fleet> fleets() {
         ComboBox<Fleet> combo = new ComboBox<>();
         combo.setConverter(new StringConverter<>() {
-            @Override public String toString(Fleet fleet) { return fleet == null ? "" : fleet.name() + " (" + fleet.ships().size() + " ships)"; }
+            @Override public String toString(Fleet fleet) { return fleet == null ? "" : LocalizationCatalog.format("ui.fleet_organization.fleet_choice", fleet.name(), fleet.ships().size()); }
             @Override public Fleet fromString(String text) { return null; }
         });
         return combo;

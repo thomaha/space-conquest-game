@@ -15,7 +15,7 @@ public record FacilitySupplyShipment(GameState state, TradeRoute route, String f
                 && !fleet.hasInterstellarOrder() && !fleet.location().inTransit() && fleet.escortOrder() == null
                 && fleet.guardOrder() == null && fleet.interceptOrder() == null && fleet.ships().getFirst().currentHullHealth() > 0
                 && state.shipDesigns().stream().anyMatch(design -> design.id().equals(fleet.ships().getFirst().designId())
-                        && fleet.ownerEntityId().equals(design.ownerEntityId()) && ShipRole.CARGO_TRANSPORT.equals(design.role()))
+                        && fleet.ownerEntityId().equals(design.ownerEntityId()) && com.spaceconquest.engine.ship.ShipCapabilities.cargo(design))
                 && state.tradeRoutes().stream().noneMatch(route -> route.carrierCommitted() && route.assignedFreighterIds().contains(fleet.ships().getFirst().id()));
     }
     public static FacilitySupplyShipment quote(GameState state, Empire empire, FacilitySupplyNeeds.Need need, String shipId, String routeId, LogisticsPolicy policy) {
@@ -23,7 +23,7 @@ public record FacilitySupplyShipment(GameState state, TradeRoute route, String f
         if (fleet == null || !available(state, empire, fleet)) return null;
         var ship = fleet.ships().getFirst(); if (!fleet.ownerEntityId().equals(ship.ownerEntityId()) || ship.passengerCount() > 0 || !ship.storedCargoKg().isEmpty()) return null;
         var design = state.shipDesigns().stream().filter(value -> ship.designId().equals(value.id()) && fleet.ownerEntityId().equals(value.ownerEntityId())
-                && ShipRole.CARGO_TRANSPORT.equals(value.role())).findFirst().orElse(null);
+                && com.spaceconquest.engine.ship.ShipCapabilities.cargo(value)).findFirst().orElse(null);
         if (design == null) return null;
         var source = state.commercialHubs().stream().filter(hub -> FleetPositioning.atHub(state, fleet, hub)
                 && empire.controlledSystemIds().contains(FleetPositioning.systemForHub(state, hub))).findFirst().orElse(null);

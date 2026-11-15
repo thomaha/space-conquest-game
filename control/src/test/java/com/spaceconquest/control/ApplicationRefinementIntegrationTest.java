@@ -37,6 +37,7 @@ class ApplicationRefinementIntegrationTest {
         assertFalse(new StartResearchCommand("empire", "nuclear_fusion", false, 5).validate(state()));
     }
 
+
     @Test
     void successivePaidRefinementsAccumulateAndCannotReuseACompletedOutcome() {
         GameState state = state();

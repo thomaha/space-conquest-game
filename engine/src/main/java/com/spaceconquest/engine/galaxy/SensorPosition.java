@@ -31,12 +31,7 @@ public final class SensorPosition {
                     var vector = local.vectorFlight(); var gravity = vector.trajectory().gravity();
                     return gravity == null ? vector.position() : inSystemFrame(state, systemId, gravity.frame(), vector.position());
                 }
-                var from = local.geometry().origin();
-                var to = local.geometry().destination();
-                double fraction = local.motion().positionMeters() / local.geometry().distanceMeters();
-                return new LocalSiteGeometry.Point(from.xMeters() + (to.xMeters() - from.xMeters()) * fraction,
-                        from.yMeters() + (to.yMeters() - from.yMeters()) * fraction,
-                        from.zMeters() + (to.zMeters() - from.zMeters()) * fraction);
+                return local.geometry().positionAt(local.motion().positionMeters());
             }
             return location.inTransit() ? null : stationary(state, system, location.current());
         } catch (IllegalArgumentException invalidGeometry) {

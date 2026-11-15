@@ -3,6 +3,7 @@ package com.spaceconquest.engine.economy;
 import com.spaceconquest.engine.CommercialHub;
 import com.spaceconquest.engine.Corporation;
 import com.spaceconquest.engine.Empire;
+import com.spaceconquest.engine.GameClock;
 import com.spaceconquest.engine.GameState;
 import com.spaceconquest.engine.MarketOrder;
 import com.spaceconquest.engine.Moon;
@@ -19,6 +20,8 @@ import com.spaceconquest.engine.industry.IndustrialFacility;
 import com.spaceconquest.engine.industry.IndustryAccount;
 import com.spaceconquest.engine.industry.PowerBillingProcessor;
 import com.spaceconquest.engine.ship.ShipyardWorkCapacity;
+import com.spaceconquest.engine.market.MarketPurchaseQueue;
+import com.spaceconquest.engine.market.MarketHubPricing;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -42,19 +45,44 @@ public class HouseholdEconomyProcessor {
     private final HouseholdJobMobility jobMobility = new HouseholdJobMobility();
 
     public TurnResult process(GameState input, List<Race> races) {
-        GameState state = com.spaceconquest.engine.industry.FactoryConstruction.prepare(input);
+        return process(input, races, GameClock.beginsNewMonthAtTurn(input.turn(), GameClock.START_TIME));
+    }
+
+    public TurnResult process(GameState input, List<Race> races, boolean monthlyHiringReview) {
+        return process(input, races, monthlyHiringReview, null);
+    }
+
+    public TurnResult process(GameState input, List<Race> races, boolean monthlyHiringReview,
+                              MarketPurchaseQueue sharedPurchases) {
+        GameState prepared = com.spaceconquest.engine.industry.FactoryConstruction.prepare(input, sharedPurchases);
+        return processPrepared(prepared, races, monthlyHiringReview, sharedPurchases,
+                com.spaceconquest.engine.industry.GridSupplyPricing.prices(prepared));
+    }
+
+    public TurnResult process(GameState input, List<Race> races, boolean monthlyHiringReview,
+                              MarketPurchaseQueue sharedPurchases, Map<String, Double> energyPrices) {
+        GameState prepared = com.spaceconquest.engine.industry.FactoryConstruction.prepare(input, sharedPurchases);
+        return processPrepared(prepared, races, monthlyHiringReview, sharedPurchases, energyPrices);
+    }
+
+    public TurnResult processPrepared(GameState state, List<Race> races, boolean monthlyHiringReview,
+                                      MarketPurchaseQueue sharedPurchases, Map<String, Double> energyPrices) {
         var payrollFacilities = new ArrayList<IndustrialFacility>();
         state.surveyTeams().stream().filter(t -> t.fleetId().isBlank()).filter(t -> com.spaceconquest.engine.industry.SurveyOperations.controls(state, t.empireId(), t.bodyId()))
                 .map(com.spaceconquest.engine.industry.SurveyTeam::payrollJob).forEach(payrollFacilities::add);
         payrollFacilities.addAll(state.industrialFacilities());
         payrollFacilities.addAll(com.spaceconquest.engine.industry.FactoryConstruction.payrollJobs(state));
-        var energyPrices = com.spaceconquest.engine.industry.GridSupplyPricing.prices(state);
         Map<String, Race> raceById = new HashMap<>();
         for (Race race : races) raceById.put(race.id(), race);
         Map<String, HouseholdAccount> previous = new HashMap<>();
         for (HouseholdAccount account : state.householdAccounts()) previous.put(account.key(), account);
         Map<String, CommercialHub> hubs = new LinkedHashMap<>();
         for (CommercialHub hub : state.commercialHubs()) hubs.put(hub.id(), hub.observeDay(state.turn()));
+        Map<MarketPurchaseQueue.StockKey, Double> openingStock = new HashMap<>();
+        for (var hub : hubs.values()) for (var order : hub.activeOrders().values())
+            openingStock.put(new MarketPurchaseQueue.StockKey(hub.id(), order.resourceId()), order.supplyKg());
+        var purchases = sharedPurchases == null
+                ? new MarketPurchaseQueue(openingStock, Map.of()) : sharedPurchases;
         Map<String, MarketAccount> marketAccounts = new HashMap<>();
         for (MarketAccount account : state.marketAccounts()) marketAccounts.put(account.hubId(), account);
         Map<String, Corporation> corporations = new LinkedHashMap<>();
@@ -84,6 +112,7 @@ public class HouseholdEconomyProcessor {
         Map<String, Double> welfareByBody = new HashMap<>();
         List<HouseholdAccount> accounts = new ArrayList<>();
 
+        var educationServices = WorkforceSkillPolicy.educationServices(state);
         for (SolarSystem system : state.solarSystems()) {
             Empire empire = state.empires().stream()
                     .filter(candidate -> candidate.controlledSystemIds().contains(system.id()))
@@ -93,43 +122,52 @@ public class HouseholdEconomyProcessor {
             SystemEconomy economy = state.systemEconomies().stream()
                     .filter(item -> item.systemId().equals(system.id()) && item.empireId().equals(empire.id()))
                     .findFirst().orElse(null);
-            Map<String, Long> publicJobs = publicJobs(economy, PublicIndustryFunding.reserved(state, economy));
+            long systemPopulation = SystemEconomyPopulation.count(state, system.id());
+            Map<String, Long> publicJobs = publicJobs(economy, systemPopulation,
+                    PublicIndustryFunding.reserved(state, economy));
+            Map<String, Long> publicTrainingDemand = new HashMap<>(publicJobs);
+            limitPublicHiring(state, empire.id(), system.id(), publicJobs, monthlyHiringReview);
             for (Planet planet : system.planets()) {
-                processBody(state.turn(), planet.id(), planet.atmosphere(), system.id(), empire, planet.populations(), economy,
-                        payrollFacilities, raceById, previous, publicJobs, industryJobs, corporations,
+                processBody(state.turn(), planet.id(), planet.atmosphere(), system.id(), empire, planet.populations(),
+                        residentialHousingCoverage(state, planet.id(), planet.atmosphere(), planet.populations(), raceById), economy, educationServices,
+                        payrollFacilities, raceById, previous, publicJobs, publicTrainingDemand, industryJobs, corporations,
                         empires, industryAccounts, paidWorkersByFacility, wagesByFacility,
                         hubs, marketAccounts, taxByBody, grossWagesByBody, publicWagesByBody,
                         infrastructureWagesBySystem,
-                        welfareByBody, accounts, energyPrices);
+                        welfareByBody, accounts, energyPrices, purchases);
                 for (Moon moon : planet.moons()) {
-                    processBody(state.turn(), moon.id(), moon.atmosphere(), system.id(), empire, moon.populations(), economy,
-                            payrollFacilities, raceById, previous, publicJobs, industryJobs, corporations,
+                    processBody(state.turn(), moon.id(), moon.atmosphere(), system.id(), empire, moon.populations(),
+                            residentialHousingCoverage(state, moon.id(), moon.atmosphere(), moon.populations(), raceById), economy, educationServices,
+                            payrollFacilities, raceById, previous, publicJobs, publicTrainingDemand, industryJobs, corporations,
                             empires, industryAccounts, paidWorkersByFacility, wagesByFacility,
                             hubs, marketAccounts, taxByBody, grossWagesByBody, publicWagesByBody,
                             infrastructureWagesBySystem,
-                            welfareByBody, accounts, energyPrices);
+                            welfareByBody, accounts, energyPrices, purchases);
                 }
             }
             for (var station : state.orbitalStations()) {
                 if (!system.id().equals(station.systemId()) || station.populations().isEmpty()) continue;
                 List<IndustrialFacility> stationJobs = new ArrayList<>(payrollFacilities);
                 stationJobs.addAll(orbitalYardJobs(state, station));
-                processBody(state.turn(), station.id(), "none", system.id(), empire, station.populations(), economy,
-                        stationJobs, raceById, previous, publicJobs, industryJobs,
+                processBody(state.turn(), station.id(), "none", system.id(), empire, station.populations(),
+                        ResidentialHousingCoverage.evaluateEnclosed(station.habitationCapacityByAtmosphereProfile(),
+                                station.populations(), raceById), economy, educationServices,
+                        stationJobs, raceById, previous, publicJobs, publicTrainingDemand, industryJobs,
                         corporations, empires, industryAccounts, paidWorkersByFacility,
                         wagesByFacility, hubs, marketAccounts, taxByBody, grossWagesByBody,
-                        publicWagesByBody, infrastructureWagesBySystem, welfareByBody, accounts, energyPrices);
+                        publicWagesByBody, infrastructureWagesBySystem, welfareByBody, accounts, energyPrices, purchases);
             }
             for (var belt : system.asteroidBelts()) {
                 if (belt.populations().isEmpty()) continue;
-                processBody(state.turn(), belt.id(), "none", system.id(), empire, belt.populations(), economy,
-                        payrollFacilities, raceById, previous, publicJobs, industryJobs,
+                processBody(state.turn(), belt.id(), "none", system.id(), empire, belt.populations(), Map.of(), economy, educationServices,
+                        payrollFacilities, raceById, previous, publicJobs, publicTrainingDemand, industryJobs,
                         corporations, empires, industryAccounts, paidWorkersByFacility,
                         wagesByFacility, hubs, marketAccounts, taxByBody, grossWagesByBody,
-                        publicWagesByBody, infrastructureWagesBySystem, welfareByBody, accounts, energyPrices);
+                        publicWagesByBody, infrastructureWagesBySystem, welfareByBody, accounts, energyPrices, purchases);
             }
         }
         retainEstates(state.turn(), accounts, previous, hubs, marketAccounts);
+        if (sharedPurchases == null) purchases.finish();
         return new TurnResult(HouseholdWaterService.sanitation(accounts), updateStationPayroll(state.orbitalStations(),
                 paidWorkersByFacility, wagesByFacility), List.copyOf(hubs.values()),
                 List.copyOf(corporations.values()), List.copyOf(empires.values()),
@@ -137,7 +175,7 @@ public class HouseholdEconomyProcessor {
                         .sorted(Comparator.comparing(MarketAccount::hubId)).toList(),
                 Map.copyOf(taxByBody), Map.copyOf(grossWagesByBody), Map.copyOf(publicWagesByBody),
                 Map.copyOf(welfareByBody), Map.copyOf(paidWorkersByFacility),
-                Map.copyOf(wagesByFacility), List.copyOf(industryAccounts.values()),
+                        Map.copyOf(wagesByFacility), List.copyOf(industryAccounts.values()),
                 Map.copyOf(infrastructureWagesBySystem), state.businessLedger());
     }
 
@@ -157,9 +195,12 @@ public class HouseholdEconomyProcessor {
         }
     }
 
-    private void processBody(long turn, String bodyId, String atmosphere, String systemId, Empire empire, List<Population> populations,
-                             SystemEconomy economy, List<IndustrialFacility> facilities, Map<String, Race> races,
+    private void processBody(long turn, String bodyId, String atmosphere, String systemId, Empire empire,
+                             List<Population> populations,
+                             Map<String, ResidentialHousingCoverage.Coverage> housingCoverage,
+                             SystemEconomy economy, WorkforceSkillPolicy.EducationServices educationServices, List<IndustrialFacility> facilities, Map<String, Race> races,
                              Map<String, HouseholdAccount> previous, Map<String, Long> publicJobs,
+                             Map<String, Long> publicTrainingDemand,
                              Map<String, Integer> industryJobs,
                              Map<String, Corporation> corporations, Map<String, Empire> empires,
                              Map<String, IndustryAccount> industryAccounts,
@@ -169,11 +210,13 @@ public class HouseholdEconomyProcessor {
                              Map<String, Double> grossWages, Map<String, Double> publicWages,
                              Map<String, Double> infrastructureWages,
                              Map<String, Double> welfareByBody,
-                             List<HouseholdAccount> accounts, Map<String, Double> energyPrices) {
+                             List<HouseholdAccount> accounts, Map<String, Double> energyPrices,
+                             MarketPurchaseQueue purchases) {
         double tariff = energyPrices.getOrDefault(bodyId, PowerBillingProcessor.PRICE_PER_KWH);
         Map<String, List<CitizenCohort>> groups = new TreeMap<>();
         for (CitizenCohort cohort : jobMobility.distribute(bodyId, systemId, populations,
-                previous, publicJobs, facilities)) {
+                previous, publicTrainingDemand, facilities, economy,
+                educationServices.coverage(empire.id(), systemId, bodyId), turn)) {
             groups.computeIfAbsent(cohort.raceId() + "/" + cohort.professionId(),
                     ignored -> new ArrayList<>()).add(cohort);
         }
@@ -194,6 +237,7 @@ public class HouseholdEconomyProcessor {
             double wage = Profession.getBaseWageForProfession(first.professionId());
             long publicHired = Math.min(working, publicJobs.getOrDefault(first.professionId(), 0L));
             publicJobs.merge(first.professionId(), -publicHired, Long::sum);
+            publicTrainingDemand.computeIfPresent(first.professionId(), (profession, remaining) -> Math.max(0, remaining - working));
             double publicPay = publicHired * wage;
             IndustryHire industryHire = payIndustryWorkers(bodyId, empire.id(), first.professionId(),
                     working - publicHired, wage, facilities, industryJobs, corporations, empires,
@@ -207,6 +251,7 @@ public class HouseholdEconomyProcessor {
             Map<String, Double> requirements = races.containsKey(first.raceId())
                     ? populationProcessor.calculateDailyMarketRequirements(headcount, races.get(first.raceId()), atmosphere)
                     : Map.of("food_matrix", headcount * 0.1);
+            var housingNeed = housingCoverage.getOrDefault(first.raceId(), ResidentialHousingCoverage.Coverage.untracked());
             double electricityNeed = PowerBillingProcessor.householdDemandKwh(empire, headcount);
             Wallet wallet = new Wallet(Math.max(0.0, previous.containsKey(key)
                     ? previous.get(key).savingsCredits() : 0.0) + income + welfare - tax + sale.credits());
@@ -218,8 +263,8 @@ public class HouseholdEconomyProcessor {
             wallet.credits += basicSupport;
             Map<String, Double> unmetBasic = new LinkedHashMap<>();
             requirements.entrySet().stream().sorted(Map.Entry.comparingByKey()).forEach(entry -> {
-                double bought = buy(bodyId, entry.getKey(), entry.getValue(), wallet, 0.0,
-                        hubs, marketAccounts);
+                double bought = buy(key, bodyId, entry.getKey(), entry.getValue(), wallet, 0.0,
+                        hubs, marketAccounts, purchases);
                 if (bought + 0.000001 < entry.getValue()) unmetBasic.put(entry.getKey(), entry.getValue() - bought);
             });
             var water = buyWater(turn, bodyId, previous.get(key), requirements, wallet, hubs, marketAccounts);
@@ -228,13 +273,20 @@ public class HouseholdEconomyProcessor {
             HouseholdEmployment priorEmployment = previous.containsKey(key)
                     ? previous.get(key).employment() : HouseholdEmployment.none();
             var durable = buyDurables(bodyId, first.professionId(), headcount, sale.goods(), wallet,
-                    electricityNeed * tariff, unmetBasic.isEmpty() && water.fulfillment() >= 1 - 1e-9, requirements, hubs, marketAccounts);
+                    electricityNeed * tariff, unmetBasic.isEmpty() && water.fulfillment() >= 1 - 1e-9,
+                    requirements, hubs, marketAccounts, key, purchases);
+            var assessedNeeds = HouseholdSubsistence.history(key, headcount, counts, previous)
+                    .assess(turn, requirements, unmetBasic);
+            if (housingNeed.artificialAtmosphereRequired())
+                assessedNeeds = assessedNeeds.withRequiredHousingCoverage(housingNeed.requiredGood());
+            double housingBasicCoverage = housingNeed.artificialAtmosphereRequired() ? 1 : housingNeed.basicGood();
             accounts.add(new HouseholdAccount(bodyId, systemId, empire.id(), first.raceId(),
                     first.professionId(), headcount, wallet.credits, income, welfare, tax, wallet.spent,
-                    unmetBasic, durable.consumerCoverage(), durable.luxuryCoverage(),
+                    unmetBasic, Math.min(durable.consumerCoverage(), housingBasicCoverage), durable.luxuryCoverage(),
                     0.0, electricityNeed, priorWellbeing.withNeedGroups(
-                            HouseholdSubsistence.history(key, headcount, counts, previous).assess(turn, requirements, unmetBasic), durable.foodMet()),
-                    priorEmployment.settle(working, publicHired, industryHire.workers()), durable.goods(), water));
+                            assessedNeeds, durable.foodMet()),
+                    priorEmployment.settle(working, publicHired, industryHire.workers()), durable.goods(), water,
+                    WorkforceSkillPolicy.average(cohorts, headcount)));
             taxes.merge(bodyId, tax, Double::sum);
             grossWages.merge(bodyId, income, Double::sum);
             publicWages.merge(bodyId, publicPay, Double::sum);
@@ -243,6 +295,18 @@ public class HouseholdEconomyProcessor {
             }
             welfareByBody.merge(bodyId, welfare, Double::sum);
         }
+    }
+
+    private static ResidentialHousing residentialHousing(GameState state, String bodyId) {
+        return state.planetaryBalanceSheets().stream().filter(sheet -> sheet.planetId().equals(bodyId))
+                .map(PlanetaryBalanceSheet::residentialHousing).findFirst().orElse(null);
+    }
+
+    private static Map<String, ResidentialHousingCoverage.Coverage> residentialHousingCoverage(GameState state,
+            String bodyId, String atmosphere, List<Population> populations, Map<String, Race> races) {
+        ResidentialHousing housing = residentialHousing(state, bodyId);
+        return housing == null || housing.capacityByApplicationId().isEmpty() ? Map.of()
+                : ResidentialHousingCoverage.evaluate(housing, atmosphere, populations, races);
     }
 
     private HouseholdWater buyWater(long turn, String body, HouseholdAccount previous, Map<String, Double> required,
@@ -258,16 +322,17 @@ public class HouseholdEconomyProcessor {
     private record DurablePurchase(HouseholdDurables goods, double consumerCoverage, double luxuryCoverage, Map<String, Double> foodMet) {}
     private DurablePurchase buyDurables(String body, String profession, long people, HouseholdDurables goods, Wallet wallet,
                                        double reserved, boolean basicsMet, Map<String, Double> physiology,
-                                       Map<String, CommercialHub> hubs, Map<String, MarketAccount> markets) {
+                                       Map<String, CommercialHub> hubs, Map<String, MarketAccount> markets,
+                                       String walletId, MarketPurchaseQueue purchases) {
         var policy = HouseholdDemandPolicy.load(); var requested = policy.purchases(profession, people, goods);
         var food = HouseholdNeedsPolicy.load();
         double fine = food.foodKg(false, profession, people, physiology), exclusive = food.foodKg(true, profession, people, physiology);
         double fineBought = 0, exclusiveBought = 0;
         if (basicsMet) {
-            fineBought = buy(body, food.basicFood().materialId(), fine, wallet, reserved, hubs, markets);
-            buy(body, SECONDARY_GOOD, requested.consumerKg(), wallet, reserved, hubs, markets);
-            exclusiveBought = buy(body, food.luxuryFood().materialId(), exclusive, wallet, reserved, hubs, markets);
-            buy(body, LUXURY_GOOD, requested.luxuryKg(), wallet, reserved, hubs, markets);
+            fineBought = buy(walletId, body, food.basicFood().materialId(), fine, wallet, reserved, hubs, markets, purchases);
+            buy(walletId, body, SECONDARY_GOOD, requested.consumerKg(), wallet, reserved, hubs, markets, purchases);
+            exclusiveBought = buy(walletId, body, food.luxuryFood().materialId(), exclusive, wallet, reserved, hubs, markets, purchases);
+            buy(walletId, body, LUXURY_GOOD, requested.luxuryKg(), wallet, reserved, hubs, markets, purchases);
         }
         goods = goods.acquired(wallet.durableGoods);
         var daily = policy.needs(profession, people);
@@ -281,7 +346,8 @@ public class HouseholdEconomyProcessor {
     private List<IndustrialFacility> orbitalYardJobs(GameState state, OrbitalStation station) {
         List<IndustrialFacility> jobs = new ArrayList<>();
         for (StationModule module : station.modules()) {
-            if (!module.isOnline() || !ShipyardWorkCapacity.isYardWorkforceModule(module)) continue;
+            if (!module.isOnline() || module.productionApplicationId() != null
+                    || !ShipyardWorkCapacity.isYardWorkforceModule(module)) continue;
             jobs.add(new IndustrialFacility(module.id(), station.id(),
                     ORBITAL_MODULE_PAYROLL_APPLICATION, station.ownerEntityId(),
                     station.ownershipType(), 1, ShipyardWorkCapacity.requiredWorkers(
@@ -297,8 +363,8 @@ public class HouseholdEconomyProcessor {
         return stations.stream().map(station -> {
             List<StationModule> modules = station.modules().stream().map(module ->
                     ShipyardWorkCapacity.isYardWorkforceModule(module)
-                            ? module.withPayroll(paidWorkers.getOrDefault(module.id(), 0),
-                            wageCosts.getOrDefault(module.id(), 0.0)) : module).toList();
+                            ? module.withPayroll(paidWorkers.getOrDefault(payrollFacilityId(module), 0),
+                            wageCosts.getOrDefault(payrollFacilityId(module), 0.0)) : module).toList();
             return new OrbitalStation(station.id(), station.name(), station.systemId(),
                     station.planetOrbitId(), station.ownerEntityId(), station.ownershipType(),
                     station.totalSlots(), modules, station.storedCargoKg(),
@@ -306,8 +372,14 @@ public class HouseholdEconomyProcessor {
                     station.currentShieldHealth(), station.maxShieldHealth(),
                     station.currentHullHealth(), station.maxHullHealth(),
                     station.armorMaterialId(), station.armorThicknessCm(),
-                    station.isOperational(), station.populations(), station.parkingAltitudeKm(), station.orbitalPhaseRadians());
+                    station.isOperational(), station.populations(), station.parkingAltitudeKm(), station.orbitalPhaseRadians(),
+                    station.storedOreInventory(), station.storedFuelKg(), station.fuelPreservation(), station.structuralMaterialId(), station.constructionMaterialSourcesKg());
         }).toList();
+    }
+
+    private String payrollFacilityId(StationModule module) {
+        return module.productionApplicationId() == null ? module.id()
+                : com.spaceconquest.engine.macrostructure.OrbitalFactoryFacilityProcessor.facilityId(module.id());
     }
 
     private IndustryHire payIndustryWorkers(String bodyId, String empireId, String professionId, long available,
@@ -363,9 +435,10 @@ public class HouseholdEconomyProcessor {
         return new IndustryHire(hiredTotal, paid);
     }
 
-    private double buy(String bodyId, String resourceId, double requested, Wallet wallet,
+    private double buy(String walletId, String bodyId, String resourceId, double requested, Wallet wallet,
                        double protectedCredits,
-                       Map<String, CommercialHub> hubs, Map<String, MarketAccount> accounts) {
+                       Map<String, CommercialHub> hubs, Map<String, MarketAccount> accounts,
+                       MarketPurchaseQueue purchases) {
         if (requested <= 0.0) return 0.0;
         double acquired = 0.0;
         for (CommercialHub hub : List.copyOf(hubs.values())) {
@@ -373,12 +446,14 @@ public class HouseholdEconomyProcessor {
             MarketOrder order = hub.activeOrders().get(resourceId);
             if (order == null || !Double.isFinite(order.supplyKg()) || order.supplyKg() <= 0.0
                     || !Double.isFinite(order.pricePerKg()) || order.pricePerKg() < 0.0) continue;
-            double price = order.pricePerKg();
-            double affordable = price > 0.0
-                    ? Math.max(0.0, wallet.credits - protectedCredits) / price : requested;
-            double quantity = Math.min(requested - acquired, Math.min(order.supplyKg(), affordable));
+            double price = com.spaceconquest.engine.market.MarketHubPricing.buyerPrice(hub, order.pricePerKg());
+            purchases.reconcileStock(hub.id(), resourceId, order.supplyKg());
+            purchases.reconcileBuyerCredits(walletId, Math.max(0.0, wallet.credits - protectedCredits));
+            purchases.submit(walletId, hub.id(), resourceId, requested - acquired, price, price);
+            var receipt = purchases.settlePending().getFirst();
+            double quantity = receipt.purchasedKg();
+            double cost = receipt.paymentCredits();
             if (quantity <= 0.0) continue;
-            double cost = quantity * price;
             if (HouseholdDemandPolicy.load().durables().containsKey(resourceId))
                 wallet.durableGoods = wallet.durableGoods.plus(order.oreInventory().take(resourceId, quantity, order.supplyKg()));
             if (HouseholdWaterPolicy.load().potableMaterialId().equals(resourceId))
@@ -386,13 +461,14 @@ public class HouseholdEconomyProcessor {
             wallet.credits = Math.max(0.0, wallet.credits - cost);
             wallet.spent += cost;
             MarketAccount previous = accounts.get(hub.id());
-            accounts.put(hub.id(), new MarketAccount(hub.id(),
-                    (previous == null ? 0.0 : previous.unsettledSalesCredits()) + cost));
-            Map<String, MarketOrder> orders = new HashMap<>(hub.activeOrders());
-            orders.put(resourceId, new MarketOrder(resourceId, order.supplyKg() - quantity,
-                    order.demandKg(), order.pricePerKg(), order.shortcomingScore(), order == null ? null : order.withSupply(order.supplyKg() - quantity).oreInventory()));
-            hubs.put(hub.id(), hub.withInventory(hub.stockHistory().currentTurn(),
-                    Math.max(0.0, hub.currentStoredWeightKg() - quantity), orders));
+            accounts.put(hub.id(), (previous == null ? new MarketAccount(hub.id(), 0.0) : previous)
+                    .receive(cost));
+            var updatedOrder = new MarketOrder(resourceId, order.supplyKg() - quantity,
+                    order.demandKg(), order.pricePerKg(), order.shortcomingScore(),
+                    order.withSupply(order.supplyKg() - quantity).oreInventory());
+            hubs.put(hub.id(), hub.withMaterialInventory(hub.stockHistory().currentTurn(),
+                    Math.max(0.0, hub.currentStoredWeightKg() - quantity), resourceId, updatedOrder));
+            purchases.reconcileStock(hub.id(), resourceId, Math.max(0.0, order.supplyKg() - quantity));
             acquired += quantity;
             if (acquired >= requested) break;
         }
@@ -410,7 +486,7 @@ public class HouseholdEconomyProcessor {
                 if (order == null || !Double.isFinite(order.supplyKg()) || order.supplyKg() <= 0.0
                         || !Double.isFinite(order.pricePerKg()) || order.pricePerKg() < 0.0) continue;
                 double quantity = Math.min(remaining, order.supplyKg());
-                cost += quantity * order.pricePerKg();
+                cost += quantity * com.spaceconquest.engine.market.MarketHubPricing.buyerPrice(hub, order.pricePerKg());
                 remaining -= quantity;
                 if (remaining <= 0.0) break;
             }
@@ -418,18 +494,19 @@ public class HouseholdEconomyProcessor {
         return cost;
     }
 
-    private Map<String, Long> publicJobs(SystemEconomy economy, double reservedInfrastructure) {
+    private Map<String, Long> publicJobs(SystemEconomy economy, long systemPopulation,
+                                         double reservedInfrastructure) {
         if (economy == null) return new HashMap<>();
         Map<String, Long> jobs = new HashMap<>();
-        jobs.put("teacher", economy.employedTeachers());
-        jobs.put("scientist", economy.employedScientists());
+        var education = EducationStaffing.fundedPositions(economy, systemPopulation);
+        jobs.put("teacher", education.teachers());
+        jobs.put("scientist", education.scientists());
         jobs.put("police", economy.employedPolice());
         jobs.put("medic", economy.employedMedics());
         jobs.put("engineer", economy.employedEngineers());
         jobs.put("technician", economy.employedTechnicians());
         jobs.put("soldier", economy.employedSoldiers());
-        double budget = Math.max(0.0, economy.totalBudgetCredits());
-        capPublicJobs(jobs, List.of("teacher", "scientist"), budget * economy.educationAllocation());
+        double budget = Math.max(0.0, economy.budgetAtPopulation(systemPopulation));
         capPublicJobs(jobs, List.of("police"), budget * economy.lawAndOrderAllocation());
         capPublicJobs(jobs, List.of("medic"), budget * economy.healthAndWelfareAllocation());
         capPublicJobs(jobs, List.of("engineer", "technician"), Math.max(0, budget * economy.infrastructureAllocation() - reservedInfrastructure));
@@ -445,6 +522,22 @@ public class HouseholdEconomyProcessor {
         for (String profession : professions) {
             jobs.put(profession, (long) Math.floor(jobs.getOrDefault(profession, 0L) * fundedShare));
         }
+    }
+
+    private void limitPublicHiring(GameState state, String empireId, String systemId, Map<String, Long> jobs,
+                                   boolean monthlyHiringReview) {
+        if (jobs.isEmpty()) return;
+        Map<String, Long> previouslyPaid = new HashMap<>();
+        boolean payrollRecorded = false;
+        for (var account : state.householdAccounts()) {
+            if (!empireId.equals(account.empireId()) || !systemId.equals(account.systemId())) continue;
+            payrollRecorded |= account.employment().workingAge() > 0;
+            if (account.wageIncomeCredits() > 0)
+                previouslyPaid.merge(account.professionId(), account.employment().publicWorkers(), Long::sum);
+        }
+        if (state.turn() <= 1 && !payrollRecorded) return;
+        jobs.replaceAll((profession, funded) -> WorkforceSkillPolicy.publicHiringLimit(
+                profession, funded, previouslyPaid.getOrDefault(profession, 0L), monthlyHiringReview));
     }
 
     private static final class Wallet {

@@ -39,11 +39,12 @@ public class GameMenuView {
         root.setPrefSize(400, 560);
         root.setAlignment(Pos.TOP_CENTER);
 
-        Text title = new Text("Game menu");
+        Text title = new Text(LocalizationCatalog.text("ui.game_menu.title"));
         title.setFill(Color.WHITE);
         title.setFont(Font.font("Verdana", FontWeight.BOLD, 24));
 
         Button closeButton = new Button("X");
+        closeButton.setAccessibleText(LocalizationCatalog.text("ui.common.close"));
         closeButton.setStyle("-fx-background-color: transparent; -fx-text-fill: white; -fx-font-weight: bold; -fx-font-size: 16px; -fx-cursor: hand;");
         closeButton.setCursor(javafx.scene.Cursor.HAND);
         closeButton.setOnAction(e -> hide());
@@ -63,13 +64,13 @@ public class GameMenuView {
         buttonsBox.setAlignment(Pos.CENTER);
         buttonsBox.setPadding(new Insets(20));
 
-        Button btnNewGame = createMenuButton("New game");
+        Button btnNewGame = createMenuButton("ui.game_menu.new_game");
         btnNewGame.setOnAction(e -> {
             hide();
             menubar.startNewGameSetup();
         });
 
-        Button btnSave = createMenuButton("Quick save");
+        Button btnSave = createMenuButton("ui.game_menu.quick_save");
         quickSaveButton = btnSave;
         btnSave.setOnAction(e -> {
             if (menubar.getMainApp() != null) {
@@ -78,7 +79,7 @@ public class GameMenuView {
             hide();
         });
 
-        Button btnCampaign = createMenuButton("Load game");
+        Button btnCampaign = createMenuButton("ui.game_menu.load_game");
         btnCampaign.setOnAction(e -> {
             hide();
             if (menubar.getCampaignManagerView() != null) {
@@ -86,7 +87,7 @@ public class GameMenuView {
             }
         });
 
-        Button btnAudioSettings = createMenuButton("Audio settings");
+        Button btnAudioSettings = createMenuButton("ui.game_menu.audio_settings");
         btnAudioSettings.setOnAction(e -> {
             hide();
             if (menubar.getAudioSettingsView() != null) {
@@ -94,7 +95,7 @@ public class GameMenuView {
             }
         });
 
-        Button btnScreenSettings = createMenuButton("Screen settings");
+        Button btnScreenSettings = createMenuButton("ui.game_menu.screen_settings");
         btnScreenSettings.setOnAction(e -> {
             hide();
             if (menubar.getScreenSettingsView() != null) {
@@ -102,7 +103,7 @@ public class GameMenuView {
             }
         });
 
-        Button btnExit = createMenuButton("Exit to desktop");
+        Button btnExit = createMenuButton("ui.game_menu.exit_to_desktop");
         btnExit.setStyle("-fx-background-color: #c0392b; -fx-text-fill: white; -fx-font-weight: bold; -fx-font-size: 18px; -fx-cursor: hand;");
         btnExit.setCursor(javafx.scene.Cursor.HAND);
         btnExit.setOnMouseEntered(e -> btnExit.setStyle("-fx-background-color: #e74c3c; -fx-text-fill: white; -fx-font-weight: bold; -fx-font-size: 18px; -fx-cursor: hand;"));
@@ -115,8 +116,8 @@ public class GameMenuView {
         root.setVisible(false);
     }
 
-    private Button createMenuButton(String text) {
-        Button btn = new Button(text);
+    private Button createMenuButton(String fieldId) {
+        Button btn = new Button(LocalizationCatalog.text(fieldId));
         btn.setPrefWidth(300);
         btn.setPrefHeight(50);
         btn.setCursor(javafx.scene.Cursor.HAND);

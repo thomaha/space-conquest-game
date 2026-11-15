@@ -16,16 +16,26 @@ public record ShipRefitQuote(String shipId, String sourceDesignId, String target
     public Double estimatedCostCredits() { return materialCostCredits == null ? null : materialCostCredits + serviceFeeCredits + estimatedYardOperatingCredits; }
     public static ShipRefitQuote inspect(GameState state, String owner, String shipId, String targetId) {
         if (state == null || owner == null || shipId == null || targetId == null) return blocked(shipId, targetId, "Choose an owned ship and target model.");
-        var fleet = state.fleets().stream().filter(item -> owner.equals(item.ownerEntityId()) && item.ships().stream().anyMatch(ship -> shipId.equals(ship.id()))).findFirst().orElse(null);
+        var fleet = ShipMiningProcessor.fleet(state, shipId);
         var home = EconomicOwnership.empireFor(state, owner);
-        if (fleet == null || home == null || !owner.equals(home.id()) && !EconomicOwnership.corporationsAllowed(home)) return blocked(shipId, targetId, "Ship ownership or society does not permit this refit.");
+        if (fleet == null || !owner.equals(fleet.ownerEntityId()) || home == null
+                || !owner.equals(home.id()) && !EconomicOwnership.corporationsAllowed(home))
+            return blocked(shipId, targetId, "Ship ownership or society does not permit this refit.");
         var ship = fleet.ships().stream().filter(item -> shipId.equals(item.id()) && owner.equals(item.ownerEntityId())).findFirst().orElse(null);
         var source = ship == null ? null : FleetSupplySimulation.design(state, ship);
-        var target = state.shipDesigns().stream().filter(model -> targetId.equals(model.id()) && owner.equals(model.ownerEntityId())).findFirst().orElse(null);
-        if (source == null || target == null || source.assembly() == null || target.assembly() == null || source.hullFrame() == null || target.hullFrame() == null)
+        var targetBlueprint = state.shipDesigns().stream().filter(model -> targetId.equals(model.id())
+                && owner.equals(model.ownerEntityId()) && !model.isRealizedEquipmentSnapshot()).findFirst().orElse(null);
+        if (source == null || targetBlueprint == null || source.assembly() == null || source.hullFrame() == null)
             return blocked(shipId, targetId, "Owned source and target models need captured assemblies and hulls.");
+        var targetEvaluation = ShipBlueprintFactory.resolveForRefit(state, targetBlueprint, targetBlueprint.id());
+        if (!targetEvaluation.valid()) return blocked(shipId, targetId,
+                "The target loadout is not buildable: " + String.join("; ", targetEvaluation.errors()));
+        var target = targetEvaluation.design();
         var changes = ShipModelComparison.compare(source, target); var mapped = ship.moduleDamage().remap(source, target, changes.retainedIdentities());
         var reasons = new ArrayList<String>(); String yard = fleet.location().current().entityId();
+        if (fleet.ships().stream().anyMatch(member -> state.shipSalvageOrders().stream()
+                .anyMatch(order -> order.shipId().equals(member.id()))))
+            reasons.add("Cancel the fleet's automatic salvage order before refitting a ship in it.");
         if (ship.currentHullHealth() <= 0) reasons.add("Destroyed ships cannot be refitted.");
         if (ShipRefitPlan.reserved(state, shipId)) reasons.add("This ship already has a refit order.");
         if (fleet.guardOrder() != null || fleet.escortOrder() != null || fleet.interceptOrder() != null)
@@ -65,7 +75,11 @@ public record ShipRefitQuote(String shipId, String sourceDesignId, String target
     }
     private static boolean researched(GameState state, String owner, ShipDesign target, Empire home) {
         var modules = target.equippedModuleIds(); var known = home.unlockedTechIds();
-        return HullTechnology.canBuild(state, owner, target.hullFrame()) && CombatModuleCatalog.researched(modules, known) && PropulsionCatalog.researched(modules, known)
+        return HullTechnology.canBuild(state, owner, target.hullFrame()) && CombatModuleCatalog.researched(modules, known)
+                && ShipApplicationProduction.moduleRequirementsMet(state, owner, modules)
+                && (target.hullFrame() == null || target.hullFrame().applicationId().isBlank()
+                || ShipApplicationProduction.requirementsMet(state, owner, target.hullFrame().applicationId()))
+                && PropulsionCatalog.researched(modules, known)
                 && ShipComponentCatalog.powerResearched(modules, known) && SensorModuleCatalog.researched(modules, known)
                 && ChemicalFreighterCatalog.researched(modules, known) && ShipRepairModuleCatalog.researched(modules, known) && ShipMiningModuleCatalog.researched(modules, known);
     }
@@ -83,12 +97,18 @@ public record ShipRefitQuote(String shipId, String sourceDesignId, String target
     }
     static String provider(GameState state, String owner, String system, String yard, ShipDesign target) {
         var candidates = new TreeSet<String>();
-        state.orbitalStations().stream().filter(station -> yard.equals(station.id()) && system.equals(station.systemId()) && station.isOperational()
-                && (station.hasModuleType(StationModule.TYPE_CAPITAL_SLIPWAY) || station.hasModuleType(StationModule.TYPE_SHIPYARD_GRID))).forEach(station -> candidates.add(station.ownerEntityId()));
+        state.orbitalStations().stream().filter(station -> yard.equals(station.id()) && system.equals(station.systemId())
+                && station.isOperational() && station.modules().stream().anyMatch(module ->
+                ShipyardTechnology.shipRefitWorkPerDay(module) > 0
+                        || ShipyardTechnology.yard(module.type()) != null
+                        && ShipyardTechnology.yard(module.type()).buildsShips()))
+                .forEach(station -> candidates.add(station.ownerEntityId()));
         state.industrialFacilities().stream().filter(facility -> yard.equals(facility.planetId()) && facility.tier() > 0
                 && com.spaceconquest.engine.ship.ShipyardTechnology.isSurface(facility.applicationId())).forEach(facility -> candidates.add(facility.ownerEntityId()));
+        boolean hangar = ShipyardTechnology.hasShipRefitHangar(state, system, yard);
         return candidates.stream().filter(provider -> ShipyardAccess.permitted(state, owner, provider, system)
-                && ShipManufacturingCapacity.forYard(state, provider, system, yard) >= ShipManufacturingCapacity.requiredComplexity(target))
+                && (hangar || ShipManufacturingCapacity.forYard(state, provider, system, yard)
+                >= ShipManufacturingCapacity.requiredComplexity(target)))
                 .sorted(Comparator.comparingInt(provider -> provider.equals(owner) ? 0 : 1)).findFirst().orElse(null);
     }
     static double operatingCost(GameState state, String provider, String yard) {

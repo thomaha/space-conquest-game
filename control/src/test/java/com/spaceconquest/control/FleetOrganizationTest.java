@@ -5,6 +5,9 @@ import com.spaceconquest.control.command.MergeFleetsCommand;
 import com.spaceconquest.control.command.RenameFleetCommand;
 import com.spaceconquest.control.command.SplitFleetCommand;
 import com.spaceconquest.control.command.TransferFleetShipsCommand;
+import com.spaceconquest.control.command.DetachIndependentShipsCommand;
+import com.spaceconquest.control.command.AttachIndependentShipCommand;
+import com.spaceconquest.control.command.TargetSubsystemCommand;
 import com.spaceconquest.engine.GameState;
 import com.spaceconquest.engine.SaveGameManager;
 import com.spaceconquest.engine.SolarSystem;
@@ -96,6 +99,34 @@ class FleetOrganizationTest {
         assertEquals("new", fleet(renamed, "new").id());
         assertEquals("Freighter group", fleet(renamed, "new").name());
         assertEquals(ships(initial), ships(renamed));
+    }
+
+    @Test void independentShipCanBeDetachedSavedReattachedAndRetainItsState() throws Exception {
+        GameState initial = state();
+        var detach = new DetachIndependentShipsCommand("owner", "source", List.of("fighter"));
+        assertTrue(detach.validate(initial));
+        GameState independent = detach.apply(initial);
+        assertEquals(List.of("cargo", "escort"), fleet(independent, "source").ships().stream()
+                .map(ShipInstance::id).toList());
+        assertEquals(List.of("fighter"), independent.independentShips().stream()
+                .map(ship -> ship.ship().id()).toList());
+        assertEquals("a", independent.independentShips().getFirst().systemId());
+        assertEquals(FleetLocation.Site.deepSpace(), independent.independentShips().getFirst().location().current());
+        GameState targeted = new TargetSubsystemCommand("fighter", "WEAPONS").apply(independent);
+        assertEquals("WEAPONS", targeted.independentShips().getFirst().combatTargetSubsystem());
+
+        var save = directory.resolve("independent-ship.scsave").toFile();
+        var manager = new SaveGameManager(directory);
+        manager.save(save, targeted, 1, "2026-10-24T00:00:00Z");
+        GameState loaded = manager.load(save).toGameState(targeted.turn(), targeted.status());
+        assertEquals(targeted.independentShips(), loaded.independentShips());
+
+        var attach = new AttachIndependentShipCommand("owner", "fighter", "target");
+        assertTrue(attach.validate(loaded));
+        GameState reattached = attach.apply(loaded);
+        assertTrue(reattached.independentShips().isEmpty());
+        assertEquals(List.of("targetShip", "fighter"), fleet(reattached, "target").ships().stream()
+                .map(ShipInstance::id).toList());
     }
 
     @Test void mixedFleetTravelUsesTheSlowestAccelerationAndFuelLimitedPeak() {

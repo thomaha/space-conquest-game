@@ -3,13 +3,14 @@ package com.spaceconquest.engine.economy;
 import com.spaceconquest.engine.*;
 import com.spaceconquest.engine.industry.*;
 import com.spaceconquest.engine.market.OrePricing;
+import com.spaceconquest.engine.market.MarketCreditPolicy;
 import java.util.*;
 
 /** Paid sales of finite collected goods to local markets; unsold material stays privately owned. */
-final class LocalMaterialSales {
-    record Sale(OreInventory remaining, double credits) {}
+public final class LocalMaterialSales {
+    public record Sale(OreInventory remaining, double credits) {}
     private LocalMaterialSales() {}
-    static Sale sell(long turn, String body, OreInventory stock, Map<String, CommercialHub> hubs,
+    public static Sale sell(long turn, String body, OreInventory stock, Map<String, CommercialHub> hubs,
                      Map<String, MarketAccount> accounts) {
         return sell(turn, body, stock, hubs, accounts, false);
     }
@@ -28,17 +29,19 @@ final class LocalMaterialSales {
             var account = accounts.getOrDefault(id, new MarketAccount(id, 0));
             double price = OrePricing.bidPrice(hub, material, stock.assay(material, stock.massKg(material))) * IndustryMarketProcessor.WHOLESALE_SHARE;
             if (!Double.isFinite(price) || price < 0) continue;
+            double supplierCredit = MarketCreditPolicy.availableSupplierCredit(hub, account, material, price);
             kg = Math.min(kg, Math.min(Math.max(0, hub.storageCapacityKg() - hub.currentStoredWeightKg()),
-                    price == 0 ? Double.MAX_VALUE : account.unsettledSalesCredits() / price));
+                    price == 0 ? Double.MAX_VALUE : (account.unsettledSalesCredits() + supplierCredit) / price));
             if (kg <= 0) continue;
             var incoming = stock.take(material, kg, stock.massKg(material));
             stock = stock.remove(material, kg, stock.massKg(material));
-            var orders = new TreeMap<>(hub.activeOrders());
-            var old = orders.getOrDefault(material, new MarketOrder(material, 0, 0, price / IndustryMarketProcessor.WHOLESALE_SHARE, 0));
+            var old = hub.activeOrders().getOrDefault(material, new MarketOrder(material, 0, 0, price / IndustryMarketProcessor.WHOLESALE_SHARE, 0));
             var added = new MarketOrder(material, old.supplyKg() + kg, old.demandKg(), old.pricePerKg(), old.shortcomingScore(), old.oreInventory());
-            orders.put(material, OrePricing.withIncoming(added, incoming, hub));
-            hubs.put(id, hub.withInventory(turn, hub.currentStoredWeightKg() + kg, orders));
-            accounts.put(id, new MarketAccount(id, Math.max(0, account.unsettledSalesCredits() - kg * price)));
+            var updated = OrePricing.withIncoming(added, incoming, hub);
+            hubs.put(id, hub.withMaterialInventory(turn, hub.currentStoredWeightKg() + kg, material, updated));
+            double payment = kg * price;
+            double cashPayment = Math.min(payment, account.unsettledSalesCredits());
+            accounts.put(id, account.spendCash(cashPayment).borrowForDemand(payment - cashPayment));
             credits += kg * price;
         }
         return new Sale(stock, credits);

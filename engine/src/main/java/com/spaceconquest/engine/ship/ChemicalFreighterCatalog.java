@@ -11,8 +11,7 @@ public final class ChemicalFreighterCatalog {
     private ChemicalFreighterCatalog() {}
 
     public static ShipModule module(String id) {
-        if (MAIN_TANK.equals(id)) return new ShipModule(id, "Conditioned long-range main tank (120,000 kg)", "LARGE",
-                16, 12000, 10, 0, 0, 3, Map.of(), Map.of("fuelCapacityKg", 120000.0, "tankVolumeM3", 400.0));
+        if (MAIN_TANK.equals(id)) return ShipApplicationProduction.technologyModule(id);
         if (CARGO_HOLD.equals(id)) return new ShipModule(id, "Compact pressurized hold (2,500 kg)", "SMALL",
                 3, 750, 8, 0, 0, 2, Map.of(), Map.of("cargoCapacityKg", 2500.0));
         return null;
@@ -24,7 +23,9 @@ public final class ChemicalFreighterCatalog {
     }
 
     public static boolean researched(List<String> modules, List<String> technologies) {
-        return modules.stream().noneMatch(id -> MAIN_TANK.equals(id) || CARGO_HOLD.equals(id))
+        if (modules.contains(MAIN_TANK) && !technologies.containsAll(
+                ShipApplicationProduction.moduleRequiredTechnologies(MAIN_TANK))) return false;
+        return !modules.contains(CARGO_HOLD)
                 || technologies.contains("electricity") && technologies.contains("industrial_production");
     }
 

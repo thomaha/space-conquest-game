@@ -5,6 +5,7 @@ import com.spaceconquest.control.command.PlaceFacilityOnTileCommand;
 import com.spaceconquest.engine.biome.PlanetBiomeGrid;
 import com.spaceconquest.engine.biome.SurfaceTile;
 import com.spaceconquest.frontend.PlanetaryBodyEntry;
+import com.spaceconquest.frontend.LocalizationCatalog;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.control.Button;
@@ -50,7 +51,7 @@ public class SurfaceBiomeGridView extends VBox {
         setMinWidth(0);
         setStyle("-fx-background-color: rgba(20, 35, 60, 0.7); -fx-background-radius: 8; -fx-border-color: #3498db; -fx-border-width: 1; -fx-border-radius: 8;");
 
-        Text header = new Text("Surface biomes and facilities");
+        Text header = new Text(LocalizationCatalog.text("ui.planet.surface.title"));
         header.setFill(Color.AQUA);
         header.setFont(Font.font("Verdana", FontWeight.BOLD, 14));
         getChildren().add(header);
@@ -62,14 +63,14 @@ public class SurfaceBiomeGridView extends VBox {
             gasCard.setPadding(new Insets(12));
             gasCard.setStyle("-fx-background-color: rgba(30, 45, 75, 0.6); -fx-background-radius: 6;");
 
-            String title = body.isMoon() ? "Moon surface topography" : "Gas giant celestial body";
+            String title = LocalizationCatalog.text(body.isMoon()
+                    ? "ui.planet.surface.moon_title" : "ui.planet.surface.gas_giant_title");
             Label gasTitle = new Label(title);
             gasTitle.setTextFill(Color.GOLD);
             gasTitle.setFont(Font.font("Verdana", FontWeight.BOLD, 11));
 
-            String desc = body.isMoon() ? 
-                "Planetary moon — Small celestial body with no complex biome distribution detected. Surface development limited to standard orbital structures." :
-                "Gas giant celestial body — Gaseous atmosphere with no solid surface crust for ground facilities. Surface tile development unavailable.";
+            String desc = LocalizationCatalog.text(body.isMoon()
+                    ? "ui.planet.surface.moon_description" : "ui.planet.surface.gas_giant_description");
             Label gasDesc = new Label(desc);
             gasDesc.setTextFill(Color.LIGHTGRAY);
             gasDesc.setFont(Font.font("Verdana", 10));
@@ -113,11 +114,13 @@ public class SurfaceBiomeGridView extends VBox {
                 };
                 tileCard.setStyle(colorStyle + " -fx-background-radius: 6; -fx-border-width: 1; -fx-border-radius: 6;");
 
-                Text tileName = new Text("Tile #" + tile.tileIndex());
+                Text tileName = new Text(LocalizationCatalog.format("ui.planet.surface.tile", tile.tileIndex()));
                 tileName.setFill(Color.WHITE);
                 tileName.setFont(Font.font("Verdana", FontWeight.BOLD, 10));
 
-                Label terrain = new Label(tile.biomeType().replace('_', ' '));
+                String biomeId = tile.biomeType().toLowerCase(java.util.Locale.ROOT);
+                Label terrain = new Label(LocalizationCatalog.textOr("biome." + biomeId + ".name",
+                        LocalizationCatalog.text("ui.planet.surface.unknown_biome")));
                 terrain.setTextFill(Color.WHITE);
                 terrain.setFont(Font.font("Verdana", 9));
                 terrain.setWrapText(true);
@@ -126,15 +129,16 @@ public class SurfaceBiomeGridView extends VBox {
                 terrain.setMinHeight(22);
                 terrain.setMaxWidth(TILE_WIDTH - 12);
 
-                Text depositTxt = new Text(tile.hasDeposit() ? "Mineral vein" : "No vein");
-                depositTxt.setFill(tile.hasDeposit() ? Color.GOLD : Color.LIGHTGRAY);
+                Text depositTxt = new Text(LocalizationCatalog.text(tile.hasDeposit()
+                        ? "ui.planet.surface.mapped_vein" : "ui.planet.surface.no_mapped_vein"));
+                depositTxt.setFill(tile.hasDeposit() ? Color.GOLD : Color.WHITE);
                 depositTxt.setFont(Font.font("Verdana", 9));
 
-                Button placeBtn = new Button("Build");
+                Button placeBtn = new Button(LocalizationCatalog.text("ui.planet.surface.build"));
                 placeBtn.setStyle("-fx-background-color: #2c3e50; -fx-text-fill: white; -fx-font-size: 9px;");
                 final int tIdx = tile.tileIndex();
-                placeBtn.setTooltip(new Tooltip("Build on tile #" + tIdx));
-                placeBtn.setAccessibleText("Build on tile #" + tIdx);
+                placeBtn.setTooltip(new Tooltip(LocalizationCatalog.format("ui.planet.surface.build_tooltip", tIdx)));
+                placeBtn.setAccessibleText(LocalizationCatalog.format("ui.planet.surface.build_accessible", tIdx));
                 placeBtn.setOnAction(e -> {
                     if (onBuildRequest != null) {
                         onBuildRequest.accept(body.id(), tIdx);

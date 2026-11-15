@@ -8,7 +8,8 @@ public record CancelEscortFleetCommand(String ownerEntityId, String convoyFleetI
     private GameState prepared(GameState state) {
         if (state == null) return null;
         var fleet = FleetOrganization.find(state, convoyFleetId);
-        if (fleet == null || fleet.escortOrder() != null || fleet.interceptOrder() == null
+        if (fleet == null || !com.spaceconquest.engine.galaxy.CommandLinkCoverage.canReceiveOrders(state, fleet)
+                || fleet.escortOrder() != null || fleet.interceptOrder() == null
                 || fleet.interceptOrder().protection() == null || fleet.interceptOrder().protection().repairIntent() == null) return state;
         var escort = fleet.interceptOrder().protection().repairIntent().escort();
         return escort == null ? state : state.withFleets(state.fleets().stream().map(item -> convoyFleetId.equals(item.id())
@@ -18,7 +19,8 @@ public record CancelEscortFleetCommand(String ownerEntityId, String convoyFleetI
         if (state == null || ownerEntityId == null || convoyFleetId == null) return null;
         state = prepared(state);
         var fleet = FleetOrganization.find(state, convoyFleetId);
-        var order = fleet == null ? null : fleet.escortOrder();
+        var order = fleet == null || !com.spaceconquest.engine.galaxy.CommandLinkCoverage.canReceiveOrders(state, fleet)
+                ? null : fleet.escortOrder();
         if (order == null || !ownerEntityId.equals(fleet.ownerEntityId())) return null;
         return new SplitFleetCommand(ownerEntityId, convoyFleetId, order.shipIds(), order.escortFleetId(), order.escortFleetName());
     }

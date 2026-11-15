@@ -35,7 +35,40 @@ public record DevelopmentDefinition(List<Generation> generations) {
                              Map<String, Integer> constructionRequirements, Map<String, Integer> productRequirements,
                              Map<Integer, SizeDefinition> sizes, IndustryRecipeCatalog.Recipe recipe, PowerPlantCatalog.Plant powerPlant,
                              com.spaceconquest.engine.industry.ConstructionCapability construction,
-                             Map<String, EquipmentRecoveryProfile> equipmentRecoveryProfiles) {
+                             Map<String, EquipmentRecoveryProfile> equipmentRecoveryProfiles,
+                             Map<String, EquipmentRecoveryProfile> constructionRecoveryProfiles,
+                             List<Map<String, Integer>> alternativeResearchRequirements,
+                             Double minimumStructuralMaterialIntegrity) {
+        public Generation(int level, double researchPoints, Map<String, Integer> researchRequirements,
+                          Map<String, Integer> constructionRequirements, Map<String, Integer> productRequirements,
+                          Map<Integer, SizeDefinition> sizes, IndustryRecipeCatalog.Recipe recipe,
+                          PowerPlantCatalog.Plant powerPlant,
+                          com.spaceconquest.engine.industry.ConstructionCapability construction,
+                          Map<String, EquipmentRecoveryProfile> equipmentRecoveryProfiles,
+                          Map<String, EquipmentRecoveryProfile> constructionRecoveryProfiles,
+                          List<Map<String, Integer>> alternativeResearchRequirements) {
+            this(level, researchPoints, researchRequirements, constructionRequirements, productRequirements, sizes,
+                    recipe, powerPlant, construction, equipmentRecoveryProfiles, constructionRecoveryProfiles,
+                    alternativeResearchRequirements, null);
+        }
+        public Generation(int level, double researchPoints, Map<String, Integer> researchRequirements,
+                          Map<String, Integer> constructionRequirements, Map<String, Integer> productRequirements,
+                          Map<Integer, SizeDefinition> sizes, IndustryRecipeCatalog.Recipe recipe, PowerPlantCatalog.Plant powerPlant,
+                          com.spaceconquest.engine.industry.ConstructionCapability construction,
+                          Map<String, EquipmentRecoveryProfile> equipmentRecoveryProfiles,
+                          Map<String, EquipmentRecoveryProfile> constructionRecoveryProfiles) {
+            this(level, researchPoints, researchRequirements, constructionRequirements, productRequirements,
+                    sizes, recipe, powerPlant, construction, equipmentRecoveryProfiles,
+                    constructionRecoveryProfiles, List.of());
+        }
+        public Generation(int level, double researchPoints, Map<String, Integer> researchRequirements,
+                          Map<String, Integer> constructionRequirements, Map<String, Integer> productRequirements,
+                          Map<Integer, SizeDefinition> sizes, IndustryRecipeCatalog.Recipe recipe, PowerPlantCatalog.Plant powerPlant,
+                          com.spaceconquest.engine.industry.ConstructionCapability construction,
+                          Map<String, EquipmentRecoveryProfile> equipmentRecoveryProfiles) {
+            this(level, researchPoints, researchRequirements, constructionRequirements, productRequirements, sizes,
+                    recipe, powerPlant, construction, equipmentRecoveryProfiles, Map.of());
+        }
         public Generation(int level, double researchPoints, Map<String, Integer> researchRequirements,
                           Map<String, Integer> constructionRequirements, Map<String, Integer> productRequirements,
                           Map<Integer, SizeDefinition> sizes, IndustryRecipeCatalog.Recipe recipe,
@@ -72,6 +105,14 @@ public record DevelopmentDefinition(List<Generation> generations) {
             constructionRequirements = levels(constructionRequirements);
             productRequirements = levels(productRequirements);
             equipmentRecoveryProfiles = equipmentRecoveryProfiles == null ? Map.of() : Map.copyOf(equipmentRecoveryProfiles);
+            constructionRecoveryProfiles = constructionRecoveryProfiles == null ? Map.of() : Map.copyOf(constructionRecoveryProfiles);
+            alternativeResearchRequirements = alternativeResearchRequirements == null ? List.of()
+                    : alternativeResearchRequirements.stream().map(DevelopmentDefinition::levels).toList();
+            if (minimumStructuralMaterialIntegrity != null
+                    && (!Double.isFinite(minimumStructuralMaterialIntegrity) || minimumStructuralMaterialIntegrity <= 0))
+                throw new IllegalArgumentException("Invalid minimum structural material integrity requirement");
+            if (alternativeResearchRequirements.stream().anyMatch(Map::isEmpty))
+                throw new IllegalArgumentException("Alternative research requirement groups cannot be empty");
             sizes = sizes == null ? Map.of() : Map.copyOf(sizes);
             if (sizes.keySet().stream().anyMatch(size -> size < 1)) throw new IllegalArgumentException("Invalid factory size level");
             if (level < 0 || !Double.isFinite(researchPoints) || (level == 0 ? researchPoints != 0 : researchPoints <= 0))

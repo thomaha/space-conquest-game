@@ -25,6 +25,13 @@ public final class FleetReturnTravel {
         return fleet.location().stationaryAt(site) || plan(state, fleet, site) != null;
     }
     public static GameState replace(GameState state, Fleet fleet) {
+        var independent = state.independentShips().stream().filter(ship ->
+                (IndependentShip.FLEET_PROXY_PREFIX + ship.id()).equals(fleet.id())).findFirst().orElse(null);
+        if (independent != null && fleet.ships().size() == 1) {
+            var updated = independent.withFleetProxyState(fleet);
+            return state.toBuilder().independentShips(state.independentShips().stream()
+                    .map(ship -> ship.id().equals(independent.id()) ? updated : ship).toList()).build();
+        }
         return state.withFleets(state.fleets().stream().map(old -> old.id().equals(fleet.id()) ? fleet : old).toList());
     }
     public static Fleet stage(Fleet fleet, FleetProtectionAssignment.Stage stage, String target) {

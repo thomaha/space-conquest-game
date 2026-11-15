@@ -38,7 +38,8 @@ public record SetHubStockTargetsCommand(String empireId, String hubId, Map<Strin
                 }
             });
             return new CommercialHub(hub.id(), hub.entityId(), hub.transactionTariffRate(), hub.storageCapacityKg(),
-                    hub.currentStoredWeightKg(), hub.logisticsRangeUnits(), orders, updated, hub.stockHistory(), hub.reservedTradeFuel());
+                    hub.currentStoredWeightKg(), hub.logisticsRangeUnits(), orders, updated, hub.stockHistory(),
+                    hub.reservedTradeFuel(), hub.transactionProfitMarginRate());
         }).toList());
     }
 }

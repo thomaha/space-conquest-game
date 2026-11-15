@@ -8,7 +8,12 @@ import com.spaceconquest.engine.ship.RescueStatus;
 
 /** Launches a physical intercept and a single revalidated supply transfer at velocity-matched contact. */
 public record RescueFleetCommand(String fleetId, RescueOrder order) implements GameCommand {
-    public FlightRecovery.Plan preview(GameState state) { return RescueRendezvous.plan(state, fleetId, order); }
+    public FlightRecovery.Plan preview(GameState state) {
+        if (state == null || fleetId == null || order == null) return null;
+        var fleet = RescueRendezvous.find(state, fleetId);
+        return fleet != null && com.spaceconquest.engine.galaxy.CommandLinkCoverage.canReceiveOrders(state, fleet)
+                ? RescueRendezvous.plan(state, fleetId, order) : null;
+    }
     @Override public boolean validate(GameState state) { return preview(state) != null; }
     @Override public GameState apply(GameState state) {
         var plan = preview(state);

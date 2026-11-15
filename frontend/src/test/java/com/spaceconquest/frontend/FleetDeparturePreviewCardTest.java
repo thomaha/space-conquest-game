@@ -92,7 +92,7 @@ class FleetDeparturePreviewCardTest {
             assertTrue(text(box).contains("years"));
             assertTrue(text(box).contains("1.000 light-years"));
             assertTrue(text(box).contains("includes braking"));
-            assertTrue(text(box).contains("Electrical supply for ship: Insufficient"));
+            assertTrue(text(box).contains("Electrical supply for Scout: Insufficient"));
             assertEquals(15_000, state.fleets().getFirst().ships().getFirst().currentFuelKg());
             assertNull(state.fleets().getFirst().targetSystemId());
             var preview = new MoveFleetCommand("fleet", "b").preview(state);

@@ -29,7 +29,8 @@ public record LoadPassengersCommand(
                 || destinationBodyId == null || passengerCount <= 0) return false;
         Fleet fleet = state.fleets().stream().filter(item -> fleetId.equals(item.id()))
                 .findFirst().orElse(null);
-        if (fleet == null) return false;
+        if (fleet == null || !com.spaceconquest.engine.galaxy.CommandLinkCoverage
+                .canReceiveOrders(state, fleet)) return false;
         ShipInstance ship = fleet.ships().stream().filter(item -> shipId.equals(item.id()))
                 .findFirst().orElse(null);
         if (ship == null || !fleet.ownerEntityId().equals(ship.ownerEntityId())) return false;
@@ -44,7 +45,7 @@ public record LoadPassengersCommand(
         double cargoKg = ship.storedCargoKg().values().stream().mapToDouble(Double::doubleValue).sum();
         return design != null && cargoKg + passengerCount * 80.0 <= design.maxCargoMassKg()
                 && PassengerTransitProcessor.canBoard(state, shipId, passengerRaceId,
-                passengerCount, destinationBodyId);
+                passengerCount, destinationBodyId, mode);
     }
 
     @Override

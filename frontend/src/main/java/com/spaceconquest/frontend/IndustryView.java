@@ -13,8 +13,6 @@ import com.spaceconquest.engine.industry.ConstructionMaterials;
 import com.spaceconquest.engine.industry.FacilityExpansionProject;
 import com.spaceconquest.engine.industry.IndustrialFacility;
 import com.spaceconquest.engine.ship.ShipyardWorkCapacity;
-import com.spaceconquest.engine.industry.refinement.RefinementProcessor;
-import com.spaceconquest.engine.industry.refinement.RefinementRecipe;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.control.Button;
@@ -45,6 +43,7 @@ import java.util.List;
  * Snapshot-driven industry browsers with queued construction, expansion and survey commands.
  */
 public class IndustryView {
+    private static final String ALL_LOCATIONS = "__all_locations__";
     private VBox root;
     private VBox content;
     private Label feedbackLabel;
@@ -56,8 +55,9 @@ public class IndustryView {
     private final List<FacilityExpansionProject> expansionProjects = new ArrayList<>();
     private final java.util.Set<String> expandedInspections = new java.util.HashSet<>();
     private int activeTab;
-    private String facilitySite = "All locations", facilitySearch = "", selectedFacility = "";
+    private String facilitySite = ALL_LOCATIONS, facilitySearch = "", selectedFacility = "";
     private final FactoryBuildBrowser.Selection buildSelection = new FactoryBuildBrowser.Selection();
+    private String fixedBuildSite;
 
     public IndustryView(Menubar menubar) {
         this.menubar = menubar;
@@ -87,11 +87,11 @@ public class IndustryView {
                 "-fx-border-radius: 10; -fx-background-radius: 10;");
         root.setPrefSize(920, 700);
 
-        Text title = new Text("Industry");
+        Text title = new Text(LocalizationCatalog.text("ui.industry.title"));
         title.setFill(Color.WHITE);
         title.setFont(Font.font("Verdana", FontWeight.BOLD, 22));
 
-        Button closeButton = new Button("Close");
+        Button closeButton = new Button(LocalizationCatalog.text("ui.common.close"));
         closeButton.setStyle("-fx-background-color: #c0392b; -fx-text-fill: white; -fx-font-weight: bold;");
         closeButton.setOnAction(e -> hide());
 
@@ -103,7 +103,7 @@ public class IndustryView {
         HBox.setHgrow(spacer, Priority.ALWAYS);
         header.getChildren().addAll(spacer, closeButton);
 
-        feedbackLabel = new Label("Ready | Commission facilities or initiate prospecting surveys.");
+        feedbackLabel = new Label(LocalizationCatalog.text("ui.industry.ready"));
         feedbackLabel.setTextFill(Color.LIGHTCYAN);
         feedbackLabel.setFont(Font.font("Verdana", 11));
 
@@ -120,6 +120,16 @@ public class IndustryView {
         renderContent();
         root.setVisible(true);
         root.toFront();
+    }
+
+    public void showForBody(String bodyId) {
+        if (bodyId != null) {
+            buildSelection.site = bodyId;
+            fixedBuildSite = bodyId;
+        }
+        buildSelection.filter = "researched";
+        activeTab = 1;
+        show();
     }
 
     public void hide() {
@@ -145,15 +155,15 @@ public class IndustryView {
     private void renderContent() {
         content.getChildren().clear();
         var tabs = new TabPane(); tabs.setId("industry-tabs"); tabs.setTabClosingPolicy(TabPane.TabClosingPolicy.UNAVAILABLE);
-        String[] titles = {"Existing factories", "Build factories", "Construction projects", "Infrastructure and supply"};
-        for (String title : titles) tabs.getTabs().add(new Tab(title));
+        String[] titleKeys = {"ui.industry.tabs.existing", "ui.industry.tabs.build",
+                "ui.industry.tabs.projects", "ui.industry.tabs.infrastructure"};
+        for (String titleKey : titleKeys) tabs.getTabs().add(new Tab(LocalizationCatalog.text(titleKey)));
         Runnable render = () -> {
             activeTab = tabs.getSelectionModel().getSelectedIndex(); var tab = tabs.getTabs().get(activeTab);
             if (tab.getContent() != null) return;
             switch (activeTab) {
                 case 0 -> tab.setContent(createExistingBrowser());
-                case 1 -> tab.setContent(FactoryBuildBrowser.create(snapshot, playerEmpireId, () -> snapshot,
-                        command -> { if (humanController != null) humanController.stageCommand(command); }, buildSelection));
+                case 1 -> tab.setContent(createBuildBrowser());
                 case 2 -> tab.setContent(createExpansionSection());
                 default -> {
                     var section = new VBox(12, createConstructionWorkbench(), SupplyInvestmentStatusCard.create(
@@ -167,21 +177,38 @@ public class IndustryView {
         render.run(); VBox.setVgrow(tabs, Priority.ALWAYS); content.getChildren().add(tabs);
     }
 
+    private VBox createBuildBrowser() {
+        String requestedSite = fixedBuildSite;
+        fixedBuildSite = null;
+        return FactoryBuildBrowser.create(snapshot, playerEmpireId, () -> snapshot,
+                command -> { if (humanController != null) humanController.stageCommand(command); },
+                buildSelection, requestedSite);
+    }
+
     private VBox createExistingBrowser() {
         var section = new VBox(10); section.setId("industry-existing");
-        var sites = new ComboBox<String>(); sites.setId("industry-location"); sites.getItems().add("All locations");
+        var sites = new ComboBox<String>(); sites.setId("industry-location"); sites.getItems().add(ALL_LOCATIONS);
         var owned = facilities.stream().filter(f -> affiliated(f.ownerEntityId())).toList();
         owned.stream().map(IndustrialFacility::planetId).distinct().sorted().forEach(sites.getItems()::add);
-        sites.setValue(sites.getItems().contains(facilitySite) ? facilitySite : "All locations");
-        var search = new TextField(facilitySearch); search.setId("industry-search"); search.setPromptText("Find an existing factory");
+        sites.setConverter(new javafx.util.StringConverter<>() {
+            @Override public String toString(String id) { return ALL_LOCATIONS.equals(id)
+                    ? LocalizationCatalog.text("ui.industry.all_locations") : CorporateDisplayNames.headquarters(snapshot, id); }
+            @Override public String fromString(String value) { return sites.getItems().stream()
+                    .filter(id -> toString(id).equals(value)).findFirst().orElse(null); }
+        });
+        sites.setValue(sites.getItems().contains(facilitySite) ? facilitySite : ALL_LOCATIONS);
+        var search = new TextField(facilitySearch); search.setId("industry-search");
+        search.setPromptText(LocalizationCatalog.text("ui.industry.existing.search"));
         var count = new Label(); count.setId("industry-factory-count"); count.setTextFill(Color.LIGHTCYAN);
         var list = new ListView<IndustrialFacility>(); list.setId("industry-factory-list"); list.setMinWidth(220);
         list.setStyle("-fx-control-inner-background: #15233b;");
         list.setCellFactory(view -> new ListCell<>() {
             @Override protected void updateItem(IndustrialFacility item, boolean empty) {
                 super.updateItem(item, empty);
-                setText(empty || item == null ? null : com.spaceconquest.engine.industry.IndustryRecipeCatalog.applicationName(item.applicationId())
-                        + "\n" + item.planetId() + " | " + (item.tier() == 0 ? "Under construction" : item.isUndergoingExpansion() ? "Expanding" : "Installed"));
+                setText(empty || item == null ? null : TechnologyDisplayNames.application(item.applicationId())
+                        + "\n" + CorporateDisplayNames.headquarters(snapshot, item.planetId()) + " | "
+                        + LocalizationCatalog.text(item.tier() == 0 ? "ui.industry.facility.under_construction"
+                                : item.isUndergoingExpansion() ? "ui.industry.facility.expanding" : "ui.industry.facility.installed"));
             }
         });
         var details = new VBox(10); details.setId("industry-factory-details");
@@ -193,17 +220,19 @@ public class IndustryView {
         Runnable filter = () -> {
             facilitySite = sites.getValue(); facilitySearch = search.getText();
             String query = facilitySearch.strip().toLowerCase(java.util.Locale.ROOT);
-            var rows = owned.stream().filter(f -> "All locations".equals(facilitySite) || f.planetId().equals(facilitySite))
-                    .filter(f -> (com.spaceconquest.engine.industry.IndustryRecipeCatalog.applicationName(f.applicationId()) + " "
+            var rows = owned.stream().filter(f -> ALL_LOCATIONS.equals(facilitySite) || f.planetId().equals(facilitySite))
+                    .filter(f -> (TechnologyDisplayNames.application(f.applicationId()) + " "
                             + f.applicationId() + " " + f.id() + " " + f.planetId()).toLowerCase(java.util.Locale.ROOT).contains(query))
                     .sorted(java.util.Comparator.comparing(IndustrialFacility::applicationId).thenComparing(IndustrialFacility::id)).toList();
-            list.getItems().setAll(rows); count.setText(rows.size() + " shown / " + owned.size() + " empire facilities");
+            list.getItems().setAll(rows); count.setText(LocalizationCatalog.format("ui.industry.existing.count", rows.size(), owned.size()));
             list.getSelectionModel().select(rows.stream().filter(f -> f.id().equals(selectedFacility)).findFirst().orElse(null));
             if (list.getSelectionModel().getSelectedItem() == null && !rows.isEmpty()) list.getSelectionModel().selectFirst();
-            if (rows.isEmpty()) details.getChildren().setAll(FactoryBuildBrowser.label("No matching factories. Open Build factories to construct one."));
+            if (rows.isEmpty()) details.getChildren().setAll(FactoryBuildBrowser.label(
+                    LocalizationCatalog.text("ui.industry.existing.no_matches")));
         };
         sites.valueProperty().addListener((o, old, value) -> filter.run()); search.textProperty().addListener((o, old, value) -> filter.run());
-        section.getChildren().addAll(new HBox(8, FactoryBuildBrowser.label("Location"), sites, count), search, split); filter.run(); return section;
+        section.getChildren().addAll(new HBox(8, FactoryBuildBrowser.label(
+                LocalizationCatalog.text("ui.industry.existing.location")), sites, count), search, split); filter.run(); return section;
     }
     private boolean affiliated(String owner) {
         return playerEmpireId.equals(owner) || snapshot != null && snapshot.corporations().stream()
@@ -214,28 +243,33 @@ public class IndustryView {
         VBox section = new VBox(10);
         section.setPadding(new Insets(12));
         section.setStyle("-fx-background-color: rgba(25, 45, 75, 0.75); -fx-background-radius: 8; -fx-border-color: #00cec9; -fx-border-width: 1; -fx-border-radius: 8;");
-        Text title = new Text("Infrastructure services and geological surveys");
+        Text title = new Text(LocalizationCatalog.text("ui.industry.infrastructure.title"));
         title.setFill(Color.AQUA);
         title.setFont(Font.font("Verdana", FontWeight.BOLD, 15));
         GridPane grid = new GridPane();
         grid.setHgap(12);
         grid.setVgap(8);
-        Label planetLbl = new Label("Target planet:");
+        Label planetLbl = new Label(LocalizationCatalog.text("ui.industry.workbench.target_body"));
         planetLbl.setTextFill(Color.LIGHTCYAN);
         ComboBox<String> planetCombo = new ComboBox<>();
         if (snapshot != null) snapshot.commercialHubs().stream().map(com.spaceconquest.engine.CommercialHub::entityId).distinct().sorted().forEach(planetCombo.getItems()::add);
+        planetCombo.setConverter(new javafx.util.StringConverter<>() {
+            @Override public String toString(String id) { return CorporateDisplayNames.headquarters(snapshot, id); }
+            @Override public String fromString(String name) { return planetCombo.getItems().stream()
+                    .filter(id -> CorporateDisplayNames.headquarters(snapshot, id).equals(name)).findFirst().orElse(null); }
+        });
         planetCombo.getSelectionModel().selectFirst();
-        Label appLbl = new Label("Facility application:");
+        Label appLbl = new Label(LocalizationCatalog.text("ui.industry.workbench.facility_application"));
         appLbl.setTextFill(Color.LIGHTCYAN);
         ComboBox<String> appCombo = new ComboBox<>();
         com.spaceconquest.engine.ship.ShipyardTechnology.allYards().entrySet().stream().filter(e -> e.getValue().surface()).map(java.util.Map.Entry::getKey).sorted().forEach(appCombo.getItems()::add);
         com.spaceconquest.engine.logistics.InfrastructureService.all().entrySet().stream().filter(e -> e.getValue().capability().mode() != com.spaceconquest.engine.logistics.LaunchService.Mode.SPACE_ELEVATOR).map(java.util.Map.Entry::getKey).sorted().forEach(appCombo.getItems()::add);
         appCombo.getSelectionModel().selectFirst();
         appCombo.setConverter(new javafx.util.StringConverter<>() {
-            @Override public String toString(String id) { return com.spaceconquest.engine.industry.IndustryRecipeCatalog.applicationName(id); }
+            @Override public String toString(String id) { return TechnologyDisplayNames.application(id); }
             @Override public String fromString(String value) { return value; }
         });
-        Label profLbl = new Label("Worker profession:");
+        Label profLbl = new Label(LocalizationCatalog.text("ui.industry.workbench.worker_profession"));
         profLbl.setTextFill(Color.LIGHTCYAN);
         ComboBox<String> profCombo = new ComboBox<>();
         profCombo.getItems().add("industrial_worker");
@@ -246,6 +280,11 @@ public class IndustryView {
                 .map(recipe -> com.spaceconquest.engine.industry.ProductionWork.definition(recipe.applicationId()))
                 .filter(java.util.Objects::nonNull).map(work -> work.equipment().operatorProfession()).distinct().sorted()
                 .filter(id -> !profCombo.getItems().contains(id)).forEach(id -> profCombo.getItems().add(id));
+        profCombo.setConverter(new javafx.util.StringConverter<>() {
+            @Override public String toString(String id) { return PeopleDisplayNames.profession(id); }
+            @Override public String fromString(String value) { return profCombo.getItems().stream()
+                    .filter(id -> PeopleDisplayNames.profession(id).equals(value)).findFirst().orElse(null); }
+        });
         profCombo.setValue("industrial_worker");
         appCombo.valueProperty().addListener((observable, previous, selected) -> {
             var service = com.spaceconquest.engine.logistics.InfrastructureService.find(selected); if (service != null) profCombo.setValue(service.capability().professionId());
@@ -256,29 +295,58 @@ public class IndustryView {
             var work = com.spaceconquest.engine.industry.ProductionWork.definition(selected);
             if (work != null) profCombo.setValue(work.equipment().operatorProfession());
         });
-        Label tierLbl = new Label("Facility tier:");
+        Label tierLbl = new Label(LocalizationCatalog.text("ui.industry.workbench.facility_tier"));
         tierLbl.setTextFill(Color.LIGHTCYAN);
         Spinner<Integer> tierSpinner = new Spinner<>(1, 4, 1);
         tierSpinner.setPrefWidth(70);
-        Button buildBtn = new Button("Order facility construction");
+        Button buildBtn = new Button(LocalizationCatalog.text("ui.industry.workbench.order_construction"));
         buildBtn.setStyle("-fx-background-color: #0984e3; -fx-text-fill: white; -fx-font-weight: bold;");
+        Runnable refreshBuildAvailability = () -> {
+            String site = planetCombo.getValue();
+            String application = appCombo.getValue();
+            String profession = profCombo.getValue();
+            var command = site == null || application == null || profession == null ? null
+                    : new BuildFacilityCommand(playerEmpireId, site, application, profession, tierSpinner.getValue());
+            boolean valid = snapshot != null && command != null && command.validate(snapshot);
+            buildBtn.setDisable(!valid || humanController == null);
+            var service = com.spaceconquest.engine.logistics.InfrastructureService.find(application);
+            String hint = service != null && !com.spaceconquest.engine.technology.ApplicationProduction.isAvailable(
+                    snapshot == null ? null : snapshot.empires().stream()
+                            .filter(empire -> empire.id().equals(playerEmpireId)).findFirst().orElse(null), service.applicationId())
+                    ? LocalizationCatalog.format("ui.industry.workbench.research_launch_service",
+                            TechnologyDisplayNames.application(service.applicationId()))
+                    : LocalizationCatalog.text(valid ? "ui.industry.workbench.construction_valid"
+                            : "ui.industry.workbench.construction_invalid");
+            buildBtn.setTooltip(new javafx.scene.control.Tooltip(hint));
+        };
+        planetCombo.valueProperty().addListener((observable, previous, selected) -> refreshBuildAvailability.run());
+        profCombo.valueProperty().addListener((observable, previous, selected) -> refreshBuildAvailability.run());
+        tierSpinner.valueProperty().addListener((observable, previous, selected) -> refreshBuildAvailability.run());
+        appCombo.valueProperty().addListener((observable, previous, selected) -> refreshBuildAvailability.run());
+        refreshBuildAvailability.run();
         buildBtn.setOnAction(e -> {
-            if (humanController != null) {
-                humanController.stageCommand(new BuildFacilityCommand(
-                        playerEmpireId, planetCombo.getValue(), appCombo.getValue(), profCombo.getValue(), tierSpinner.getValue()
-                ));
-                feedbackLabel.setText("Dispatched construction order for " + appCombo.getValue() + " on " + planetCombo.getValue().toUpperCase());
+            var command = new BuildFacilityCommand(
+                    playerEmpireId, planetCombo.getValue(), appCombo.getValue(), profCombo.getValue(), tierSpinner.getValue());
+            if (humanController != null && snapshot != null && command.validate(snapshot)) {
+                humanController.stageCommand(command);
+                feedbackLabel.setText(LocalizationCatalog.format("ui.industry.workbench.construction_dispatched",
+                        TechnologyDisplayNames.application(appCombo.getValue()),
+                        CorporateDisplayNames.headquarters(snapshot, planetCombo.getValue())));
                 feedbackLabel.setTextFill(Color.LIGHTGREEN);
+            } else {
+                feedbackLabel.setText(LocalizationCatalog.text("ui.industry.workbench.construction_invalid"));
+                feedbackLabel.setTextFill(Color.SALMON);
             }
         });
-        Button prospectBtn = new Button("Establish survey team");
+        Button prospectBtn = new Button(LocalizationCatalog.text("ui.industry.workbench.establish_survey_team"));
         prospectBtn.setStyle("-fx-background-color: #6c5ce7; -fx-text-fill: white; -fx-font-weight: bold;");
         prospectBtn.setOnAction(e -> {
             if (humanController != null) {
                 humanController.stageCommand(new StartProspectingMissionCommand(
                         planetCombo.getValue(), playerEmpireId
                 ));
-                feedbackLabel.setText("Requested a funded standing survey team on " + planetCombo.getValue().toUpperCase());
+                feedbackLabel.setText(LocalizationCatalog.format("ui.industry.workbench.survey_team_requested",
+                        CorporateDisplayNames.headquarters(snapshot, planetCombo.getValue())));
                 feedbackLabel.setTextFill(Color.LIGHTGREEN);
             }
         });
@@ -299,12 +367,12 @@ public class IndustryView {
         VBox section = new VBox(8);
         section.setPadding(new Insets(10));
         section.setStyle("-fx-background-color: rgba(20, 35, 60, 0.7); -fx-background-radius: 8; -fx-border-color: #a29bfe; -fx-border-width: 1; -fx-border-radius: 8;");
-        Text header = new Text("Selected facility");
+        Text header = new Text(LocalizationCatalog.text("ui.industry.selected_facility.title"));
         header.setFill(Color.MEDIUMPURPLE);
         header.setFont(Font.font("Verdana", FontWeight.BOLD, 15));
         section.getChildren().add(header);
         if (selected == null) {
-            Text empty = new Text("No industrial manufacturing or refining facilities constructed.");
+            Text empty = new Text(LocalizationCatalog.text("ui.industry.selected_facility.empty"));
             empty.setFill(Color.LIGHTGRAY);
             section.getChildren().add(empty);
         } else {
@@ -315,19 +383,26 @@ public class IndustryView {
                 HBox topRow = new HBox(10);
                 topRow.setAlignment(Pos.CENTER_LEFT);
                 var installed = com.spaceconquest.engine.industry.DevelopedFactory.installation(fac);
-                Label facTitle = new Label(com.spaceconquest.engine.industry.IndustryRecipeCatalog.applicationName(fac.applicationId())
-                        + "\n" + fac.planetId() + " | " + (installed == null ? "Tier " + fac.tier() : "Generation " + installed.sophistication() + "; size " + installed.size())
-                        + "\n" + fac.allocatedWorkers() + " " + fac.workerProfessionId() + " | " + fac.ownershipType());
+                Label facTitle = new Label(LocalizationCatalog.format("ui.industry.selected_facility.summary",
+                        TechnologyDisplayNames.application(fac.applicationId()),
+                        CorporateDisplayNames.headquarters(snapshot, fac.planetId()),
+                        installed == null ? LocalizationCatalog.format("ui.industry.facility.tier", fac.tier())
+                                : LocalizationCatalog.format("ui.industry.facility.generation_size",
+                                installed.sophistication(), installed.size()),
+                        fac.allocatedWorkers(), displayProfession(fac.workerProfessionId()),
+                        LocalizationCatalog.textOr("ui.industry.ownership." + fac.ownershipType().toLowerCase(java.util.Locale.ROOT),
+                                LocalizationCatalog.text("ui.industry.ownership.unknown"))));
                 facTitle.setWrapText(true); facTitle.setMaxWidth(Double.MAX_VALUE); facTitle.setTextFill(Color.WHITE);
                 facTitle.setFont(Font.font("Verdana", FontWeight.BOLD, 12));
                 HBox.setHgrow(facTitle, Priority.ALWAYS);
-                Button upgradeBtn = new Button(installed == null ? "Upgrade tier (+1)" : "Expand factory");
+                Button upgradeBtn = new Button(LocalizationCatalog.text(installed == null
+                        ? "ui.industry.selected_facility.upgrade_tier" : "ui.industry.selected_facility.expand_factory"));
                 upgradeBtn.setStyle("-fx-background-color: #fdcb6e; -fx-text-fill: black; -fx-font-weight: bold; -fx-font-size: 10px;");
                 upgradeBtn.setOnAction(e -> {
                     if (installed != null) {
                         buildSelection.application = fac.applicationId(); buildSelection.site = fac.planetId(); buildSelection.target = fac.id();
                         buildSelection.filter = "All facilities"; buildSelection.search = "";
-                        buildSelection.type = "All types";
+                        buildSelection.type = "all";
                         buildSelection.generation = installed.sophistication(); buildSelection.size = Math.min(10, installed.size() + 1);
                         activeTab = 1; renderContent(); return;
                     }
@@ -335,7 +410,8 @@ public class IndustryView {
                         humanController.stageCommand(new ExpandFacilityCommand(
                                 fac.id(), fac.tier() + 1, 5000.0
                         ));
-                        feedbackLabel.setText("Dispatched upgrade order for facility " + fac.id() + " to Tier " + (fac.tier() + 1));
+                        feedbackLabel.setText(LocalizationCatalog.format("ui.industry.selected_facility.upgrade_dispatched",
+                                DevelopedFactoryCard.facilityChoiceName(snapshot, fac.id()), fac.tier() + 1));
                         feedbackLabel.setTextFill(Color.LIGHTGREEN);
                     }
                 });
@@ -344,42 +420,27 @@ public class IndustryView {
                 upgradeBtn.setDisable(projectActive || !playerEmpireId.equals(fac.ownerEntityId()) || installed != null && installed.size() == 10
                         || snapshot.spaceElevators().stream().anyMatch(e -> e.id().equals(fac.id())));
                 topRow.getChildren().add(facTitle);
-                if (com.spaceconquest.engine.industry.DevelopedFactory.installation(fac) == null && !com.spaceconquest.engine.ship.ShipyardTechnology.isSurface(fac.applicationId())
-                        && com.spaceconquest.engine.logistics.InfrastructureService.find(fac.applicationId()) == null) {
-                    ComboBox<String> recipeCombo = new ComboBox<>();
-                    for (RefinementRecipe rec : RefinementProcessor.STANDARD_RECIPES) {
-                        recipeCombo.getItems().add(rec.id());
-                    }
-                    recipeCombo.setValue(RefinementProcessor.STANDARD_RECIPES.getFirst().id());
-                    recipeCombo.setStyle("-fx-font-size: 10px;");
-                    Button recipeBtn = new Button("Set recipe");
-                    recipeBtn.setStyle("-fx-background-color: #00b894; -fx-text-fill: white; -fx-font-weight: bold; -fx-font-size: 10px;");
-                    recipeBtn.setOnAction(e -> {
-                        if (humanController != null) {
-                            String selectedRecipe = recipeCombo.getValue();
-                            humanController.stageCommand(new SetFacilityRecipeCommand(
-                                    fac.id(), selectedRecipe
-                            ));
-                            feedbackLabel.setText("Updated active manufacturing recipe for facility " + fac.id() + " to " + selectedRecipe);
-                            feedbackLabel.setTextFill(Color.LIGHTGREEN);
-                        }
-                    });
-                    topRow.getChildren().addAll(recipeCombo, recipeBtn);
-                }
                 topRow.getChildren().add(upgradeBtn);
-                Text facStatus = new Text(String.format("  Throughput multiplier: %.2fx | Expansion status: %s",
-                        fac.getEffectiveThroughputMultiplier() * (installed == null ? 1 : com.spaceconquest.engine.industry.FactorySizing.multiplier(installed.size())),
-                        fac.isUndergoingExpansion() ? "Expansion in progress" : "Installed capacity"));
+                Text facStatus = new Text(LocalizationCatalog.format("ui.industry.selected_facility.throughput_status",
+                        String.format(java.util.Locale.getDefault(), "%.2f", fac.getEffectiveThroughputMultiplier()
+                                * (installed == null ? 1 : com.spaceconquest.engine.industry.FactorySizing.multiplier(installed.size()))),
+                        LocalizationCatalog.text(fac.isUndergoingExpansion() ? "ui.industry.facility.expansion_in_progress"
+                                : "ui.industry.facility.installed_capacity")));
                 facStatus.setFill(fac.isUndergoingExpansion() ? Color.ORANGE : Color.LIGHTGREEN);
                 facStatus.setFont(Font.font("Verdana", 11));
                 facStatus.wrappingWidthProperty().bind(card.widthProperty().subtract(20));
                 card.getChildren().addAll(topRow, facStatus);
+                if (com.spaceconquest.engine.industry.DevelopedFactory.installation(fac) == null
+                        && !com.spaceconquest.engine.ship.ShipyardTechnology.isSurface(fac.applicationId())
+                        && com.spaceconquest.engine.logistics.InfrastructureService.find(fac.applicationId()) == null)
+                    recipeControls(card, fac);
                 if (com.spaceconquest.engine.logistics.InfrastructureService.find(fac.applicationId()) != null)
                     card.getChildren().add(new LaunchServiceStatusCard(snapshot, fac, playerEmpireId, humanController));
-                Text complexity = new Text("  Manufacturing complexity: "
-                        + FacilityManufacturingCapacity.required(snapshot, fac.ownerEntityId(), fac.applicationId())
-                        + " required / " + FacilityManufacturingCapacity.available(fac.applicationId(), fac.tier())
-                        + " available" + (FacilityManufacturingCapacity.canOperate(snapshot, fac) ? "" : " | Production paused"));
+                Text complexity = new Text(LocalizationCatalog.format("ui.industry.selected_facility.complexity",
+                        FacilityManufacturingCapacity.required(snapshot, fac.ownerEntityId(), fac.applicationId()),
+                        FacilityManufacturingCapacity.available(fac.applicationId(), fac.tier()),
+                        FacilityManufacturingCapacity.canOperate(snapshot, fac) ? ""
+                                : " | " + LocalizationCatalog.text("ui.industry.facility.production_paused")));
                 complexity.setFill(FacilityManufacturingCapacity.canOperate(snapshot, fac) ? Color.LIGHTCYAN : Color.ORANGE);
                 complexity.wrappingWidthProperty().bind(card.widthProperty().subtract(20));
                 card.getChildren().add(complexity);
@@ -395,30 +456,87 @@ public class IndustryView {
         return section;
     }
 
+    private void recipeControls(VBox card, IndustrialFacility facility) {
+        var recipeCombo = new ComboBox<String>();
+        recipeCombo.setId("facility-recipe-" + facility.id());
+        recipeCombo.setConverter(new javafx.util.StringConverter<>() {
+            @Override public String toString(String id) {
+                return id == null ? "" : TechnologyDisplayNames.application(id);
+            }
+            @Override public String fromString(String name) {
+                return recipeCombo.getItems().stream().filter(id -> TechnologyDisplayNames.application(id).equals(name))
+                        .findFirst().orElse(null);
+            }
+        });
+        var compatible = com.spaceconquest.engine.industry.IndustryRecipeCatalog.all().stream()
+                .map(com.spaceconquest.engine.industry.IndustryRecipeCatalog.Recipe::applicationId)
+                .distinct().filter(id -> com.spaceconquest.engine.industry.ProductionWork.supports(facility, id))
+                .sorted(java.util.Comparator.comparing(TechnologyDisplayNames::application)).toList();
+        recipeCombo.getItems().setAll(compatible);
+        if (compatible.contains(facility.applicationId())) recipeCombo.setValue(facility.applicationId());
+        else if (!compatible.isEmpty()) recipeCombo.setValue(compatible.getFirst());
+
+        Button recipeButton = new Button(LocalizationCatalog.text("ui.industry.recipe.set"));
+        recipeButton.setId("set-facility-recipe-" + facility.id());
+        recipeButton.setStyle("-fx-background-color: #00b894; -fx-text-fill: white; -fx-font-weight: bold; -fx-font-size: 10px;");
+        var recipeStatus = new Label();
+        recipeStatus.setWrapText(true);
+        recipeCombo.setDisable(compatible.isEmpty());
+        Runnable refreshRecipeStatus = () -> {
+            String selectedRecipe = recipeCombo.getValue();
+            boolean available = selectedRecipe != null && snapshot != null
+                    && new SetFacilityRecipeCommand(facility.id(), selectedRecipe).validate(snapshot);
+            recipeButton.setDisable(!available || humanController == null);
+            recipeStatus.setText(LocalizationCatalog.text(available
+                    ? "ui.industry.recipe.available" : "ui.industry.recipe.requirements_not_met"));
+        };
+        recipeCombo.valueProperty().addListener((observable, previous, selected) -> refreshRecipeStatus.run());
+        recipeButton.setTooltip(new javafx.scene.control.Tooltip(LocalizationCatalog.text("ui.industry.recipe.requirements_not_met")));
+        refreshRecipeStatus.run();
+        recipeButton.setOnAction(event -> {
+            String selectedRecipe = recipeCombo.getValue();
+            var command = new SetFacilityRecipeCommand(facility.id(), selectedRecipe);
+            if (humanController == null || snapshot == null || !command.validate(snapshot)) {
+                feedbackLabel.setText(LocalizationCatalog.text("ui.industry.recipe.requirements_changed"));
+                feedbackLabel.setTextFill(Color.SALMON);
+                return;
+            }
+            humanController.stageCommand(command);
+            feedbackLabel.setText(LocalizationCatalog.format("ui.industry.recipe.queued",
+                    TechnologyDisplayNames.application(selectedRecipe)));
+            feedbackLabel.setTextFill(Color.LIGHTGREEN);
+            recipeButton.setDisable(true);
+        });
+        card.getChildren().addAll(new HBox(8, recipeCombo, recipeButton), recipeStatus);
+    }
+
     private List<javafx.scene.Node> createSurfaceShipyardStatus(IndustrialFacility facility) {
         List<javafx.scene.Node> nodes = new ArrayList<>();
         FacilityExpansionProject project = expansionProjects.stream()
                 .filter(item -> facility.id().equals(item.facilityId()))
                 .findFirst().orElse(null);
         if (project != null) {
-            String phase = facility.tier() == 0 ? "Shipyard construction" : "Shipyard tier upgrade";
+            String phase = LocalizationCatalog.text(facility.tier() == 0
+                    ? "ui.industry.shipyard.construction_phase" : "ui.industry.shipyard.upgrade_phase");
             ProgressBar progress = new ProgressBar(project.getProgressPercentage() / 100.0);
             progress.setPrefWidth(220);
             double requiredKg = project.requiredMaterialsKg().values().stream()
                     .mapToDouble(Double::doubleValue).sum();
             double consumedKg = project.consumedMaterialsKg().values().stream()
                     .mapToDouble(Double::doubleValue).sum();
-            Text progressText = new Text(String.format(
-                    "%s: %.0f%% | work %.0f / %.0f units | materials %.0f / %.0f kg",
-                    phase, project.getProgressPercentage(), project.accumulatedWorkHours(),
-                    project.requiredWorkHours(), consumedKg, requiredKg));
+            Text progressText = new Text(LocalizationCatalog.format("ui.industry.shipyard.project_progress",
+                    phase, String.format(java.util.Locale.getDefault(), "%.0f", project.getProgressPercentage()),
+                    String.format(java.util.Locale.getDefault(), "%,.0f", project.accumulatedWorkHours()),
+                    String.format(java.util.Locale.getDefault(), "%,.0f", project.requiredWorkHours()),
+                    String.format(java.util.Locale.getDefault(), "%,.0f", consumedKg),
+                    String.format(java.util.Locale.getDefault(), "%,.0f", requiredKg)));
             progressText.setFill(Color.LIGHTCYAN);
             progressText.setFont(Font.font("Verdana", 11));
             HBox progressRow = new HBox(8, progress, progressText);
             progressRow.setAlignment(Pos.CENTER_LEFT);
             nodes.add(progressRow);
             if (facility.tier() == 0) {
-                Text materials = new Text("Shipyard becomes operational when its tier 1 construction project completes.");
+                Text materials = new Text(LocalizationCatalog.text("ui.industry.shipyard.operational_after_construction"));
                 materials.setFill(Color.LIGHTYELLOW);
                 materials.setFont(Font.font("Verdana", 11));
                 nodes.add(materials);
@@ -426,7 +544,7 @@ public class IndustryView {
         }
 
         if (snapshot == null) {
-            Text workforce = new Text(String.format("Staffing after completion: %d %s assigned",
+            Text workforce = new Text(LocalizationCatalog.format("ui.industry.shipyard.staffing_after_completion",
                     facility.allocatedWorkers(), displayProfession(facility.workerProfessionId())));
             workforce.setFill(Color.GAINSBORO);
             workforce.setFont(Font.font("Verdana", 11));
@@ -442,27 +560,30 @@ public class IndustryView {
             return nodes;
         }
         if (facility.tier() == 0) {
-            Text pending = new Text("Yard is not operational until tier 1 construction completes.");
+            Text pending = new Text(LocalizationCatalog.text("ui.industry.shipyard.pending_tier_one"));
             pending.setFill(Color.LIGHTYELLOW);
             pending.setFont(Font.font("Verdana", 11));
             nodes.add(pending);
         } else {
-            Text rate = new Text(String.format(
-                    "Surface yard capacity: tier %d | %.0f current base work-hours/day | %.1f effective work-hours/day%s",
-                    facility.tier(), profile.baseWorkPerDay(), profile.workPerDay(),
-                    facility.isUndergoingExpansion() ? " (50% expansion throttle applied)" : ""));
+            Text rate = new Text(LocalizationCatalog.format("ui.industry.shipyard.surface_capacity",
+                    facility.tier(), String.format(java.util.Locale.getDefault(), "%,.0f", profile.baseWorkPerDay()),
+                    String.format(java.util.Locale.getDefault(), "%,.1f", profile.workPerDay()),
+                    facility.isUndergoingExpansion()
+                            ? LocalizationCatalog.text("ui.industry.shipyard.expansion_throttle") : ""));
             rate.setFill(profile.workPerDay() > 0.0 ? Color.LIGHTCYAN : Color.LIGHTYELLOW);
             rate.setFont(Font.font("Verdana", 11));
             nodes.add(rate);
         }
         profile.staffingByProfession().values().forEach(staff -> {
             long assignable = ShipyardWorkCapacity.assignableWorkers(snapshot, facility);
-            Text staffing = new Text(String.format(
-                    "Staffing: %,d paid / %,d required %s; %,d jobs allocated (%.0f%% filled); maximum assignable: %,d%s",
-                    staff.filledWorkers(), staff.requiredWorkers(),
-                    displayProfession(staff.professionId()), facility.allocatedWorkers(),
-                    staff.filledFraction() * 100.0,
-                    assignable, profile.isFullyStaffed() ? " — fully staffed" : " — understaffed"));
+            Text staffing = new Text(LocalizationCatalog.format("ui.industry.shipyard.staffing_status",
+                    String.format(java.util.Locale.getDefault(), "%,d", staff.filledWorkers()),
+                    String.format(java.util.Locale.getDefault(), "%,d", staff.requiredWorkers()),
+                    displayProfession(staff.professionId()), String.format(java.util.Locale.getDefault(), "%,d", facility.allocatedWorkers()),
+                    String.format(java.util.Locale.getDefault(), "%.0f", staff.filledFraction() * 100.0),
+                    String.format(java.util.Locale.getDefault(), "%,d", assignable),
+                    LocalizationCatalog.text(profile.isFullyStaffed()
+                            ? "ui.industry.shipyard.fully_staffed" : "ui.industry.shipyard.understaffed")));
             staffing.setFill(staff.filledFraction() >= 0.999 ? Color.LIGHTGREEN : Color.LIGHTYELLOW);
             staffing.setFont(Font.font("Verdana", 11));
             nodes.add(staffing);
@@ -470,8 +591,8 @@ public class IndustryView {
         snapshot.industryAccounts().stream()
                 .filter(account -> facility.id().equals(account.facilityId()))
                 .findFirst().ifPresent(account -> {
-                    Text payroll = new Text(String.format("Last daily payroll: %.2f credits",
-                            account.wageCostsCredits()));
+                    Text payroll = new Text(LocalizationCatalog.format("ui.industry.shipyard.last_daily_payroll",
+                            String.format(java.util.Locale.getDefault(), "%,.2f", account.wageCostsCredits())));
                     payroll.setFill(Color.GAINSBORO);
                     payroll.setFont(Font.font("Verdana", 11));
                     nodes.add(payroll);
@@ -486,19 +607,21 @@ public class IndustryView {
         Spinner<Integer> workers = new Spinner<>(0, maximum, facility.allocatedWorkers());
         workers.setEditable(true);
         workers.setPrefWidth(105);
-        Button apply = new Button("Set assigned workers");
+        Button apply = new Button(LocalizationCatalog.text("ui.industry.shipyard.set_assigned_workers"));
         apply.setOnAction(event -> {
             if (humanController == null) return;
             int requested = workers.getValue();
             humanController.stageCommand(new SetSurfaceShipyardStaffingCommand(
                     playerEmpireId, facility.id(), requested));
-            feedbackLabel.setText("Staffing order staged: " + requested + " "
-                    + displayProfession(facility.workerProfessionId()) + " for " + facility.id());
+            feedbackLabel.setText(LocalizationCatalog.format("ui.industry.shipyard.staffing_order_staged",
+                    requested, displayProfession(facility.workerProfessionId()),
+                    TechnologyDisplayNames.application(facility.applicationId())));
             feedbackLabel.setTextFill(Color.LIGHTGREEN);
         });
-        Label label = new Label("Assigned workers:");
+        Label label = new Label(LocalizationCatalog.text("ui.industry.shipyard.assigned_workers"));
         label.setTextFill(Color.LIGHTCYAN);
-        Label availability = new Label(String.format("Maximum assignable: %,d", assignable));
+        Label availability = new Label(LocalizationCatalog.format("ui.industry.shipyard.maximum_assignable",
+                String.format(java.util.Locale.getDefault(), "%,d", assignable)));
         availability.setTextFill(Color.GAINSBORO);
         HBox row = new HBox(8, label, workers, apply, availability);
         row.setAlignment(Pos.CENTER_LEFT);
@@ -507,20 +630,23 @@ public class IndustryView {
 
     private String displayProfession(String professionId) {
         return professionId == null || professionId.isBlank()
-                ? "industrial worker" : professionId.replace('_', ' ');
+                ? PeopleDisplayNames.profession("industrial_worker") : PeopleDisplayNames.profession(professionId);
     }
 
     private VBox createExpansionSection() {
         var section = new VBox(10); section.setId("industry-projects");
         var rows = expansionProjects.stream().filter(project -> facilities.stream()
                 .anyMatch(f -> f.id().equals(project.facilityId()) && affiliated(f.ownerEntityId()))).toList();
-        section.getChildren().add(FactoryBuildBrowser.label(rows.size() + " active construction and expansion projects"));
+        section.getChildren().add(FactoryBuildBrowser.label(LocalizationCatalog.format(
+                "ui.industry.projects.count", rows.size())));
         var list = new ListView<FacilityExpansionProject>(); list.setId("industry-project-list"); list.getItems().setAll(rows);
         list.setStyle("-fx-control-inner-background: #15233b;");
         list.setCellFactory(view -> new ListCell<>() {
             @Override protected void updateItem(FacilityExpansionProject project, boolean empty) {
                 super.updateItem(project, empty);
-                setText(empty || project == null ? null : project.facilityId() + " | " + String.format("%.0f%%", project.getProgressPercentage()));
+                setText(empty || project == null ? null : LocalizationCatalog.format("ui.industry.projects.list_item",
+                        DevelopedFactoryCard.facilityChoiceName(snapshot, project.facilityId()),
+                        String.format(java.util.Locale.getDefault(), "%.0f", project.getProgressPercentage())));
             }
         });
         var detail = new VBox(8); var scroll = new ScrollPane(detail); scroll.setFitToWidth(true); scroll.setStyle("-fx-background: #101b30; -fx-background-color: transparent;");
@@ -528,15 +654,22 @@ public class IndustryView {
         list.getSelectionModel().selectedItemProperty().addListener((o, old, project) -> {
             if (project == null) return;
             var installed = project.targetEquipment() == null ? null : project.targetEquipment().installation();
-            String target = installed == null ? "Tier " + project.targetTier() : "Generation " + installed.sophistication() + "; size " + installed.size();
-            detail.getChildren().setAll(FactoryBuildBrowser.label(project.facilityId() + " | " + target),
+            String target = installed == null ? LocalizationCatalog.format("ui.industry.facility.tier", project.targetTier())
+                    : LocalizationCatalog.format("ui.industry.facility.generation_size", installed.sophistication(), installed.size());
+            detail.getChildren().setAll(FactoryBuildBrowser.label(LocalizationCatalog.format("ui.industry.projects.detail_title",
+                            DevelopedFactoryCard.facilityChoiceName(snapshot, project.facilityId()), target)),
                     new ProgressBar(project.getProgressPercentage() / 100),
-                    FactoryBuildBrowser.label(String.format("Work: %.0f / %.0f units", project.accumulatedWorkHours(), project.requiredWorkHours())),
-                    FactoryBuildBrowser.label("Materials incorporated / required:"));
+                    FactoryBuildBrowser.label(LocalizationCatalog.format("ui.industry.projects.work",
+                            String.format(java.util.Locale.getDefault(), "%,.0f", project.accumulatedWorkHours()),
+                            String.format(java.util.Locale.getDefault(), "%,.0f", project.requiredWorkHours()))),
+                    FactoryBuildBrowser.label(LocalizationCatalog.text("ui.industry.projects.materials_progress")));
             new java.util.TreeMap<>(project.requiredMaterialsKg()).forEach((id, kg) -> detail.getChildren().add(FactoryBuildBrowser.label(
-                    id.replace('_', ' ') + ": " + project.consumedMaterialsKg().getOrDefault(id, 0.0) + " / " + kg + " kg")));
+                    LocalizationCatalog.format("ui.industry.projects.material_line", MaterialDisplayNames.name(id),
+                            String.format(java.util.Locale.getDefault(), "%,.2f", project.consumedMaterialsKg().getOrDefault(id, 0.0)),
+                            String.format(java.util.Locale.getDefault(), "%,.2f", kg)))));
         });
-        if (rows.isEmpty()) detail.getChildren().add(FactoryBuildBrowser.label("No active construction projects."));
+        if (rows.isEmpty()) detail.getChildren().add(FactoryBuildBrowser.label(
+                LocalizationCatalog.text("ui.industry.projects.empty")));
         else list.getSelectionModel().selectFirst();
         section.getChildren().add(split); return section;
     }

@@ -26,7 +26,7 @@ public record DeployAIShipCommand(String ownerId, String shipId) implements Game
         if (!AIShipDeploymentIntent.idle(fleet)) return status(state, intent, "Waiting for current movement");
         var ship = fleet.ships().stream().filter(item -> shipId.equals(item.id())).findFirst().orElseThrow(); var design = FleetSupplySimulation.design(state, ship);
         if (design == null || !ownerId.equals(design.ownerEntityId())) return clear(state);
-        if (EmpireFleetPlanner.combat(design.role())) {
+        if (EmpireFleetPlanner.combat(design)) {
             var service = new ServiceAICombatFleetCommand(ownerId, fleet.id());
             if (service.validate(state)) return status(service.apply(state), intent, "Preparing paid weapon and operating stores");
             if (FleetWeaponRecovery.needs(state, fleet)) return status(state, intent, "Waiting for paid weapon supplies");

@@ -8,6 +8,15 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ProcessInputTest {
+    @Test void immutableDepositSnapshotIsSharedAcrossDerivedGameStates() {
+        var deposits = List.of(deposit("deposit", "iron_ore", 100));
+        var state = world(false, List.of(), Map.of()).toBuilder().geologicalDeposits(deposits).build();
+        var derived = state.toBuilder().build();
+
+        assertSame(state.geologicalDeposits(), derived.geologicalDeposits());
+        assertThrows(UnsupportedOperationException.class, () -> derived.geologicalDeposits().clear());
+    }
+
     @Test void mixedSourcesBindEachMaterialAndConsumeSeveralDepositsWithoutReadingOutputNames() {
         var inputs = List.of(new ProcessInput(ProcessInput.Source.MARKET, "carbon", 5),
                 new ProcessInput(ProcessInput.Source.DEPOSIT, "iron_ore", 100),
@@ -31,11 +40,28 @@ class ProcessInputTest {
     @Test void competingFactoriesCannotConsumeTheSameDepositOrProduceBeyondItsActualInput() {
         var mines = List.of(facility("a", "mining_outpost"), facility("b", "mining_outpost"));
         var state = world(true, mines, Map.of()).toBuilder()
-                .geologicalDeposits(List.of(deposit("a", "iron_ore", 40), deposit("b", "iron_ore", 60))).build();
+                .geologicalDeposits(List.of(deposit("a", "iron_ore", 40), deposit("b", "iron_ore", 60),
+                        new GeologicalDeposit("hidden", "body", "iron_ore", 1000, 1000, 1, false, ""),
+                        new GeologicalDeposit("offworld", "mars", "iron_ore", 1000, 1000, 1, true, "owner"))).build();
         var result = execute(state, 12000);
         assertEquals(100, result.industryAccounts().stream().mapToDouble(a -> a.producedKg().getOrDefault("iron_ore", 0.0)).sum(), 1e-8);
-        assertEquals(0, result.deposits().stream().mapToDouble(GeologicalDeposit::remainingVolumeKg).sum(), 1e-8);
-        assertEquals(12000, result.productionEnergyKwh().get("body"), 1e-8);
+        assertEquals(0, result.deposits().stream().filter(d -> d.id().equals("a") || d.id().equals("b"))
+                .mapToDouble(GeologicalDeposit::remainingVolumeKg).sum(), 1e-8);
+        assertEquals(1000, result.deposits().stream().filter(d -> d.id().equals("hidden"))
+                .findFirst().orElseThrow().remainingVolumeKg(), 1e-8);
+        assertEquals(1000, result.deposits().stream().filter(d -> d.id().equals("offworld"))
+                .findFirst().orElseThrow().remainingVolumeKg(), 1e-8);
+        var miningInputs = IndustryRecipeCatalog.find("mining_outpost").inputSources();
+        assertEquals(0, ProcessInput.maximumBatches(state, "body", miningInputs, result.deposits()));
+
+        var nextDay = state.toBuilder().empires(result.empires()).corporations(result.corporations())
+                .commercialHubs(result.hubs()).marketAccounts(result.marketAccounts())
+                .geologicalDeposits(result.deposits()).industryAccounts(result.industryAccounts())
+                .businessLedger(result.businessLedger()).build();
+        var exhausted = execute(nextDay, 12000);
+        assertEquals(0, exhausted.industryAccounts().stream().mapToDouble(a -> a.producedKg().getOrDefault("iron_ore", 0.0)).sum(), 1e-8);
+        assertTrue(result.productionEnergyKwh().get("body") > 0);
+        assertTrue(exhausted.productionEnergyKwh().isEmpty());
     }
 
     @Test void iceTreatmentAccountsForUnprocessedIceAndElectrolysisScalesAllProductsAndEnergy() {

@@ -4,7 +4,7 @@ This review sets the order for finalizing household and planetary manufactured g
 
 ## Current coverage
 
-The game data has 31 technology foundations, 482 technological applications and 659 material definitions. A material definition does not necessarily represent a finished good: the catalog also contains ores, process intermediates, equipment, fuels, scrap and retained residues. The older [production catalog audit](../industry/reports/ProductionCatalogAudit.md) reports 189 applications and 127 materials, so its counts and graph summary need regeneration before they can guide final catalog decisions.
+The game data has 31 technology foundations, 499 technological applications and 680 unique material IDs. A material definition does not necessarily represent a finished good: the catalog also contains ores, process intermediates, equipment, fuels, scrap and retained residues. The older [production catalog audit](../industry/reports/ProductionCatalogAudit.md) reports 189 applications and 127 materials, so its counts and graph summary need regeneration before they can guide final catalog decisions.
 
 | Demand area | Current goods and supporting industries | Status |
 | --- | --- | --- |
@@ -15,7 +15,7 @@ The game data has 31 technology foundations, 482 technological applications and 
 | Industrial equipment and spares | Application-defined factory equipment and construction bills; generic Machinery has manufacturing and scrap-sorting applications | Public-sector replacement demand exists; retired Machinery sorts into the existing steel, aluminum, copper, polymer, rubber and glass recycling routes |
 | Transport and defense | Ships, fuels, ammunition and strategic materials | Existing specialized demand and production; keep distinct from household quality-of-life goods |
 
-Household goods and the public baskets are documented in [household goods and conditional upkeep](HouseholdGoodsAndUpkeep.md), [household requirements](HouseholdNeeds.md) and [public material spending](PublicMaterialUse.md). The [planet maintenance audit](reports/PlanetMaintenanceMaterialsAudit.md) checks the public steel/aluminum mix and defines functional product needs for infrastructure, health and militia. Electronics already exists as a leveled research application under Electricity; a finished electronics good and its factory application remain to be defined. The broader production graph is described by [production coverage](../industry/ProductionCoverage.md), subject to the stale report counts above.
+Household goods and the public baskets are documented in [household goods and conditional upkeep](HouseholdGoodsAndUpkeep.md), [household requirements](HouseholdNeeds.md) and [public material spending](PublicMaterialUse.md). The [planet maintenance audit](reports/PlanetMaintenanceMaterialsAudit.md) checks the public steel/aluminum mix and defines functional product needs for infrastructure, health and militia. Broad Electronics and Electronic computers goods now have leveled factory applications under Electricity and are used by ship systems. Planet-maintenance electronics and medical-device demand remain open; specific chips and boards are still future products. The broader production graph is described by [production coverage](../industry/ProductionCoverage.md), subject to the stale report counts above.
 
 ## Decisions needed to close the catalog
 

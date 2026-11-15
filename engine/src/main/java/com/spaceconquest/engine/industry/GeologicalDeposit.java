@@ -22,13 +22,21 @@ public record GeologicalDeposit(
         double concentrationModifier,
         boolean isDiscovered,
         String ownerEntityId,
-        OreAssay assay
+        OreAssay assay,
+        AsteroidBeltPosition beltPosition
 ) {
     public GeologicalDeposit(String id, String planetId, String materialId, double initialVolumeKg,
                              double remainingVolumeKg, double concentrationModifier, boolean isDiscovered,
                              String ownerEntityId) {
         this(id, planetId, materialId, initialVolumeKg, remainingVolumeKg, concentrationModifier,
-                isDiscovered, ownerEntityId, null);
+                isDiscovered, ownerEntityId, null, null);
+    }
+
+    public GeologicalDeposit(String id, String planetId, String materialId, double initialVolumeKg,
+                             double remainingVolumeKg, double concentrationModifier, boolean isDiscovered,
+                             String ownerEntityId, OreAssay assay) {
+        this(id, planetId, materialId, initialVolumeKg, remainingVolumeKg, concentrationModifier,
+                isDiscovered, ownerEntityId, assay, null);
     }
 
     public OreAssay effectiveAssay() { return assay == null ? OreAssay.standard(materialId) : assay; }
@@ -37,16 +45,21 @@ public record GeologicalDeposit(
         if (!Double.isFinite(remaining) || remaining < 0 || remaining > remainingVolumeKg)
             throw new IllegalArgumentException("Invalid deposit depletion");
         return new GeologicalDeposit(id, planetId, materialId, initialVolumeKg, remaining, concentrationModifier,
-                isDiscovered, ownerEntityId, assay);
+                isDiscovered, ownerEntityId, assay, beltPosition);
     }
 
     public GeologicalDeposit discoveredBy(String owner) {
         return new GeologicalDeposit(id, planetId, materialId, initialVolumeKg, remainingVolumeKg,
-                concentrationModifier, true, owner, assay);
+                concentrationModifier, true, owner, assay, beltPosition);
     }
 
     public boolean isDepleted() {
         return remainingVolumeKg <= 0.0;
+    }
+
+    /** A discovered finite lot remains a valid extraction target until its reserve reaches zero. */
+    public boolean isExploitable() {
+        return isDiscovered && Double.isFinite(remainingVolumeKg) && remainingVolumeKg > 0;
     }
 
     public double getDepletionPercentage() {

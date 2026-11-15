@@ -3,6 +3,7 @@ package com.spaceconquest.frontend;
 import com.spaceconquest.control.HumanController;
 import com.spaceconquest.control.command.ShareFleetFuelCommand;
 import com.spaceconquest.engine.GameState;
+import com.spaceconquest.engine.galaxy.CommandLinkCoverage;
 import com.spaceconquest.engine.ship.Fleet;
 import com.spaceconquest.engine.ship.FleetFuelSharing;
 import com.spaceconquest.engine.ship.ShipInstance;
@@ -39,7 +40,7 @@ final class FleetFuelSharingCard {
     private final Spinner<Integer> target = new Spinner<>(1, 100, 100, 5);
     private final Spinner<Integer> reserve = new Spinner<>(0, 100, 25, 5);
     private final Label preview = label("");
-    private final Button share = new Button("Share fuel");
+    private final Button share = new Button(LocalizationCatalog.text("ui.fuel_sharing.share"));
     private long generation;
     private ShareFleetFuelCommand reviewed;
 
@@ -48,6 +49,8 @@ final class FleetFuelSharingCard {
         this.owner = owner;
         this.controller = controller;
         this.feedback = feedback;
+        donors.setCellFactory(view -> shipCell(state));
+        receivers.setCellFactory(view -> shipCell(state));
     }
     static VBox create(GameState state, String owner, HumanController controller, Label feedback) {
         return new FleetFuelSharingCard(state, owner, controller, feedback).build();
@@ -56,7 +59,7 @@ final class FleetFuelSharingCard {
         VBox box = new VBox(7);
         box.setPadding(new Insets(12));
         box.setStyle("-fx-background-color: rgba(25, 45, 75, 0.75); -fx-background-radius: 8;");
-        box.getChildren().add(label("Share fleet fuel"));
+        box.getChildren().add(label(LocalizationCatalog.text("ui.fuel_sharing.title")));
         if (state == null) return box;
         fleet.setId("fuel-receiver-fleet");
         fleet.setConverter(new StringConverter<>() {
@@ -65,10 +68,17 @@ final class FleetFuelSharingCard {
         });
         fleet.getItems().addAll(state.fleets().stream().filter(item -> Objects.equals(owner, item.ownerEntityId()) && !item.ships().isEmpty()).toList());
         if (fleet.getItems().isEmpty()) {
-            box.getChildren().add(label("Commission a ship to create your first fleet."));
+            box.getChildren().add(label(LocalizationCatalog.text("ui.fuel_sharing.no_fleets")));
             return box;
         }
         source.setId("fuel-share-source");
+        source.setConverter(new StringConverter<>() {
+            @Override public String toString(ShipSupplyTransfer.Source value) {
+                return value == null ? "" : LocalizationCatalog.text("ui.ship_supply.source."
+                        + value.name().toLowerCase(java.util.Locale.ROOT));
+            }
+            @Override public ShipSupplyTransfer.Source fromString(String text) { return null; }
+        });
         source.getItems().addAll(ShipSupplyTransfer.Source.values());
         source.setValue(ShipSupplyTransfer.Source.CARGO);
         supply.setId("fuel-share-supply");
@@ -85,12 +95,13 @@ final class FleetFuelSharingCard {
         target.valueProperty().addListener((observable, old, selected) -> refresh());
         reserve.valueProperty().addListener((observable, old, selected) -> refresh());
         share.setOnAction(event -> stage(box));
-        box.getChildren().addAll(new HBox(7, label("Receiving fleet:"), fleet),
-                label("Select suppliers and receivers (Ctrl or Shift selects multiple). A ship cannot be both."),
-                new HBox(7, new VBox(4, label("Suppliers at this site or coasting contact"), donors),
-                        new VBox(4, label("Receiving fleet members"), receivers)),
-                new HBox(7, source, supply), new HBox(7, label("Receiver fill %:"), target, label("Supplier propellant reserve %:"), reserve),
-                label("Suppliers retain 48 hours of essential and cargo electricity and reactor feed for their remaining propellant. A percentage reserve does not guarantee a return journey."),
+        box.getChildren().addAll(new HBox(7, label(LocalizationCatalog.text("ui.fuel_sharing.receiving_fleet")), fleet),
+                label(LocalizationCatalog.text("ui.fuel_sharing.selection_help")),
+                new HBox(7, new VBox(4, label(LocalizationCatalog.text("ui.fuel_sharing.suppliers")), donors),
+                        new VBox(4, label(LocalizationCatalog.text("ui.fuel_sharing.receivers")), receivers)),
+                new HBox(7, source, supply), new HBox(7, label(LocalizationCatalog.text("ui.fuel_sharing.receiver_fill")), target,
+                        label(LocalizationCatalog.text("ui.fuel_sharing.supplier_reserve")), reserve),
+                label(LocalizationCatalog.text("ui.fuel_sharing.reserve_policy")),
                 preview, share);
         fleet.setValue(fleet.getItems().getFirst());
         return box;
@@ -118,46 +129,67 @@ final class FleetFuelSharingCard {
         long version = ++generation;
         reviewed = null;
         share.setDisable(true);
+        share.setTooltip(null);
         var selected = supply.getValue();
         if (selected == null || fleet.getValue() == null) {
-            preview.setText("Select a receiving fleet with compatible fuel equipment.");
+            preview.setText(LocalizationCatalog.text("ui.fuel_sharing.select_compatible"));
             return;
         }
         var request = new FleetFuelSharing.Request(owner, fleet.getValue().id(), ids(donors), ids(receivers), source.getValue(),
                 selected.destination(), selected.id(), target.getValue() / 100.0, reserve.getValue() / 100.0);
-        preview.setText("Calculating fuel distribution…");
-        CompletableFuture.supplyAsync(() -> FleetFuelSharing.preview(state, request)).whenComplete((plan, failure) -> Platform.runLater(() -> {
+        preview.setText(LocalizationCatalog.text("ui.fuel_sharing.calculating"));
+        FrontendWorkPool.supplyAsync(() -> FleetFuelSharing.preview(state, request)).whenComplete((plan, failure) -> Platform.runLater(() -> {
             if (version != generation) return;
             if (failure != null) {
-                preview.setText("Fuel preview failed. Refresh the fleet selection.");
+                preview.setText(LocalizationCatalog.text("ui.fuel_sharing.preview_failed"));
                 return;
             }
-            preview.setText(describe(plan));
+            String linkFailure = commandLinkFailure();
+            preview.setText(describe(plan, state) + (linkFailure == null ? "" : "\n" + linkFailure));
             reviewed = new ShareFleetFuelCommand(request, plan.transfers());
-            share.setDisable(controller == null || !plan.available());
+            share.setDisable(controller == null || !plan.available() || linkFailure != null);
+            if (linkFailure != null) share.setTooltip(new javafx.scene.control.Tooltip(linkFailure));
         }));
+    }
+
+    private String commandLinkFailure() {
+        var participatingShips = new java.util.HashSet<String>();
+        participatingShips.addAll(ids(donors));
+        participatingShips.addAll(ids(receivers));
+        return state.fleets().stream().filter(candidate -> candidate.ships().stream()
+                        .anyMatch(ship -> participatingShips.contains(ship.id())))
+                .filter(candidate -> !CommandLinkCoverage.canReceiveOrders(state, candidate))
+                .map(candidate -> CommandLinkStatus.forFleet(state, candidate))
+                .filter(Objects::nonNull).findFirst().orElse(null);
     }
     private void stage(VBox box) {
         if (reviewed == null || controller == null || share.isDisabled()) return;
         ++generation;
         box.setDisable(true);
-        feedback.setText("Queued fleet fuel sharing.");
+        feedback.setText(LocalizationCatalog.text("ui.fuel_sharing.queued"));
         controller.stageTrackedCommand(reviewed).whenComplete((outcome, failure) -> Platform.runLater(() -> feedback.setText(
-                failure != null ? "Fuel sharing failed during execution." : switch (outcome) {
-                    case EXECUTED -> "Fleet fuel sharing completed. Check the refreshed travel readiness before departure or recovery.";
-                    case REJECTED -> "Fuel sharing rejected: stock, location, membership or protected reserves changed. Refresh the preview.";
-                    case CANCELLED -> "Fleet fuel sharing cancelled.";
+                failure != null ? LocalizationCatalog.text("ui.fuel_sharing.failed") : switch (outcome) {
+                    case EXECUTED -> LocalizationCatalog.text("ui.fuel_sharing.completed");
+                    case REJECTED -> LocalizationCatalog.text("ui.fuel_sharing.rejected");
+                    case CANCELLED -> LocalizationCatalog.text("ui.fuel_sharing.cancelled");
                 })));
     }
-    private static String describe(FleetFuelSharing.Plan plan) {
-        StringBuilder text = new StringBuilder(String.format(Locale.ROOT, "Total transfer: %.6f kg", plan.totalKg()));
-        for (var transfer : plan.transfers()) text.append(String.format(Locale.ROOT, "\n%s → %s: %.6f kg",
-                transfer.donorShipId(), transfer.receiverShipId(), transfer.quantityKg()));
-        for (var balance : plan.balances()) text.append(String.format(Locale.ROOT,
-                "\n%s %s remaining: propulsion %.6f kg, electrical fuel %.6f kg, supply tanks %.6f kg, cargo %.6f kg%s",
-                balance.supplier() ? "Supplier" : "Receiver", balance.shipId(), balance.propellantKg(), balance.electricalFuelKg(),
-                balance.supplyFuelKg(), balance.cargoKg(), balance.shortfallKg() > 1e-8 ? String.format(Locale.ROOT, "; target shortfall %.6f kg", balance.shortfallKg()) : ""));
-        for (String explanation : plan.explanations()) text.append("\n").append(explanation);
+    private static String describe(FleetFuelSharing.Plan plan, GameState state) {
+        StringBuilder text = new StringBuilder(LocalizationCatalog.format("ui.fuel_sharing.total",
+                String.format(Locale.getDefault(), "%.6f", plan.totalKg())));
+        for (var transfer : plan.transfers()) text.append("\n").append(LocalizationCatalog.format("ui.fuel_sharing.transfer",
+                FleetDisplayNames.ship(state, transfer.donorShipId()), FleetDisplayNames.ship(state, transfer.receiverShipId()),
+                String.format(Locale.getDefault(), "%.6f", transfer.quantityKg())));
+        for (var balance : plan.balances()) {
+            String shortfall = balance.shortfallKg() > 1e-8 ? LocalizationCatalog.format("ui.fuel_sharing.shortfall",
+                    String.format(Locale.getDefault(), "%.6f", balance.shortfallKg())) : "";
+            text.append("\n").append(LocalizationCatalog.format("ui.fuel_sharing.balance",
+                    LocalizationCatalog.text(balance.supplier() ? "ui.fuel_sharing.supplier" : "ui.fuel_sharing.receiver"),
+                    FleetDisplayNames.ship(state, balance.shipId()), String.format(Locale.getDefault(), "%.6f", balance.propellantKg()),
+                    String.format(Locale.getDefault(), "%.6f", balance.electricalFuelKg()), String.format(Locale.getDefault(), "%.6f", balance.supplyFuelKg()),
+                    String.format(Locale.getDefault(), "%.6f", balance.cargoKg()), shortfall));
+        }
+        for (String explanation : plan.explanations()) text.append("\n").append(FleetFuelSharingExplanationDisplay.text(state, explanation));
         return text.toString();
     }
     private static List<String> ids(ListView<ShipInstance> list) {
@@ -168,13 +200,16 @@ final class FleetFuelSharingCard {
         list.setId(id);
         list.setPrefSize(330, 125);
         list.getSelectionModel().setSelectionMode(SelectionMode.MULTIPLE);
-        list.setCellFactory(view -> new ListCell<>() {
+        return list;
+    }
+    private static ListCell<ShipInstance> shipCell(GameState state) {
+        return new ListCell<>() {
             @Override protected void updateItem(ShipInstance ship, boolean empty) {
                 super.updateItem(ship, empty);
-                setText(empty || ship == null ? null : ship.id() + " | main tank " + String.format(Locale.ROOT, "%.1f kg", ship.currentFuelKg()));
+                setText(empty || ship == null ? null : LocalizationCatalog.format("ui.fuel_sharing.ship_fuel",
+                        FleetDisplayNames.ship(state, ship.id()), String.format(Locale.getDefault(), "%.1f", ship.currentFuelKg())));
             }
-        });
-        return list;
+        };
     }
     private static Label label(String text) {
         Label label = new Label(text);

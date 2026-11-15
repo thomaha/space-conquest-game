@@ -30,7 +30,8 @@ public final class FleetDeploymentArrival {
                     Math.max(0, fuel), arrived.storedCargoKg(), arrived.passengerCount(), arrived.passengerRaceId(), arrived.transitMode(), arrived.powerState(), arrived.supplyState(), arrived.moduleDamage()).withOreInventory(arrived.oreInventory().adjusted(arrived.storedCargoKg(), arrived.storedCargoKg())));
         }
         var arrival = new Fleet(source.id(), source.name(), source.ownerEntityId(), system, "", 0, 0, 0, false, source.fleetStance(), ships, FleetLocation.at(deep))
-                .withFuelPolicy(source.fuelPolicy()).withShieldPolicy(source.shieldPolicy());
+                .withFuelPolicy(source.fuelPolicy()).withShieldPolicy(source.shieldPolicy())
+                .withCombatTargetSubsystem(source.combatTargetSubsystem());
         var projected = FleetReturnTravel.replace(state, arrival);
         var approach = destination.equals(deep) ? null : FleetReturnTravel.localPlan(projected, arrival, destination);
         if (!destination.equals(deep) && approach == null) return null;

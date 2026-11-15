@@ -86,16 +86,16 @@ class AIShipDeploymentTest {
             if (kind == ShipDeploymentIntent.Kind.ESCORT) assertNotNull(state.fleets().getFirst().escortOrder());
         }
     }
-    @Test void resolvedSupplyNeedRevalidatesToAnActuallyPaidTradingDeparture() throws Exception {
-        var state = new AITransportConstructionTest().world(true).withTurn(3);
-        state = new RequestAIFacilityTransportBuildCommand("corp", "corporate-design", "a", "destination", "steel", 0).apply(state);
-        var engine = new SpaceConquestEngine(42); engine.applyGameState(state);
-        for (int day = 0; day < 10 && !engine.getGameState().shipConstructionOrders().isEmpty(); day++) engine.stepTurn();
-        state = engine.getGameState().toBuilder().industrialFacilities(List.of()).build(); var ship = state.fleets().getFirst().ships().getFirst();
-        var command = new DeployAIShipCommand("corp", ship.id()); var retargeted = command.apply(state);
-        assertEquals(ShipDeploymentIntent.Kind.TRADE, retargeted.shipyardLedger().deployments().get(ship.id()).kind()); assertEquals(state.fleets(), retargeted.fleets());
-        var dispatched = command.apply(retargeted); assertTrue(dispatched.shipyardLedger().deployments().isEmpty()); assertEquals(1, dispatched.tradeRoutes().size());
-        assertTrue(dispatched.tradeRoutes().getFirst().onboardKg() > 0);
-        assertTrue(com.spaceconquest.engine.economy.EconomicOwnership.cash(dispatched, "corp") < com.spaceconquest.engine.economy.EconomicOwnership.cash(state, "corp"));
+    @Test void resolvedSupplyNeedClearsTheStaleMissionWithoutCreatingAnUnplannedTradeRoute() throws Exception {
+        var state = new AIFacilityLogisticsTest().world().withTurn(3);
+        var ship = state.fleets().getFirst().ships().getFirst();
+        var intent = new ShipDeploymentIntent("owner", ShipDeploymentIntent.Kind.SUPPLY,
+                "destination", "steel", state.turn(), "Awaiting deployment");
+        state = state.toBuilder().industrialFacilities(List.of())
+                .shipyardLedger(state.shipyardLedger().deployment(ship.id(), intent)).build();
+        var command = new DeployAIShipCommand("owner", ship.id()); var resolved = command.apply(state);
+        assertNotEquals(ShipDeploymentIntent.Kind.SUPPLY,
+                resolved.shipyardLedger().deployments().get(ship.id()).kind());
+        assertEquals(state.fleets(), resolved.fleets()); assertTrue(resolved.tradeRoutes().isEmpty());
     }
 }

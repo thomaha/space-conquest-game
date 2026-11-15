@@ -8,6 +8,7 @@ import com.spaceconquest.engine.MarketOrder;
 import com.spaceconquest.engine.Planet;
 import com.spaceconquest.engine.SolarSystem;
 import com.spaceconquest.engine.macrostructure.MacroStructureProcessor;
+import com.spaceconquest.engine.macrostructure.ConstructionDeploymentProject;
 import com.spaceconquest.engine.macrostructure.OrbitalStation;
 import com.spaceconquest.engine.macrostructure.StationModule;
 import com.spaceconquest.engine.ship.Fleet;
@@ -41,7 +42,7 @@ class Phase1To5CommandsTest {
         ))
                 .empires(List.of(new Empire("terran_confederation", "Terran", "human",
                         "Individualist", 1_000_000.0, 0.15, List.of("sol"), List.of(),
-                        Map.of(), List.of("industrial_production", "pyro_iron_smelting", "alloy_steel", "rocketry", "space_stations",
+                        Map.of(), List.of("industrial_production", "pyro_iron_smelting", "alloy_steel", "rocketry", "space_stations", "orbital_station_assembly",
                                 "surface_to_orbit_infrastructure", "superconductors", "space_elevators"), List.of())))
                 .commercialHubs(List.of(new CommercialHub("hub_earth", "earth", 0.0,
                         1_000_000.0, 500_000.0, 10.0,
@@ -56,7 +57,8 @@ class Phase1To5CommandsTest {
                         new ShipInstance("const_ship_1", "transport_design", "terran_confederation",
                                 1_000.0, 100.0, 100.0, Map.of("refined_iron", 100_000.0,
                                 "refined_aluminum", 30_000.0, "refined_copper", 30_000.0,
-                                "steel", 30_000.0, "silicon", 10_000.0))),
+                                "steel", 30_000.0, "silicon", 10_000.0,
+                                "mod_orbital_construction_module", 5_000.0))),
                         FleetLocation.at(FleetLocation.Site.orbit("earth")))))
                 .shipDesigns(List.of(new ShipDesign("transport_design", "Orbital cargo",
                         "terran_confederation", ShipRole.CARGO_TRANSPORT, "steel", List.of(),
@@ -76,10 +78,25 @@ class Phase1To5CommandsTest {
         GameState updated = cmd.apply(initialState);
         assertTrue(updated.orbitalStations().isEmpty());
         assertEquals(1, updated.constructionProjects().size());
-        for (int day = 0; day < 5; day++) updated = new MacroStructureProcessor()
+        for (int day = 0; day < 100; day++) updated = new MacroStructureProcessor()
                 .advanceConstructionProjects(updated);
         assertEquals("Gateway Station", updated.orbitalStations().getFirst().name());
         assertTrue(updated.orbitalStations().getFirst().isOperational());
+    }
+
+    @Test
+    void multipleOrbitalStationsCanBeBuiltAtTheSamePlanet() {
+        BuildOrbitalStationCommand first = new BuildOrbitalStationCommand(
+                "Habitation station", "sol", "earth", "terran_confederation",
+                OrbitalStation.OWNERSHIP_PUBLIC_STATE, 50, "steel", 5.0);
+        BuildOrbitalStationCommand second = new BuildOrbitalStationCommand(
+                "Industrial station", "sol", "earth", "terran_confederation",
+                OrbitalStation.OWNERSHIP_PUBLIC_STATE, 80, "steel", 5.0);
+
+        assertTrue(first.validate(initialState));
+        GameState queuedHabitation = first.apply(initialState);
+        assertTrue(second.validate(queuedHabitation));
+        assertEquals(2, second.apply(queuedHabitation).constructionProjects().size());
     }
 
     @Test
@@ -94,6 +111,84 @@ class Phase1To5CommandsTest {
                 "Gateway Station", "sol", "earth", owner.id(),
                 OrbitalStation.OWNERSHIP_PUBLIC_STATE, 50, "steel", 5.0);
         assertFalse(command.validate(locked));
+    }
+
+    @Test
+    void orbitalStationFrameCanUseAnySlotCountWithinItsTechnologyLimit() {
+        var atLimit = new BuildOrbitalStationCommand("Large orbital facility", "sol", "earth",
+                "terran_confederation", OrbitalStation.OWNERSHIP_PUBLIC_STATE, 100, "steel", 5.0);
+        var aboveLimit = new BuildOrbitalStationCommand("Oversized orbital facility", "sol", "earth",
+                "terran_confederation", OrbitalStation.OWNERSHIP_PUBLIC_STATE, 101, "steel", 5.0);
+        var secondGeneration = initialState.toBuilder().developmentKnowledge(
+                new com.spaceconquest.engine.technology.DevelopmentKnowledge(Map.of("terran_confederation",
+                        Map.of("orbital_station_assembly", 2)))).build();
+        var upgradedLimit = new BuildOrbitalStationCommand("Expanded technology facility", "sol", "earth",
+                "terran_confederation", OrbitalStation.OWNERSHIP_PUBLIC_STATE, 150, "steel", 5.0);
+        var aboveUpgradedLimit = new BuildOrbitalStationCommand("Beyond upgraded limit", "sol", "earth",
+                "terran_confederation", OrbitalStation.OWNERSHIP_PUBLIC_STATE, 151, "steel", 5.0);
+
+        assertTrue(atLimit.validate(initialState));
+        assertFalse(aboveLimit.validate(initialState));
+        assertTrue(upgradedLimit.validate(secondGeneration));
+        assertFalse(aboveUpgradedLimit.validate(secondGeneration));
+    }
+
+    @Test
+    void stationFrameCapacityUsesChosenMaterialStrengthAndChargesThatMaterial() {
+        var levelTen = initialState.toBuilder().developmentKnowledge(
+                new com.spaceconquest.engine.technology.DevelopmentKnowledge(Map.of("terran_confederation",
+                        Map.of("orbital_station_assembly", 10)))).build();
+        var steelFrame = new BuildOrbitalStationCommand("Steel frame", "sol", "earth",
+                "terran_confederation", OrbitalStation.OWNERSHIP_PUBLIC_STATE, 226, "steel", 5.0,
+                500.0, "standard_orbital_station", "steel");
+        var formedFrame = new BuildOrbitalStationCommand("Formed frame", "sol", "earth",
+                "terran_confederation", OrbitalStation.OWNERSHIP_PUBLIC_STATE, 226, "steel", 5.0,
+                500.0, "standard_orbital_station", "formed_carbon_fiber_structure");
+        var automatedFrame = BuildOrbitalStationCommand.forAutomatedProduction(levelTen, "Automated frame", "sol",
+                "earth", "terran_confederation", OrbitalStation.OWNERSHIP_PUBLIC_STATE, 226,
+                "steel", 5.0, 500.0, "standard_orbital_station");
+
+        assertFalse(steelFrame.validate(levelTen));
+        assertTrue(formedFrame.validate(levelTen));
+        assertNotNull(automatedFrame);
+        assertTrue(automatedFrame.validate(levelTen));
+        assertEquals("formed_carbon_fiber_structure", automatedFrame.structuralMaterialId());
+        var project = formedFrame.apply(levelTen).constructionProjects().getFirst();
+        assertEquals(226 * 6400.0, project.requiredMaterialsKg().get("formed_carbon_fiber_structure"), 1e-9);
+        assertEquals("formed_carbon_fiber_structure", project.structuralMaterialId());
+        try {
+            var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+            var roundTrip = mapper.readValue(mapper.writeValueAsBytes(project),
+                    com.spaceconquest.engine.macrostructure.ConstructionDeploymentProject.class);
+            assertEquals(project.structuralMaterialId(), roundTrip.structuralMaterialId());
+        } catch (Exception exception) {
+            fail(exception);
+        }
+    }
+
+    @Test
+    void stationArmorPlatingGradeAndThicknessChangeQueuedBillAndWork() {
+        var steelFive = new BuildOrbitalStationCommand("Steel armor", "sol", "earth",
+                "terran_confederation", OrbitalStation.OWNERSHIP_PUBLIC_STATE, 26, "steel_armor_plate", 5.0);
+        var steelTen = new BuildOrbitalStationCommand("Thick steel armor", "sol", "earth",
+                "terran_confederation", OrbitalStation.OWNERSHIP_PUBLIC_STATE, 26, "steel_armor_plate", 10.0);
+        var advancedSteelFive = new BuildOrbitalStationCommand("Advanced steel armor", "sol", "earth",
+                "terran_confederation", OrbitalStation.OWNERSHIP_PUBLIC_STATE, 26,
+                "steel_armor_plate_l10", 5.0);
+        assertTrue(steelFive.validate(initialState));
+        assertTrue(steelTen.validate(initialState));
+        assertTrue(advancedSteelFive.validate(initialState));
+
+        var steelFiveProject = steelFive.apply(initialState).constructionProjects().getFirst();
+        var steelTenProject = steelTen.apply(initialState).constructionProjects().getFirst();
+        var advancedSteelProject = advancedSteelFive.apply(initialState).constructionProjects().getFirst();
+        double steelArmorDelta = steelTenProject.requiredMaterialsKg().get("steel_armor_plate")
+                - steelFiveProject.requiredMaterialsKg().get("steel_armor_plate");
+        assertEquals(26 * 100.0, steelArmorDelta, 1e-6);
+        assertEquals(26 * 100.0, advancedSteelProject.requiredMaterialsKg().get("steel_armor_plate_l10"), 1e-6);
+        assertTrue(steelTenProject.requiredProgressTurns() > steelFiveProject.requiredProgressTurns());
+        assertTrue(com.spaceconquest.engine.ArmorRating.calculate("steel_armor_plate_l10", 5)
+                > com.spaceconquest.engine.ArmorRating.calculate("steel_armor_plate", 5));
     }
 
     @Test
@@ -120,7 +215,7 @@ class Phase1To5CommandsTest {
                 OrbitalStation.OWNERSHIP_PUBLIC_STATE, 50, "steel", 5.0
         );
         GameState stateWithStation = buildCmd.apply(initialState);
-        for (int day = 0; day < 5; day++) stateWithStation = new MacroStructureProcessor()
+        for (int day = 0; day < 100; day++) stateWithStation = new MacroStructureProcessor()
                 .advanceConstructionProjects(stateWithStation);
         String stationId = stateWithStation.orbitalStations().getFirst().id();
         stateWithStation = stateWithStation.withFleets(List.of(stateWithStation.fleets()
@@ -152,6 +247,13 @@ class Phase1To5CommandsTest {
         GameState updated = cmd.apply(atMars);
         assertEquals(1, updated.constructionProjects().size());
         assertEquals("mars", updated.constructionProjects().getFirst().targetCelestialId());
+        assertEquals(ConstructionDeploymentProject.ConstructorDeliveryOrder.REQUIRED_MATERIALS_ONLY,
+                updated.constructionProjects().getFirst().constructorDeliveryOrder());
+
+        var release = new DeployConstructionShipCommand("const_ship_1", "sol", "mars", "ORBITAL_STATION", 3.0,
+                ConstructionDeploymentProject.ConstructorDeliveryOrder.UNLOAD_ALL_AND_RELEASE);
+        assertEquals(ConstructionDeploymentProject.ConstructorDeliveryOrder.UNLOAD_ALL_AND_RELEASE,
+                release.apply(atMars).constructionProjects().getFirst().constructorDeliveryOrder());
     }
 
     @Test

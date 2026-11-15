@@ -23,9 +23,9 @@ class RespirationPolicyTest {
             });
         }
         var human = race("human"); var ammonia = race("ammonia_entity");
-        assertEquals(50, processor.calculateDailyMarketRequirements(1000, human, "nitrogen_methane").get("oxygen_gas"));
+        assertEquals(840, processor.calculateDailyMarketRequirements(1000, human, "nitrogen_methane").get("oxygen_gas"));
         assertEquals(50, processor.calculateDailyMarketRequirements(1000, ammonia, "nitrogen_oxygen").get("nitrogen_gas"));
-        assertEquals(50, processor.calculateDailyMarketRequirements(1000, human, "trace_oxygen").get("oxygen_gas"));
+        assertEquals(840, processor.calculateDailyMarketRequirements(1000, human, "trace_oxygen").get("oxygen_gas"));
         assertEquals(100, processor.calculateDailyMarketRequirements(1000, ammonia, "nitrogen_methane").get("methane_ice"));
     }
 
@@ -56,6 +56,45 @@ class RespirationPolicyTest {
         assertTrue(missing.lifeSupportDeficit());
         assertTrue(processor.calculateDailyMarketRequirements(1000, race, "nitrogen_methane").get("nitrogen_gas") == null);
         assertEquals(50, processor.calculateDailyMarketRequirements(1000, race, "toxic").get("nitrogen_gas"), 1e-8);
+    }
+
+    @Test void orbitalLifeSupportCapturesOnlySuppliedRespirationAndRespectsModuleCapacity() throws Exception {
+        var human = race("human");
+        var stationTemplate = com.spaceconquest.engine.ship.ShipyardTechnology
+                .stationModuleTemplate("orbital_life_support").module();
+        var recovery = stationTemplate.withPayroll(6, 0);
+        var storage = new com.spaceconquest.engine.macrostructure.StationModule("cargo", "Cargo storage",
+                com.spaceconquest.engine.macrostructure.StationModule.TYPE_STORAGE, 1, 100, 0, 0,
+                Map.of(), "industrial_worker", 0, true, 0, 0, 2_000, 0, 0, 0, 0);
+        var station = new OrbitalStation("station", "Habitat", "system", "", "owner",
+                OrbitalStation.OWNERSHIP_PUBLIC_STATE, 20, List.of(recovery, storage), Map.of(),
+                0, 0, 0, 0, 100, 100, "steel", 1, true,
+                List.of(new Population(human.id(), Map.of(25, 1_000L))));
+        var supplied = household("station", human.id(), 1_000, Map.of());
+        var captured = capture(station, supplied, human);
+        assertEquals(600, captured.storedCargoKg().get("carbon_dioxide_gas"), 1e-8);
+        var market = new CommercialHub("station-market", "station", 0, 2_000, 0, 10, Map.of());
+        var stored = new com.spaceconquest.engine.macrostructure.OrbitalStationCargoStorageProcessor()
+                .storeCargo(GameState.builder().orbitalStations(List.of(captured)).commercialHubs(List.of(market)).build());
+        assertEquals(600, stored.commercialHubs().getFirst().activeOrders()
+                .get("carbon_dioxide_gas").supplyKg(), 1e-8);
+
+        var shortfall = household("station", human.id(), 1_000, Map.of("oxygen_gas", 420.0));
+        assertEquals(500, capture(station, shortfall, human).storedCargoKg().get("carbon_dioxide_gas"), 1e-8);
+        var noOxygen = household("station", human.id(), 1_000, Map.of("oxygen_gas", 840.0));
+        assertFalse(capture(station, noOxygen, human).storedCargoKg().containsKey("carbon_dioxide_gas"));
+    }
+
+    private OrbitalStation capture(OrbitalStation station, HouseholdAccount household, Race race) {
+        var state = GameState.builder().orbitalStations(List.of(station)).householdAccounts(List.of(household)).build();
+        return new com.spaceconquest.engine.macrostructure.OrbitalRespirationGasCaptureProcessor()
+                .process(state, List.of(race)).orbitalStations().getFirst();
+    }
+
+    private HouseholdAccount household(String body, String raceId, long headcount, Map<String, Double> unmet) {
+        return new HouseholdAccount(body, "system", "owner", raceId, "laborer", headcount,
+                0, 0, 0, 0, 0, unmet, 1, 1, 0, 0,
+                HouseholdWellbeing.healthy(), HouseholdEmployment.none());
     }
 
     private Race race(String id) throws Exception { return DataModelLoader.loadRaces().stream().filter(r -> r.id().equals(id)).findFirst().orElseThrow(); }

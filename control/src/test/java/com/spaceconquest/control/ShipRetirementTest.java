@@ -3,6 +3,7 @@ package com.spaceconquest.control;
 import com.spaceconquest.control.ai.*;
 import com.spaceconquest.control.command.*;
 import com.spaceconquest.engine.*;
+import com.spaceconquest.engine.combat.SpaceDebrisField;
 import com.spaceconquest.engine.economy.*;
 import com.spaceconquest.engine.ship.*;
 import java.nio.file.Path;
@@ -61,6 +62,52 @@ class ShipRetirementTest {
         assertEquals(state.marketAccounts().getFirst().unsettledSalesCredits() - quote.sale().credits(), completed.marketAccounts().getFirst().unsettledSalesCredits(), 1e-6);
         quote.sale().materialsKg().forEach((id, kg) -> assertEquals(state.commercialHubs().getFirst().activeOrders().get(id).supplyKg() + kg,
                 completed.commercialHubs().getFirst().activeOrders().get(id).supplyKg(), 1e-6));
+        assertSame(completed, new QueueShipRetirementCommand("owner", "ship").apply(completed));
+    }
+    @Test void refittedShipRetirementRecoversThePreservedGradeOfItsUnchangedFrame() throws Exception {
+        var state = world();
+        var sourceDesign = state.shipDesigns().stream().filter(item -> "old".equals(item.id())).findFirst().orElseThrow();
+        var sourceBill = new HashMap<>(ShipConstructionRequirements.estimate(sourceDesign).materialsKg());
+        double frameMassKg = sourceBill.remove("formed_ship_structure");
+        sourceBill.put("formed_ship_structure_l10", frameMassKg);
+        var receipt = ShipyardMaterialReceipt.capture(sourceDesign, sourceBill);
+        double capturedFrameMassKg = receipt.frameMaterialsKg().values().stream().mapToDouble(Double::doubleValue).sum();
+        state = state.toBuilder().shipyardLedger(state.shipyardLedger().materialReceipt("ship", receipt)).build();
+
+        var queuedRefit = new QueueShipRefitCommand("owner", "ship", "laser").apply(state);
+        var refitted = finish(queuedRefit);
+        var currentReceipt = refitted.shipyardLedger().materialReceipts().get("ship");
+        assertEquals(capturedFrameMassKg, currentReceipt.frameMaterialsKg().get("formed_ship_structure_l10"), 0.01);
+
+        var saves = new SaveGameManager(directory);
+        var file = directory.resolve("refitted-materials.scsave").toFile();
+        saves.save(file, refitted, 1, GameClock.START_TIME.toString());
+        var restored = saves.load(file).toGameState(refitted.turn(), refitted.status());
+        assertEquals(currentReceipt, restored.shipyardLedger().materialReceipts().get("ship"));
+        var currentDesign = restored.shipDesigns().stream().filter(item -> "laser".equals(item.id())).findFirst().orElseThrow();
+        var wreck = SpaceDebrisField.fromDestroyedShip(ship(restored).withHullHealth(0), currentDesign, "sol",
+                "ORBITAL", "earth", 0.2, null, currentReceipt.allMaterialsKg());
+        assertTrue(wreck.recoverableMaterialsKg().getOrDefault("formed_ship_structure_l10", 0.0) > 0);
+
+        var quote = ShipRetirementQuote.inspect(restored, "owner", "ship");
+        assertTrue(quote.ready(), quote.blockers().toString());
+        var expectedRecovery = ShipRetirementSalvage.materials(currentDesign, ship(restored), quote.rules(), currentReceipt);
+        assertEquals(expectedRecovery, quote.sale().materialsKg());
+        assertTrue(quote.sale().materialsKg().getOrDefault("formed_ship_structure_l10", 0.0) > 0);
+        assertNotEquals(ShipRetirementSalvage.materials(currentDesign, ship(restored), quote.rules()), quote.sale().materialsKg());
+    }
+    @Test void independentShipCanBeRetiredAtItsCurrentYard() throws Exception {
+        var state = world(); var sourceFleet = ShipRetirementPlan.fleet(state, "ship");
+        var independent = new IndependentShip(ship(state), sourceFleet.currentSystemId(), sourceFleet.coordinateX(), sourceFleet.coordinateY(),
+                sourceFleet.location(), null);
+        state = state.toBuilder().fleets(List.of()).independentShips(List.of(independent)).build();
+        var quote = ShipRetirementQuote.inspect(state, "owner", "ship"); assertTrue(quote.ready(), quote.blockers().toString());
+        var queued = new QueueShipRetirementCommand("owner", "ship").apply(state);
+        assertTrue(ShipRefitPlan.reserved(queued, "ship"));
+        var completed = finish(queued);
+        assertTrue(completed.independentShips().isEmpty()); assertTrue(completed.fleets().isEmpty());
+        assertNull(ShipRetirementPlan.fleet(completed, "ship"));
+        assertEquals(state.empires().getFirst().treasuryCredits() + quote.sale().credits(), completed.empires().getFirst().treasuryCredits(), 1e-6);
         assertSame(completed, new QueueShipRetirementCommand("owner", "ship").apply(completed));
     }
     @Test void savedPartialRetirementPausesForBuyerFundsAndCancellationReleasesWithoutSalvage() throws Exception {

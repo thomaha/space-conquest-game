@@ -15,7 +15,7 @@ final class TradeFuelPriority {
 
     private static Set<String> materials() {
         var materials = new HashSet<String>();
-        for (String id : PropulsionCatalog.MAIN_DRIVE_IDS) {
+        for (String id : PropulsionCatalog.availableMainDriveIds()) {
             materials.addAll(PropulsionCatalog.drive(id).propellantMaterials(1).keySet());
             PropulsionCatalog.reactorFuels(id).forEach(fuel -> materials.add(fuel.materialId()));
         }

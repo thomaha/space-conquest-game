@@ -24,7 +24,8 @@ public final class PublicIndustryFunding {
             if (policy == null || policy.infrastructureFundingShare() <= 0) continue;
             shares.put(facility.applicationId(), policy.infrastructureFundingShare());
         }
-        return Math.max(0, economy.totalBudgetCredits() * economy.infrastructureAllocation())
+        double budget = economy.budgetAtPopulation(SystemEconomyPopulation.count(state, economy.systemId()));
+        return Math.max(0, budget * economy.infrastructureAllocation())
                 * Math.min(1, shares.values().stream().mapToDouble(Double::doubleValue).sum());
     }
     static double request(GameState state, IndustrialFacility facility, IndustryAccount account) {
@@ -33,9 +34,14 @@ public final class PublicIndustryFunding {
         var recipe = IndustryRecipeCatalog.forFacility(state, facility); if (recipe == null) return 0;
         double batches = Math.min(ProductionWork.quote(state, facility, facility.allocatedWorkers()).batchesPerDay(),
                 FactoryOutputStorage.maximumBatches(state, facility, recipe));
-        var hub = state.commercialHubs().stream().filter(h -> h.entityId().equals(facility.planetId())).findFirst().orElse(null);
-        double inputs = recipe.inputsKg().entrySet().stream().mapToDouble(e -> e.getValue() * (hub == null
-                || hub.activeOrders().get(e.getKey()) == null ? MarketProcessor.basePricePerKg(e.getKey()) : hub.activeOrders().get(e.getKey()).pricePerKg())).sum() * batches;
+        var hub = com.spaceconquest.engine.industry.FacilityMarketAccess.hub(state, facility);
+        boolean hive = IndustrialFacility.HIVE_GRID.equals(facility.ownershipType());
+        double inputs = recipe.inputsKg().entrySet().stream().mapToDouble(e -> {
+            var order = hub == null ? null : hub.activeOrders().get(e.getKey());
+            if (order == null) return e.getValue() * MarketProcessor.basePricePerKg(e.getKey());
+            return e.getValue() * com.spaceconquest.engine.market.MarketTariffPolicy.quote(
+                    state, hub, facility.ownerEntityId(), order.pricePerKg(), hive).totalPricePerKg();
+        }).sum() * batches;
         double power = Math.max(account.powerCostsCredits(), recipe.work().energyKwhPerBatch() * batches * PowerBillingProcessor.PRICE_PER_KWH);
         double daily = inputs + power + facility.allocatedWorkers() * Profession.getBaseWageForProfession(facility.workerProfessionId())
                 + OperatingReservePolicy.maintenance(facility);

@@ -38,6 +38,35 @@ public class SystemEconomyProcessorTest {
     }
 
     @Test
+    void defaultBudgetAndStaffingScaleWithCurrentPopulationWithoutCompounding() {
+        SystemEconomy initial = SystemEconomy.createDefault("sol", "owner", 1_000_000L);
+        assertEquals(2_000.0, initial.totalBudgetCredits(), 0.001);
+
+        SystemEconomy reduced = processor.processSystemEconomy(initial, 500_000L, false);
+        assertEquals(1_000.0, reduced.totalBudgetCredits(), 0.001);
+        assertEquals(250.0, reduced.employedTeachers());
+
+        SystemEconomy recovered = processor.processSystemEconomy(reduced, 1_000_000L, false);
+        assertEquals(2_000.0, recovered.totalBudgetCredits(), 0.001);
+        assertEquals(initial.budgetCreditsPerResident(), recovered.budgetCreditsPerResident(), 0.0);
+    }
+
+    @Test
+    void emptySystemHasNoPopulationBasedBudgetOrPublicJobTargets() {
+        SystemEconomy empty = processor.processSystemEconomy(
+                SystemEconomy.createDefault("sol", "owner", 1_000_000L), 0L, false);
+        assertEquals(0.0, empty.totalBudgetCredits(), 0.0);
+        assertEquals(0, empty.employedTeachers());
+        assertEquals(0, empty.employedScientists());
+        assertEquals(0, empty.employedPolice());
+        assertEquals(0, empty.employedMedics());
+        assertEquals(0, empty.employedEngineers());
+        assertEquals(0, empty.employedTechnicians());
+        assertEquals(0, empty.employedSoldiers());
+        assertEquals(0, empty.recruitableSoldiers());
+    }
+
+    @Test
     public void testSectorEfficiencyIndexCalculations() {
         long pop = 1_000_000L;
         // Standard budget = pop * 0.002 = 2000 credits

@@ -27,7 +27,8 @@ public record SetPassengerTransitModeCommand(
         if (!validMode) return false;
 
         return state.fleets().stream()
-                .filter(f -> f.id().equals(fleetId) && !f.hasInterstellarOrder() && !f.location().inTransit())
+                .filter(f -> f.id().equals(fleetId) && !f.hasInterstellarOrder() && !f.location().inTransit()
+                        && com.spaceconquest.engine.galaxy.CommandLinkCoverage.canReceiveOrders(state, f))
                 .flatMap(f -> f.ships().stream())
                 .anyMatch(s -> s.id().equals(shipId)
                         && (!ShipInstance.MODE_CRYOGENIC_STASIS.equalsIgnoreCase(transitMode)

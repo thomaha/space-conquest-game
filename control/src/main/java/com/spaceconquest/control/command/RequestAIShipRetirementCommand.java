@@ -9,7 +9,9 @@ import java.util.*;
 /** Retirement only after the saved replacement is operational and removing the source adds no coverage deficit. */
 public record RequestAIShipRetirementCommand(String ownerId, String shipId) implements GameCommand {
     @Override public boolean validate(GameState state) {
-        return replacementReady(state, state.shipyardLedger().replacements().get(shipId)) && ShipRetirementQuote.inspect(state, ownerId, shipId).ready();
+        return com.spaceconquest.engine.galaxy.CommandLinkCoverage.shipCanReceiveOrders(state, shipId)
+                && replacementReady(state, state.shipyardLedger().replacements().get(shipId))
+                && ShipRetirementQuote.inspect(state, ownerId, shipId).ready();
     }
     public boolean replacementReady(GameState state, String replacementId) {
         var source = ShipRetirementPlan.fleet(state, shipId);
@@ -17,7 +19,7 @@ public record RequestAIShipRetirementCommand(String ownerId, String shipId) impl
         if (source == null || home == null || !ownerId.equals(source.ownerEntityId()) || !AIShipDeploymentIntent.idle(source)
                 || !ShipReplacementPlan.operational(state, shipId, replacementId, ShipRetirementPolicy.current().minimumReplacementHullFraction())) return false;
         var old = FleetSupplySimulation.design(state, source.ships().stream().filter(item -> shipId.equals(item.id())).findFirst().orElseThrow());
-        return !EmpireFleetPlanner.combat(old.role()) || coverage(state, home);
+        return !EmpireFleetPlanner.combat(old) || coverage(state, home);
     }
     private boolean coverage(GameState state, Empire home) {
         var before = new HashMap<String, Integer>();

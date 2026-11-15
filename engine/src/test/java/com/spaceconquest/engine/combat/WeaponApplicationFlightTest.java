@@ -3,6 +3,8 @@ package com.spaceconquest.engine.combat;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.spaceconquest.engine.TechnicalApplication;
+import com.spaceconquest.engine.GameState;
+import com.spaceconquest.engine.SaveGame;
 import com.spaceconquest.engine.ship.*;
 import org.junit.jupiter.api.Test;
 import java.util.*;
@@ -66,5 +68,35 @@ class WeaponApplicationFlightTest {
         assertEquals(1, flight.advanceHits(true, "target", logs, actions).size()); assertTrue(flight.pending(true).isEmpty());
         flight.launch(List.of(paid(CombatModuleCatalog.module(CombatModuleCatalog.MISSILE))), 1200000, 1, "target", logs, actions);
         assertTrue(flight.advanceHits(false, "target", logs, actions).isEmpty()); assertTrue(flight.pending(true).isEmpty());
+    }
+
+    @Test void projectileIdentityAndFlightTimeSurviveCampaignTickSnapshots() throws Exception {
+        var firstTick = new GuidedMissileFlight("attacker", "defender", List.of());
+        var logs = new ArrayList<String>();
+        var actions = new ArrayList<TacticalCombatProcessor.CombatActionReport>();
+        firstTick.launch(List.of(paid(CombatModuleCatalog.module(CombatModuleCatalog.MISSILE))), 1_200_000, 1,
+                "defender", logs, actions);
+        var launched = firstTick.snapshots().getFirst();
+        assertEquals(1, firstTick.events().size());
+        assertEquals(CombatProjectileEvent.Status.LAUNCHED, firstTick.events().getFirst().status());
+
+        var nextTick = new GuidedMissileFlight("attacker", "defender", List.of(launched));
+        assertEquals(launched.id(), nextTick.snapshots().getFirst().id());
+        assertEquals(launched.secondsRemaining(), nextTick.snapshots().getFirst().secondsRemaining());
+        assertTrue(nextTick.advanceHits(true, "defender", logs, actions).isEmpty());
+        assertEquals(launched.id(), nextTick.events().getFirst().projectileId());
+        assertEquals(CombatProjectileEvent.Status.IN_FLIGHT, nextTick.events().getFirst().status());
+        assertEquals(launched.secondsRemaining() - TacticalCombatProcessor.SECONDS_PER_ROUND,
+                nextTick.snapshots().getFirst().secondsRemaining());
+
+        var record = new FleetEngagementRecord(1, "sol", "ORBIT", "earth", "attacker", "a",
+                "defender", "b", "", List.of(), 1, null, List.of(), List.of(), List.of(launched), firstTick.events());
+        var state = GameState.builder().fleetEngagements(List.of(record)).build();
+        var mapper = new ObjectMapper().configure(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
+        var save = SaveGame.fromGameState(state, "now", 1, "now");
+        var loaded = mapper.readValue(mapper.writeValueAsString(save), SaveGame.class).toGameState(0, "RUNNING");
+        var restored = loaded.fleetEngagements().getFirst().activeProjectiles().getFirst();
+        assertEquals(launched.id(), restored.id());
+        assertEquals(launched.secondsRemaining(), restored.secondsRemaining());
     }
 }

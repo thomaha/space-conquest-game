@@ -17,57 +17,111 @@ import java.util.List;
 final class ShipSupplyStorageCard {
     private ShipSupplyStorageCard() {}
     static VBox create(GameState state, Fleet fleet, ShipInstance ship, ShipDesign design, HumanController controller, Label feedback) {
+        return create(state, fleet, ship, design, controller, feedback, true);
+    }
+    static VBox create(GameState state, Fleet fleet, ShipInstance ship, ShipDesign design,
+                       HumanController controller, Label feedback, boolean allowScheduledTransfers) {
         VBox box = new VBox(5);
         if (design == null || ShipSupplyCatalog.totalCapacity(design) <= 0) return box;
-        Label stock = new Label("Dedicated supply tanks (" + ShipSupplyCatalog.totalCapacity(design) + " kg): " + ship.supplyState().materialsKg()
-                + " | Pump rate: " + ShipSupplyCatalog.transferKgPerHour(design) + " kg/h");
+        Label stock = new Label(LocalizationCatalog.format("ui.ship_supply_storage.inventory",
+                String.format("%,.0f", ShipSupplyCatalog.totalCapacity(design)), MaterialDisplayNames.quantitiesKg(ship.supplyState().materialsKg()),
+                String.format("%,.1f", ShipSupplyCatalog.transferKgPerHour(design))));
         stock.setWrapText(true);
         stock.setId("supply-inventory");
         box.getChildren().add(stock);
-        if (!ship.supplyState().preservation().lostKgToday().isEmpty()) box.getChildren().add(new Label("Supply boil-off last tick (kg): "
-                + ship.supplyState().preservation().lostKgToday()));
-        Label status = new Label(ship.supplyState().outcome());
-        status.setWrapText(true);
-        box.getChildren().add(status);
+        if (!ship.supplyState().preservation().lostKgToday().isEmpty()) box.getChildren().add(new Label(
+                LocalizationCatalog.format("ui.ship_supply_storage.boiloff",
+                        MaterialDisplayNames.quantitiesKg(ship.supplyState().preservation().lostKgToday()))));
+        String outcome = ShipSupplyOutcomeDisplay.text(state, ship.supplyState().outcome());
+        if (!outcome.isBlank()) {
+            Label status = new Label(outcome);
+            status.setWrapText(true);
+            box.getChildren().add(status);
+        }
         if (controller == null) return box;
         if (ship.supplyState().order() != null) {
             for (var order : ship.supplyState().orders()) {
-                Button remove = new Button("Cancel delivery");
+                Button remove = new Button(LocalizationCatalog.text("ui.ship_supply_storage.cancel_delivery"));
                 remove.setOnAction(event -> stage(new CancelFleetSupplyCommand(ship.id(), order), box, controller, feedback));
-                box.getChildren().add(new HBox(6, new Label("Reserved " + order.destination() + ": " + order.quantityKg()
-                        + " kg " + order.fuelId() + " to " + order.receiverShipId() + ", coast delay " + order.coastDelayHours() + " h."), remove));
+                box.getChildren().add(new HBox(6, new Label(LocalizationCatalog.format("ui.ship_supply_storage.reserved_delivery",
+                        ShipSupplyTransferCard.label(design, order.destination(), order.fuelId()),
+                        String.format("%,.1f", order.quantityKg()), FleetDisplayNames.ship(state, order.receiverShipId()),
+                        String.format("%,.1f", order.coastDelayHours()))), remove));
             }
-            Button cancel = new Button("Cancel all scheduled supplies");
+            Button cancel = new Button(LocalizationCatalog.text("ui.ship_supply_storage.cancel_all"));
             cancel.setOnAction(event -> stage(new CancelFleetSupplyCommand(ship.id()), box, controller, feedback));
             box.getChildren().add(cancel);
         }
         if (fleet.hasInterstellarOrder() || fleet.location().inTransit()) return box;
         ComboBox<String> hub = new ComboBox<>();
-        state.commercialHubs().stream().map(item -> item.entityId()).forEach(hub.getItems()::add);
+        hub.setConverter(new javafx.util.StringConverter<>() {
+            @Override public String toString(String id) { return marketName(state, id); }
+            @Override public String fromString(String name) { return null; }
+        });
+        state.commercialHubs().stream()
+                .filter(item -> fleet.currentSystemId().equals(FleetPositioning.systemForHub(state, item)))
+                .filter(item -> canReachAtCurrentSite(state, fleet, item.entityId()))
+                .map(com.spaceconquest.engine.CommercialHub::id).sorted().forEach(hub.getItems()::add);
         String siteId = fleet.location().current().entityId();
-        if (hub.getItems().contains(siteId)) hub.setValue(siteId);
+        String localHub = state.commercialHubs().stream().filter(item -> siteId.equals(item.entityId()))
+                .map(com.spaceconquest.engine.CommercialHub::id).filter(hub.getItems()::contains).findFirst().orElse(null);
+        if (localHub != null) hub.setValue(localHub);
         else state.orbitalStations().stream().filter(station -> station.id().equals(siteId)).map(station -> station.planetOrbitId())
-                .filter(hub.getItems()::contains).findFirst().ifPresent(hub::setValue);
+                .flatMap(body -> state.commercialHubs().stream().filter(item -> body.equals(item.entityId())))
+                .map(com.spaceconquest.engine.CommercialHub::id).filter(hub.getItems()::contains).findFirst().ifPresent(hub::setValue);
         ComboBox<String> material = new ComboBox<>();
+        material.setConverter(new javafx.util.StringConverter<>() {
+            @Override public String toString(String id) { return MaterialDisplayNames.name(id); }
+            @Override public String fromString(String name) { return material.getItems().stream()
+                    .filter(id -> MaterialDisplayNames.name(id).equals(name)).findFirst().orElse(null); }
+        });
         material.getItems().addAll(ShipSupplyCatalog.materials(design));
         material.setValue(material.getItems().getFirst());
         Spinner<Double> kg = new Spinner<>(.001, 1e9, 1000.0, 100.0);
         kg.setEditable(true);
-        Button buy = new Button("Buy bulk supply fuel");
+        hub.setPromptText(LocalizationCatalog.text("ui.ship_supply_storage.select_supplier"));
+        Button buy = new Button(LocalizationCatalog.text("ui.ship_supply_storage.buy_bulk"));
         buy.setId("buy-supply-fuel");
         buy.setDisable(hub.getValue() == null || ship.supplyState().order() != null);
         hub.valueProperty().addListener((observable, old, selected) -> buy.setDisable(selected == null || ship.supplyState().order() != null));
         buy.setOnAction(event -> stage(new BuyShipSupplyFuelCommand(ship.id(), hub.getValue(), material.getValue(), kg.getValue()), box, controller, feedback));
         box.getChildren().add(new HBox(6, hub, material, kg, buy));
-        if (fleet.location().isAt(FleetLocation.Site.deepSpace()) && ShipSupplyCatalog.transferKgPerHour(design) > 0)
+        if (allowScheduledTransfers && fleet.location().isAt(FleetLocation.Site.deepSpace()) && ShipSupplyCatalog.transferKgPerHour(design) > 0)
             box.getChildren().add(schedule(fleet, ship, state, controller, feedback));
-        else box.getChildren().add(new Label("Move the tanker into system space to schedule coasting supply before departure."));
+        else if (allowScheduledTransfers)
+            box.getChildren().add(new Label(LocalizationCatalog.text("ui.ship_supply_storage.move_to_space")));
         return box;
+    }
+
+    private static boolean canReachAtCurrentSite(GameState state, Fleet fleet, String entityId) {
+        return fleet.location().stationaryAt(FleetLocation.Site.surface(entityId))
+                || fleet.location().stationaryAt(FleetLocation.Site.orbit(entityId))
+                || fleet.location().stationaryAt(FleetLocation.Site.docked(entityId))
+                || state.orbitalStations().stream().anyMatch(station ->
+                entityId.equals(station.planetOrbitId())
+                        && fleet.location().stationaryAt(FleetLocation.Site.docked(station.id())));
+    }
+
+    private static String marketName(GameState state, String hubId) {
+        var selected = state.commercialHubs().stream().filter(item -> hubId != null && hubId.equals(item.id()))
+                .findFirst().orElse(null);
+        if (selected == null) return "";
+        int ordinal = (int) state.commercialHubs().stream().filter(item -> selected.entityId().equals(item.entityId()))
+                .sorted(java.util.Comparator.comparing(com.spaceconquest.engine.CommercialHub::id))
+                .takeWhile(item -> !item.id().equals(selected.id())).count() + 1;
+        return FleetDisplayNames.body(state, selected.entityId()) + " · "
+                + LocalizationCatalog.format("ui.ship.power.market_number", ordinal);
     }
     private static VBox schedule(Fleet fleet, ShipInstance ship, GameState state, HumanController controller, Label feedback) {
         VBox box = new VBox(5);
         ComboBox<String> receiver = new ComboBox<>();
         receiver.setId("scheduled-supply-receiver");
+        receiver.setConverter(new javafx.util.StringConverter<>() {
+            @Override public String toString(String id) { return FleetDisplayNames.ship(state, id); }
+            @Override public String fromString(String name) { return fleet.ships().stream()
+                    .filter(item -> FleetDisplayNames.ship(state, item.id()).equals(name))
+                    .map(ShipInstance::id).findFirst().orElse(null); }
+        });
         fleet.ships().stream().filter(item -> !item.id().equals(ship.id())).map(ShipInstance::id).forEach(receiver.getItems()::add);
         ComboBox<ShipSupplyTransferCard.Supply> fuel = new ComboBox<>();
         fuel.setId("scheduled-supply-fuel");
@@ -89,7 +143,7 @@ final class ShipSupplyStorageCard {
             fuel.getItems().setAll(choices);
             fuel.setValue(choices.isEmpty() ? null : choices.getFirst());
         });
-        Button schedule = new Button("Schedule coasting supply");
+        Button schedule = new Button(LocalizationCatalog.text("ui.ship_supply_storage.schedule"));
         schedule.setId("schedule-fleet-supply");
         Runnable refresh = () -> schedule.setDisable(fuel.getValue() == null || !new ScheduleFleetSupplyCommand(ship.id(), receiver.getValue(),
                 fuel.getValue().id(), kg.getValue(), delay.getValue(), fuel.getValue().destination()).validate(state));
@@ -100,20 +154,21 @@ final class ShipSupplyStorageCard {
         schedule.setOnAction(event -> stage(new ScheduleFleetSupplyCommand(ship.id(), receiver.getValue(), fuel.getValue().id(), kg.getValue(), delay.getValue(),
                 fuel.getValue().destination()),
                 box, controller, feedback));
-        box.getChildren().addAll(new Label("Next sublight voyage: receiver, supply type, mixture kg and delay after the first coast begins (hours)."),
+        receiver.setPromptText(LocalizationCatalog.text("ui.ship_supply_storage.select_receiver"));
+        box.getChildren().addAll(new Label(LocalizationCatalog.text("ui.ship_supply_storage.next_voyage_instructions")),
                 new HBox(6, receiver, fuel, kg, delay, schedule),
-                new Label("Add several deliveries with separate pump intervals. Stock is reserved across the schedule; each refill checks the remaining journey."));
+                new Label(LocalizationCatalog.text("ui.ship_supply_storage.multiple_deliveries")));
         if (!receiver.getItems().isEmpty()) receiver.setValue(receiver.getItems().getFirst());
         return box;
     }
     private static void stage(GameCommand command, VBox box, HumanController controller, Label feedback) {
         box.setDisable(true);
-        feedback.setText("Queued supply request.");
+        feedback.setText(LocalizationCatalog.text("ui.ship_supply_storage.queued"));
         controller.stageTrackedCommand(command).whenComplete((outcome, failure) -> Platform.runLater(() -> feedback.setText(
-                failure != null ? "Supply request failed." : switch (outcome) {
-                    case EXECUTED -> "Supply request completed. Refresh the departure preview before travel.";
-                    case REJECTED -> "Supply request rejected: check stock, capacity, location, ownership and existing commitments.";
-                    case CANCELLED -> "Supply request cancelled.";
+                failure != null ? LocalizationCatalog.text("ui.ship_supply_storage.failed") : switch (outcome) {
+                    case EXECUTED -> LocalizationCatalog.text("ui.ship_supply_storage.completed");
+                    case REJECTED -> LocalizationCatalog.text("ui.ship_supply_storage.rejected");
+                    case CANCELLED -> LocalizationCatalog.text("ui.ship_supply_storage.cancelled");
                 })));
     }
 }

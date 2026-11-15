@@ -55,7 +55,7 @@ class PlanetBatteryPanelTest {
         var result = queue.drainAndExecute(state); assertEquals(CommandOutcome.EXECUTED, paid.join()); assertEquals(CommandOutcome.EXECUTED, ordered.join());
         assertTrue(result.fleets().isEmpty()); assertEquals(1, result.auxiliaryForces().orders().size());
         assertTrue(AuxiliarySupplyCard.inspectSurface(result, "earth", "own").stream()
-                .anyMatch(r -> r.id().equals(result.auxiliaryForces().orders().getFirst().id()) && r.text().contains("Building battery")));
+                .anyMatch(r -> r.id().equals(result.auxiliaryForces().orders().getFirst().id()) && r.text().contains("Building surface battery")));
         var battery = state.auxiliaryForces().batteries().getFirst().battery(); double mass = battery.weapon().operationalStats().get("ammunitionMassKg");
         assertEquals(mass, result.auxiliaryForces().batteries().getFirst().battery().stores().ammunitionKg().get(battery.weapon().ammunitionId()));
         assertEquals(2 * mass, state.empires().getFirst().treasuryCredits() - result.empires().getFirst().treasuryCredits());

@@ -9,7 +9,8 @@ public record RecoverStellarTravelCommand(String ownerEntityId, String fleetId, 
     public LocalSpaceTravel.Plan preview(GameState state) {
         if (state == null || ownerEntityId == null || fleetId == null) return null;
         var fleet = FleetOrganization.find(state, fleetId);
-        if (fleet == null || !ownerEntityId.equals(fleet.ownerEntityId())) return null;
+        if (fleet == null || !ownerEntityId.equals(fleet.ownerEntityId())
+                || !com.spaceconquest.engine.galaxy.CommandLinkCoverage.canReceiveOrders(state, fleet)) return null;
         var plan = StellarRecovery.plan(state, fleet, radiusMeters, phaseRadians);
         return plan != null && PassengerDepartureReadiness.ready(state, fleet, plan.days()) ? plan : null;
     }

@@ -1,24 +1,37 @@
 package com.spaceconquest.engine.ship;
 
+import com.spaceconquest.engine.DataModelLoader;
+import com.spaceconquest.engine.Material;
+
+import java.io.IOException;
 import java.util.HashMap;
 import java.util.Map;
 
 /** Provisional cargo preservation rules. Dedicated electrical and propulsion tanks are independent. */
 public final class CargoDeterioration {
     public record Rule(double graceHours, double dailyLossFraction) {}
-    private static final Map<String, Rule> RULES = Map.of(
-            "food_matrix", new Rule(24, .05),
-            "agricultural_biomass", new Rule(48, .02),
-            "liquid_oxygen", new Rule(6, .02),
-            "liquid_methane", new Rule(6, .02),
-            "liquid_hydrogen", new Rule(6, .03));
+    private static final Map<String, Material> MATERIAL_RULES = loadMaterialRules();
 
     private CargoDeterioration() {}
-    public static Rule rule(String materialId) { return RULES.get(materialId); }
+    public static Rule rule(String materialId) {
+        Material material = MATERIAL_RULES.get(materialId);
+        return material == null ? null : new Rule(material.cargoDeteriorationGraceHours(),
+                material.cargoDeteriorationDailyLossFraction());
+    }
     public static double loadFactor(String materialId) {
-        if (rule(materialId) == null) return 0;
-        if ("agricultural_biomass".equals(materialId)) return .5;
-        return materialId.startsWith("liquid_") ? 2 : 1;
+        Material material = MATERIAL_RULES.get(materialId);
+        if (material == null) return 0;
+        return material.cargoStorageLoadFactor() == null ? 1 : material.cargoStorageLoadFactor();
+    }
+
+    private static Map<String, Material> loadMaterialRules() {
+        try {
+            return DataModelLoader.loadMaterials().stream()
+                    .filter(material -> material.cargoDeteriorationGraceHours() != null)
+                    .collect(java.util.stream.Collectors.toUnmodifiableMap(Material::id, material -> material));
+        } catch (IOException exception) {
+            throw new IllegalStateException("Could not load cargo preservation data", exception);
+        }
     }
 
     /** Applies one day's final accounting, after any stopped-flight replay, never during a preview. */

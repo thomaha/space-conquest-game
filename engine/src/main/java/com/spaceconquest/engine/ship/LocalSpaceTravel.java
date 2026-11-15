@@ -60,6 +60,7 @@ public final class LocalSpaceTravel {
                 || fleet.ships().stream().map(ShipInstance::id).distinct().count() != fleet.ships().size()) return null;
         var geometry = LocalSiteGeometry.resolve(state, fleet.currentSystemId(), fleet.location().current(), destination);
         if (geometry == null) return null;
+        geometry = SpaceDebrisRoutePlanner.avoidDetectedDebris(state, fleet, geometry);
         Map<String, Double> protectedKg = new HashMap<>(reserveKg);
         fleet.ships().forEach(ship -> protectedKg.merge(ship.id(), fleet.fuelPolicy().reserveKg(state, fleet, ship), Math::max));
         return solve(state, fleet, destination, geometry, 0, 0, protectedKg, true);
@@ -74,6 +75,22 @@ public final class LocalSpaceTravel {
         fleet.ships().forEach(ship -> protectedKg.merge(ship.id(), fleet.fuelPolicy().reserveKg(state, fleet, ship), Double::sum));
         return solve(state, fleet, fleet.location().destination(), flight.geometry(),
                 flight.motion().positionMeters(), flight.motion().velocityMps(), protectedKg, false);
+    }
+
+    public static Fleet rerouteForDetectedDebris(GameState state, Fleet fleet) {
+        if (state == null || fleet == null || fleet.location().localFlight() == null) return fleet;
+        var flight = fleet.location().localFlight();
+        if (flight.interrupted() || flight.vectorFlight() != null || flight.rendezvousTargetId() != null
+                || fleet.interceptOrder() != null) return fleet;
+        var remaining = flight.geometry().remainingFrom(flight.motion().positionMeters());
+        if (remaining == null) return fleet;
+        var rerouted = SpaceDebrisRoutePlanner.avoidDetectedDebris(state, fleet, remaining);
+        if (rerouted.equals(remaining)) return fleet;
+        Map<String, Double> reserve = new HashMap<>();
+        fleet.ships().forEach(ship -> reserve.put(ship.id(), fleet.fuelPolicy().reserveKg(state, fleet, ship)));
+        Plan plan = solve(state, fleet, fleet.location().destination(), rerouted, 0,
+                flight.motion().velocityMps(), reserve, false);
+        return plan == null ? fleet : resume(fleet, plan);
     }
 
     private static Plan solve(GameState state, Fleet fleet, FleetLocation.Site destination,

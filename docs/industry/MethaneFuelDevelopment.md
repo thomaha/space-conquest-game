@@ -2,12 +2,13 @@
 
 ## Implemented scope
 
-Methane-ice extraction and methane liquefaction now declare generation 1 machinery and shared sizes 1 to 10 in their unlocking applications. Existing feedstocks, yields, processing intervals, operator professions, work and electricity remain unchanged. The current liquefaction recipe consumes methane ice directly; this migration adds no methane-gas or synthetic-fuel process.
+Methane-ice extraction and methane liquefaction declare generation 1 machinery and shared sizes 1 to 10 in their unlocking applications. The planetary route consumes methane ice directly. An orbital route now converts Sabatier-produced methane gas into liquid methane at the station, using a separate microgravity-capable cryogenic line.
 
 | Application | Size-one metalworking tools | Supporting levels | Baseline process | Electricity per batch |
 | --- | --- | --- | --- | --- |
 | `methane_ice_extraction` | 200 kg, minimum level 0 | Industrial production 1 and electricity 1 | Extract 1,000 kg methane ice from a discovered local deposit | 12,000 kWh |
 | `methane_liquefaction` | 100 kg, minimum level 0 | Industrial production 1, electricity 1 and methalox propulsion 1 | Convert 1,000 kg purchased methane ice into 1,000 kg liquid methane | 84,000 kWh |
+| `orbital_methane_gas_liquefaction` | 100 kg, minimum level 0 | Industrial production 1, electricity 1, methalox propulsion 1 and orbital Sabatier water recovery 1 | Convert 1,000 kg station-local methane gas into 1,000 kg liquid methane | 1,000 kWh |
 
 Separate research, construction and product supporting-level maps belong to each generation. Knowing the unlocking application does not supply tools or supporting knowledge. Actual construction consumes the declared machinery and structural quantities.
 
@@ -17,13 +18,15 @@ The quantities and existing energy allowances are provisional game data. They ar
 
 ## Physical limits and paid delivery
 
-Extraction consumes only discovered deposits on the facility's own body. Hidden and remote deposits remain untouched. Exhausted deposits stop output. Liquefaction buys real methane ice, requires paid workers and consumes metered electricity. Both stages retain their installed equipment when feedstock, knowledge or power becomes unavailable.
+Extraction consumes only discovered deposits on the facility's own body. Hidden and remote deposits remain untouched. Exhausted deposits stop output. The surface liquefaction facility buys methane ice, while orbital liquefaction consumes methane gas produced by the Sabatier route; both require paid workers and metered electricity. Neither route models cryogenic boiloff losses during long-term storage.
+
+Orbital station tanks preserve cryogenic propellant according to the ship cargo rules: six hours of grace then 2% daily loss for liquid methane and oxygen or 3% for liquid hydrogen. Online station modules condition fuel up to their combined tank capacity while the station can meet its active electrical demand. Fuel beyond that capacity accumulates equivalent unconditioned exposure. Boiled-off mass becomes its catalog-defined gas product and stays in station fuel storage. When local cargo and commercial-hub storage capacity is available the gas moves through those inventories and becomes available to orbital factories at that station. Full or absent storage leaves the gas in the fuel tanks; no stock on another body is implied.
 
 The ship's methane/oxygen mixture still comes from the propulsion catalog. Missing either component blocks the entire refuelling transaction without spending money or loading a partial mixture. Orbital delivery also requires a researched launch terminal with paid crew, actual service capacity and finite launch fuel. Main propellant and generator reserves remain separate inventories.
 
 ## Verification
 
-`MethaneFuelDevelopmentTest` covers both applications at every size, including the actual tool bill, structural materials, construction work, process capacity and electricity. It rejects size 11, missing machinery and missing supporting knowledge. Corporate construction and a tool-starved size expansion retain purchased assets across current-format save/load. Half-energy and finite-source probes produce bounded batches before exhausting local methane ice or purchased feedstock. Product knowledge removed from an equipped facility prevents production and source consumption. Public AI quotes actual size-two machinery and rejects unavailable equipment, missing power and stale expansion requests.
+`MethaneFuelDevelopmentTest` covers both applications at every size, including the actual tool bill, structural materials, construction work, process capacity and electricity. It rejects size 11, missing machinery and missing supporting knowledge. Corporate construction and a tool-starved size expansion retain purchased assets across current-format save/load. Half-energy and finite-source probes produce bounded batches before exhausting local methane ice or purchased feedstock. Product knowledge removed from an equipped facility prevents production and source consumption. Public AI quotes actual size-two machinery and rejects unavailable equipment, missing power and stale expansion requests. `OrbitalFuelLoopIntegrationTest` carries liquid-methane boiloff through fuel, cargo and local hub storage, saves and reloads the inventory, then verifies a station factory consumes it while a factory cannot draw gas from a remote hub.
 
 A 30-day normal-engine campaign constructs both methane factories plus surface-water treatment, electrolysis and oxygen liquefaction at size 2. Initial market stocks of methane ice, liquid methane, purified water, hydrogen gas, oxygen gas and liquid oxygen are zero. A discovered 50,000 kg methane-ice deposit is finite. Water treatment uses the existing water-bearing-body source model. Solar capacity, construction stock, owner and household money, buyer funds and operating reserves are explicit opening assets. Treasury-funded operating-capital commands and finite buyer-funded contracts support actual input purchases, wages, electricity and sales. No external replenishment supplies the inventories during the run.
 
@@ -35,4 +38,4 @@ On JDK 27, the final focused regression selection passes 210 tests across 40 eng
 
 ## Limits
 
-This verifies paid methane supply and a bounded physical voyage on a synthetic low-gravity body. It does not establish profitable operations, balanced prices, calibrated cryogenic processing, waste handling or interstellar logistics. Existing cryogenic and propulsion rules remain authoritative. Higher sophistication and older-save migration remain outside this work.
+This verifies paid methane supply, station cryogenic storage and a bounded physical voyage on a synthetic low-gravity body. It does not establish profitable operations, balanced prices, calibrated cryogenic processing, waste handling or interstellar logistics. Higher sophistication and older-save migration remain outside this work.

@@ -55,10 +55,11 @@ public class CorporateProfitTaxProcessor {
             double oldDue = old == null ? 0.0 : old.unpaidTaxCredits();
             double taxable = Math.max(0.0, profit - oldLoss);
             double loss = Math.max(0.0, oldLoss - profit);
-            Empire empire = empires.get(corporation.empireId());
+            Empire empire = corporation.isIndependentNation() ? null : empires.get(corporation.empireId());
             double rate = empire == null ? 0.0 : Math.clamp(empire.corporateTaxRate(), 0.0, 1.0);
             double assessed = taxable * rate;
-            Set<String> recipients = eligibleBodies.getOrDefault(corporation.empireId(), Set.of());
+            Set<String> recipients = corporation.isIndependentNation() ? Set.of()
+                    : eligibleBodies.getOrDefault(corporation.empireId(), Set.of());
             double paid = recipients.isEmpty() ? 0.0
                     : Math.min(Math.max(0.0, corporation.liquidCapitalReserves()), assessed + oldDue);
             double due = Math.max(0.0, assessed + oldDue - paid);
@@ -118,6 +119,11 @@ public class CorporateProfitTaxProcessor {
                         if (hasPopulation(moon.populations())) populated.add(moon.id());
                     }
                 }
+                for (var belt : system.asteroidBelts())
+                    if (hasPopulation(belt.populations())) populated.add(belt.id());
+                for (var station : state.orbitalStations())
+                    if (system.id().equals(station.systemId()) && hasPopulation(station.populations()))
+                        populated.add(station.id());
             }
             bodies.put(empire.id(), populated);
         }

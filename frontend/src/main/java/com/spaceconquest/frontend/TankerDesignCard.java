@@ -20,24 +20,24 @@ final class TankerDesignCard {
     private TankerDesignCard() {}
     static VBox create(GameState state, String owner, HumanController controller, Label feedback) {
         VBox box = new VBox(6);
-        box.getChildren().add(new Label("Tanker design preset"));
+        box.getChildren().add(new Label(LocalizationCatalog.text("ui.tanker.title")));
         if (state == null) return box;
         List<String> researched = state.empires().stream().filter(empire -> empire.id().equals(owner))
                 .map(empire -> empire.unlockedTechIds()).findFirst().orElse(List.of());
         ComboBox<String> drive = new ComboBox<>();
         drive.setId("tanker-drive");
-        drive.getItems().addAll(PropulsionCatalog.MAIN_DRIVE_IDS.stream().filter(id -> !"mod_antimatter_drive".equals(id)
+        drive.getItems().addAll(PropulsionCatalog.availableMainDriveIds().stream().filter(id -> !"mod_antimatter_drive".equals(id)
                 && PropulsionCatalog.researched(List.of(id), researched)).toList());
         ComboBox<String> power = new ComboBox<>();
         power.setId("tanker-power");
         power.getItems().addAll(ShipComponentCatalog.POWER_MODULE_IDS.stream()
                 .filter(id -> ShipComponentCatalog.powerResearched(List.of(id), researched)).toList());
-        TextField name = new TextField("Fleet tanker");
+        TextField name = new TextField(LocalizationCatalog.text("ui.tanker.name"));
         name.setId("tanker-name");
         Label preview = new Label();
         preview.setWrapText(true);
         preview.setId("tanker-preview");
-        Button register = new Button("Register tanker blueprint");
+        Button register = new Button(LocalizationCatalog.text("ui.tanker.register"));
         register.setId("register-tanker");
         register.setDisable(true);
         String id = "tanker_" + UUID.randomUUID();
@@ -45,17 +45,18 @@ final class TankerDesignCard {
         Runnable refresh = () -> {
             long current = ++version[0];
             register.setDisable(true);
-            if (drive.getValue() == null || power.getValue() == null) { preview.setText("Research a compatible drive and electrical source."); return; }
+            if (drive.getValue() == null || power.getValue() == null) { preview.setText(LocalizationCatalog.text("ui.tanker.research_prompt")); return; }
             var spec = specification(id, name.getText(), owner, drive.getValue(), power.getValue());
-            preview.setText("Calculating tanker blueprint…");
-            CompletableFuture.supplyAsync(() -> ShipBlueprintFactory.evaluate(state, spec)).whenComplete((result, failure) -> Platform.runLater(() -> {
+            preview.setText(LocalizationCatalog.text("ui.tanker.calculating"));
+            FrontendWorkPool.supplyAsync(() -> ShipBlueprintFactory.evaluate(state, spec)).whenComplete((result, failure) -> Platform.runLater(() -> {
                 if (current != version[0]) return;
                 if (failure != null || !result.valid()) {
-                    preview.setText(failure == null ? String.join("; ", result.errors()) : "Tanker preview failed."); return;
+                    preview.setText(failure == null ? ShipDesignValidationText.join(result.errors(), "; ")
+                            : LocalizationCatalog.text("ui.tanker.preview_failed")); return;
                 }
-                preview.setText("Supply capacity: " + ShipSupplyCatalog.totalCapacity(result.design()) + " kg | Ordinary cargo: "
-                        + result.design().maxCargoMassKg() + " kg | Pumps: " + ShipSupplyCatalog.transferKgPerHour(result.design())
-                        + " kg/h. New tanks are empty; purchase compatible fuel before departure.");
+                preview.setText(LocalizationCatalog.format("ui.tanker.capacity_preview",
+                        ShipSupplyCatalog.totalCapacity(result.design()), result.design().maxCargoMassKg(),
+                        ShipSupplyCatalog.transferKgPerHour(result.design())));
                 register.setDisable(controller == null);
             }));
         };
@@ -64,13 +65,13 @@ final class TankerDesignCard {
         name.textProperty().addListener((observable, old, selected) -> refresh.run());
         register.setOnAction(event -> {
             ++version[0]; box.setDisable(true);
-            feedback.setText("Queued tanker blueprint registration.");
+            feedback.setText(LocalizationCatalog.text("ui.tanker.queued"));
             var command = new DesignShipCommand(specification(id, name.getText(), owner, drive.getValue(), power.getValue()));
             controller.stageTrackedCommand(command).whenComplete((outcome, failure) -> Platform.runLater(() -> feedback.setText(
-                    failure != null ? "Tanker registration failed." : switch (outcome) {
-                        case EXECUTED -> "Tanker blueprint registered. Select it in the ship construction workbench.";
-                        case REJECTED -> "Tanker registration rejected: research, design or yard capacity changed.";
-                        case CANCELLED -> "Tanker registration cancelled.";
+                    failure != null ? LocalizationCatalog.text("ui.tanker.registration_failed") : switch (outcome) {
+                        case EXECUTED -> LocalizationCatalog.text("ui.tanker.registered");
+                        case REJECTED -> LocalizationCatalog.text("ui.tanker.registration_rejected");
+                        case CANCELLED -> LocalizationCatalog.text("ui.tanker.registration_cancelled");
                     })));
         });
         box.getChildren().addAll(new HBox(6, name, drive, power), preview, register);

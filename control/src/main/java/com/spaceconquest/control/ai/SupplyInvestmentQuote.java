@@ -63,7 +63,8 @@ public record SupplyInvestmentQuote(BuildFacilityCommand command, double operati
     }
     private static double price(CommercialHub hub, String material) {
         var order = hub.activeOrders().get(material);
-        return order == null ? com.spaceconquest.engine.market.MarketProcessor.basePricePerKg(material) : Math.max(0, order.pricePerKg());
+        return com.spaceconquest.engine.market.MarketHubPricing.buyerPrice(hub,
+                order == null ? com.spaceconquest.engine.market.MarketProcessor.basePricePerKg(material) : Math.max(0, order.pricePerKg()));
     }
     /** Conditional delivery is confined to this discarded tariff forecast, after upstream feasibility checks. */
     private static double prospectiveTariff(GameState state, IndustrialFacility preview, CommercialHub hub,
@@ -77,7 +78,8 @@ public record SupplyInvestmentQuote(BuildFacilityCommand command, double operati
                     old == null ? 0 : old.demandKg(), price(hub, id), old == null ? 0 : old.shortcomingScore(), old == null ? null : old.withSupply(Math.max(kg, old == null ? 0 : old.supplyKg())).oreInventory()));
         });
         var forecastHub = new CommercialHub(hub.id(), hub.entityId(), hub.transactionTariffRate(), hub.storageCapacityKg(),
-                orders.values().stream().mapToDouble(MarketOrder::supplyKg).sum(), hub.logisticsRangeUnits(), orders, hub.stockTargets());
+                orders.values().stream().mapToDouble(MarketOrder::supplyKg).sum(), hub.logisticsRangeUnits(), orders,
+                hub.stockTargets(), hub.stockHistory(), hub.reservedTradeFuel(), hub.transactionProfitMarginRate());
         var forecast = state.toBuilder().industrialFacilities(facilities).industryAccounts(accounts)
                 .commercialHubs(state.commercialHubs().stream().map(h -> h.id().equals(hub.id()) ? forecastHub : h).toList()).build();
         return GridSupplyPricing.price(forecast, hub.entityId());

@@ -5,10 +5,16 @@ import com.spaceconquest.engine.GameState;
 import com.spaceconquest.engine.Technology;
 
 import java.util.List;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Map;
 
 /** Resolves an empire's researched application modifiers without changing the shared catalog. */
 public final class ApplicationProduction {
     private static final ResearchVarianceResult BASELINE = new ResearchVarianceResult("BASELINE", 1.0, 1.0, 0);
+    private static volatile Map<String, List<ApplicationResearchLink>> researchLinksByApplication;
+
+    private record ApplicationResearchLink(String technologyId, List<String> requiredTechnologies) {}
 
     private ApplicationProduction() {}
 
@@ -19,12 +25,36 @@ public final class ApplicationProduction {
 
     /** Catalog applications require both their own discovery and their parent/prerequisite discoveries. */
     public static boolean isAvailable(Empire empire, String applicationId) {
+        if (applicationId == null) return true;
         try {
-            var catalog = com.spaceconquest.engine.DataModelLoader.loadTechnologies();
-            boolean catalogApplication = catalog.stream().flatMap(technology -> technology.applications().stream())
-                    .anyMatch(application -> application.id().equals(applicationId));
-            return !catalogApplication || canOptimize(empire, applicationId, catalog);
+            List<ApplicationResearchLink> links = researchLinksByApplication()
+                    .get(applicationId);
+            if (links == null) return true;
+            if (empire == null || !empire.unlockedTechIds().contains(applicationId)) return false;
+            return links.stream().anyMatch(link -> empire.unlockedTechIds().contains(link.technologyId())
+                    && empire.unlockedTechIds().containsAll(link.requiredTechnologies()));
         } catch (java.io.IOException failure) { throw new java.io.UncheckedIOException(failure); }
+    }
+
+    private static Map<String, List<ApplicationResearchLink>> researchLinksByApplication() throws java.io.IOException {
+        var cached = researchLinksByApplication;
+        if (cached != null) return cached;
+        synchronized (ApplicationProduction.class) {
+            cached = researchLinksByApplication;
+            if (cached == null) {
+                Map<String, List<ApplicationResearchLink>> links = new HashMap<>();
+                for (var technology : com.spaceconquest.engine.DataModelLoader.loadTechnologies()) {
+                    for (var application : technology.applications()) {
+                        links.computeIfAbsent(application.id(), ignored -> new ArrayList<>())
+                                .add(new ApplicationResearchLink(technology.id(), application.requiredTechnologies()));
+                    }
+                }
+                links.replaceAll((id, values) -> List.copyOf(values));
+                cached = Map.copyOf(links);
+                researchLinksByApplication = cached;
+            }
+        }
+        return cached;
     }
 
     public static boolean canResearch(Empire empire, String targetId, boolean isApplication, List<Technology> technologies) {

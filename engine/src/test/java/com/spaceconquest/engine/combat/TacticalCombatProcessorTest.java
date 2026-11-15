@@ -93,7 +93,7 @@ public class TacticalCombatProcessorTest {
 
         ShipDesign colonyDesign = new ShipDesign(
                 "design_colony_ark", "Colony Ark", "emp_terran",
-                ShipRole.COLONY_SHIP, "steel", List.of(), "steel", 1.0,
+                "GENERAL_PURPOSE", "steel", List.of("mod_planetary_colonization"), "steel", 1.0,
                 20000.0, 5000.0, 100.0, 1.2, 100000.0, 400000.0, true, false
         );
 
@@ -110,6 +110,6 @@ public class TacticalCombatProcessorTest {
         assertTrue(res.isSuccessful());
         assertFalse(res.colonizedPlanet().populations().isEmpty(), "Planet should have seeded population");
         assertEquals(1000L, res.colonizedPlanet().populations().getFirst().ageGroups().get(20));
-        assertTrue(res.updatedFleet().ships().isEmpty(), "Colony ship should be consumed upon landing");
+        assertTrue(res.updatedFleet().ships().isEmpty(), "The ship carrying the colonization module is consumed on deployment");
     }
 }

@@ -41,13 +41,30 @@ class SupplyPricingTest {
         var exhausted = hub.withInventory(0, hub.currentStoredWeightKg(), orders);
         assertTrue(FacilitySupplyPricing.offers(state.withCommercialHubs(List.of(exhausted)), exhausted, .5).isEmpty());
         orders = new HashMap<>(hub.activeOrders());
-        double buffer = 100 * (30 + FacilitySupplyPricing.offers(state, hub, .5).stream()
+        double buffer = 100 * (MarketStockpilePolicy.refillHorizonDays() + FacilitySupplyPricing.offers(state, hub, .5).stream()
                 .filter(o -> o.materialId().equals("food_matrix")).mapToDouble(SupplyOffer::deliveryDays).max().orElse(0));
         double stocked = buffer - Math.ulp(buffer);
         orders.put("food_matrix", new MarketOrder("food_matrix", stocked, 100, 4, 0));
         var filled = state.withCommercialHubs(List.of(hub.withInventory(0, hub.currentStoredWeightKg() + stocked, orders)));
-        assertEquals(new MarketProcessor().calculateSpotPrice(4, stocked, 100),
-                new MarketProcessor().updateCommercialHubs(filled, filled.commercialHubs()).getFirst().activeOrders().get("food_matrix").pricePerKg());
+        double targetPrice = new MarketProcessor().calculateSpotPrice(4, stocked, 100);
+        double postedPrice = new MarketProcessor().updateCommercialHubs(filled, filled.commercialHubs())
+                .getFirst().activeOrders().get("food_matrix").pricePerKg();
+        assertTrue(postedPrice < 4.0);
+        assertTrue(postedPrice > targetPrice);
+    }
+
+    @Test void dailyPriceMovesTowardShortageAndSurplusTargetsWithoutJumping() {
+        var processor = new MarketProcessor();
+        var policy = SupplyPricingPolicy.current();
+        double shortageTarget = processor.calculateSpotPrice(10, 0, 100);
+        double shortagePrice = policy.adjustMarketPrice(10, shortageTarget);
+        assertTrue(shortagePrice > 10);
+        assertTrue(shortagePrice < shortageTarget);
+
+        double surplusTarget = processor.calculateSpotPrice(10, 200, 100);
+        double recoveringPrice = policy.adjustMarketPrice(shortagePrice, surplusTarget);
+        assertTrue(surplusTarget < recoveringPrice);
+        assertTrue(recoveringPrice < shortagePrice);
     }
 
     @Test void plantsOwnedByOneBusinessPoolCostsBeforeQuotingTheirElectricity() throws Exception {
@@ -119,7 +136,11 @@ class SupplyPricingTest {
         var changed = hub.withInventory(0, hub.currentStoredWeightKg(), orders);
         double second = totalReceipts(FacilitySupplyPricing.offers(state.withCommercialHubs(List.of(changed)), changed, .5));
         double addedInput = IndustryRecipeCatalog.find("hydroponic_growth_arrays").inputsKg().get(co2.resourceId()) / 28;
-        assertEquals(addedInput * (1 - .25) / (1 - .25 - SupplyPricingPolicy.current().targetNetMargin()), second - first, 1e-7);
+        double buyerPriceIncrease = MarketHubPricing.buyerPrice(changed, co2.pricePerKg() + 1)
+                - MarketHubPricing.buyerPrice(hub, co2.pricePerKg());
+        assertEquals(addedInput * buyerPriceIncrease * (1 - .25)
+                        / (1 - .25 - SupplyPricingPolicy.current().targetNetMargin()),
+                second - first, 1e-7);
         orders.put("nitrates", new MarketOrder("nitrates", 0, 100, 2, 0)); changed = hub.withInventory(0, hub.currentStoredWeightKg(), orders);
         assertTrue(FacilitySupplyPricing.offers(state.withCommercialHubs(List.of(changed)), changed, .5).isEmpty());
         var c = state.corporations().getFirst();

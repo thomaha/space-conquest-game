@@ -46,11 +46,19 @@ Import capacity is the shipment quantity divided by the complete outward-and-ret
 
 Automatic market pricing checks up to two import candidates per short-stocked hub, in deterministic commodity-priority order, within the same star system. Explicit quote functions retain the existing route model's broader capabilities. This bound prevents ordinary market refresh from becoming an unbounded route search. Discovery of unbuilt carriers and automatic interstellar supply-price discovery remain future work.
 
-Below the 30-day inventory buffer plus the available local first-delivery delay, market pricing sorts available local and delivered daily capacities by price. A complete replenishment basket uses the marginal quoted ask; an incomplete basket uses the volume-weighted ask of attainable quantities. This is a replacement-cost signal before stocks are exhausted, not a claim that today's buyers face an immediate physical shortage. Ample stock allows the ordinary price to fall. No supplier offer means the existing spot calculation remains a fallback; it does not manufacture a viable supply chain.
+Below the configured stockpile refill horizon plus the available local first-delivery delay, market pricing sorts available local and delivered daily capacities by price. A complete replenishment basket uses the marginal quoted ask; an incomplete basket uses the volume-weighted ask of attainable quantities. This is a replacement-cost signal before stocks are exhausted, not a claim that today's buyers face an immediate physical shortage. Ample stock allows the ordinary price to fall. No supplier offer means the existing spot calculation remains a fallback; it does not manufacture a viable supply chain.
 
 Investment scoring now uses the local electricity quote, declared upkeep, capital recovery, corporate tax and target margin. Expected sales are also bounded by available market cash and the proposed input purchases. Shipment sizing, mixed-load selection and corporate facility supply use a surplus after their quoted return costs, taxes and target reserves. A positive gross trading spread alone is no longer enough.
 
 These are nonbinding forecasts. Multiple offers can compete for the same cash, inputs or carrier. Commands and ordinary settlement revalidate the chosen action. No goods, workers, fleet movement, money or tax payment is committed by merely inspecting an offer.
+
+## Price movement and stockpile demand
+
+Each local hub creates replenishment demand for a finite stock target for every catalog material. The default target and material-specific overrides are in `engine/src/main/resources/market_stockpile_policy.json`; the current default is 100 kg and the refill horizon is 30 days. Existing population, production, maintenance and construction demand is added separately. Reaching a stock target clears the stockpile refill demand until local use draws stock down again, so the stockpile is a recurring sink rather than unlimited storage.
+
+The daily market refresh recalculates a target price from local supply and demand then moves the posted price 10% of the remaining distance toward it. The ordinary target is bounded by the minimum and maximum spot-price multipliers in `supply_pricing.json`. When local stocks are below the replenishment buffer, supportable production and import offers can establish a replacement-cost floor above that ordinary target. Ore assay value can also adjust price by the quality of the local blend. These adjustments are signals based on local data; they do not guarantee a sale or create missing stock, cash, inputs or transport.
+
+State industry can follow requested replenishment or contract output without passing the funded-profitability test when its empire policy allows it. Private corporations retain their profitability rule. In either case, local stock targets, available materials, power, workforce, working capital and storage limit actual production. See [BusinessOperations.md](BusinessOperations.md) for the state-industry policy.
 
 ## Electricity through the supply chain
 

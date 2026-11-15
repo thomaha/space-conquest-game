@@ -32,13 +32,22 @@ class SensorSharingCardTest {
         var original = state(); var controller = new HumanController();
         fx(() -> {
             var card = SensorSharingCard.create(original, "owner", controller);
-            assertFalse(((Button) card.lookup("#propose-sensors-foreign")).isDisabled());
+            var propose = (Button) card.lookup("#propose-sensors-foreign");
+            assertEquals("Propose sensor sharing", propose.getText());
+            assertFalse(propose.isDisabled());
             ((Button) card.lookup("#propose-sensors-partner")).fire();
             assertTrue(original.diplomaticProposals().isEmpty());
         });
         var pending = controller.getCommandQueue().drainAndExecute(original); var proposal = pending.diplomaticProposals().getLast();
         assertFalse(SensorSharing.agreement(pending, "owner", "partner"));
-        fx(() -> ((Button) SensorSharingCard.create(pending, "partner", controller).lookup("#accept-sensors-" + proposal.id())).fire());
+        fx(() -> {
+            var card = SensorSharingCard.create(pending, "partner", controller);
+            var accept = (Button) card.lookup("#accept-sensors-" + proposal.id());
+            assertEquals("Accept", accept.getText());
+            assertTrue(card.lookupAll(".label").stream().anyMatch(node -> node instanceof javafx.scene.control.Label label
+                    && label.getText().contains("Owner: Pending")));
+            accept.fire();
+        });
         var accepted = controller.getCommandQueue().drainAndExecute(pending);
         assertTrue(SensorSharing.agreement(accepted, "owner", "partner")); assertTrue(accepted.diplomaticRelations().isEmpty());
         fx(() -> ((Button) SensorSharingCard.create(accepted, "owner", controller).lookup("#revoke-sensors-" + proposal.id())).fire());

@@ -28,7 +28,7 @@ The current catalog has no other bulk recipe consuming protected semiconductors,
 
 ## Planned computer production
 
-Draft: `electronics`, `electronic_computers` and `quantum_computers` currently provide research or metadata rather than standalone computer production recipes. Household electronics are represented in the consumer-goods basket. A future computer assembly application must define its output, component quantities, physical production equipment and applicable development generations. Its component bill should carry increasing rare-earth demand for more advanced electronics, accounting for material already embedded in purchased components.
+The broad `electronics` and `electronic_computers` goods now have standalone production recipes. Household electronics remain represented in the consumer-goods basket. These starter recipes use generic silicon, copper, aluminum, electronics, steel and glass inputs and do not claim specific chip, board or computer designs. More advanced products such as protected semiconductors retain their explicit rare-earth content; future component recipes should account for rare earths already embedded in purchased electronics.
 
 Rare-earth mine and separator machinery plus consumer-goods and luxury-goods manufacturing now use generation 1 and shared sizes. A finite paid campaign supplies both households and protected electronics using this demand map. See [Rare-earth and consumer factory development](ConsumerFactoryDevelopment.md). Higher sophistication and specialized electronics-manufacturing machinery remain future work.
 

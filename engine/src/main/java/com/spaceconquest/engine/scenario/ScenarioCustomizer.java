@@ -4,6 +4,7 @@ import com.spaceconquest.engine.DataModelLoader;
 import com.spaceconquest.engine.Empire;
 import com.spaceconquest.engine.GameState;
 import com.spaceconquest.engine.SolarSystem;
+import com.spaceconquest.engine.espionage.PirateBase;
 import com.spaceconquest.engine.community.GalacticCommunity;
 import com.spaceconquest.engine.community.GalacticResolution;
 
@@ -26,11 +27,13 @@ public class ScenarioCustomizer {
         List<SolarSystem> systems = List.of();
         List<Empire> loadedEmpires = List.of();
         List<com.spaceconquest.engine.Corporation> loadedCorps = List.of();
+        List<PirateBase> loadedPirateBases = List.of();
 
         try {
             systems = DataModelLoader.loadSolarSystems();
             loadedEmpires = DataModelLoader.loadEmpires();
             loadedCorps = DataModelLoader.loadCorporations();
+            loadedPirateBases = DataModelLoader.loadPirateBases();
         } catch (java.io.IOException e) {
             // Fallback to empty defaults
         }
@@ -84,6 +87,7 @@ public class ScenarioCustomizer {
                 .solarSystems(systems)
                 .empires(customizedEmpires)
                 .corporations(loadedCorps)
+                .pirateBases(loadedPirateBases)
                 .build();
     }
 }

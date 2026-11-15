@@ -2,11 +2,11 @@
     "sectors":  {
                     "infrastructure":  {
                                            "materialShare":  0.45,
-                                           "serviceMaterialDependence": 0.65,
+                                           "serviceMaterialDependence":  0.65,
                                            "serviceLifeDays":  10950,
                                            "materialServiceLifeDays":  {
-                                               "machinery": 3650
-                                           },
+                                                                           "machinery":  3650
+                                                                       },
                                            "basketKg":  {
                                                             "precast_concrete":  1000,
                                                             "refined_copper":  10,
@@ -25,12 +25,20 @@
                                                             "lead_acid_batteries":  5,
                                                             "tinplate":  10,
                                                             "aged_steel_slag_aggregate":  50,
-                                                            "machinery":  50
-                                                        }
+                                                            "machinery":  50,
+                                                            "sawn_timber":  100
+                                                        },
+                                           "supplements":  [
+                                               {
+                                                   "requiredTechnologies": ["sodium_cooling_unit_assembly"],
+                                                   "installedMaterialsAnyOf": ["sodium_cooling_units"],
+                                                   "basketKg": {"sodium_cooling_units": 5}
+                                               }
+                                           ]
                                        },
                     "education":  {
                                       "materialShare":  0.20,
-                                      "serviceMaterialDependence": 0.4,
+                                      "serviceMaterialDependence":  0.4,
                                       "serviceLifeDays":  7300,
                                       "basketKg":  {
                                                        "precast_concrete":  500,
@@ -43,16 +51,16 @@
                                                        "recycled_polypropylene":  5,
                                                        "stainless_steel":  10,
                                                        "galvanized_steel":  20,
-                                                   "steel":  20
+                                                       "steel":  20
                                                    }
                                   },
                     "health":  {
                                    "materialShare":  0.25,
-                                   "serviceMaterialDependence": 0.5,
+                                   "serviceMaterialDependence":  0.5,
                                    "serviceLifeDays":  5475,
                                    "materialServiceLifeDays":  {
-                                       "machinery": 3650
-                                   },
+                                                                   "machinery":  3650
+                                                               },
                                    "basketKg":  {
                                                     "precast_concrete":  500,
                                                     "industrial_glass":  20,
@@ -68,11 +76,28 @@
                                                     "lead_acid_batteries":  10,
                                                     "tinplate":  5,
                                                     "machinery":  35
-                                                }
+                                                },
+                                   "supplements":  [
+                                                       {
+                                                           "requiredTechnologies":  [
+                                                                                        "electronics",
+                                                                                        "electronic_computers",
+                                                                                        "superconducting_cuprates"
+                                                                                    ],
+                                                           "installedMaterialsAnyOf":  [
+                                                                                           "machinery"
+                                                                                       ],
+                                                           "basketKg":  {
+                                                                            "electronic_computers":  2,
+                                                                            "liquid_helium":  1,
+                                                                            "electronics":  10
+                                                                        }
+                                                       }
+                                                   ]
                                },
                     "law":  {
                                 "materialShare":  0.10,
-                                "serviceMaterialDependence": 0.25,
+                                "serviceMaterialDependence":  0.25,
                                 "serviceLifeDays":  7300,
                                 "basketKg":  {
                                                  "precast_concrete":  300,
@@ -88,11 +113,11 @@
                             },
                     "militia":  {
                                     "materialShare":  0.20,
-                                    "serviceMaterialDependence": 0.5,
+                                    "serviceMaterialDependence":  0.5,
                                     "serviceLifeDays":  3650,
                                     "materialServiceLifeDays":  {
-                                        "machinery": 3650
-                                    },
+                                                                    "machinery":  3650
+                                                                },
                                     "basketKg":  {
                                                      "precast_concrete":  500,
                                                      "refined_aluminum":  20,
@@ -106,7 +131,7 @@
                                                      "steel":  60,
                                                      "manganese_alloy_steel":  30,
                                                      "machinery":  50
-                                                  }
+                                                 }
                                 }
                 },
     "recovery":  {
@@ -242,6 +267,10 @@
                                                 "materialId":  "molybdenum_scrap",
                                                 "fraction":  0.8
                                             },
+                     "refined_zirconium":  {
+                                                "materialId":  "zirconium_scrap",
+                                                "fraction":  0.7
+                                            },
                      "cemented_tungsten_carbide":  {
                                                        "materialId":  "cemented_carbide_scrap",
                                                        "fraction":  0.85
@@ -279,8 +308,12 @@
                                                 "fraction":  0.8
                                             },
                      "machinery":  {
-                                        "materialId":  "machinery_scrap",
-                                        "fraction":  0.9
-                                    }
+                                       "materialId":  "machinery_scrap",
+                                       "fraction":  0.9
+                                   },
+                     "sawn_timber":  {
+                                          "materialId":  "wood_chips",
+                                          "fraction":  0.7
+                                   }
                  }
 }

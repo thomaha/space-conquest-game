@@ -1,10 +1,10 @@
 package com.spaceconquest.frontend;
 
 import com.spaceconquest.control.HumanController;
-import com.spaceconquest.engine.GameState;
-import com.spaceconquest.engine.ship.Fleet;
-import com.spaceconquest.engine.ship.FleetLocation;
-import com.spaceconquest.engine.ship.ShipInstance;
+import com.spaceconquest.engine.*;
+import com.spaceconquest.engine.macrostructure.OrbitalStation;
+import com.spaceconquest.engine.macrostructure.StationModule;
+import com.spaceconquest.engine.ship.*;
 import javafx.application.Platform;
 import javafx.scene.control.Button;
 import javafx.scene.control.ComboBox;
@@ -85,6 +85,25 @@ class FleetOrganizationCardTest {
         });
     }
 
+    @Test void membershipChangesRequireCommandLinksForEveryAffectedFleet() throws Exception {
+        fx(() -> {
+            var disconnected = remoteState(false);
+            var blocked = FleetOrganizationCard.create(disconnected, "owner", new HumanController(), new Label());
+            for (String id : List.of("#fleet-transfer", "#fleet-merge", "#fleet-split", "#fleet-detach-independent")) {
+                var button = (Button) blocked.lookup(id);
+                assertTrue(button.isDisabled(), id);
+                assertTrue(button.getTooltip().getText().contains("No staffed, inhabited station"), id);
+            }
+            assertFalse(((Button) blocked.lookup("#fleet-rename")).isDisabled(),
+                    "Renaming local fleet metadata does not require a radio link");
+
+            var connected = FleetOrganizationCard.create(remoteState(true), "owner", new HumanController(), new Label());
+            for (String id : List.of("#fleet-transfer", "#fleet-merge", "#fleet-split", "#fleet-detach-independent"))
+                assertFalse(((Button) connected.lookup(id)).isDisabled(), id);
+            return null;
+        });
+    }
+
     @Test void staleLocationReportsRejectionAndLeavesActualStateUnchanged() throws Exception {
         Label feedback = fx(() -> {
             var initial = state();
@@ -98,5 +117,40 @@ class FleetOrganizationCardTest {
             return message;
         });
         fx(() -> { assertTrue(feedback.getText().contains("rejected")); return null; });
+    }
+
+    private GameState remoteState(boolean inhabitedStation) {
+        var earth = new Planet("earth", "Earth", "", 5.97e24, 9.81, 149_600_000,
+                0, 12_742, "rock", "", false, 0, List.of(), List.of(), List.of());
+        var system = new SolarSystem("sol", "Sol", "", 0, 0, 0, 1.989e30,
+                1_392_700, "yellow", List.of(earth), List.of());
+        var owner = new Empire("owner", "Owner", "human", "Individualist", 1000, 0,
+                List.of("sol"), List.of(), Map.of(), List.of(), List.of());
+        var design = new ShipDesign("autonomous", "Autonomous probe", "owner", ShipRole.EXPLORER,
+                "steel", List.of("mod_uncrewed_control_module"), "steel", 0,
+                1000, 0, 1000, 0, 1, 0, 0, false, false);
+        var location = FleetLocation.at(FleetLocation.Site.orbit("earth", 500));
+        var source = new Fleet("source", "Source", "owner", "sol", "", 0, 0, 0,
+                false, "PASSIVE", List.of(remoteShip("one"), remoteShip("two")), location);
+        var target = new Fleet("target", "Target", "owner", "sol", "", 0, 0, 0,
+                false, "PASSIVE", List.of(remoteShip("three")), location);
+        var builder = GameState.builder().solarSystems(List.of(system)).empires(List.of(owner))
+                .shipDesigns(List.of(design)).fleets(List.of(source, target));
+        if (inhabitedStation) builder.orbitalStations(List.of(communicationStation()));
+        return builder.build();
+    }
+
+    private ShipInstance remoteShip(String id) {
+        return new ShipInstance(id, "autonomous", "owner", 100, 0, 10, Map.of("steel", 5.0));
+    }
+
+    private OrbitalStation communicationStation() {
+        var control = new StationModule("command", "Command core", StationModule.TYPE_CONTROL,
+                1, 100, 1, 0, Map.of(), "bureaucrat", 1, true, 1, 0);
+        var radio = SensorModuleCatalog.stationModule(SensorModuleCatalog.BASIC);
+        return new OrbitalStation("station", "Manned station", "sol", "earth", "owner",
+                OrbitalStation.OWNERSHIP_PUBLIC_STATE, 12, List.of(control, radio), Map.of(),
+                10, 2, 0, 0, 1000, 1000, "steel", 1, true,
+                List.of(new Population("human", Map.of(20, 10L))));
     }
 }

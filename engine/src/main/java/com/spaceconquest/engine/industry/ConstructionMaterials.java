@@ -10,21 +10,33 @@ import com.spaceconquest.engine.economy.MarketAccount;
 import com.spaceconquest.engine.macrostructure.OrbitalStation;
 import com.spaceconquest.engine.ship.Fleet;
 import com.spaceconquest.engine.ship.FleetPositioning;
+import com.spaceconquest.engine.ship.IndependentShip;
 import com.spaceconquest.engine.ship.ShipDesign;
+import com.spaceconquest.engine.ship.ShipCapabilities;
 import com.spaceconquest.engine.ship.ShipInstance;
 import com.spaceconquest.engine.ship.ShipRole;
+import com.spaceconquest.engine.market.MarketPurchaseQueue;
 
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.TreeMap;
 
 /** Buys physical construction inputs from one body's hub and settles the owner's payment. */
 public final class ConstructionMaterials {
     private ConstructionMaterials() {}
 
-    public record Purchase(GameState state, Map<String, Double> acquiredKg) {
+    public record Purchase(GameState state, Map<String, Double> acquiredKg,
+                           Map<String, Double> acquiredSourcesKg) {
+        public Purchase(GameState state, Map<String, Double> acquiredKg) {
+            this(state, acquiredKg, acquiredKg);
+        }
+
+        public Purchase {
+            acquiredKg = acquiredKg == null ? Map.of() : Map.copyOf(acquiredKg);
+            acquiredSourcesKg = acquiredSourcesKg == null ? Map.of() : Map.copyOf(acquiredSourcesKg);
+        }
+
         public double totalKg() {
             return acquiredKg.values().stream().mapToDouble(Double::doubleValue).sum();
         }
@@ -71,57 +83,104 @@ public final class ConstructionMaterials {
     public static Purchase buyOrbitalUpTo(GameState state, String systemId, String siteId,
                                           String ownerId, Map<String, Double> requestedKg,
                                           double maxKg) {
+        return buyOrbitalUpTo(state, systemId, siteId, ownerId, requestedKg, maxKg, null);
+    }
+
+    public static Purchase buyOrbitalUpTo(GameState state, String systemId, String siteId,
+                                          String ownerId, Map<String, Double> requestedKg,
+                                          double maxKg, MarketPurchaseQueue sharedPurchases) {
         if (state == null || systemId == null || ownerId == null || requestedKg == null)
             return new Purchase(state, Map.of());
         String hubEntity = orbitalHubEntity(state, systemId, siteId);
-        Purchase fromHub = buyUpTo(state, hubEntity, ownerId, requestedKg, maxKg);
+        Purchase fromHub = buyUpTo(state, hubEntity, ownerId, requestedKg, maxKg, sharedPurchases);
         GameState current = fromHub.state();
         Map<String, Double> acquired = new HashMap<>(fromHub.acquiredKg());
+        Map<String, Double> sources = new HashMap<>(fromHub.acquiredSourcesKg());
         double remainingKg = Math.max(0.0, maxKg - fromHub.totalKg());
         if (remainingKg <= 0.000001) return fromHub;
         List<Fleet> fleets = new ArrayList<>(current.fleets());
+        var catalog = MaterialGradePolicy.catalog();
+        var requests = requestedKg.entrySet().stream()
+                .sorted(java.util.Comparator.<Map.Entry<String, Double>>comparingInt(
+                        entry -> MaterialGradePolicy.minimumGrade(entry.getKey(), catalog)).reversed()
+                        .thenComparing(Map.Entry::getKey)).toList();
         for (int fleetIndex = 0; fleetIndex < fleets.size() && remainingKg > 0.000001; fleetIndex++) {
             Fleet fleet = fleets.get(fleetIndex);
             if (!ownerId.equals(fleet.ownerEntityId())
-                    || !FleetPositioning.atOrbitalSite(current, fleet, systemId, siteId)) continue;
+                    || !FleetPositioning.atSpaceConstructionSite(current, fleet, systemId, siteId)) continue;
             List<ShipInstance> ships = new ArrayList<>(fleet.ships());
             boolean changed = false;
             for (int shipIndex = 0; shipIndex < ships.size() && remainingKg > 0.000001; shipIndex++) {
                 ShipInstance ship = ships.get(shipIndex);
-                if (!ownerId.equals(ship.ownerEntityId()) || !isOrbitalTransport(current, ship)
-                        || com.spaceconquest.engine.ship.ShipRefitPlan.reserved(current, ship.id())
-                        || current.shipyardLedger().deployments().containsKey(ship.id()) || !ship.supplyState().orders().isEmpty()
-                        || current.tradeRoutes().stream().anyMatch(route -> route.carrierCommitted() && route.assignedFreighterIds().contains(ship.id()))) continue;
-                Map<String, Double> cargo = new HashMap<>(ship.storedCargoKg());
-                boolean loaded = false;
-                for (var request : new TreeMap<>(requestedKg).entrySet()) {
-                    double needed = request.getValue() - acquired.getOrDefault(request.getKey(), 0.0);
-                    double quantity = Math.min(remainingKg,
-                            Math.min(Math.max(0.0, needed), cargo.getOrDefault(request.getKey(), 0.0)));
-                    if (quantity <= 0.000001) continue;
-                    cargo.put(request.getKey(), cargo.get(request.getKey()) - quantity);
-                    acquired.merge(request.getKey(), quantity, Double::sum);
-                    remainingKg -= quantity;
-                    loaded = true;
-                }
-                if (loaded) {
-                    ships.set(shipIndex, new ShipInstance(ship.id(), ship.designId(),
-                            ship.ownerEntityId(), ship.currentHullHealth(), ship.currentShieldHealth(),
-                            ship.currentFuelKg(), Map.copyOf(cargo), ship.passengerCount(),
-                            ship.passengerRaceId(), ship.transitMode(), ship.powerState(), ship.supplyState(), ship.moduleDamage()).withOreInventory(ship.oreInventory().adjusted(ship.storedCargoKg(), Map.copyOf(cargo))));
+                if (!eligibleConstructionTransport(current, ownerId, ship)) continue;
+                var take = takeOrbitalCargo(current, ship, requests, catalog, acquired, sources, remainingKg);
+                if (take.changed()) {
+                    ships.set(shipIndex, take.ship());
                     changed = true;
                 }
+                remainingKg = take.remainingKg();
             }
             if (changed) fleets.set(fleetIndex, fleet.withShips(ships));
         }
-        return new Purchase(current.withFleets(fleets), Map.copyOf(acquired));
+        current = current.withFleets(fleets);
+        List<IndependentShip> independentShips = new ArrayList<>(current.independentShips());
+        for (int index = 0; index < independentShips.size() && remainingKg > 0.000001; index++) {
+            IndependentShip independent = independentShips.get(index);
+            ShipInstance ship = independent.ship();
+            if (!ownerId.equals(ship.ownerEntityId())
+                    || !FleetPositioning.atSpaceConstructionSite(current, independent.asFleetProxy(), systemId, siteId)
+                    || !eligibleConstructionTransport(current, ownerId, ship)) continue;
+            var take = takeOrbitalCargo(current, ship, requests, catalog, acquired, sources, remainingKg);
+            if (take.changed()) independentShips.set(index, independent.withShip(take.ship()));
+            remainingKg = take.remainingKg();
+        }
+        return new Purchase(current.withIndependentShips(independentShips), acquired, sources);
+    }
+
+    private record OrbitalCargoTake(ShipInstance ship, double remainingKg, boolean changed) {}
+
+    private static boolean eligibleConstructionTransport(GameState state, String ownerId, ShipInstance ship) {
+        return ownerId.equals(ship.ownerEntityId()) && isOrbitalTransport(state, ship)
+                && !com.spaceconquest.engine.ship.ShipRefitPlan.reserved(state, ship.id())
+                && !state.shipyardLedger().deployments().containsKey(ship.id())
+                && ship.supplyState().orders().isEmpty()
+                && state.tradeRoutes().stream().noneMatch(route -> route.carrierCommitted()
+                && route.assignedFreighterIds().contains(ship.id()));
+    }
+
+    private static OrbitalCargoTake takeOrbitalCargo(GameState state, ShipInstance ship,
+            List<Map.Entry<String, Double>> requests, List<com.spaceconquest.engine.Material> catalog,
+            Map<String, Double> acquired, Map<String, Double> sources, double remainingKg) {
+        Map<String, Double> cargo = new HashMap<>(ship.storedCargoKg());
+        boolean changed = false;
+        for (var request : requests) {
+            double needed = request.getValue() - acquired.getOrDefault(request.getKey(), 0.0);
+            for (String candidate : MaterialGradePolicy.qualifyingMaterialIds(request.getKey(), catalog)) {
+                double quantity = Math.min(remainingKg,
+                        Math.min(Math.max(0.0, needed), cargo.getOrDefault(candidate, 0.0)));
+                if (quantity <= 0.000001) continue;
+                cargo.put(candidate, cargo.get(candidate) - quantity);
+                acquired.merge(request.getKey(), quantity, Double::sum);
+                sources.merge(candidate, quantity, Double::sum);
+                needed -= quantity;
+                remainingKg -= quantity;
+                changed = true;
+                if (needed <= 0.000001 || remainingKg <= 0.000001) break;
+            }
+            if (remainingKg <= 0.000001) break;
+        }
+        ShipInstance updated = changed ? new ShipInstance(ship.id(), ship.designId(), ship.ownerEntityId(),
+                ship.currentHullHealth(), ship.currentShieldHealth(), ship.currentFuelKg(), Map.copyOf(cargo),
+                ship.passengerCount(), ship.passengerRaceId(), ship.transitMode(), ship.powerState(),
+                ship.supplyState(), ship.moduleDamage()).withOreInventory(
+                ship.oreInventory().adjusted(ship.storedCargoKg(), Map.copyOf(cargo))) : ship;
+        return new OrbitalCargoTake(updated, remainingKg, changed);
     }
 
     public static boolean isOrbitalTransport(GameState state, ShipInstance ship) {
         ShipDesign design = state.shipDesigns().stream()
                 .filter(item -> item.id().equals(ship.designId())).findFirst().orElse(null);
-        return design != null && (ShipRole.CARGO_TRANSPORT.equalsIgnoreCase(design.role())
-                || ShipRole.CONSTRUCTION_SHIP.equalsIgnoreCase(design.role()));
+        return ShipCapabilities.cargo(design);
     }
 
     public static String systemForBody(GameState state, String bodyId) {
@@ -148,6 +207,100 @@ public final class ConstructionMaterials {
 
     public static Purchase buyUpTo(GameState state, String bodyId, String ownerId,
                                    Map<String, Double> requestedKg, double maxKg) {
+        return buyUpTo(state, bodyId, ownerId, requestedKg, maxKg, null);
+    }
+
+    /** Purchases a complete multi-resource bill atomically from shared market stock. */
+    public static Purchase buyComplete(GameState state, String bodyId, String ownerId,
+                                       Map<String, Double> requestedKg,
+                                       MarketPurchaseQueue sharedPurchases) {
+        if (state == null || bodyId == null || ownerId == null || requestedKg == null)
+            return new Purchase(state, Map.of(), Map.of());
+        if (sharedPurchases == null) return buyUpTo(state, bodyId, ownerId, requestedKg);
+        if (!canBuyComplete(state, bodyId, ownerId, requestedKg, sharedPurchases))
+            return new Purchase(state, Map.of(), Map.of());
+        return buyUpTo(state, bodyId, ownerId, requestedKg,
+                Double.POSITIVE_INFINITY, sharedPurchases);
+    }
+
+    /** Purchases a complete bill from the selected hub rather than an arbitrary hub on its body. */
+    public static Purchase buyCompleteAtHub(GameState state, String hubId, String ownerId,
+                                            Map<String, Double> requestedKg,
+                                            MarketPurchaseQueue sharedPurchases) {
+        if (state == null || hubId == null || ownerId == null || requestedKg == null)
+            return new Purchase(state, Map.of(), Map.of());
+        CommercialHub hub = hubById(state, hubId);
+        if (hub == null) return new Purchase(state, Map.of(), Map.of());
+        if (sharedPurchases == null)
+            return buyUpToAtHub(state, hubId, ownerId, requestedKg, Double.POSITIVE_INFINITY, null);
+        if (!canBuyComplete(state, hub.entityId(), ownerId, requestedKg, sharedPurchases, hubId))
+            return new Purchase(state, Map.of(), Map.of());
+        return buyUpToAtHub(state, hubId, ownerId, requestedKg, Double.POSITIVE_INFINITY, sharedPurchases);
+    }
+
+    private static boolean canBuyComplete(GameState state, String bodyId, String ownerId,
+                                          Map<String, Double> requestedKg,
+                                          MarketPurchaseQueue purchases) {
+        return canBuyComplete(state, bodyId, ownerId, requestedKg, purchases, null);
+    }
+
+    private static boolean canBuyComplete(GameState state, String bodyId, String ownerId,
+                                          Map<String, Double> requestedKg,
+                                          MarketPurchaseQueue purchases, String exactHubId) {
+        var hub = exactHubId == null
+                ? state.commercialHubs().stream().filter(item -> bodyId.equals(item.entityId())).findFirst().orElse(null)
+                : hubById(state, exactHubId);
+        if (hub == null) return false;
+        boolean hive = state.corporations().stream().noneMatch(item -> ownerId.equals(item.id()))
+                && state.empires().stream().filter(item -> ownerId.equals(item.id()))
+                .anyMatch(empire -> empire.societyStructure() != null
+                        && empire.societyStructure().toLowerCase().contains("hive"));
+        double credits = hive ? Double.MAX_VALUE : purchases.availableBuyerCredits(
+                MarketPurchaseQueue.entityBuyerId(state, ownerId));
+        var stock = new HashMap<String, Double>();
+        var catalog = MaterialGradePolicy.catalog();
+        var requests = requestedKg.entrySet().stream()
+                .sorted(java.util.Comparator.<Map.Entry<String, Double>>comparingInt(
+                        entry -> MaterialGradePolicy.minimumGrade(entry.getKey(), catalog)).reversed()
+                        .thenComparing(Map.Entry::getKey)).toList();
+        for (var request : requests) {
+            if (!Double.isFinite(request.getValue()) || request.getValue() < 0) return false;
+            double needed = request.getValue();
+            for (String candidate : MaterialGradePolicy.qualifyingMaterialIds(request.getKey(), catalog)) {
+                if (needed <= 1e-6) break;
+                var order = hub.activeOrders().get(candidate);
+                if (order == null || !Double.isFinite(order.pricePerKg()) || order.pricePerKg() < 0) continue;
+                var quote = com.spaceconquest.engine.market.MarketTariffPolicy.quote(
+                        state, hub, ownerId, order.pricePerKg(), hive);
+                double price = quote.totalPricePerKg();
+                double available = stock.computeIfAbsent(candidate,
+                        id -> purchases.availableStockKg(hub.id(), id));
+                double affordable = hive || price <= 0 ? needed : credits / price;
+                double amount = Math.min(needed, Math.min(available, affordable));
+                stock.put(candidate, available - amount);
+                needed -= amount;
+                if (!hive) credits -= amount * price;
+            }
+            if (needed > 1e-6) return false;
+        }
+        return true;
+    }
+
+    public static Purchase buyUpTo(GameState state, String bodyId, String ownerId,
+                                   Map<String, Double> requestedKg, double maxKg,
+                                   MarketPurchaseQueue sharedPurchases) {
+        return buyUpTo(state, bodyId, ownerId, requestedKg, maxKg, sharedPurchases, null);
+    }
+
+    public static Purchase buyUpToAtHub(GameState state, String hubId, String ownerId,
+                                        Map<String, Double> requestedKg, double maxKg,
+                                        MarketPurchaseQueue sharedPurchases) {
+        return buyUpTo(state, hubId, ownerId, requestedKg, maxKg, sharedPurchases, hubId);
+    }
+
+    private static Purchase buyUpTo(GameState state, String bodyId, String ownerId,
+                                    Map<String, Double> requestedKg, double maxKg,
+                                    MarketPurchaseQueue sharedPurchases, String exactHubId) {
         if (state == null || bodyId == null || ownerId == null || requestedKg == null) {
             return new Purchase(state, Map.of());
         }
@@ -160,33 +313,68 @@ public final class ConstructionMaterials {
                 && empire.societyStructure().toLowerCase().contains("hive");
         double cash = corporation != null ? corporation.liquidCapitalReserves()
                 : hive ? Double.POSITIVE_INFINITY : empire.treasuryCredits();
-        CommercialHub hub = state.commercialHubs().stream()
-                .filter(item -> bodyId.equals(item.entityId())).findFirst().orElse(null);
+        CommercialHub hub = exactHubId == null
+                ? state.commercialHubs().stream().filter(item -> bodyId.equals(item.entityId())).findFirst().orElse(null)
+                : hubById(state, exactHubId);
         if (hub == null) return new Purchase(state, Map.of());
+        Map<MarketPurchaseQueue.StockKey, Double> openingStock = new HashMap<>();
+        hub.activeOrders().values().forEach(order -> openingStock.put(
+                new MarketPurchaseQueue.StockKey(hub.id(), order.resourceId()), order.supplyKg()));
+        var purchaseQueue = sharedPurchases == null
+                ? new MarketPurchaseQueue(openingStock,
+                Map.of(MarketPurchaseQueue.entityBuyerId(state, ownerId),
+                        hive ? Double.MAX_VALUE : Math.max(0.0, cash))) : sharedPurchases;
+        String buyerId = MarketPurchaseQueue.entityBuyerId(state, ownerId);
+        if (sharedPurchases != null)
+            purchaseQueue.reconcileBuyerCredits(buyerId, hive ? Double.MAX_VALUE : Math.max(0.0, cash));
         Map<String, MarketOrder> orders = new HashMap<>(hub.activeOrders());
         Map<String, Double> acquired = new HashMap<>();
+        Map<String, Double> sources = new HashMap<>();
+        Map<String, Double> tariffs = new HashMap<>();
         double spent = 0.0;
         double remainingKg = Math.max(0.0, maxKg);
-        for (var request : new TreeMap<>(requestedKg).entrySet()) {
+        var catalog = MaterialGradePolicy.catalog();
+        var requests = requestedKg.entrySet().stream()
+                .sorted(java.util.Comparator.<Map.Entry<String, Double>>comparingInt(
+                        entry -> MaterialGradePolicy.minimumGrade(entry.getKey(), catalog)).reversed()
+                        .thenComparing(Map.Entry::getKey)).toList();
+        for (var request : requests) {
             if (remainingKg <= 0.000001) break;
             double desired = request.getValue();
             if (!Double.isFinite(desired) || desired <= 0.0) continue;
-            MarketOrder order = orders.get(request.getKey());
-            if (order == null || !Double.isFinite(order.supplyKg()) || order.supplyKg() <= 0.0
-                    || !Double.isFinite(order.pricePerKg()) || order.pricePerKg() < 0.0) continue;
-            double price = order.pricePerKg();
-            double affordable = hive || price == 0.0 ? desired : Math.max(0.0, cash - spent) / price;
-            double quantity = Math.min(remainingKg, Math.min(desired,
-                    Math.min(order.supplyKg(), affordable)));
-            if (quantity <= 0.0) continue;
-            acquired.put(request.getKey(), quantity);
-            spent += quantity * price;
-            remainingKg -= quantity;
-            orders.put(request.getKey(), new MarketOrder(order.resourceId(),
-                    Math.max(0.0, order.supplyKg() - quantity), order.demandKg(),
-                    order.pricePerKg(), order.shortcomingScore(), order == null ? null : order.withSupply(Math.max(0.0, order.supplyKg() - quantity)).oreInventory()));
+            double needed = desired - acquired.getOrDefault(request.getKey(), 0.0);
+            for (String candidate : MaterialGradePolicy.qualifyingMaterialIds(request.getKey(), catalog)) {
+                if (needed <= 0.000001 || remainingKg <= 0.000001) break;
+                MarketOrder order = orders.get(candidate);
+                if (order == null || !Double.isFinite(order.supplyKg()) || order.supplyKg() <= 0.0
+                        || !Double.isFinite(order.pricePerKg()) || order.pricePerKg() < 0.0) continue;
+                var quote = com.spaceconquest.engine.market.MarketTariffPolicy.quote(
+                        state, hub, ownerId, order.pricePerKg(), hive);
+                double price = quote.totalPricePerKg();
+                double affordable = hive || price == 0.0 ? needed : Math.max(0.0, cash - spent) / price;
+                double quantity = Math.min(remainingKg, Math.min(needed,
+                        Math.min(order.supplyKg(), affordable)));
+                if (quantity <= 0.0) continue;
+                purchaseQueue.reconcileStock(hub.id(), candidate, order.supplyKg());
+                purchaseQueue.submit(buyerId, hub.id(), candidate, quantity, price, price,
+                        quote.hubPricePerKg(), quote.governmentId());
+                var receipt = purchaseQueue.settlePending().getFirst();
+                quantity = receipt.purchasedKg();
+                if (quantity <= 0.0) continue;
+                acquired.merge(request.getKey(), quantity, Double::sum);
+                sources.merge(candidate, quantity, Double::sum);
+                spent += receipt.paymentCredits();
+                if (receipt.tariffRecipientId() != null)
+                    tariffs.merge(receipt.tariffRecipientId(), receipt.tariffCredits(), Double::sum);
+                needed -= quantity;
+                remainingKg -= quantity;
+                double rest = Math.max(0.0, order.supplyKg() - quantity);
+                orders.put(candidate, new MarketOrder(order.resourceId(), rest, order.demandKg(),
+                        order.pricePerKg(), order.shortcomingScore(), order.withSupply(rest).oreInventory()));
+            }
         }
-        if (acquired.isEmpty()) return new Purchase(state, Map.of());
+        if (sharedPurchases == null) purchaseQueue.finish();
+        if (acquired.isEmpty()) return new Purchase(state, Map.of(), Map.of());
         CommercialHub updatedHub = hub.withInventory(state.turn(), Math.max(0.0, hub.currentStoredWeightKg()
                         - acquired.values().stream().mapToDouble(Double::doubleValue).sum()),
                 orders);
@@ -199,8 +387,11 @@ public final class ConstructionMaterials {
             MarketAccount old = accounts.stream().filter(account -> hub.id().equals(account.hubId()))
                     .findFirst().orElse(null);
             if (old != null) accounts.remove(old);
-            accounts.add(new MarketAccount(hub.id(),
-                    (old == null ? 0.0 : old.unsettledSalesCredits()) + settled));
+            // Tariffs are paid to the controlling government and never become hub trading cash.
+            double tariffCredits = tariffs.values().stream().mapToDouble(Double::doubleValue).sum();
+            accounts.add((old == null ? new MarketAccount(hub.id(), 0.0) : old)
+                    .receive(Math.max(0.0, settled - tariffCredits))
+                    .spendCash(Math.max(0.0, tariffCredits - settled)));
             builder.marketAccounts(accounts);
             if (corporation != null) {
                 List<Corporation> corporations = state.corporations().stream().map(item ->
@@ -220,6 +411,14 @@ public final class ConstructionMaterials {
                 builder.empires(empires);
             }
         }
-        return new Purchase(builder.build(), Map.copyOf(acquired));
+        GameState result = builder.build();
+        for (var tariff : tariffs.entrySet())
+            result = com.spaceconquest.engine.market.MarketTariffPolicy.creditGovernment(
+                    result, tariff.getKey(), tariff.getValue());
+        return new Purchase(result, acquired, sources);
+    }
+
+    private static CommercialHub hubById(GameState state, String hubId) {
+        return state.commercialHubs().stream().filter(hub -> hubId.equals(hub.id())).findFirst().orElse(null);
     }
 }

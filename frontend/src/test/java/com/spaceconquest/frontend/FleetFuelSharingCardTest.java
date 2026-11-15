@@ -1,6 +1,7 @@
 package com.spaceconquest.frontend;
 
 import com.spaceconquest.control.HumanController;
+import com.spaceconquest.engine.Empire;
 import com.spaceconquest.engine.GameState;
 import com.spaceconquest.engine.SolarSystem;
 import com.spaceconquest.engine.ship.*;
@@ -66,7 +67,7 @@ class FleetFuelSharingCardTest {
             ListView<?> donors = (ListView<?>) ui.card().lookup("#fuel-suppliers");
             assertEquals(2, donors.getItems().size());
             Label preview = (Label) ui.card().lookup("#fuel-share-preview");
-            assertTrue(preview.getText().contains("donor → receiver: 5000.000000 kg"));
+            assertTrue(preview.getText().contains("Supply ship (1) → Supply ship (2): 5000.000000 kg"));
             assertEquals(0, ui.controller().getCommandQueue().size());
             assertEquals(0, ui.state().fleets().getFirst().ships().getLast().generatorFuelMassKg());
             ((Button) ui.card().lookup("#fleet-share-fuel")).fire();
@@ -88,5 +89,40 @@ class FleetFuelSharingCardTest {
                 ui.state().fleets().getLast()));
         assertSame(moving, ui.controller().getCommandQueue().drainAndExecute(moving));
         fx(() -> { assertTrue(ui.feedback().getText().contains("rejected")); return null; });
+    }
+
+    @Test void fuelSharingPreviewCannotQueueTransfersForDisconnectedAutomatedFleet() throws Exception {
+        var state = state();
+        var previous = state.shipDesigns().getFirst();
+        var automated = new ShipDesign(previous.id(), previous.name(), previous.ownerEntityId(), previous.role(),
+                previous.hullMaterialId(), List.of("mod_chemical_rocket", "mod_uncrewed_control_module"),
+                previous.armorMaterialId(), previous.armorThicknessCm(), previous.totalDryMassKg(),
+                previous.maxCargoMassKg(), previous.fuelCapacityKg(), previous.powerBalanceKw(),
+                previous.calculatedStructuralIntegrity(), previous.minLaunchThrustRequiredN(), previous.totalThrustN(),
+                previous.isValidForLaunch(), previous.isProprietaryCorporateDesign(), previous.manufacturingProfile(),
+                previous.powerProfile(), null, Map.of(), null);
+        var owner = new Empire("owner", "Owner", "human", "Individualist", 1000, 0,
+                List.of("a"), List.of(), Map.of(), List.of(), List.of());
+        var disconnected = state.toBuilder().shipDesigns(List.of(automated)).empires(List.of(owner)).build();
+        var ready = new CompletableFuture<VBox>();
+
+        fx(() -> {
+            var card = FleetFuelSharingCard.create(disconnected, "owner", new HumanController(), new Label());
+            var preview = (Label) card.lookup("#fuel-share-preview");
+            preview.textProperty().addListener((observable, old, value) -> {
+                if (value.contains("Total transfer:")) ready.complete(card);
+            });
+            if (preview.getText().contains("Total transfer:")) ready.complete(card);
+            return null;
+        });
+        var card = ready.get(10, TimeUnit.SECONDS);
+        fx(() -> {
+            var share = (Button) card.lookup("#fleet-share-fuel");
+            assertTrue(share.isDisabled());
+            assertTrue(share.getTooltip().getText().contains("No staffed, inhabited station"));
+            assertTrue(((Label) card.lookup("#fuel-share-preview")).getText()
+                    .contains("No staffed, inhabited station"));
+            return null;
+        });
     }
 }

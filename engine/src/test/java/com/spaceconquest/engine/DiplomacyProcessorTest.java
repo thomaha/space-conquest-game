@@ -1,6 +1,7 @@
 package com.spaceconquest.engine;
 
 import com.spaceconquest.engine.governance.DiplomacyProcessor;
+import com.spaceconquest.engine.governance.DiplomaticParticipant;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -60,6 +61,24 @@ public class DiplomacyProcessorTest {
         relations = diplomacyProcessor.setDiplomaticTier("terran", "silicon", DiplomacyProcessor.TOTAL_WAR, relations);
         assertEquals(DiplomacyProcessor.TOTAL_WAR, diplomacyProcessor.getDiplomaticTier("terran", "silicon", relations));
         assertEquals(0.00, relations.getFirst().mutualTariffDiscount(), 0.001);
+    }
+
+    @Test
+    public void relationsDistinguishIndependentCorporationsFromEmpiresWithTheSameId() {
+        var empire = DiplomaticParticipant.empire("same-id");
+        var corporation = DiplomaticParticipant.corporation("same-id");
+        var neighbor = DiplomaticParticipant.empire("neighbor");
+        var relations = diplomacyProcessor.setDiplomaticTier(empire, neighbor,
+                DiplomacyProcessor.COMMERCIAL_ALLIANCE, List.of());
+        relations = diplomacyProcessor.setDiplomaticTier(corporation, neighbor,
+                DiplomacyProcessor.TOTAL_WAR, relations);
+
+        assertEquals(DiplomacyProcessor.COMMERCIAL_ALLIANCE,
+                diplomacyProcessor.getDiplomaticTier(empire, neighbor, relations));
+        assertEquals(DiplomacyProcessor.TOTAL_WAR,
+                diplomacyProcessor.getDiplomaticTier(corporation, neighbor, relations));
+        assertEquals(DiplomacyProcessor.NEUTRAL,
+                diplomacyProcessor.getDiplomaticTier(empire, corporation, relations));
     }
 
     @Test

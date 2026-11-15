@@ -102,7 +102,8 @@ public record PowerInvestmentQuote(String empireId, String bodyId, String applic
         double multiplier = developed ? ApplicationProduction.modifiers(state, empire.id(), app, installed == null ? 1 : installed.sophistication()).effectMultiplier()
                 : ApplicationProduction.modifiersForOwner(state, empire.id(), app).effectMultiplier();
         double prior = existing != null && FacilityManufacturingCapacity.canOperate(state, existing) ? priorScale : 0;
-        double extra = plant.kwPerTier() * (targetScale - prior) * environment * multiplier * units;
+        double effectiveRating = PowerPlantCatalog.effectiveKwPerTier(plant, existing);
+        double extra = effectiveRating * (targetScale - prior) * environment * multiplier * units;
         if (!Double.isFinite(extra) || extra <= 0) return null;
         var bill = developed ? construction.materialsKg() : existing == null ? ConstructionMaterialCatalog.facility(state, empire.id(), app, tier - oldTier)
                 : ConstructionMaterialCatalog.facility(state, existing, tier - oldTier);
@@ -113,11 +114,11 @@ public record PowerInvestmentQuote(String empireId, String bodyId, String applic
         if (!purchase.covers(bill) || remaining < capital) return null;
         double fuelCost = 0;
         if (plant.fuelMaterialId() != null) {
-            var fuel = state.commercialHubs().stream().filter(hub -> body.equals(hub.entityId()))
-                    .map(hub -> hub.activeOrders().get(plant.fuelMaterialId())).filter(Objects::nonNull).findFirst().orElse(null);
+            var fuelHub = state.commercialHubs().stream().filter(hub -> body.equals(hub.entityId())).findFirst().orElse(null);
+            var fuel = fuelHub == null ? null : fuelHub.activeOrders().get(plant.fuelMaterialId());
             double needed = plant.fuelKgPerTierDay() * targetScale * units;
             if (fuel == null || fuel.supplyKg() < needed) return null;
-            fuelCost = needed * Math.max(0, fuel.pricePerKg());
+            fuelCost = needed * Math.max(0, com.spaceconquest.engine.market.MarketHubPricing.buyerPrice(fuelHub, fuel.pricePerKg()));
         }
         double wages = targetWorkers * Profession.getBaseWageForProfession(plant.workerProfessionId());
         if (fuelCost + wages > (existing == null ? capital : account.operatingCashCredits())) return null;

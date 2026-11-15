@@ -2,7 +2,7 @@
 
 Factory operation is automatic. Industry controls support infrastructure decisions and diagnostics; explicit ship and rocket production orders remain separate. Refinery inputs and local supply commitments are managed by the simulation. See [Automatic factory operation](AutomaticFactoryOperation.md) for the audit and focused verification.
 
-Open Empire view → Planets → select a planet or moon → Industries. Industry management is local to that body because commodities elsewhere require transport. The page separates existing facilities, build choices, local commodities and supply chains. The standalone IndustryView container is not a navigation destination; its reusable construction browser is now embedded in the planet page.
+Open Empire view → Planets → select a planet or moon → Industries. Industry management is local to that body because commodities elsewhere require transport. The page separates existing facilities, build choices, local commodities, supply chains and transportation. The transportation tab lists local surface-to-orbit providers and their currently available capacity; direct mass-driver freight orders require local stock and a player or affiliated ship in orbit. Ordinary cargo delivery selects a viable local provider through shared launch-service logic. The standalone IndustryView container is not a navigation destination; its reusable construction browser is now embedded in the planet page.
 
 ## Existing facilities
 
@@ -26,7 +26,7 @@ One focused `LocalSupplyChainViewTest` passed, covering cyclic-chain discovery, 
 
 A searchable list shows factories on the selected body, including private operators. Selecting one displays its generation, size, staffing, ownership, capacity and recorded finances through the existing detail card. Construction and expansion status stay visible in the list. Each body's search, selected factory and subpage survive snapshot refreshes independently.
 
-Both existing and build lists group their rows under Factories, Farms, Mines, Power plants and Transport, with counts and a type filter. Grouping comes from production, extraction, power and infrastructure capabilities rather than factory-ID tables. Surface transport services and surface shipyards appear in the build catalog through their declared capabilities and existing construction commands; unsupported orbital and space-elevator construction is not added.
+Both existing and build lists group their rows under Factories, Farms, Mines, Power plants and Transport, with counts and a type filter. Grouping comes from production, extraction, power and infrastructure capabilities rather than factory-ID tables. Surface transport services, space elevators and surface shipyards appear in the build catalog through their declared capabilities. Construction choices and their commands require the matching researched application; materials and site restrictions are checked separately.
 
 The expand action opens the selected factory's construction controls with its current generation and next size selected. An active project or maximum size disables that action. Corporate facilities remain visible but retain their existing corporate investment path.
 

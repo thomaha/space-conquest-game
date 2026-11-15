@@ -24,7 +24,7 @@ The policy separately defines how much service depends on material fulfillment:
 
 These provisional dependence values reside in `municipal_material_policy.json`. They are independent of purchasing shares and retirement lifetimes. Abstract non-material service activity remains available rather than treating a missing spare as a complete shutdown. Full material fulfillment restores the original spending-derived level; it does not grant a new bonus.
 
-`PublicServiceDelivery.forBody` returns an immutable effective economy copy for the selected body's services. It does not overwrite the original spending indices, reduce paid worker counts or compound yesterday's multiplier. `forSystem` and `systemFactor` provide population-weighted summaries across populated planets and moons. Those summaries never permit one body's inventory to satisfy another body's requirement.
+`PublicServiceDelivery.forBody` returns an immutable effective economy copy for the selected body's services. It does not overwrite the original spending indices, reduce paid worker counts or compound yesterday's multiplier. `forSystem` and `systemFactor` provide population-weighted summaries across populated planets, moons, asteroid belts and orbital stations. Those summaries never permit one body's inventory to satisfy another body's requirement.
 
 ## Integrated consumers
 

@@ -58,6 +58,19 @@ public record ShipInstance(
                 supplyState, moduleDamage, inventory);
     }
 
+    public ShipInstance withCargo(Map<String, Double> cargo) {
+        Map<String, Double> updated = cargo == null ? Map.of() : Map.copyOf(cargo);
+        return new ShipInstance(id, designId, ownerEntityId, currentHullHealth, currentShieldHealth,
+                currentFuelKg, updated, passengerCount, passengerRaceId, transitMode, powerState,
+                supplyState, moduleDamage, oreInventory.adjusted(storedCargoKg, updated));
+    }
+
+    public ShipInstance withHullHealth(double hullHealth) {
+        return new ShipInstance(id, designId, ownerEntityId, Math.max(0.0, hullHealth), currentShieldHealth,
+                currentFuelKg, storedCargoKg, passengerCount, passengerRaceId, transitMode, powerState,
+                supplyState, moduleDamage, oreInventory);
+    }
+
     public ShipInstance(String id, String designId, String ownerEntityId, double currentHullHealth,
                         double currentShieldHealth, double currentFuelKg, Map<String, Double> storedCargoKg,
                         int passengerCount, String passengerRaceId, String transitMode, ShipPowerState powerState,

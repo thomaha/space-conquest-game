@@ -49,7 +49,7 @@ public final class PlanetaryInvasionProcessor {
         if (ship == null || !attackerId.equals(ship.ownerEntityId())) return false;
         ShipDesign design = state.shipDesigns().stream()
                 .filter(item -> ship.designId().equals(item.id())).findFirst().orElse(null);
-        if (design == null || !ShipRole.TROOP_TRANSPORT.equalsIgnoreCase(design.role())) return false;
+        if (!com.spaceconquest.engine.ship.ShipCapabilities.troopTransport(design)) return false;
         PassengerManifest deployment = state.passengerManifests().stream()
                 .filter(item -> shipId.equals(item.shipId()) && item.combatDeployment())
                 .findFirst().orElse(null);
@@ -123,7 +123,7 @@ public final class PlanetaryInvasionProcessor {
                 account.luxuryNeedsMetFraction(), account.electricitySpendingCredits(),
                 account.unmetBasicElectricityKwh(), account.wellbeing(), new HouseholdEmployment(
                 employment.workingAge() - count, Math.max(0, employment.publicWorkers() - count),
-                employment.industryWorkers(), employment.unemploymentPressure()), account.durables(), account.water());
+                employment.industryWorkers(), employment.unemploymentPressure()), account.durables(), account.water(), account.skills());
     }
 
     private GameState removeDeployment(GameState state, Fleet fleet, ShipInstance transport,
@@ -163,7 +163,7 @@ public final class PlanetaryInvasionProcessor {
                 e.healthAndWelfareLevel(), e.infrastructureLevel(), e.planetaryMilitiaLevel(), e.employedTeachers(),
                 e.employedScientists(), e.employedPolice(), e.employedMedics(), e.employedEngineers(),
                 e.employedTechnicians(), e.employedSoldiers(), e.recruitableSoldiers(), e.taxRate(),
-                e.empireContributionRate());
+                e.empireContributionRate(), e.budgetCreditsPerResident());
     }
 
     private GameState addPopulation(GameState state, String systemId, String planetId,

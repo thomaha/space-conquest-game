@@ -1,9 +1,7 @@
 package com.spaceconquest.frontend;
 
 import com.spaceconquest.control.HumanController;
-import com.spaceconquest.control.command.BuildFacilityCommand;
 import com.spaceconquest.control.command.BuildMegastructureCommand;
-import com.spaceconquest.control.command.BuildOrbitalStationCommand;
 import com.spaceconquest.control.command.ColonizePlanetCommand;
 import com.spaceconquest.control.command.MoveFleetCommand;
 import com.spaceconquest.control.command.ScanSystemCommand;
@@ -12,16 +10,18 @@ import com.spaceconquest.engine.Planet;
 import com.spaceconquest.engine.GameState;
 import com.spaceconquest.engine.SolarSystem;
 import com.spaceconquest.engine.galaxy.FogOfWarState;
+import com.spaceconquest.engine.combat.FleetEngagementRecord;
 import com.spaceconquest.engine.megastructure.Megastructure;
 import com.spaceconquest.engine.macrostructure.OrbitalStation;
 import com.spaceconquest.engine.ship.Fleet;
-import com.spaceconquest.engine.ship.FleetLocation;
+import com.spaceconquest.engine.ship.IndependentShip;
 import javafx.geometry.Insets;
 import javafx.geometry.Point2D;
 import javafx.geometry.Pos;
 import javafx.scene.canvas.Canvas;
 import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.control.Button;
+import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
 import javafx.scene.input.MouseButton;
 import javafx.scene.layout.HBox;
@@ -34,17 +34,22 @@ import javafx.scene.text.Text;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * High-performance 2D Graphics Canvas displaying procedural stellar cartography, hyperlane graphs,
  * orbiting planetary bodies, animated fleet warp vectors and deep-space megastructures.
  */
 public class GalaxyCanvasView {
+    private record FleetProjectionRequest(long revision, List<SolarSystem> systems, List<Fleet> fleets,
+                                         List<IndependentShip> independentShips, List<OrbitalStation> stations,
+                                         GalaxyFleetProjection.Viewport viewport) {}
 
     private VBox root;
     private Canvas canvas;
     private Label statusLabel;
-    private HBox contextActionRow;
+    private VBox contextActionRow;
     private VBox sensorContacts;
     private GameState snapshot;
     private final java.util.Set<String> expandedSensorSystems = new java.util.HashSet<>();
@@ -54,9 +59,15 @@ public class GalaxyCanvasView {
 
     private final List<SolarSystem> solarSystems = new ArrayList<>();
     private final List<Fleet> fleets = new ArrayList<>();
+    private final List<IndependentShip> independentShips = new ArrayList<>();
     private final List<Megastructure> megastructures = new ArrayList<>();
     private final List<OrbitalStation> orbitalStations = new ArrayList<>();
     private final List<FogOfWarState> fogOfWarStates = new ArrayList<>();
+    private final List<FleetEngagementRecord> fleetEngagements = new ArrayList<>();
+    private final AtomicLong fleetProjectionRevision = new AtomicLong();
+    private final AtomicBoolean fleetProjectionRunning = new AtomicBoolean();
+    private volatile FleetProjectionRequest latestFleetProjectionRequest;
+    private volatile GalaxyFleetProjection.Positions fleetProjection;
 
     private double zoomFactor = 1.0;
     private double panOffsetX = 0.0;
@@ -94,25 +105,27 @@ public class GalaxyCanvasView {
                 "-fx-border-radius: 8; -fx-background-radius: 8;");
         root.setPrefSize(960, 680);
 
-        Text title = new Text("Tactical Galactic Cartography and Celestial Radar");
+        Text title = new Text(LocalizationCatalog.text("ui.map.title"));
         title.setFill(Color.WHITE);
         title.setFont(Font.font("Verdana", FontWeight.BOLD, 18));
 
-        Button zoomInBtn = new Button("Zoom in (+)");
+        Button zoomInBtn = new Button(LocalizationCatalog.text("ui.map.zoom_in"));
         zoomInBtn.setStyle("-fx-background-color: #0984e3; -fx-text-fill: white; -fx-font-weight: bold;");
         zoomInBtn.setOnAction(e -> {
             zoomFactor = Math.min(3.0, zoomFactor + 0.2);
+            requestFleetProjection();
             drawCanvas();
         });
 
-        Button zoomOutBtn = new Button("Zoom out (−)");
+        Button zoomOutBtn = new Button(LocalizationCatalog.text("ui.map.zoom_out"));
         zoomOutBtn.setStyle("-fx-background-color: #0984e3; -fx-text-fill: white; -fx-font-weight: bold;");
         zoomOutBtn.setOnAction(e -> {
             zoomFactor = Math.max(0.4, zoomFactor - 0.2);
+            requestFleetProjection();
             drawCanvas();
         });
 
-        Button resetViewBtn = new Button("Reset view");
+        Button resetViewBtn = new Button(LocalizationCatalog.text("ui.map.reset"));
         resetViewBtn.setStyle("-fx-background-color: #636e72; -fx-text-fill: white; -fx-font-weight: bold;");
         resetViewBtn.setOnAction(e -> {
             zoomFactor = 1.0;
@@ -122,10 +135,11 @@ public class GalaxyCanvasView {
             selectedSystem = null;
             selectedPlanet = null;
             updateContextRow();
+            requestFleetProjection();
             drawCanvas();
         });
 
-        Button closeBtn = new Button("Close");
+        Button closeBtn = new Button(LocalizationCatalog.text("ui.common.close"));
         closeBtn.setStyle("-fx-background-color: #c0392b; -fx-text-fill: white; -fx-font-weight: bold;");
         closeBtn.setOnAction(e -> hide());
 
@@ -142,11 +156,11 @@ public class GalaxyCanvasView {
 
         setupCanvasInteractions();
 
-        statusLabel = new Label("Ready | Left-click: Select fleet/celestial body | Right-click: Issue move command | Drag: Pan sector");
+        statusLabel = new Label(LocalizationCatalog.text("ui.map.ready"));
         statusLabel.setTextFill(Color.LIGHTCYAN);
         statusLabel.setFont(Font.font("Verdana", 11));
 
-        contextActionRow = new HBox(10);
+        contextActionRow = new VBox(8);
         contextActionRow.setAlignment(Pos.CENTER_LEFT);
         contextActionRow.setPadding(new Insets(5));
         contextActionRow.setStyle("-fx-background-color: rgba(20, 30, 55, 0.7); -fx-background-radius: 6;");
@@ -168,6 +182,7 @@ public class GalaxyCanvasView {
             panOffsetY = e.getY() - dragStartY;
             drawCanvas();
         });
+        canvas.setOnMouseReleased(e -> requestFleetProjection());
 
         canvas.setOnMouseClicked(e -> {
             double cx = canvas.getWidth() / 2.0 + panOffsetX;
@@ -189,7 +204,8 @@ public class GalaxyCanvasView {
             selectedFleet = hitFleet;
             selectedSystem = null;
             selectedPlanet = null;
-            statusLabel.setText("Selected fleet: " + hitFleet.name() + " (" + hitFleet.ships().size() + " ships) | Right-click star to issue warp transit.");
+            statusLabel.setText(LocalizationCatalog.format("ui.map.selected_fleet",
+                    hitFleet.name(), hitFleet.ships().size()));
             statusLabel.setTextFill(Color.LIGHTGREEN);
             updateContextRow();
             drawCanvas();
@@ -201,19 +217,22 @@ public class GalaxyCanvasView {
             selectedPlanet = hit.planet;
             selectedSystem = hit.system;
             selectedFleet = null;
-            statusLabel.setText("Target planet: " + hit.planet.name() + " (" + hit.planet.type() + ", Atmosphere: " + hit.planet.atmosphere() + ") in " + hit.system.name() + " System.");
+            statusLabel.setText(LocalizationCatalog.format("ui.map.target_planet",
+                    planetName(hit.planet), PlanetaryBodyEntry.typeName(hit.planet.type()),
+                    PlanetaryBodyEntry.atmosphereName(hit.planet.atmosphere()), systemName(hit.system)));
             statusLabel.setTextFill(Color.GOLD);
         } else if (hit.system != null) {
             selectedSystem = hit.system;
             selectedPlanet = null;
             selectedFleet = null;
-            statusLabel.setText("Target solar system: " + hit.system.name() + " (" + hit.system.planets().size() + " orbiting planetary bodies).");
+            statusLabel.setText(LocalizationCatalog.format("ui.map.target_system",
+                    systemName(hit.system), hit.system.planets().size()));
             statusLabel.setTextFill(Color.GOLD);
         } else {
             selectedFleet = null;
             selectedSystem = null;
             selectedPlanet = null;
-            statusLabel.setText("Ready | Click celestial objects or fleets to inspect.");
+            statusLabel.setText(LocalizationCatalog.text("ui.map.ready_inspect"));
             statusLabel.setTextFill(Color.LIGHTCYAN);
         }
 
@@ -226,7 +245,7 @@ public class GalaxyCanvasView {
     private Fleet findHitFleet(double cx, double cy, double mouseX, double mouseY) {
         for (Fleet f : fleets) {
             if (!isFleetVisible(f)) continue;
-            Point2D position = fleetPixel(f, cx, cy);
+            Point2D position = fleetPixel(f);
             if (Math.hypot(mouseX - position.getX(), mouseY - position.getY())
                     < 15.0 * zoomFactor) {
                 return f;
@@ -276,7 +295,8 @@ public class GalaxyCanvasView {
 
         if (targetSys != null && humanController != null) {
             humanController.stageCommand(new MoveFleetCommand(selectedFleet.id(), targetSys.id()));
-            statusLabel.setText("Dispatched fleet " + selectedFleet.name() + " on warp vector to " + targetSys.name() + " System!");
+            statusLabel.setText(LocalizationCatalog.format("ui.map.fleet_dispatched",
+                    selectedFleet.name(), systemName(targetSys)));
             statusLabel.setTextFill(Color.LIGHTGREEN);
             drawCanvas();
         }
@@ -296,94 +316,225 @@ public class GalaxyCanvasView {
         } else if (selectedFleet != null) {
             populateFleetActions();
         } else {
-            Label noSel = new Label("No object selected.");
+            Label noSel = new Label(LocalizationCatalog.text("ui.map.no_selection"));
             noSel.setTextFill(Color.LIGHTGRAY);
             contextActionRow.getChildren().add(noSel);
         }
     }
 
     private void populatePlanetActions() {
-        Label targetLbl = new Label("Planet actions (" + selectedPlanet.name().toUpperCase() + "):");
+        Label targetLbl = new Label(LocalizationCatalog.format("ui.map.planet_actions", planetName(selectedPlanet)));
         targetLbl.setTextFill(Color.GOLD);
         targetLbl.setFont(Font.font("Verdana", FontWeight.BOLD, 11));
 
-        Button prospectBtn = new Button("Establish survey team");
+        Button prospectBtn = new Button(LocalizationCatalog.text("ui.map.establish_survey"));
         prospectBtn.setStyle("-fx-background-color: #6c5ce7; -fx-text-fill: white; -fx-font-size: 10px; -fx-font-weight: bold;");
         prospectBtn.setOnAction(e -> {
             if (humanController != null) {
                 humanController.stageCommand(new StartProspectingMissionCommand(selectedPlanet.id(), playerEmpireId));
-                statusLabel.setText("Requested a funded standing survey team on " + selectedPlanet.name());
+                statusLabel.setText(LocalizationCatalog.format("ui.map.survey_requested", planetName(selectedPlanet)));
                 statusLabel.setTextFill(Color.LIGHTGREEN);
             }
         });
 
-        Button buildFacBtn = new Button("Build surface facility");
-        buildFacBtn.setStyle("-fx-background-color: #0984e3; -fx-text-fill: white; -fx-font-size: 10px; -fx-font-weight: bold;");
-        buildFacBtn.setOnAction(e -> {
-            if (humanController != null) {
-                humanController.stageCommand(new BuildFacilityCommand(playerEmpireId, selectedPlanet.id(), "smelter", "smelter_operator", 1));
-                statusLabel.setText("Ordered smelter facility construction on " + selectedPlanet.name());
-                statusLabel.setTextFill(Color.LIGHTGREEN);
-            }
+        Button detailsBtn = new Button(LocalizationCatalog.text("ui.map.planet.open_details"));
+        detailsBtn.setStyle("-fx-background-color: #0984e3; -fx-text-fill: white; -fx-font-size: 10px; -fx-font-weight: bold;");
+        detailsBtn.setDisable(menubar == null || snapshot == null);
+        detailsBtn.setOnAction(e -> {
+            if (menubar != null && snapshot != null) menubar.showPlanetDetails(
+                    PlanetaryBodyEntry.fromPlanet(selectedPlanet, selectedSystem, snapshot.geologicalDeposits()));
         });
 
-        Button colonizeBtn = new Button("Deploy colony ship");
+        Button colonizeBtn = new Button(LocalizationCatalog.text("ui.colonization.deploy"));
         colonizeBtn.setStyle("-fx-background-color: #16a085; -fx-text-fill: white; -fx-font-size: 10px; -fx-font-weight: bold;");
+        var colonyFleet = new ComboBox<com.spaceconquest.engine.ship.Fleet>();
+        colonyFleet.setId("map-colony-fleet");
+        colonyFleet.setPromptText(LocalizationCatalog.text("ui.colonization.select_fleet"));
+        colonyFleet.setConverter(new javafx.util.StringConverter<>() {
+            @Override public String toString(com.spaceconquest.engine.ship.Fleet fleet) {
+                return fleet == null ? "" : fleet.name();
+            }
+            @Override public com.spaceconquest.engine.ship.Fleet fromString(String value) { return null; }
+        });
+        colonyFleet.getItems().setAll(eligibleColonyFleets(selectedSystem, selectedPlanet));
+        colonyFleet.getSelectionModel().selectFirst();
+        boolean targetUnsettled = selectedPlanet.populations().stream()
+                .mapToLong(com.spaceconquest.engine.Population::totalCount).sum() == 0;
+        colonizeBtn.setDisable(colonyFleet.getItems().isEmpty() || !targetUnsettled || humanController == null);
+        colonizeBtn.setTooltip(new javafx.scene.control.Tooltip(LocalizationCatalog.text(colonyFleet.getItems().isEmpty()
+                ? colonizationBlocker(selectedSystem, selectedPlanet) : !targetUnsettled
+                ? "ui.colonization.target_settled" : "ui.colonization.deploy_tooltip")));
         colonizeBtn.setOnAction(e -> {
-            if (humanController != null) {
-                humanController.stageCommand(new ColonizePlanetCommand(playerEmpireId, selectedPlanet.id(), "colony_ship_alpha", 1000, "human"));
-                statusLabel.setText("Dispatched colony expedition to " + selectedPlanet.name());
+            var fleet = colonyFleet.getValue();
+            var command = fleet == null ? null : new ColonizePlanetCommand(
+                    playerEmpireId, selectedSystem.id(), selectedPlanet.id(), fleet.id());
+            if (humanController != null && snapshot != null && command != null && command.validate(snapshot)) {
+                humanController.stageCommand(command);
+                statusLabel.setText(LocalizationCatalog.format("ui.colonization.queued",
+                        fleet.name(), selectedPlanet.name()));
                 statusLabel.setTextFill(Color.LIGHTGREEN);
+            } else {
+                statusLabel.setText(LocalizationCatalog.text("ui.colonization.requirements_changed"));
+                statusLabel.setTextFill(Color.SALMON);
             }
         });
 
-        contextActionRow.getChildren().addAll(targetLbl, prospectBtn, buildFacBtn, colonizeBtn);
+        contextActionRow.getChildren().add(targetLbl);
+        contextActionRow.getChildren().add(new HBox(10, prospectBtn, detailsBtn, colonyFleet, colonizeBtn));
+    }
+
+    private List<com.spaceconquest.engine.ship.Fleet> eligibleColonyFleets(SolarSystem system, Planet planet) {
+        if (snapshot == null || system == null || planet == null) return List.of();
+        return snapshot.fleets().stream()
+                .filter(fleet -> playerEmpireId.equals(fleet.ownerEntityId())
+                        && system.id().equals(fleet.currentSystemId())
+                        && !fleet.hasInterstellarOrder()
+                        && fleet.location().isAt(com.spaceconquest.engine.ship.FleetLocation.Site.orbit(planet.id()))
+                        && com.spaceconquest.engine.galaxy.CommandLinkCoverage.canReceiveOrders(snapshot, fleet)
+                        && com.spaceconquest.engine.combat.ColonizationProcessor
+                        .hasResearchedColonizationModule(snapshot, playerEmpireId, fleet))
+                .toList();
+    }
+
+    private String colonizationBlocker(SolarSystem system, Planet planet) {
+        if (snapshot == null || system == null || planet == null) return "ui.colonization.no_eligible_fleet";
+        var orbitingFleets = snapshot.fleets().stream()
+                .filter(fleet -> playerEmpireId.equals(fleet.ownerEntityId())
+                        && system.id().equals(fleet.currentSystemId()) && !fleet.hasInterstellarOrder()
+                        && fleet.location().isAt(com.spaceconquest.engine.ship.FleetLocation.Site.orbit(planet.id()))
+                        && com.spaceconquest.engine.galaxy.CommandLinkCoverage.canReceiveOrders(snapshot, fleet))
+                .toList();
+        var designs = orbitingFleets.stream().flatMap(fleet -> fleet.ships().stream())
+                .flatMap(ship -> snapshot.shipDesigns().stream().filter(design -> design.id().equals(ship.designId())))
+                .toList();
+        if (designs.isEmpty()) return "ui.colonization.no_eligible_fleet";
+        var owner = snapshot.empires().stream().filter(empire -> playerEmpireId.equals(empire.id())).findFirst().orElse(null);
+        boolean researched = com.spaceconquest.engine.ship.ShipApplicationProduction.technologyModuleIds().stream()
+                .filter(id -> {
+                    var module = com.spaceconquest.engine.ship.ShipComponentCatalog.module(id);
+                    return module != null && module.operationalStats().getOrDefault("colonizationCapacity", 0.0) > 0;
+                })
+                .map(com.spaceconquest.engine.ship.ShipApplicationProduction::applicationId)
+                .filter(java.util.Objects::nonNull)
+                .anyMatch(app -> com.spaceconquest.engine.technology.ApplicationProduction.isAvailable(owner, app));
+        if (!researched) return "ui.colonization.research_required";
+        boolean moduleInstalled = designs.stream()
+                .anyMatch(com.spaceconquest.engine.combat.ColonizationProcessor::hasColonizationModule);
+        return moduleInstalled ? "ui.colonization.no_eligible_fleet" : "ui.colonization.module_required";
     }
 
     private void populateSystemActions() {
         boolean explored = isSystemExplored(selectedSystem.id());
-        Label targetLbl = new Label("System actions (" + selectedSystem.name().toUpperCase() + (explored ? "" : " - UNEXPLORED") + "):");
+        Label targetLbl = new Label(LocalizationCatalog.format(explored
+                        ? "ui.map.system_actions" : "ui.map.system_actions_unexplored",
+                systemName(selectedSystem)));
         targetLbl.setTextFill(explored ? Color.GOLD : Color.ORANGERED);
         targetLbl.setFont(Font.font("Verdana", FontWeight.BOLD, 11));
+        FleetEngagementRecord recentBattle = explored ? recentPlayerEngagement(selectedSystem.id()) : null;
+        if (recentBattle != null) {
+            Label battleSummary = new Label(combatSummary(recentBattle));
+            battleSummary.setTextFill(Color.LIGHTCYAN);
+            battleSummary.setWrapText(true);
+            contextActionRow.getChildren().add(battleSummary);
+        }
 
         if (!explored) {
-            Button scanBtn = new Button("Launch deep sensor scan");
+            Button scanBtn = new Button(LocalizationCatalog.text("ui.map.launch_scan"));
             scanBtn.setStyle("-fx-background-color: #9b59b6; -fx-text-fill: white; -fx-font-size: 10px; -fx-font-weight: bold;");
             scanBtn.setOnAction(e -> {
                 if (humanController != null) {
                     humanController.stageCommand(new ScanSystemCommand(playerEmpireId, selectedSystem.id()));
-                    statusLabel.setText("Dispatched deep sensor scan vectors across " + selectedSystem.name() + " System.");
+                    statusLabel.setText(LocalizationCatalog.format("ui.map.scan_dispatched", systemName(selectedSystem)));
                     statusLabel.setTextFill(Color.LIGHTGREEN);
                 }
             });
-            contextActionRow.getChildren().addAll(targetLbl, scanBtn);
+            contextActionRow.getChildren().add(targetLbl);
+            contextActionRow.getChildren().add(new HBox(10, scanBtn));
         } else {
-            Button stationBtn = new Button("Construct orbital station");
+            Button stationBtn = new Button(LocalizationCatalog.text("ui.stations.open_builder"));
             stationBtn.setStyle("-fx-background-color: #d63031; -fx-text-fill: white; -fx-font-size: 10px; -fx-font-weight: bold;");
             stationBtn.setOnAction(e -> {
                 if (humanController != null) {
-                    humanController.stageCommand(new BuildOrbitalStationCommand(playerEmpireId, selectedSystem.id(), "station_" + selectedSystem.id()));
-                    statusLabel.setText("Constructed orbital defense and commerce station in " + selectedSystem.name());
-                    statusLabel.setTextFill(Color.LIGHTGREEN);
+                    menubar.hideAllPanels();
+                    menubar.openPage();
+                    menubar.getOrbitalStationView().showForSystem(selectedSystem.id());
                 }
             });
 
-            Button dysonBtn = new Button("Commission Dyson Swarm");
+            Button dysonBtn = new Button(LocalizationCatalog.text("ui.map.commission_dyson_swarm"));
             dysonBtn.setStyle("-fx-background-color: #f39c12; -fx-text-fill: white; -fx-font-size: 10px; -fx-font-weight: bold;");
             dysonBtn.setOnAction(e -> {
                 if (humanController != null) {
-                    humanController.stageCommand(new BuildMegastructureCommand(playerEmpireId, "dyson_swarm", selectedSystem.id(), null, "Dyson Swarm Array"));
-                    statusLabel.setText("Commissioned Dyson Swarm megastructure project in " + selectedSystem.name());
+                    humanController.stageCommand(new BuildMegastructureCommand(playerEmpireId, "dyson_swarm",
+                            selectedSystem.id(), null, LocalizationCatalog.text("ui.map.dyson_project_name")));
+                    statusLabel.setText(LocalizationCatalog.format("ui.map.dyson_commissioned", systemName(selectedSystem)));
                     statusLabel.setTextFill(Color.LIGHTGREEN);
                 }
             });
 
-            contextActionRow.getChildren().addAll(targetLbl, stationBtn, dysonBtn);
+            contextActionRow.getChildren().add(targetLbl);
+            contextActionRow.getChildren().add(new HBox(10, stationBtn, dysonBtn));
         }
+        if (explored) contextActionRow.getChildren().add(createSystemOrbitalStationsSection());
+    }
+
+    private VBox createSystemOrbitalStationsSection() {
+        VBox section = new VBox(4);
+        Label title = new Label(LocalizationCatalog.text("ui.stations.system_section"));
+        title.setTextFill(Color.LIGHTCYAN);
+        title.setFont(Font.font("Verdana", FontWeight.BOLD, 11));
+        section.getChildren().add(title);
+        var stations = orbitalStations.stream().filter(station -> selectedSystem.id().equals(station.systemId())).toList();
+        if (stations.isEmpty()) {
+            Label empty = new Label(LocalizationCatalog.text("ui.stations.system_empty"));
+            empty.setTextFill(Color.LIGHTGRAY);
+            section.getChildren().add(empty);
+        } else {
+            stations.forEach(station -> {
+                Label item = new Label(OrbitalStationDisplayNames.summary(snapshot, station));
+                item.setTextFill(Color.WHITE);
+                item.setWrapText(true);
+                section.getChildren().add(item);
+            });
+        }
+        return section;
+    }
+
+    private String combatSummary(FleetEngagementRecord engagement) {
+        String result = "DRAW".equalsIgnoreCase(engagement.winnerEmpireId())
+                ? LocalizationCatalog.text("ui.map.combat.in_progress") : winnerSummary(engagement.winnerEmpireId());
+        int destroyed = engagement.destroyedShipIds().size();
+        String losses = LocalizationCatalog.format(destroyed == 1
+                        ? "ui.map.combat.one_ship_destroyed" : "ui.map.combat.ships_destroyed",
+                destroyed);
+        return LocalizationCatalog.format("ui.map.combat.summary", engagement.turn(), result, losses);
+    }
+
+    private String winnerSummary(String winnerId) {
+        String winner = empireName(winnerId);
+        return winner.isBlank() ? LocalizationCatalog.text("ui.map.combat.no_victor")
+                : LocalizationCatalog.format("ui.map.combat.winner", winner);
+    }
+
+    private String systemName(SolarSystem system) {
+        return system == null ? LocalizationCatalog.text("ui.fleets.unknown_system")
+                : LocalizationCatalog.textOr("system." + system.id() + ".name", system.name());
+    }
+
+    private String planetName(Planet planet) {
+        return planet == null ? LocalizationCatalog.text("ui.fleets.unknown_site")
+                : LocalizationCatalog.textOr("body." + planet.id() + ".name", planet.name());
+    }
+
+    private String empireName(String empireId) {
+        if (empireId == null || empireId.isBlank() || snapshot == null) return "";
+        return snapshot.empires().stream().filter(empire -> empireId.equals(empire.id()))
+                .map(com.spaceconquest.engine.Empire::name).findFirst()
+                .orElse(LocalizationCatalog.text("ui.map.unknown_empire"));
     }
 
     private void populateFleetActions() {
-        Label fleetLbl = new Label("Fleet selected (" + selectedFleet.name() + "): Right-click target star system to order warp jump.");
+        Label fleetLbl = new Label(LocalizationCatalog.format("ui.map.fleet_actions", selectedFleet.name()));
         fleetLbl.setTextFill(Color.LIGHTCYAN);
         fleetLbl.setFont(Font.font("Verdana", FontWeight.BOLD, 11));
         contextActionRow.getChildren().add(fleetLbl);
@@ -395,8 +546,9 @@ public class GalaxyCanvasView {
 
     public void show() {
         updateContextRow();
-        drawCanvas();
         root.setVisible(true);
+        requestFleetProjection();
+        drawCanvas();
         root.toFront();
     }
 
@@ -413,16 +565,19 @@ public class GalaxyCanvasView {
 
     public void updateData(List<SolarSystem> newSystems, List<Fleet> newFleets, List<Megastructure> newMegastructures, List<FogOfWarState> newFOW) {
         snapshot = null;
-        updateData(newSystems, newFleets, newMegastructures, newFOW, List.of());
+        fleetEngagements.clear();
+        updateData(newSystems, newFleets, List.of(), newMegastructures, newFOW, List.of());
     }
 
     public void updateData(GameState state) {
         snapshot = state;
-        updateData(state.solarSystems(), state.fleets(), state.megastructures(),
+        fleetEngagements.clear();
+        if (state.fleetEngagements() != null) fleetEngagements.addAll(state.fleetEngagements());
+        updateData(state.solarSystems(), state.fleets(), state.independentShips(), state.megastructures(),
                 state.fogOfWarStates(), state.orbitalStations());
     }
 
-    private void updateData(List<SolarSystem> newSystems, List<Fleet> newFleets,
+    private void updateData(List<SolarSystem> newSystems, List<Fleet> newFleets, List<IndependentShip> newIndependentShips,
                             List<Megastructure> newMegastructures, List<FogOfWarState> newFOW,
                             List<OrbitalStation> newStations) {
         solarSystems.clear();
@@ -430,6 +585,9 @@ public class GalaxyCanvasView {
 
         fleets.clear();
         if (newFleets != null) fleets.addAll(newFleets);
+
+        independentShips.clear();
+        if (newIndependentShips != null) independentShips.addAll(newIndependentShips);
 
         megastructures.clear();
         if (newMegastructures != null) megastructures.addAll(newMegastructures);
@@ -446,6 +604,7 @@ public class GalaxyCanvasView {
 
         if (root.isVisible()) {
             updateContextRow();
+            requestFleetProjection();
             drawCanvas();
         }
     }
@@ -474,10 +633,15 @@ public class GalaxyCanvasView {
 
         double centerX = w / 2.0 + panOffsetX;
         double centerY = h / 2.0 + panOffsetY;
+        var viewport = currentViewport();
+        var positions = fleetProjection;
+        if (positions != null && !positions.viewport().equals(viewport)) positions = null;
 
         drawHyperlanes(gc, centerX, centerY);
         drawSolarSystems(gc, centerX, centerY);
-        drawFleets(gc, centerX, centerY);
+        drawCombatIndicators(gc, centerX, centerY);
+        drawFleets(gc, centerX, centerY, positions);
+        drawIndependentShips(gc, positions);
         drawMegastructures(gc, centerX, centerY);
     }
 
@@ -535,7 +699,8 @@ public class GalaxyCanvasView {
                 gc.fillOval(sx - 7 * zoomFactor, sy - 7 * zoomFactor, 14 * zoomFactor, 14 * zoomFactor);
                 gc.setFill(Color.LIGHTGRAY);
                 gc.setFont(Font.font("Verdana", FontWeight.NORMAL, 9 * zoomFactor));
-                gc.fillText(sys.name() + " [Fog of war]", sx - 25 * zoomFactor, sy + 20 * zoomFactor);
+                gc.fillText(LocalizationCatalog.format("ui.map.system.fog_label", systemName(sys)),
+                        sx - 25 * zoomFactor, sy + 20 * zoomFactor);
                 continue;
             }
 
@@ -545,7 +710,7 @@ public class GalaxyCanvasView {
             gc.fillOval(sx - 8 * zoomFactor, sy - 8 * zoomFactor, 16 * zoomFactor, 16 * zoomFactor);
             gc.setFill(Color.WHITE);
             gc.setFont(Font.font("Verdana", FontWeight.BOLD, 10 * zoomFactor));
-            gc.fillText(sys.name(), sx - 15 * zoomFactor, sy + 20 * zoomFactor);
+            gc.fillText(systemName(sys), sx - 15 * zoomFactor, sy + 20 * zoomFactor);
 
             drawPlanetsForSystem(gc, sys, sx, sy);
         }
@@ -577,23 +742,38 @@ public class GalaxyCanvasView {
         }
     }
 
-    private Point2D fleetPixel(Fleet fleet, double centerX, double centerY) {
-        SolarSystem system = solarSystems.stream().filter(item ->
-                item.id().equals(fleet.currentSystemId())).findFirst().orElse(null);
-        if (system == null) return new Point2D(centerX + fleet.coordinateX() * 1.5 * zoomFactor,
-                centerY + fleet.coordinateY() * 1.5 * zoomFactor);
-        Point2D origin = systemPixel(system, centerX, centerY);
-        if (fleet.isInterstellarTransit()) {
-            SolarSystem target = solarSystems.stream().filter(item ->
-                    item.id().equals(fleet.targetSystemId())).findFirst().orElse(null);
-            return target == null ? origin : between(origin,
-                    systemPixel(target, centerX, centerY), fleet.transitProgress());
-        }
-        FleetLocation location = fleet.location();
-        Point2D current = sitePixel(system, location.current(), centerX, centerY);
-        return location.inTransit() ? between(current,
-                sitePixel(system, location.destination(), centerX, centerY),
-                location.progress()) : current;
+    private Point2D fleetPixel(Fleet fleet) {
+        return GalaxyFleetProjection.position(fleet, solarSystems, orbitalStations, currentViewport());
+    }
+
+    private GalaxyFleetProjection.Viewport currentViewport() {
+        return new GalaxyFleetProjection.Viewport(canvas.getWidth(), canvas.getHeight(),
+                panOffsetX, panOffsetY, zoomFactor);
+    }
+
+    private void requestFleetProjection() {
+        if (root == null || !root.isVisible()) return;
+        var request = new FleetProjectionRequest(fleetProjectionRevision.incrementAndGet(),
+                List.copyOf(solarSystems), List.copyOf(fleets), List.copyOf(independentShips),
+                List.copyOf(orbitalStations), currentViewport());
+        latestFleetProjectionRequest = request;
+        startFleetProjection();
+    }
+
+    private void startFleetProjection() {
+        if (!fleetProjectionRunning.compareAndSet(false, true)) return;
+        FleetProjectionRequest request = latestFleetProjectionRequest;
+        FrontendWorkPool.supplyAsync(() -> GalaxyFleetProjection.project(request.systems(), request.fleets(),
+                request.independentShips(), request.stations(), request.viewport()))
+                .whenComplete((positions, failure) -> javafx.application.Platform.runLater(() -> {
+                    fleetProjectionRunning.set(false);
+                    FleetProjectionRequest latest = latestFleetProjectionRequest;
+                    if (failure == null && latest != null && latest.revision() == request.revision()) {
+                        fleetProjection = positions;
+                        if (root.isVisible()) drawCanvas();
+                    }
+                    if (latest != null && latest.revision() != request.revision()) startFleetProjection();
+                }));
     }
 
     private Point2D systemPixel(SolarSystem system, double centerX, double centerY) {
@@ -601,50 +781,12 @@ public class GalaxyCanvasView {
                 centerY + system.y() * 1.5 * zoomFactor);
     }
 
-    private Point2D sitePixel(SolarSystem system, FleetLocation.Site site,
-                              double centerX, double centerY) {
-        Point2D center = systemPixel(system, centerX, centerY);
-        String bodyId = site.entityId();
-        if (site.kind() == FleetLocation.Kind.DOCKED) {
-            OrbitalStation station = orbitalStations.stream().filter(item ->
-                    item.id().equals(site.entityId())).findFirst().orElse(null);
-            if (station == null || station.planetOrbitId() == null) return center.add(14 * zoomFactor, 0);
-            bodyId = station.planetOrbitId();
-        }
-        int index = 1;
-        for (Planet planet : system.planets()) {
-            double radius = (25.0 + index * 15.0) * zoomFactor;
-            Point2D planetPoint = center.add(Math.cos(index * 1.2) * radius,
-                    Math.sin(index * 1.2) * radius);
-            if (bodyId.equals(planet.id())) return siteOffset(planetPoint, site.kind());
-            int moonIndex = 1;
-            for (var moon : planet.moons()) {
-                if (bodyId.equals(moon.id())) {
-                    Point2D moonPoint = planetPoint.add(Math.cos(moonIndex * 1.4) * 10 * zoomFactor,
-                            Math.sin(moonIndex * 1.4) * 10 * zoomFactor);
-                    return siteOffset(moonPoint, site.kind());
-                }
-                moonIndex++;
-            }
-            index++;
-        }
-        return site.kind() == FleetLocation.Kind.DEEP_SPACE ? center : siteOffset(center, site.kind());
-    }
-
-    private Point2D siteOffset(Point2D point, FleetLocation.Kind kind) {
-        return kind == FleetLocation.Kind.SURFACE ? point
-                : point.add(kind == FleetLocation.Kind.DOCKED ? 14 * zoomFactor : 8 * zoomFactor, 0);
-    }
-
-    private Point2D between(Point2D from, Point2D to, double progress) {
-        return new Point2D(from.getX() + (to.getX() - from.getX()) * progress,
-                from.getY() + (to.getY() - from.getY()) * progress);
-    }
-
-    private void drawFleets(GraphicsContext gc, double centerX, double centerY) {
+    private void drawFleets(GraphicsContext gc, double centerX, double centerY,
+                            GalaxyFleetProjection.Positions positions) {
         for (Fleet fleet : fleets) {
             if (!isFleetVisible(fleet)) continue;
-            Point2D position = fleetPixel(fleet, centerX, centerY);
+            Point2D position = positions == null ? null : positions.fleets().get(fleet.id());
+            if (position == null) position = fleetPixel(fleet);
             double fx = position.getX();
             double fy = position.getY();
 
@@ -677,6 +819,52 @@ public class GalaxyCanvasView {
         }
     }
 
+    private void drawIndependentShips(GraphicsContext gc, GalaxyFleetProjection.Positions positions) {
+        for (IndependentShip ship : independentShips) {
+            boolean owned = playerEmpireId.equals(ship.ownerEntityId());
+            boolean detected = fogOfWarStates.stream().anyMatch(fog -> playerEmpireId.equals(fog.empireId())
+                    && fog.isFleetDetected(ship.id()));
+            if (!owned && !detected) continue;
+            Point2D point = positions == null ? null : positions.independentShips().get(ship.id());
+            if (point == null) point = fleetPixel(ship.asFleetProxy());
+            double radius = Math.max(3.5, 4.5 * zoomFactor);
+            gc.setFill(owned ? Color.web("#1abc9c") : Color.web("#f39c12"));
+            gc.fillOval(point.getX() - radius, point.getY() - radius, radius * 2, radius * 2);
+            gc.setStroke(Color.web("#071018"));
+            gc.setLineWidth(Math.max(0.8, zoomFactor));
+            gc.strokeOval(point.getX() - radius, point.getY() - radius, radius * 2, radius * 2);
+        }
+    }
+
+    private void drawCombatIndicators(GraphicsContext gc, double centerX, double centerY) {
+        if (snapshot == null) return;
+        for (SolarSystem system : solarSystems) {
+            if (!isSystemExplored(system.id())) continue;
+            FleetEngagementRecord engagement = recentPlayerEngagement(system.id());
+            if (engagement == null) continue;
+            Point2D point = systemPixel(system, centerX, centerY);
+            double radius = 18 * zoomFactor;
+            gc.setStroke(Color.web("#ff6b6b"));
+            gc.setLineWidth(Math.max(1.5, 2 * zoomFactor));
+            gc.strokeOval(point.getX() - radius, point.getY() - radius, radius * 2, radius * 2);
+            gc.setFill(Color.web("#ff6b6b"));
+            gc.setFont(Font.font("Verdana", FontWeight.BOLD, Math.max(8, 9 * zoomFactor)));
+            gc.fillText(LocalizationCatalog.text("ui.map.combat.marker"),
+                    point.getX() + radius, point.getY() - radius);
+        }
+    }
+
+    private FleetEngagementRecord recentPlayerEngagement(String systemId) {
+        long currentTurn = snapshot.turn();
+        return fleetEngagements.stream()
+                .filter(event -> systemId.equals(event.systemId()))
+                .filter(event -> playerEmpireId.equals(event.attackerEmpireId())
+                        || playerEmpireId.equals(event.defenderEmpireId()))
+                .filter(event -> currentTurn >= event.turn() && currentTurn - event.turn() <= 2)
+                .reduce((first, latest) -> latest)
+                .orElse(null);
+    }
+
     private void drawMegastructures(GraphicsContext gc, double centerX, double centerY) {
         for (Megastructure mega : megastructures) {
             SolarSystem sys = solarSystems.stream()
@@ -702,7 +890,8 @@ public class GalaxyCanvasView {
                 gc.strokeOval(mx - 8 * zoomFactor, my - 8 * zoomFactor, 16 * zoomFactor, 16 * zoomFactor);
                 gc.setFill(Color.LIGHTGRAY);
                 gc.setFont(Font.font("Verdana", FontWeight.NORMAL, 8 * zoomFactor));
-                gc.fillText(mega.name() + " [In construction]", mx - 20 * zoomFactor, my - 12 * zoomFactor);
+                gc.fillText(LocalizationCatalog.format("ui.map.megastructure.construction_label", mega.name()),
+                        mx - 20 * zoomFactor, my - 12 * zoomFactor);
             }
         }
     }

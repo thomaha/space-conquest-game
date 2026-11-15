@@ -71,12 +71,22 @@ public class DiplomacyProcessor {
             String newTier,
             List<DiplomaticRelation> currentRelations
     ) {
+        return setDiplomaticTier(DiplomaticParticipant.empire(empireAId),
+                DiplomaticParticipant.empire(empireBId), newTier, currentRelations);
+    }
+
+    public List<DiplomaticRelation> setDiplomaticTier(
+            DiplomaticParticipant partyA,
+            DiplomaticParticipant partyB,
+            String newTier,
+            List<DiplomaticRelation> currentRelations
+    ) {
         List<DiplomaticRelation> updated = new ArrayList<>(currentRelations != null ? currentRelations : List.of());
-        updated.removeIf(r -> (r.empireAId().equals(empireAId) && r.empireBId().equals(empireBId))
-                || (r.empireAId().equals(empireBId) && r.empireBId().equals(empireAId)));
+        updated.removeIf(relation -> sameParties(relation, partyA, partyB));
 
         double discount = getDefaultTariffDiscount(newTier);
-        updated.add(new DiplomaticRelation(empireAId, empireBId, newTier.toUpperCase(), discount));
+        updated.add(new DiplomaticRelation(partyA.id(), partyB.id(), newTier.toUpperCase(), discount,
+                partyA.type(), partyB.type()));
         return updated;
     }
 
@@ -92,15 +102,27 @@ public class DiplomacyProcessor {
         if (empireAId == null || empireBId == null || empireAId.equals(empireBId)) {
             return INTEGRATED_FEDERATION;
         }
+        return getDiplomaticTier(DiplomaticParticipant.empire(empireAId),
+                DiplomaticParticipant.empire(empireBId), currentRelations);
+    }
+
+    public String getDiplomaticTier(DiplomaticParticipant partyA, DiplomaticParticipant partyB,
+                                    List<DiplomaticRelation> currentRelations) {
+        if (partyA == null || partyB == null || partyA.equals(partyB)) return INTEGRATED_FEDERATION;
         if (currentRelations != null) {
             for (DiplomaticRelation relation : currentRelations) {
-                if ((relation.empireAId().equals(empireAId) && relation.empireBId().equals(empireBId))
-                        || (relation.empireAId().equals(empireBId) && relation.empireBId().equals(empireAId))) {
+                if (sameParties(relation, partyA, partyB)) {
                     return relation.tier();
                 }
             }
         }
         return NEUTRAL;
+    }
+
+    private boolean sameParties(DiplomaticRelation relation, DiplomaticParticipant partyA,
+                                DiplomaticParticipant partyB) {
+        return relation.partyA().equals(partyA) && relation.partyB().equals(partyB)
+                || relation.partyA().equals(partyB) && relation.partyB().equals(partyA);
     }
 
     /**

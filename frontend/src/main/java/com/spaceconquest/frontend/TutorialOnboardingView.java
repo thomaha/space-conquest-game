@@ -1,7 +1,6 @@
 package com.spaceconquest.frontend;
 
 import com.spaceconquest.frontend.empire.Tab;
-import com.spaceconquest.control.HumanController;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.control.Button;
@@ -22,14 +21,12 @@ import java.util.Map;
 
 /**
  * Interactive UI panel providing a guided tutorial campaign onboarding player rulers
- * through science, planetary industry, spaceship engineering and interstellar diplomacy,
- * along with a sub-tab for the interactive 2D tactical combat arena.
+ * through science, planetary industry, spaceship engineering and interstellar diplomacy.
  */
 public class TutorialOnboardingView {
 
     public enum Tab {
-        TUTORIAL("Campaign tutorial"),
-        ARENA("Tactical arena");
+        TUTORIAL("ui.tutorial.tab");
 
         private final String displayName;
 
@@ -38,7 +35,7 @@ public class TutorialOnboardingView {
         }
 
         public String getDisplayName() {
-            return displayName;
+            return LocalizationCatalog.text(displayName);
         }
     }
 
@@ -55,36 +52,11 @@ public class TutorialOnboardingView {
     private final Map<Tab, Button> tabButtons = new HashMap<>();
     private final Menubar menubar;
     private Tab currentTab = Tab.TUTORIAL;
-    private TacticalCombatArenaView combatArenaView;
-    private HumanController humanController;
     private final List<TutorialMission> missions = new ArrayList<>();
 
     public TutorialOnboardingView(Menubar menubar) {
-        this(menubar, null);
-    }
-
-    public TutorialOnboardingView(Menubar menubar, TacticalCombatArenaView combatArenaView) {
         this.menubar = menubar;
-        this.combatArenaView = combatArenaView;
         initDefaultMissions();
-    }
-
-    public void setCombatArenaView(TacticalCombatArenaView arenaView) {
-        this.combatArenaView = arenaView;
-        if (humanController != null && combatArenaView != null) {
-            combatArenaView.setHumanController(humanController);
-        }
-    }
-
-    public TacticalCombatArenaView getCombatArenaView() {
-        return combatArenaView;
-    }
-
-    public void setHumanController(HumanController controller) {
-        this.humanController = controller;
-        if (combatArenaView != null) {
-            combatArenaView.setHumanController(controller);
-        }
     }
 
     public Tab getCurrentTab() {
@@ -102,27 +74,27 @@ public class TutorialOnboardingView {
     private void initDefaultMissions() {
         missions.clear();
         missions.add(new TutorialMission(
-                1, "Scientific breakthroughs and technology",
-                "Open the Imperial Technology Laboratory and assign research scientists to a foundational technology or technical application.",
-                "Hint: Click 'Technology' in the top menu and click 'Start research' on any technology card.",
+                1, LocalizationCatalog.text("ui.tutorial.mission.1.title"),
+                LocalizationCatalog.text("ui.tutorial.mission.1.description"),
+                LocalizationCatalog.text("ui.tutorial.mission.1.hint"),
                 false
         ));
         missions.add(new TutorialMission(
-                2, "Planetary prospecting and industrial expansion",
-                "Conduct a geological prospecting survey on an orbital planet and commission the construction of a surface manufacturing facility.",
-                "Hint: Click 'Industries' in the top menu, pick a planet, and click 'Order facility construction'.",
+                2, LocalizationCatalog.text("ui.tutorial.mission.2.title"),
+                LocalizationCatalog.text("ui.tutorial.mission.2.description"),
+                LocalizationCatalog.text("ui.tutorial.mission.2.hint"),
                 false
         ));
         missions.add(new TutorialMission(
-                3, "Modular starframe engineering and shipyards",
-                "Engineer a physics-compliant spaceship blueprint in the Shipyard Designer and queue ship construction in orbital drydocks.",
-                "Hint: Click 'Shipyard' in the top menu, configure chassis modules, and click 'Register blueprint design'.",
+                3, LocalizationCatalog.text("ui.tutorial.mission.3.title"),
+                LocalizationCatalog.text("ui.tutorial.mission.3.description"),
+                LocalizationCatalog.text("ui.tutorial.mission.3.hint"),
                 false
         ));
         missions.add(new TutorialMission(
-                4, "Interstellar expansion and galactic legislation",
-                "Deploy a colonization fleet to seed an uninhabited world or introduce a resolution to the Galactic Senate floor.",
-                "Hint: Click 'Colonies' or 'Galactic Senate' in the top menu to exercise sovereign leadership.",
+                4, LocalizationCatalog.text("ui.tutorial.mission.4.title"),
+                LocalizationCatalog.text("ui.tutorial.mission.4.description"),
+                LocalizationCatalog.text("ui.tutorial.mission.4.hint"),
                 false
         ));
     }
@@ -139,11 +111,11 @@ public class TutorialOnboardingView {
                 "-fx-border-radius: 10; -fx-background-radius: 10;");
         root.setPrefSize(980, 720);
 
-        Text title = new Text("Tutorial and tactical combat arena");
+        Text title = new Text(LocalizationCatalog.text("ui.tutorial.title"));
         title.setFill(Color.WHITE);
         title.setFont(Font.font("Verdana", FontWeight.BOLD, 20));
 
-        Button closeButton = new Button("Close");
+        Button closeButton = new Button(LocalizationCatalog.text("ui.common.close"));
         closeButton.setStyle("-fx-background-color: #c0392b; -fx-text-fill: white; -fx-font-weight: bold;");
         closeButton.setCursor(javafx.scene.Cursor.HAND);
         closeButton.setOnAction(e -> hide());
@@ -236,8 +208,6 @@ public class TutorialOnboardingView {
 
         if (currentTab == Tab.TUTORIAL) {
             tabContentContainer.getChildren().add(buildTutorialMissionsContent());
-        } else if (currentTab == Tab.ARENA) {
-            tabContentContainer.getChildren().add(buildArenaContent());
         }
     }
 
@@ -252,7 +222,7 @@ public class TutorialOnboardingView {
         scrollPane.setPadding(new Insets(6));
         VBox.setVgrow(scrollPane, Priority.ALWAYS);
 
-        Text welcome = new Text("Welcome, Sovereign Commander. Complete the foundational directives below to master empire management:");
+        Text welcome = new Text(LocalizationCatalog.text("ui.tutorial.welcome"));
         welcome.setFill(Color.LIGHTCYAN);
         welcome.setFont(Font.font("Verdana", 13));
         content.getChildren().add(welcome);
@@ -276,8 +246,9 @@ public class TutorialOnboardingView {
                 }
             });
 
-            Text missionTitle = new Text(String.format("Mission %d: %s %s",
-                    mission.stepNumber(), mission.title(), mission.isCompleted() ? "✔ [COMPLETED]" : "[IN PROGRESS]"));
+            Text missionTitle = new Text(LocalizationCatalog.format("ui.tutorial.mission_status",
+                    mission.stepNumber(), mission.title(), LocalizationCatalog.text(mission.isCompleted()
+                            ? "ui.tutorial.completed" : "ui.tutorial.in_progress")));
             missionTitle.setFill(mission.isCompleted() ? Color.LIGHTGREEN : Color.AQUA);
             missionTitle.setFont(Font.font("Verdana", FontWeight.BOLD, 14));
 
@@ -301,20 +272,4 @@ public class TutorialOnboardingView {
         return container;
     }
 
-    private VBox buildArenaContent() {
-        VBox container = new VBox(6);
-        VBox.setVgrow(container, Priority.ALWAYS);
-
-        if (combatArenaView != null) {
-            VBox arenaNode = combatArenaView.getArenaContentBox();
-            VBox.setVgrow(arenaNode, Priority.ALWAYS);
-            container.getChildren().add(arenaNode);
-        } else {
-            Text placeholder = new Text("Tactical combat arena initialized.");
-            placeholder.setFill(Color.LIGHTCYAN);
-            container.getChildren().add(placeholder);
-        }
-
-        return container;
-    }
 }

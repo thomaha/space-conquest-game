@@ -15,6 +15,7 @@ import com.spaceconquest.engine.macrostructure.SpaceElevator;
 import com.spaceconquest.engine.ship.Fleet;
 import com.spaceconquest.engine.ship.FleetLocation;
 import com.spaceconquest.engine.ship.FleetProcessor;
+import com.spaceconquest.engine.ship.IndependentShip;
 import com.spaceconquest.engine.ship.ShipDesign;
 import com.spaceconquest.engine.ship.ShipInstance;
 import com.spaceconquest.engine.ship.ShipRole;
@@ -38,6 +39,13 @@ class LoadOrbitalCargoCommandTest {
         initial = initial.withShipDesigns(List.of(design)).withCommercialHubs(List.of(new CommercialHub(hub.id(), hub.entityId(),
                 hub.transactionTariffRate(), hub.storageCapacityKg(), hub.currentStoredWeightKg() + 15, hub.logisticsRangeUnits(), orders)));
         var load = new LoadOrbitalCargoCommand("cargo", "earth", "kinetic_pd_round", 15);
+        var autonomousDesign = new ShipDesign(design.id(), design.name(), design.ownerEntityId(), design.role(),
+                design.hullMaterialId(), List.of(com.spaceconquest.engine.ship.CombatModuleCatalog.KINETIC_POINT_DEFENSE,
+                "mod_uncrewed_control_module"), design.armorMaterialId(), design.armorThicknessCm(),
+                design.totalDryMassKg(), design.maxCargoMassKg(), design.fuelCapacityKg(), design.powerBalanceKw(),
+                design.calculatedStructuralIntegrity(), design.minLaunchThrustRequiredN(), design.totalThrustN(),
+                design.isValidForLaunch(), design.isProprietaryCorporateDesign(), design.manufacturingProfile(), design.powerProfile());
+        assertFalse(load.validate(initial.withShipDesigns(List.of(autonomousDesign))));
         assertTrue(load.validate(initial)); var paid = load.apply(initial);
         assertEquals(3, com.spaceconquest.engine.ship.ShipPointDefense.rounds(paid.fleets().getFirst().ships().getFirst()));
         assertEquals(0, paid.commercialHubs().getFirst().activeOrders().get("kinetic_pd_round").supplyKg());
@@ -45,6 +53,22 @@ class LoadOrbitalCargoCommandTest {
         assertFalse(load.validate(paid));
         assertFalse(new LoadOrbitalCargoCommand("cargo", "earth", "kinetic_pd_round", 21).validate(initial));
         assertFalse(new LoadOrbitalCargoCommand("cargo", "earth", "refined_iron", 1).validate(initial));
+    }
+    @Test void independentOrbitalTransportBuysAndLiftsLocalCargo() {
+        var initial = state(); var fleet = initial.fleets().getFirst();
+        var independent = new IndependentShip(fleet.ships().getFirst(), fleet.currentSystemId(),
+                fleet.coordinateX(), fleet.coordinateY(), fleet.location(), null);
+        var state = initial.toBuilder().fleets(List.of()).independentShips(List.of(independent)).build();
+        var load = new LoadOrbitalCargoCommand("cargo", "earth", "refined_iron", 20.0, LaunchService.Mode.ROCKET);
+
+        assertTrue(load.validate(state));
+        var loaded = load.apply(state);
+
+        assertTrue(loaded.fleets().isEmpty());
+        assertEquals(20.0, loaded.independentShips().getFirst().ship().storedCargoKg().get("refined_iron"), 1e-6);
+        assertEquals(80.0, loaded.commercialHubs().getFirst().activeOrders().get("refined_iron").supplyKg(), 1e-6);
+        assertTrue(loaded.launchUsageKg().getOrDefault("terminal", 0.0) > 0);
+        assertTrue(loaded.empires().getFirst().treasuryCredits() < state.empires().getFirst().treasuryCredits());
     }
     @Test void armedCombatShipCanBuyAndLiftFiniteAmmunitionButCannotUseTransportOnlyCargoLoading() {
         var initial = state();
@@ -80,7 +104,7 @@ class LoadOrbitalCargoCommandTest {
                 .storedCargoKg().get("refined_iron"), 0.000001);
         assertEquals(80.0, loaded.commercialHubs().getFirst().activeOrders()
                 .get("refined_iron").supplyKg(), 0.000001);
-        assertEquals(999_980.0, loaded.empires().getFirst().treasuryCredits(), 0.000001);
+        assertEquals(999_979.0, loaded.empires().getFirst().treasuryCredits(), 0.000001);
         assertTrue(loaded.launchUsageKg().isEmpty());
         assertFalse(new LoadSurfaceCargoCommand("cargo", "mars", "refined_iron", 1.0)
                 .validate(surface));
@@ -259,7 +283,7 @@ class LoadOrbitalCargoCommandTest {
         var initial = ammunitionState(10);
         var quote = AmmunitionResupplyQuote.inspect(initial, "emp", "cargo", "mod_ship_gun");
         assertTrue(quote.available()); assertEquals(5, quote.quantityKg()); assertEquals(10, quote.localStockKg());
-        assertEquals(10, quote.purchaseCredits()); assertTrue(quote.liftCredits() > 0);
+        assertEquals(10.5, quote.purchaseCredits()); assertTrue(quote.liftCredits() > 0);
         var paid = quote.command().apply(initial);
         assertEquals(quote.purchaseCredits() + quote.liftCredits(),
                 initial.empires().getFirst().treasuryCredits() - paid.empires().getFirst().treasuryCredits(), 1e-6);
@@ -270,7 +294,28 @@ class LoadOrbitalCargoCommandTest {
         var surface = initial.withFleets(List.of(initial.fleets().getFirst().withLocation(FleetLocation.at(FleetLocation.Site.surface("earth")))));
         var local = AmmunitionResupplyQuote.inspect(surface, "emp", "cargo", "mod_ship_gun");
         assertInstanceOf(LoadSurfaceCargoCommand.class, local.command()); assertEquals(0, local.liftCredits());
-        assertEquals(10, surface.empires().getFirst().treasuryCredits() - local.command().apply(surface).empires().getFirst().treasuryCredits());
+        assertEquals(10.5, surface.empires().getFirst().treasuryCredits() - local.command().apply(surface).empires().getFirst().treasuryCredits());
+    }
+
+    @Test
+    void ammunitionQuoteAndPurchaseUseTheSelectedCoLocatedMarket() {
+        var initial = ammunitionState(10);
+        var first = initial.commercialHubs().getFirst();
+        var second = new CommercialHub("earth-ammunition-market", first.entityId(), 0,
+                first.storageCapacityKg(), 20, first.logisticsRangeUnits(),
+                Map.of("cannon_round", new MarketOrder("cannon_round", 20, 0, 4, 0)));
+        var state = initial.withCommercialHubs(List.of(first, second));
+
+        var quote = AmmunitionResupplyQuote.inspect(state, "emp", "cargo", "mod_ship_gun", second.id());
+        assertTrue(quote.available(), quote.reason());
+        assertEquals(second.id(), quote.marketHubId());
+        assertEquals(20, quote.localStockKg());
+        var paid = quote.command().apply(state);
+
+        assertEquals(10, paid.commercialHubs().stream().filter(hub -> hub.id().equals(first.id()))
+                .findFirst().orElseThrow().activeOrders().get("cannon_round").supplyKg());
+        assertEquals(15, paid.commercialHubs().stream().filter(hub -> hub.id().equals(second.id()))
+                .findFirst().orElseThrow().activeOrders().get("cannon_round").supplyKg());
     }
     @Test
     void ammunitionQuoteExplainsStockFundsCapacityTravelAndOwnershipBlockers() {

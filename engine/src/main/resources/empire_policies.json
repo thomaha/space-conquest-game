@@ -1,0 +1,28 @@
+{
+  "policies": [
+    {
+      "id": "state_industry_operation",
+      "nameFieldId": "ui.empire.policies.state_industry_operation.name",
+      "descriptionFieldId": "ui.empire.policies.state_industry_operation.description",
+      "defaultOptionId": "follow_orders",
+      "options": [
+        {
+          "id": "follow_orders",
+          "nameFieldId": "ui.empire.policies.state_industry_operation.follow_orders.name",
+          "descriptionFieldId": "ui.empire.policies.state_industry_operation.follow_orders.description",
+          "effects": {
+            "require_funded_profitability": false
+          }
+        },
+        {
+          "id": "profitability_first",
+          "nameFieldId": "ui.empire.policies.state_industry_operation.profitability_first.name",
+          "descriptionFieldId": "ui.empire.policies.state_industry_operation.profitability_first.description",
+          "effects": {
+            "require_funded_profitability": true
+          }
+        }
+      ]
+    }
+  ]
+}

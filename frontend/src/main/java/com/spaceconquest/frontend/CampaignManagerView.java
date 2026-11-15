@@ -49,11 +49,11 @@ public class CampaignManagerView {
                 "-fx-border-radius: 10; -fx-background-radius: 10;");
         root.setPrefSize(840, 650);
 
-        Text title = new Text("Galactic campaign and save game manager");
+        Text title = new Text(LocalizationCatalog.text("ui.campaign.title"));
         title.setFill(Color.WHITE);
         title.setFont(Font.font("Verdana", FontWeight.BOLD, 22));
 
-        Button closeButton = new Button("Close");
+        Button closeButton = new Button(LocalizationCatalog.text("ui.common.close"));
         closeButton.setStyle("-fx-background-color: #c0392b; -fx-text-fill: white; -fx-font-weight: bold;");
         closeButton.setOnAction(e -> hide());
 
@@ -65,7 +65,7 @@ public class CampaignManagerView {
         HBox.setHgrow(spacer, Priority.ALWAYS);
         header.getChildren().addAll(spacer, closeButton);
 
-        feedbackLabel = new Label("Ready | Manage campaign saves and custom galaxy setups.");
+        feedbackLabel = new Label(LocalizationCatalog.text("ui.campaign.ready"));
         feedbackLabel.setTextFill(Color.LIGHTCYAN);
         feedbackLabel.setFont(Font.font("Verdana", 11));
 
@@ -106,7 +106,7 @@ public class CampaignManagerView {
         setupSection.setPadding(new Insets(12));
         setupSection.setStyle("-fx-background-color: rgba(30, 40, 75, 0.7); -fx-background-radius: 8; -fx-border-color: #6c5ce7; -fx-border-width: 1; -fx-border-radius: 8;");
 
-        Text setupTitle = new Text("Initialize new custom campaign");
+        Text setupTitle = new Text(LocalizationCatalog.text("ui.campaign.setup.title"));
         setupTitle.setFill(Color.LIGHTBLUE);
         setupTitle.setFont(Font.font("Verdana", FontWeight.BOLD, 15));
 
@@ -120,26 +120,34 @@ public class CampaignManagerView {
 
         ComboBox<GameStartScenario> scenarioCombo = new ComboBox<>();
         scenarioCombo.getItems().addAll(GameStartScenario.values());
+        scenarioCombo.setConverter(new javafx.util.StringConverter<>() {
+            @Override public String toString(GameStartScenario scenario) {
+                return scenario == null ? "" : LocalizationCatalog.format("ui.campaign.scenario",
+                        scenario.startTime().getYear(), LocalizationCatalog.text("scenario." + scenario.name() + ".name"));
+            }
+            @Override public GameStartScenario fromString(String value) { return null; }
+        });
         scenarioCombo.setValue(GameStartScenario.PRE_SPACE_FLIGHT);
 
         HBox systemsRow = new HBox(15,
-                new Label("Solar systems:"), systemsSpinner,
-                new Label("AI empires:"), aiEmpiresSpinner,
-                new Label("Starting date / technology:"), scenarioCombo);
+                new Label(LocalizationCatalog.text("ui.campaign.setup.systems")), systemsSpinner,
+                new Label(LocalizationCatalog.text("ui.campaign.setup.ai_empires")), aiEmpiresSpinner,
+                new Label(LocalizationCatalog.text("ui.campaign.setup.scenario")), scenarioCombo);
         systemsRow.setAlignment(Pos.CENTER_LEFT);
 
-        Button startBtn = new Button("Quick launch new campaign");
+        Button startBtn = new Button(LocalizationCatalog.text("ui.campaign.setup.quick_launch"));
         startBtn.setStyle("-fx-background-color: #00b894; -fx-text-fill: white; -fx-font-weight: bold;");
         startBtn.setOnAction(e -> {
             if (mainApp != null) {
                 mainApp.createNewGalaxy(systemsSpinner.getValue(), aiEmpiresSpinner.getValue(), scenarioCombo.getValue());
-                feedbackLabel.setText("Initialized new galaxy with " + systemsSpinner.getValue() + " solar systems!");
+                feedbackLabel.setText(LocalizationCatalog.format("ui.campaign.setup.initialized",
+                        systemsSpinner.getValue()));
                 feedbackLabel.setTextFill(Color.LIGHTGREEN);
                 hide();
             }
         });
 
-        Button customizeScenarioBtn = new Button("Customize scenario and empire →");
+        Button customizeScenarioBtn = new Button(LocalizationCatalog.text("ui.campaign.setup.customize"));
         customizeScenarioBtn.setStyle("-fx-background-color: #8e44ad; -fx-text-fill: white; -fx-font-weight: bold;");
         customizeScenarioBtn.setOnAction(e -> {
             hide();
@@ -159,39 +167,40 @@ public class CampaignManagerView {
         saveCurrentSection.setPadding(new Insets(12));
         saveCurrentSection.setStyle("-fx-background-color: rgba(30, 40, 75, 0.7); -fx-background-radius: 8; -fx-border-color: #2ecc71; -fx-border-width: 1; -fx-border-radius: 8;");
 
-        Text saveCurrentTitle = new Text("Save active campaign");
+        Text saveCurrentTitle = new Text(LocalizationCatalog.text("ui.campaign.save_active.title"));
         saveCurrentTitle.setFill(Color.LIGHTGREEN);
         saveCurrentTitle.setFont(Font.font("Verdana", FontWeight.BOLD, 15));
 
-        TextField saveNameField = new TextField("imperial_campaign_01");
+        TextField saveNameField = new TextField(LocalizationCatalog.text("ui.campaign.default_save_name"));
         saveNameField.setPrefWidth(200);
 
-        Button saveBtn = new Button("Save campaign");
+        Button saveBtn = new Button(LocalizationCatalog.text("ui.campaign.save_active.save"));
         saveBtn.setStyle("-fx-background-color: #27ae60; -fx-text-fill: white; -fx-font-weight: bold;");
         saveBtn.setOnAction(e -> {
             if (mainApp != null) {
                 String saveName = saveNameField.getText().trim();
                 if (!saveName.isEmpty()) {
                     mainApp.saveGame(saveName);
-                    feedbackLabel.setText("Campaign saved successfully as: " + saveName);
+                    feedbackLabel.setText(LocalizationCatalog.format("ui.campaign.save_active.saved", saveName));
                     feedbackLabel.setTextFill(Color.LIGHTGREEN);
                     renderContent();
                 }
             }
         });
 
-        Button quickSaveBtn = new Button("Quick save");
+        Button quickSaveBtn = new Button(LocalizationCatalog.text("ui.campaign.save_active.quick_save"));
         quickSaveBtn.setStyle("-fx-background-color: #3498db; -fx-text-fill: white; -fx-font-weight: bold;");
         quickSaveBtn.setOnAction(e -> {
             if (mainApp != null) {
                 mainApp.quickSave();
-                feedbackLabel.setText("Quick save written to quicksave.scsave");
+                feedbackLabel.setText(LocalizationCatalog.text("ui.campaign.save_active.quick_saved"));
                 feedbackLabel.setTextFill(Color.LIGHTGREEN);
                 renderContent();
             }
         });
 
-        HBox saveActions = new HBox(12, new Label("Save name:"), saveNameField, saveBtn, quickSaveBtn);
+        HBox saveActions = new HBox(12, new Label(LocalizationCatalog.text("ui.campaign.save_active.name")),
+                saveNameField, saveBtn, quickSaveBtn);
         saveActions.setAlignment(Pos.CENTER_LEFT);
 
         saveCurrentSection.getChildren().addAll(saveCurrentTitle, saveActions);
@@ -203,7 +212,7 @@ public class CampaignManagerView {
         saveSection.setPadding(new Insets(12));
         saveSection.setStyle("-fx-background-color: rgba(30, 40, 75, 0.7); -fx-background-radius: 8; -fx-border-color: #0984e3; -fx-border-width: 1; -fx-border-radius: 8;");
 
-        Text saveTitle = new Text("Available campaign saves");
+        Text saveTitle = new Text(LocalizationCatalog.text("ui.campaign.saved.title"));
         saveTitle.setFill(Color.LIGHTSKYBLUE);
         saveTitle.setFont(Font.font("Verdana", FontWeight.BOLD, 15));
 
@@ -212,7 +221,8 @@ public class CampaignManagerView {
         File[] saveFiles = saveDir.listFiles((dir, name) -> name.endsWith(SaveGameManager.SAVE_EXTENSION) || name.endsWith(".json"));
 
         if (saveFiles == null || saveFiles.length == 0) {
-            Text emptySaves = new Text("No existing save game files found in " + saveDir.getAbsolutePath());
+            Text emptySaves = new Text(LocalizationCatalog.format("ui.campaign.saved.empty",
+                    saveDir.getAbsolutePath()));
             emptySaves.setFill(Color.LIGHTGRAY);
             saveSection.getChildren().addAll(saveTitle, emptySaves);
         } else {
@@ -227,26 +237,27 @@ public class CampaignManagerView {
     private HBox createSaveRow(File file, SaveGameManager saveMgr) {
         HBox fileRow = new HBox(15);
         fileRow.setAlignment(Pos.CENTER_LEFT);
-        Text fn = new Text(file.getName() + " (" + (file.length() / 1024) + " KB)");
+        Text fn = new Text(LocalizationCatalog.format("ui.campaign.saved.file",
+                file.getName(), file.length() / 1024));
         fn.setFill(Color.WHITE);
         HBox.setHgrow(fn, Priority.ALWAYS);
 
-        Button loadBtn = new Button("Load save");
+        Button loadBtn = new Button(LocalizationCatalog.text("ui.campaign.saved.load"));
         loadBtn.setStyle("-fx-background-color: #0984e3; -fx-text-fill: white; -fx-font-weight: bold;");
         loadBtn.setOnAction(e -> {
             if (mainApp != null) {
                 mainApp.loadGame(file.getName().replace(SaveGameManager.SAVE_EXTENSION, "").replace(".json", ""));
-                feedbackLabel.setText("Loaded save: " + file.getName());
+                feedbackLabel.setText(LocalizationCatalog.format("ui.campaign.saved.loaded", file.getName()));
                 feedbackLabel.setTextFill(Color.LIGHTGREEN);
                 hide();
             }
         });
 
-        Button deleteBtn = new Button("Delete");
+        Button deleteBtn = new Button(LocalizationCatalog.text("ui.campaign.saved.delete"));
         deleteBtn.setStyle("-fx-background-color: #d63031; -fx-text-fill: white; -fx-font-size: 10px;");
         deleteBtn.setOnAction(e -> {
             saveMgr.deleteSave(file.getName().replace(SaveGameManager.SAVE_EXTENSION, "").replace(".json", ""));
-            feedbackLabel.setText("Deleted save file: " + file.getName());
+            feedbackLabel.setText(LocalizationCatalog.format("ui.campaign.saved.deleted", file.getName()));
             feedbackLabel.setTextFill(Color.ORANGE);
             renderContent();
         });

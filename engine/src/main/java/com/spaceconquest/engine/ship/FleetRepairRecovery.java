@@ -2,6 +2,7 @@ package com.spaceconquest.engine.ship;
 
 import com.spaceconquest.engine.GameState;
 import com.spaceconquest.engine.logistics.TradeLegReadiness;
+import com.spaceconquest.engine.market.MarketPurchaseQueue;
 import com.spaceconquest.engine.macrostructure.OrbitalStation;
 import java.util.*;
 
@@ -11,6 +12,11 @@ public final class FleetRepairRecovery {
     private FleetRepairRecovery() {}
 
     public static GameState recover(GameState state, Fleet fleet, FleetLocation.Site destination) {
+        return recover(state, fleet, destination, null);
+    }
+
+    public static GameState recover(GameState state, Fleet fleet, FleetLocation.Site destination,
+                                    MarketPurchaseQueue sharedPurchases) {
         if (need(state, fleet) <= 1e-9 || FleetThreatAssessment.assess(state, fleet).action() != FleetThreatAssessment.Action.NO_CONTACT)
             return state;
         var powered = ShipPowerProcessor.advanceDay(state.withFleets(List.of(fleet))).getFirst();
@@ -29,7 +35,8 @@ public final class FleetRepairRecovery {
             var repaired = BaseRepairProcessor.advanceDay(projected);
             if (need(repaired, FleetOrganization.find(repaired, fleet.id())) + 1e-9 >= need(projected, arrival)) continue;
             var hub = repaired.commercialHubs().stream().filter(item -> base.id().equals(item.entityId())).findFirst().orElse(null);
-            var supplied = hub == null ? repaired : TradeLegReadiness.refillAtPort(repaired, FleetOrganization.find(repaired, fleet.id()), hub);
+            var supplied = hub == null ? repaired : TradeLegReadiness.refillAtPort(repaired,
+                    FleetOrganization.find(repaired, fleet.id()), hub);
             if (!FleetReturnTravel.ready(supplied, FleetOrganization.find(supplied, fleet.id()), destination)) continue;
             var ordered = FleetReturnTravel.stage(fleet, FleetProtectionAssignment.Stage.REPAIRING, base.id());
             return FleetReturnTravel.replace(state, docked ? ordered : LocalTravel.depart(ordered, site, plan));
@@ -39,8 +46,14 @@ public final class FleetRepairRecovery {
 
     /** A lost or exhausted service releases the fleet to ordinary funded return and fuel recovery. */
     public static GameState release(GameState state, Fleet fleet, String target) {
+        return release(state, fleet, target, null);
+    }
+
+    public static GameState release(GameState state, Fleet fleet, String target,
+                                    MarketPurchaseQueue sharedPurchases) {
         var hub = state.commercialHubs().stream().filter(item -> target.equals(item.entityId())).findFirst().orElse(null);
-        var result = hub != null && FleetPositioning.atHub(state, fleet, hub) ? TradeLegReadiness.refillAtPort(state, fleet, hub) : state;
+        var result = hub != null && FleetPositioning.atHub(state, fleet, hub)
+                ? TradeLegReadiness.refillAtPort(state, fleet, hub, sharedPurchases) : state;
         return FleetReturnTravel.replace(result, FleetReturnTravel.stage(FleetOrganization.find(result, fleet.id()),
                 FleetProtectionAssignment.Stage.RETURNING, ""));
     }

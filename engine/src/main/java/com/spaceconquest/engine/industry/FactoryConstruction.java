@@ -1,12 +1,16 @@
 package com.spaceconquest.engine.industry;
 
 import com.spaceconquest.engine.*;
+import com.spaceconquest.engine.market.MarketPurchaseQueue;
 import com.spaceconquest.engine.technology.DevelopmentKnowledge;
 import java.util.*;
 
 /** Automatic local construction teams. Purchased tools are retained; current payroll supplies their labor. */
 public final class FactoryConstruction {
     public static final String PAYROLL_APPLICATION = "construction_payroll";
+    public enum StatusKind { NONE, WAITING_FOR_TEAM, WAITING_FOR_BLOCKER, SHARED_WORK }
+    public record Status(StatusKind kind, int paidWorkers, int workers, double allocatedWork,
+                         long lastWorkedTurn, String blocker) {}
     private record Request(FacilityExpansionProject project, IndustrialFacility facility, ConstructionCapability capability, String team) {}
     public record Allocation(GameState state, Map<String, Double> work) {
         public Allocation { work = Map.copyOf(work); }
@@ -42,6 +46,11 @@ public final class FactoryConstruction {
 
     /** Buys reusable construction equipment with the project owner's money, once per team requirement. */
     public static GameState prepare(GameState state) {
+        return prepare(state, null);
+    }
+
+    /** Buys reusable construction equipment through the active turn purchase queue. */
+    public static GameState prepare(GameState state, MarketPurchaseQueue sharedPurchases) {
         var groups = new TreeMap<String, List<Request>>();
         requests(state).forEach(r -> groups.computeIfAbsent(r.team(), ignored -> new ArrayList<>()).add(r));
         if (groups.isEmpty()) return state;
@@ -54,7 +63,8 @@ public final class FactoryConstruction {
             var missing = new TreeMap<String, Double>();
             required.forEach((m, kg) -> { if (kg > held.getOrDefault(m, 0.0)) missing.put(m, kg - held.getOrDefault(m, 0.0)); });
             if (!missing.isEmpty()) {
-                var purchase = ConstructionMaterials.buyUpTo(current, first.facility().planetId(), first.facility().ownerEntityId(), missing);
+                var purchase = ConstructionMaterials.buyUpTo(current, first.facility().planetId(),
+                        first.facility().ownerEntityId(), missing, Double.POSITIVE_INFINITY, sharedPurchases);
                 current = purchase.state(); purchase.acquiredKg().forEach((m, kg) -> held.merge(m, kg, Double::sum));
             }
             int workers = entry.getValue().stream().mapToInt(r -> r.capability().equipment().referenceOperators()).max().orElseThrow();
@@ -122,14 +132,14 @@ public final class FactoryConstruction {
                 .mapToLong(f -> Math.max(0, f.allocatedWorkers())).sum();
         return Math.max(0, adults - assigned);
     }
-    public static String status(GameState state, String facilityId) {
+    public static Status status(GameState state, String facilityId) {
         var request = requests(state).stream().filter(r -> r.facility().id().equals(facilityId)).findFirst().orElse(null);
-        if (request == null) return "";
+        if (request == null) return new Status(StatusKind.NONE, 0, 0, 0, -1, "");
         var team = state.businessLedger().constructionTeams().get(request.team());
-        return team == null ? "Construction team: awaiting local equipment and payroll"
-                : team.lastWorkedTurn() < 0 ? "Construction team: " + team.blocker()
-                : "Shared construction team: " + team.paidWorkers() + "/" + team.workers() + " workers; "
-                + String.format(Locale.ROOT, "%,.2f work units allocated on turn %d", team.allocatedWork(), team.lastWorkedTurn())
-                + (team.blocker().isEmpty() ? "" : "; " + team.blocker());
+        return team == null ? new Status(StatusKind.WAITING_FOR_TEAM, 0, 0, 0, -1, "")
+                : team.lastWorkedTurn() < 0 ? new Status(StatusKind.WAITING_FOR_BLOCKER,
+                team.paidWorkers(), team.workers(), team.allocatedWork(), team.lastWorkedTurn(), team.blocker())
+                : new Status(StatusKind.SHARED_WORK, team.paidWorkers(), team.workers(), team.allocatedWork(),
+                team.lastWorkedTurn(), team.blocker());
     }
 }

@@ -29,11 +29,17 @@ public final class CombatModuleCatalog {
                 if (module == null) continue;
                 com.spaceconquest.engine.combat.CombatApplicationValidation.validate(application);
                 validate(module);
-                if (definitions.putIfAbsent(module.id(), new Definition(technology.id(), application)) != null)
-                    throw new IllegalArgumentException("Duplicate application combat module: " + module.id());
+                var definition = new Definition(technology.id(), application);
+                register(definitions, module.id(), definition);
+                application.shipComponentMaterialsKg().keySet().stream().filter(id -> !id.equals(module.id()))
+                        .forEach(id -> register(definitions, id, definition));
             }
         } catch (IOException e) { throw new IllegalStateException("Cannot load combat applications", e); }
         return Collections.unmodifiableMap(definitions);
+    }
+    private static void register(Map<String, Definition> definitions, String id, Definition definition) {
+        if (definitions.putIfAbsent(id, definition) != null)
+            throw new IllegalArgumentException("Duplicate application combat module: " + id);
     }
     private static void validate(ShipModule module) {
         if (module.id() == null || module.id().isBlank() || module.slotCost() <= 0 || module.dryMassKg() <= 0
@@ -64,7 +70,9 @@ public final class CombatModuleCatalog {
     }
     public static ShipModule module(String id) {
         var definition = id == null ? null : DEFINITIONS.get(id);
-        return definition == null ? null : definition.application().combatModule();
+        if (definition == null) return null;
+        ShipModule manufactured = ShipApplicationProduction.technologyModule(id);
+        return manufactured == null ? definition.application().combatModule() : manufactured;
     }
     public static ShipModule module(ShipDesign design, String id) {
         return design == null ? null : design.combatModules().get(id);
@@ -100,6 +108,12 @@ public final class CombatModuleCatalog {
         var text = new StringBuilder(application.name()).append(". ").append(application.description())
                 .append(" Requires owned application development and ").append(application.requiredTechnologies()).append(". ")
                 .append(module.powerDrawKw()).append(" kW idle draw; ").append(module.dryMassKg()).append(" kg installed mass. ");
+        var generation = application.development() == null ? null
+                : application.development().generation(Math.max(1, module.manufacturingGrade()));
+        if (generation != null && !generation.productRequirements().isEmpty())
+            text.append("Requires supporting development: ").append(generation.productRequirements().entrySet().stream()
+                    .map(requirement -> requirement.getKey().replace('_', ' ') + " level " + requirement.getValue())
+                    .collect(java.util.stream.Collectors.joining(", "))).append(". ");
         if (stats.containsKey("weaponDamage")) text.append(stats.get("weaponDamage"))
                 .append(ShipMissileWeapons.projectile(module) ? " damage per launch; " : " damage per salvo; ")
                 .append(stats.get("weaponSalvoKwh")).append(ShipMissileWeapons.projectile(module) ? " kWh per launch; " : " kWh per salvo; ")

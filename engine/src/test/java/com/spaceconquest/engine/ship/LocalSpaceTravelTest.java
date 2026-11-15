@@ -1,6 +1,10 @@
 package com.spaceconquest.engine.ship;
 
 import com.spaceconquest.engine.*;
+import com.spaceconquest.engine.combat.FleetEngagementRecord;
+import com.spaceconquest.engine.combat.SpaceDebrisField;
+import com.spaceconquest.engine.industry.AsteroidBeltPosition;
+import com.spaceconquest.engine.industry.GeologicalDeposit;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import java.nio.file.Path;
@@ -54,6 +58,77 @@ class LocalSpaceTravelTest {
         assertNull(LocalSiteGeometry.resolve(state, "sol", FleetLocation.Site.orbit("unknown"), FleetLocation.Site.orbit("moon")));
         var far = LocalSpaceTravel.plan(state, state.fleets().getFirst(), FleetLocation.Site.deepSpace());
         assertTrue(far.days() > LocalSpaceTravel.plan(state, state.fleets().getFirst(), FleetLocation.Site.orbit("moon")).days());
+    }
+
+    @Test void poweredSensorsRerouteAnExistingLocalFlightAroundNewWreckage() {
+        GameState state = world();
+        ShipDesign original = state.shipDesigns().getFirst();
+        var modules = new java.util.ArrayList<>(original.equippedModuleIds());
+        modules.add("mod_basic_sensors");
+        var sensorDesign = new ShipDesign(original.id(), original.name(), original.ownerEntityId(), original.role(),
+                original.hullMaterialId(), modules, original.armorMaterialId(), original.armorThicknessCm(),
+                original.totalDryMassKg(), original.maxCargoMassKg(), original.fuelCapacityKg(), original.powerBalanceKw(),
+                original.calculatedStructuralIntegrity(), original.minLaunchThrustRequiredN(), original.totalThrustN(),
+                original.isValidForLaunch(), original.isProprietaryCorporateDesign(), original.manufacturingProfile(),
+                original.powerProfile(), new ShipSensorProfile(2_000, 1));
+        state = state.toBuilder().shipDesigns(List.of(sensorDesign)).build();
+        Fleet fleet = state.fleets().getFirst();
+        var target = FleetLocation.Site.orbit("moon");
+        var plan = LocalSpaceTravel.plan(state, fleet, target);
+        assertNotNull(plan);
+        Fleet departing = LocalTravel.depart(fleet, target,
+                new LocalTravel.Plan(plan.days(), plan.propellantKg(), plan.reactorFuelKg(), plan));
+        var flight = departing.location().localFlight();
+        double cruiseStart = flight.motion().trajectory().accelerationSeconds()
+                + flight.motion().trajectory().coastSeconds() * 0.25;
+        var motion = flight.motion().trajectory().at(cruiseStart);
+        var moving = departing.withLocation(departing.location().withFlight(new LocalFlight(flight.geometry(), motion,
+                flight.propellantKg(), flight.propulsion(), false, false, null)));
+        var wreck = flight.geometry().positionAt(Math.min(flight.geometry().distanceMeters() * 0.8,
+                motion.positionMeters() + 500_000));
+        var debris = new SpaceDebrisField("wreck:new", "enemy", "enemy-design", "sol", "DEEP_SPACE",
+                "system_space", 1000, Map.of(), List.of(), 0, 100_000, wreck);
+        var battle = new FleetEngagementRecord(1, "sol", "DEEP_SPACE", "system_space", "a", "owner",
+                "b", "enemy", "owner", List.of(), 1, null, List.of(), List.of(), List.of(), List.of(), List.of(debris));
+        GameState hazardState = state.withFleets(List.of(moving)).toBuilder().fleetEngagements(List.of(battle)).build();
+
+        Fleet rerouted = LocalSpaceTravel.rerouteForDetectedDebris(hazardState, moving);
+
+        assertEquals(2, rerouted.location().localFlight().geometry().waypoints().size());
+        assertTrue(rerouted.location().localFlight().geometry().distanceMeters()
+                > hazardState.fleets().getFirst().location().localFlight().geometry().distanceMeters()
+                - hazardState.fleets().getFirst().location().localFlight().motion().positionMeters());
+    }
+
+    @Test void asteroidLotsAreSeparatePhysicalDestinationsWithFueledTravel() {
+        var original = world();
+        var baseSystem = original.solarSystems().getFirst();
+        var belt = new AsteroidBelt("belt", "Belt", "", List.of("iron_ore"), List.of(),
+                SolarRadiation.AU_KM * .1);
+        var system = new SolarSystem(baseSystem.id(), baseSystem.name(), baseSystem.description(), baseSystem.x(),
+                baseSystem.y(), baseSystem.z(), baseSystem.sunMass(), baseSystem.sunDiameter(), baseSystem.sunColor(),
+                baseSystem.planets(), List.of(belt));
+        var deposit = new GeologicalDeposit("lot", belt.id(), "iron_ore", 1000, 1000, 1, true, "owner",
+                null, new AsteroidBeltPosition(1000, 0, 0));
+        var fleet = original.fleets().getFirst().withLocation(FleetLocation.at(FleetLocation.Site.deepSpace(belt.id())));
+        var state = original.toBuilder().solarSystems(List.of(system)).fleets(List.of(fleet))
+                .geologicalDeposits(List.of(deposit)).build();
+        var destination = FleetLocation.Site.deepSpace(deposit.id());
+
+        var leg = LocalSiteGeometry.resolve(state, system.id(), fleet.location().current(), destination);
+        assertNotNull(leg);
+        assertTrue(leg.distanceMeters() >= 1_000_000);
+        assertEquals(leg, LocalSiteGeometry.resolve(state, system.id(), fleet.location().current(), destination));
+
+        var plan = LocalTravel.plan(state, fleet, destination);
+        assertNotNull(plan);
+        assertNotNull(plan.physical());
+        assertTrue(plan.days() > 0);
+        assertTrue(plan.propellantKg().get("ship") > 0);
+        var underway = state.withFleets(List.of(LocalTravel.depart(fleet, destination, plan)));
+        assertTrue(underway.fleets().getFirst().location().inTransit());
+        var advanced = tick(underway);
+        assertTrue(advanced.fleets().getFirst().ships().getFirst().currentFuelKg() < fleet.ships().getFirst().currentFuelKg());
     }
 
     @Test void forecastMatchesTickBurnsCoastAndControlledArrival() {

@@ -11,12 +11,12 @@ public record GuardObjectCommand(String ownerEntityId, String fleetId,
         if (state == null || ownerEntityId == null || fleetId == null || targetType == null || targetId == null) return false;
         var fleet = state.fleets().stream().filter(item -> fleetId.equals(item.id())
                 && ownerEntityId.equals(item.ownerEntityId())).findFirst().orElse(null);
-        if (fleet == null || ShipRefitPlan.reserved(state, fleet) || fleet.ships().isEmpty()
+        if (fleet == null || !com.spaceconquest.engine.galaxy.CommandLinkCoverage.canReceiveOrders(state, fleet)
+                || ShipRefitPlan.reserved(state, fleet) || fleet.ships().isEmpty()
                 || fleet.ships().stream().anyMatch(ship -> !ownerEntityId.equals(ship.ownerEntityId()))
                 || fleet.ships().stream().noneMatch(ship -> state.shipDesigns().stream().anyMatch(design ->
                 ship.designId().equals(design.id()) && ownerEntityId.equals(design.ownerEntityId())
-                        && design.role() != null && Set.of(ShipRole.COMBAT_SHIP, ShipRole.ESCORT, ShipRole.FIGHTER,
-                        ShipRole.CARRIER_SHIP).contains(design.role())))
+                        && com.spaceconquest.engine.ship.ShipCapabilities.combat(design)))
                 || state.tradeRoutes().stream().anyMatch(route -> (route.isActive() || route.onboardKg() > 0
                 || !com.spaceconquest.engine.logistics.TradeRoute.LOADING.equals(route.phase()))
                 && route.assignedFreighterIds().stream().anyMatch(id -> fleet.ships().stream().anyMatch(ship -> id.equals(ship.id()))))) return false;

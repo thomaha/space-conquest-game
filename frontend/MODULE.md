@@ -1,6 +1,52 @@
 # Frontend module
 
-The selected body's People panel separates subsistence, basic and luxury fulfillment, finer and exclusive food and daily subsistence deaths. Durable ownership remains independently visible. It reads immutable household wellbeing snapshots through existing shared accessible styling and adds no commands or direct state mutation. See [Household requirement groups](../docs/economy/HouseholdNeeds.md).
+Planet navigation labels, filters, sort options, selector accessibility strings, body and system names, material names and technology/application names resolve through the JSON localization catalog using stable field IDs. See [UI localization](../docs/ui/Localization.md).
+
+Read-only frontend previews and diagnostics use a dedicated worker pool rather than the engine common pool. Workers consume immutable game-state snapshots and return data; fleet and independent-ship map coordinates are projected off-thread and coalesced to the latest viewport. All JavaFX control and canvas updates remain on the application thread. The pool is sized to leave processor capacity for simulation and rendering. Set `-Dspaceconquest.frontend.parallelism=N` to tune its worker count for the host.
+
+The selected body's People panel separates subsistence, basic and luxury fulfillment, finer and exclusive food and daily subsistence deaths. Durable ownership remains independently visible. It reads immutable household wellbeing snapshots through existing shared accessible styling and adds no commands or direct state mutation. Missing food-fulfillment snapshots show as not recorded rather than fully met. Unemployment percentages are omitted when no working-age population exists. See [Household requirement groups](../docs/economy/HouseholdNeeds.md).
+
+The People panel shows attained education and job proficiency for each recorded household group. Average attained education is weighted by household headcount and appears once every populated group has a skills record. Local teaching capacity shows paid teachers, the population requirement and coverage adjusted for teacher qualifications.
+
+Household water, sanitation and durable summaries require saved settlement markers for every household group. The panel does not interpret unprocessed defaults as 100% fulfillment or zero inventory.
+
+Planet surface maps assign and label mineral veins from discovered deposits only. Tiles without a known deposit are labelled as unmapped rather than asserted to have no vein.
+
+The empire treasury overview shows treasury credits from the empire record and only shows net flow and debt when an imperial balance sheet exists. Missing ledger values are stated as unrecorded instead of rendered as zero.
+
+System economy summaries state how many saved municipal body balance sheets their financial totals aggregate. This keeps the scope of a partial set of recorded body ledgers visible beside the totals.
+
+The planetary body selector uses a clamped proportional width so names and controls remain usable at narrow window sizes. Imperial and system revenue and expense cards stack below 900 pixels and return to side-by-side layout when space permits.
+
+The system fiscal workbench wraps its budget, status, preset and action controls and divides policy sliders into proportional label, slider and value columns for narrow layouts.
+
+The system-economy selector wraps its system picker and concise policy description on narrow layouts. Its helper text describes the controls without implying continuous real-time settlement.
+
+National colony and corporation ledger rows wrap their real snapshot fields onto additional lines when the available width is too small for a single horizontal row.
+
+Planetary body selector entries show the snapshot population beside body and system names, and expose the same population in their accessible description.
+
+The planet sidebar uses a virtualized list for body entries so large body catalogs create controls only for visible rows while the list grows with the available viewport. When the view is rebuilt, it restores selection and scrolls the selected body into view.
+
+The planet overview stacks its power and local economy cards below a 760-pixel detail viewport and places the surface map beneath them at full width. Wider views show the cards side by side.
+
+Imperial and system economy contrast checks resolve the card backgrounds and text colors after JavaFX styling, then verify normal text against WCAG AA's 4.5:1 minimum.
+
+Planet overview and People page contrast checks use rendered JavaFX colors on their composited surfaces. The selected-body system name and unmapped surface-vein labels use white text to maintain contrast on highlighted backgrounds.
+
+Planet detail rows allocate label width proportionally to their available row width and allow long labels and values to wrap at narrow view sizes.
+
+The system economy body ledger links each planet or moon to its matching entry on the planet view. Navigation selects the body from the same system before opening the detail page.
+
+Opening a body from the system economy ledger switches the planet view to all bodies first, so uncolonized destinations remain visible and selected even when the previous view used a narrower filter.
+
+The system economy body ledger uses proportional columns with wrapped headers and values, keeping its population and financial fields within the available view width.
+
+Missing body output and tax values are labeled as not recorded and explain the missing balance sheet on hover. Public material totals identify how many saved body balance sheets they include.
+
+Imperial and system revenue cards handle missing ledgers themselves. Even if a future view opens them before settlement, they show the missing-record state instead of formatting placeholder zeros.
+
+Public facility cards show operating cash only when a facility account is present. Before its first recorded operating day, the balance is marked unavailable rather than assumed to be zero.
 
 The selected body's People panel now shows drinking-water fulfillment, sanitation coverage, uncollected wastewater and collection receipts through immutable household snapshots and the shared accessible stylesheet. See [Drinking water and sanitation](../docs/economy/HouseholdWater.md).
 
@@ -34,6 +80,8 @@ Industry lists now group application-defined factories, farms, mines, power plan
 
 The planet Industries page in EmpireView now embeds PlanetIndustryPanel with existing factories, a body-locked build catalog and local commodities. Factory detail cards retain their realized finances and existing controls. Market stock, factory-held stock and last-day production and sales are distinct; other planets and orbital markets are excluded. Per-body selections survive snapshot refreshes. The standalone IndustryView remains an unlinked legacy shell; navigation uses the planet page. See [Industry browser](../docs/industry/IndustryBrowser.md).
 
+Planet Industries includes a body-local Transportation tab. It shows surface-to-orbit providers and capacity from infrastructure and paid-work snapshots, places direct surface mass-driver freight controls there and offers space-elevator construction through the transport catalog. Launch-service build choices require their matching researched application and local construction materials. See [Industry browser](../docs/industry/IndustryBrowser.md).
+
 Industry cards distinguish factory generation from size and include the common size multiplier in displayed capacity. Rendering continues to consume immutable snapshots. See [Regression verification](../docs/development/RegressionVerification.md).
 
 The generic generation selector exposes uranium and thorium ore mining at generation 1 with sizes 1 to 10. Actions continue through shared queued commands. See [Radioactive ore mining development](../docs/industry/RadioactiveMiningDevelopment.md).
@@ -64,6 +112,8 @@ DevelopedFactoryCard provides snapshot-only generation, size, research and const
 
 Standing geological surveys now repeat paid fieldwork and automated orbital mapping. Research defines equipment and work, explorers use normal travel and electrical reserves and finite hidden deposits are seeded during galaxy generation. Teams, coverage and blockers survive current-format saves. See [Continuous geological surveying](../docs/industry/GeologicalProspecting.md).
 
+Fleet management lists asteroid belts as local destinations. At a belt, the belt logistics card reads discovered finite lots, mining-order progress, base capacity, assayed ore and fuel reserves from the immutable snapshot. Mining-order diagnostics show the active deposit or prospecting target, planned return service while extracting, route destination, cargo, protected fuel reserve and specific service wait reasons. The belt economics summary groups realized direct miner sales and estimated miner fuel by resource alongside realized base-freight route results. Mining orders run autonomously after assignment: ships move between physical lots, then use the nearest owned base with capacity or a commercial hub able to buy their ore and refuel from compatible local stock. Players can order their own installed mining ships to search for any resource or prefer a specific resource; corporate extraction ships receive orders from the corporate simulation and favor belts with owned bases when available. Base fuel deposit and ship refueling controls stage commands and reject stale snapshots. See [Continuous geological surveying](../docs/industry/GeologicalProspecting.md).
+
 Public AI can now develop a source on another controlled world when local production is unavailable. Saved plans fund source-market procurement once, guide research and construction and reserve or request transport. Exhausted extraction jobs can move to viable local machinery through ordinary payroll. The industry inspector shows plan blockers. See [AI supply-chain investment](../docs/ai/AISupplyChains.md).
 
 Public AI can now expand undersized suppliers and choose another local application when a feedstock path is exhausted. A paid offworld production-to-sale campaign crosses a transit save/reload. The industry page exposes investment blockers through asynchronous snapshot inspection. The corporate investment lifecycle regression is fixed without balancing profitability. See [AI supply-chain investment](../docs/ai/AISupplyChains.md).
@@ -87,6 +137,8 @@ Industry cards show declared local source inputs, pooled equipment capacity and 
 Migrated factory names and required operator professions come from application data. Typed process construction choices are discovered from the catalog and construction progress displays work units. Legacy construction choices remain migration gaps recorded in [FactoryApplications.md](../docs/industry/FactoryApplications.md).
 
 RefineryRecoveryCard renders active recovery costs, products and elemental tailings from immutable snapshots. Fresh-input and retained-lot choices use tracked commands with stale-snapshot guards. The construction selector includes rare-earth separation. See [RefineryRecovery.md](../docs/industry/RefineryRecovery.md).
+
+DevelopedFactoryCard shows a selected-body recovery quote with saleable stock and disposal residue for owned facilities and stages feasible decommissioning through the command queue. Quotes run in the background and reject stale snapshots. See [FactoryApplications.md](../docs/industry/FactoryApplications.md).
 
 Empire industry cards render captured process capacity, baseline recipe work and energy, operator proficiency and automation. The industry construction selector includes iron smelting and steel alloying with their required professions. Actions remain queued and rendering uses immutable facility records. See [ProductionWork.md](../docs/industry/ProductionWork.md).
 
@@ -124,7 +176,7 @@ BatteryStatusRows formats immutable firing and repair diagnostics within Auxilia
 
 AuxiliarySupplyCard explains automatic paid surface-yard repairs and stages tracked DismantleBatteryCommand actions. Buttons state permanent removal with discarded stores and no refund. Destroyed batteries expose dismantling instead of resupply. Slot release is reported only after command execution; existing snapshot and duplicate-click guards remain in use. See [CombatModules.md](../docs/combat/CombatModules.md#auxiliary-weapon-supplies).
 
-AuxiliarySupplyCard reads saved wing and battery supplies, captured storage limits, battery damage and pending build progress from snapshots. AuxiliaryBuildRows quotes researched one-unit surface-yard orders in the background. Tracked commands stage construction and paid resupply; changed snapshots reject old actions and duplicate clicks are disabled. Order acceptance does not claim completed construction. The generic designer exposes application-defined carrier hangars. See [CombatModules.md](../docs/combat/CombatModules.md#auxiliary-weapon-supplies).
+AuxiliarySupplyCard reads saved wing and battery supplies, captured storage limits, battery damage and pending build progress from snapshots. AuxiliaryBuildRows quotes researched one-unit surface-yard orders in the background. Tracked commands stage construction and paid resupply; changed snapshots reject old actions and duplicate clicks are disabled. Order acceptance does not claim completed construction. The generic designer exposes application-defined military hangars. See [CombatModules.md](../docs/combat/CombatModules.md#auxiliary-weapon-supplies).
 
 ShipDesignerView reads WeaponSalvo round energy from application-derived modules, including every configured projectile launch. Application descriptions distinguish per-launch and per-salvo costs. See [CombatModules.md](../docs/combat/CombatModules.md#weapon-consumer-audit).
 
@@ -217,7 +269,7 @@ All assignments made must be backed by actual data in the game world. Example: y
 - `ShipSupplyTransferCard`: Fleet ship cards offer same-owner emergency resupply from nearby ship cargo or compatible tanks. Controls select the donor, supply, source and total mixture mass and stage the validated transfer for the next tick. Legacy electrical designs can still receive recognized main-drive supplies.
 - `FleetDeparturePreviewCard`: Shows snapshot-based travel times, speed, propellant, drive reactor fuel, surface launch charges and electrical energy and arrival reserves. Electrical failures retain their explanation while disabling departure. Legacy electrical behavior is identified explicitly.
 - `ShipPowerCard`: Displays battery charge, separate generator materials, active loads, solar output, relative stellar illumination and outage history. Local solar output uses the transfer illumination envelope. Arrays can change while traveling in space; atmospheric transfers reject deployment. Interrupted fleets show coasting or paused progress with snapshot-validated recovery controls. Missing booked passenger supplies disable recovery and display a restocking or valid-stasis requirement. Resupply, charging, deployment and recovery stage commands.
-- `StationsTab` in the Empire orbital assets page and `OrbitalStationView` display station power and relative stellar illumination and stage researched solar-array construction with provisional four-slot, 2,500 kg and 500 kW at Sol/1 AU reference values. Actual station generation uses the same illumination factor as ships and planetary solar plants.
+- `StationsTab` in the Empire orbital assets page and `OrbitalStationView` display station power, relative stellar illumination and stored battery charge from the injected snapshot. Power module construction choices come from researched application data, including solar arrays, batteries and fueled reactors. Stored charge contributes to station module availability during daily power deficits. Solar output uses the same illumination factor as ships and planetary solar plants.
 - The ship designer defaults to solar arrays when electricity and solar power are researched, otherwise chemical generation. Fission reactors require nuclear fission research. Workbench designs include a battery and the selected fueled source's dedicated storage. Power selection changes snapshot previews and is retained when editing an existing design.
 - Ship designer calculations use `ShipBlueprintFactory` on the injected snapshot. Registration and editing commands carry immutable component choices; calculated stats are previews. Designs used by ships or active construction orders cannot be edited.
 - `Main`: The FXGL entry point. It starts with an empty world and open game menu, then renders a generated or loaded campaign. Express Terran launch generates 50 systems with three distinct non-human starting empires on separate homeworlds.
@@ -240,18 +292,16 @@ All assignments made must be backed by actual data in the game world. Example: y
 - `ColonyManagementView`: UI panel displaying planetary demographics and a snapshot-backed mass-driver freight form for real orbital ships and local market stock.
 - `CampaignManagerView`: UI panel providing campaign initialization, galaxy size customization, live file saving, quick-saving and save/load management.
 - `CombatResolutionView`: UI panel displaying tactical space battle after-action reports, orbital bombardment logs and ground siege outcomes.
-- `OrbitalStationView`: UI panel displaying orbital space stations, modular station facilities, technology-adjusted yard workforce requirements, power grids and space elevator tethers.
+- `OrbitalStationView`: UI panel displaying orbital space stations, modular station facilities, technology-adjusted yard workforce requirements, power grids and space elevator tethers. Its orbital process selector derives the build label from the application-selected module template, including orbital gas recovery modules, and stages construction through `AddStationModuleCommand`.
 - `EspionageView`: UI panel displaying sleeper operatives, covert intelligence missions and syndicate pirate bases.
 - `RefinementView`: UI panel displaying chemical and metallurgical refinement recipes and living standard satisfaction.
-- `TacticalBattlePlaybackView`: UI panel rendering round-by-round space battle playback with weapon logs and strike wing deployments.
 - `TerraformingView`: UI panel displaying planetary atmospheric composition meters, geoengineering project queues and biomes.
 - `MegastructureView`: UI panel displaying stellar megastructures, construction stages, Dyson power output and gateways.
 - `GalacticSenateView`: UI panel displaying Galactic Senate legislative assemblies, voting results, charters and sanctions.
 - `GalaxyCanvasView`: Interactive 2D visual canvas rendering stars, orbital planet paths, hyperlane links, transit vectors and megastructures.
 - `ScenarioEditorView`: UI panel customizing campaign scenarios, starting eras, galaxy scale, AI distributions and victory conditions during new game setup.
 - `VictoryDefeatView`: UI panel displaying victory and defeat outcome modals with summary statistics.
-- `TutorialOnboardingView`: UI panel providing guided tutorial campaign onboarding player rulers across science, industry, naval engineering and diplomacy with a tactical combat arena sub-tab.
-- `TacticalCombatArenaView`: Interactive 2D graphical combat arena with real-time subsystem targeting, animated weapon projectiles and fleet stance controls.
+- `TutorialOnboardingView`: UI panel providing guided tutorial campaign onboarding player rulers across science, industry, naval engineering and diplomacy.
 - `EmpireCreationWizardView`: Multi-step interactive wizard for designing custom sovereign empires, species traits, physiology and ideological ethics during new game creation.
 - `AudioSettingsView`: UI panel accessed from the game menu for configuring audio volume levels, mute preferences and testing synthesized acoustic cues.
 - `AudioPlaybackManager`: Coordinates UI acoustic feedback, combat sound effects and procedural synthesized audio playback.
@@ -313,8 +363,7 @@ Displays buttons with information about the different sectors of the game. Openi
 - Espionage button. Opens the covert intelligence and sleeper operative command center.
 - Galactic Senate button. Opens the Galactic Senate legislative floor for voting on pan-galactic resolutions.
 - Tactical canvas button. Opens the interactive 2D galaxy canvas rendering stars, orbital links, fleets and megastructures.
-- Combat playback button. Opens the tactical after-action battle replay theater.
-- Tutorial button. Opens the strategic command onboarding guide with a dedicated tactical combat arena sub-tab.
+- Tutorial button. Opens the strategic command onboarding guide.
 - Galaxy view. Opens a display listing all (later will only list the entities known to the player) space entities in the galaxy grouped by star, then planet.
   - The listing should have a visual representation of each space entity, along with name, type and known resources.  
   - The visual representation for star should be based on the star size. For planet and moon it should be based on type and atmosphere.
@@ -395,7 +444,7 @@ Make a property file based on the Hertzsprung–Russell diagram to specify the r
 ### Tiered rendering strategy
 - To support high entity counts (e.g., thousands of moving ships) while maintaining 60 FPS, a tiered approach is mandatory:
   - **Galaxy and system navigation:** Use direct `GraphicsContext` drawing on a `Canvas` to render massed icons, dots and hyperlanes. This bypasses JavaFX Scene Graph overhead for non-interactive or high-density elements.
-  - **Tactical and focused views:** Utilize full FXGL `Entity` objects only for elements within the immediate player viewport or tactical combat arena where rich animations, particle effects and individual interactivity are required.
+  - **Tactical and focused views:** Utilize full FXGL `Entity` objects only for elements within the immediate player viewport where rich animations, particle effects and individual interactivity are required.
 - Optimization of the JavaFX rendering pipeline must focus on minimizing Scene Graph node counts by preferring canvas drawing for background starfields, orbital paths and massed fleet indicators.
 
 ### Threading and synchronization
@@ -422,6 +471,8 @@ OrbitalTravelCard runs local departure previews asynchronously and displays wait
 
 FleetManagementView retains waiting ships in the paid main-fuel controls and resolves their actual station hub. ShipPowerCard exposes electrical resupply and grid charging while waiting. Queued purchases change neither the injected snapshot nor stored grid energy before execution. After escape the port controls are unavailable. OrbitalControlsTest covers the waiting purchase path and coasting exclusion.
 
+Orbital station cards show installed battery capacity and current stored charge alongside active charge and discharge limits. These diagnostics use installed module data and ignore stale grid capacity; combat power diagnostics only count online battery rates. OrbitalBatteryStatusTest and OrbitalCombatPowerStatusTest cover the displayed limits.
+
 OrbitalJourneyDiagram renders a responsive canvas with moving endpoint envelopes, the planned coast, the full ballistic ellipse and the fleet's actual saved position. Failed orders use a red fleet ring and unexecuted maneuvers remain labelled. OrbitalJourneySnapshot sampling runs asynchronously; drawing consumes only immutable presentation data. The diagram labels omitted parking motion and station phasing and never grants capture or docking. OrbitalJourneyDiagramTest covers async publication, missed capture, accessibility text and narrow layout.
 
 Parking journeys label the parent planet at the diagram center and distinguish departure and arrival orbit markers. One-event equal-altitude approaches show their single funded maneuver without a fictitious transfer arc. Local previews distinguish parking transfers from interplanetary orders and use the actual coast duration. Exact station phasing remains explicitly omitted.
@@ -441,3 +492,43 @@ TechnologyView displays available, partial or planned application support from A
 TechnologyView shows blocked foundations and applications with named missing prerequisites, reserved or unfunded staffing, existing-project instructions and pending-outcome reasons. ResearchBenefitText names actual recipe outputs, power plants and linked ship hardware from operational catalogs. Current funded points and conditional days remaining come from the shared ResearchFunding quote using the injected snapshot and cached static data. Preview calculations are cosmetic and actions remain queued; no simulation is advanced by rendering. TechnologyResearchViewTest checks estimates, concrete benefits and disabled actions.
 
 ResearchHistoryCard renders the owner's latest 12 saved events and separates original active-project reasons from current needs. Its read-only developer empire selector is gated by the JVM property spaceconquest.debug.research; normal rendering does not expose foreign research. The inspector contains no mutation controls and reads only injected snapshots. TechnologyResearchViewTest checks owner filtering, changed conditions, preserved explanations and read-only inspection.
+
+Orbital station views report application-defined automatic debris recovery capacity, staffing-adjusted throughput, material recovery fraction, potential foreign-technology insight, nearby wreckage and available cargo space. Foreign insight is banked per application until matching research starts; TechnologyView displays the saved balance with the catalog application name and ID. The display is read-only; yards salvage automatically and cargo capacity remains the limiting factor. StationDebrisSalvageCardTest and TechnologyResearchViewTest check the snapshot-based diagnostics.
+
+OrbitalStationView exposes per-station frame expansion through a queued command. The card previews blueprint selection and additional slot count from the injected snapshot, capped by the owner's researched orbital station assembly generation; the engine purchases and consumes construction materials on simulation ticks, increases frame and hull capacity on completion, and preserves installed modules and existing damage. Command and processor tests cover validation, cost scaling and completion.
+
+The explored-system map action opens the orbital station construction view and filters its destination selector to that system. Station construction therefore uses the full researched blueprint, frame material, armor and construction validation flow rather than immediately queuing an unconfigured station command.
+
+Planetary facility recipe controls list data-defined recipes supported by the selected facility. The action is enabled only when the owner has the recipe's research and all installation requirements pass against the injected game snapshot; the command revalidates before applying.
+
+Facility product summaries now show recipe outputs from the application catalog. Legacy applications without a production definition display an unavailable state instead of a code-owned output list.
+
+The system map opens planet details for its selected planet. Planet details link to the selected controlled body's industry builder; quick actions no longer submit a fixed fusion reactor, and tile-facility placement reports construction validation failures instead of claiming every click succeeded.
+
+Map colonization selects an owned, linked fleet that already carries a colony ship and is orbiting the selected uninhabited planet. It stages the real system, planet and fleet IDs. The legacy colony panel with fixed planet/race choices and a no-op martial-law action is removed.
+Research projects save percentage allocations and funding recalculates their scientist equivalent from current funded workforce. The UI restores saved percentages. Fixed headcount assignments remain supported for existing AI callers. Total allocations are validated by the command at the simulation tick.
+
+
+The research chooser lists only currently available research according to shared ResearchFeedback eligibility. Applications appear independently of their parent technology card. Active projects remain in allocation controls and pending outcomes remain in a separate decision section.
+
+Research chooser refresh checks cover releasing staff, hiding locked or completed targets and retaining pending outcome decisions. Research optimization and history templates use valid two-part signed number patterns.
+
+Research allocation summaries display saved committed and available percentages alongside funded headcounts. New-project controls use remaining percentage reservations directly, avoiding over-allocation from whole-person rounding. The workforce explanation describes population, education funding and paid staffing.
+
+Active-project allocation controls show the percentage available to that project and disable updates exceeding it. Pausing remains available even if fixed assignments exceed the current workforce.
+
+Allocation updates, pauses and cancellations report tracked command outcomes after simulation processing. Only the latest research-control request for the selected empire may update the feedback, preventing older completions from replacing newer feedback.
+
+Starting foundational or application research uses tracked outcomes too. If staffing disappears between selection and simulation processing, the chooser reports rejection rather than leaving a queued message. Earlier allocation callbacks cannot overwrite a newer research-start request.
+
+The eligible research chooser supports localized name and description search with a visible result count. Search text persists across snapshot refreshes. Filtering retains existing choice cards and their allocation inputs; active projects and pending outcomes remain outside the filter.
+
+Research choice filters distinguish foundational technologies and practical applications. Category and search persist across snapshot refreshes and a reset action restores all available choices. Filter controls wrap with viewport width.
+
+The research view places workforce allocation, active projects and selectable research before secondary information. Banked insights, history, exchange accords and salvage are collapsible sections below the chooser. Their expansion state persists across snapshot refreshes; pending outcome decisions remain expanded in the main flow.
+
+Research choice cards keep allocation controls, costs and application benefits visible while placing descriptions and requirements in expandable details. Detail expansion is retained across refreshes. Descriptive text wraps to the available detail width.
+
+Research choice headers, allocation actions, optimization choices and outcome decisions wrap into additional rows as space narrows. Technology and application names wrap with the viewport, progress bars expand to their card width and the main scroll area grows with the view.
+
+Selectable research is grouped by subject and sorted by localized name within each group. The research-groups.properties resource defines technology groups and application overrides. Search and category filters omit empty groups.

@@ -48,6 +48,54 @@ Raw zinc sulfide cannot bypass roasting. Calcine is distinct from qualified ZnO 
 
 Galvanizing construction includes a separate 50 t zinc bath, 10 t HCl charge and 5 t flux charge. Flux is a zinc-chloride equivalent. Ammonium salts, detailed cleaning chemistry and bath condition remain future work. Spent material stays in residue. Installed charges are construction materials rather than independently managed runtime tanks.
 
+## Recovered zinc chloride
+
+Photovoltaic silver recovery produces a secondary zinc chloride stream when zinc cementation is selected. The separate photovoltaic_zinc_chloride_electrolysis application now has ten researchable generations. The recipes vary the converted fraction, retained zinc chloride and energy requirement in application data. Level 7 is the provisional current-day benchmark. The 95% game yield is informed by Bureau of Mines cell results, not equated directly with current efficiency: one 360-amp run reached nearly 100%, while a different 1,500-amp run averaged 95%. Levels 8 to 10 are forward projections and level 10 exceeds current demonstrated recovery.
+
+| Application level | Zinc chloride converted | Energy per 1,000 kg feed |
+| ---: | ---: | ---: |
+| 1 | 80% | 5,000 kWh |
+| 2 | 82% | 4,500 kWh |
+| 3 | 84% | 4,100 kWh |
+| 4 | 87% | 3,700 kWh |
+| 5 | 90% | 3,400 kWh |
+| 6 | 93% | 3,000 kWh |
+| 7 | 95% | 2,500 kWh |
+| 8 | 97% | 2,350 kWh |
+| 9 | 98.5% | 2,200 kWh |
+| 10 | 99.5% | 2,000 kWh |
+
+At level 7, 1,000 kg feed yields 455.81 kg refined zinc, 494.19 kg chlorine and 50 kg unconverted zinc chloride. At level 1, the same batch yields 383.84 kg zinc, 416.16 kg chlorine and 200 kg zinc chloride for a later pass. The full 1,000 kg zinc chloride recipe at level 7 uses 500 kg each of sodium chloride and lithium chloride as installed fused-salt bath inventory. Salt charge, energy values and efficiencies above are provisional game assumptions.
+
+The Bureau of Mines investigated fused-salt electrolysis of purified zinc chloride to obtain molten zinc and chlorine for recycle. Its report notes that supporting alkali-metal chlorides are needed to improve conductivity and reduce fuming ([Bureau of Mines technical report](https://ntrl.ntis.gov/NTRL/dashboard/searchResults/titleDetail/PB252517.xhtml)). This is a secondary recycling route, not a replacement for the zinc ore roasting and calcine refining chain. Detailed bath purification, salt makeup and chlorine storage remain outside the current batch abstraction.
+
+Photovoltaic recovery factories schedule from local demand for their useful outputs. The mechanical recycler treats glass cullet, cell recyclate and recovered metal scrap as saleable coproducts, so demand for any one stream can run the shared batch. Cell purification is scheduled by silicon demand; aluminum hydroxide, silver chloride and lead oxide are coproducts from that batch. These demand paths come from installed local consumer factories and require no manual batch orders.
+
+The recovered-material route has production sources for its required feeds; no dedicated reagent factories are needed solely for photovoltaic recycling.
+
+| Feedstock | Existing production route |
+| --- | --- |
+| Used photovoltaic panels | Solar-station decommissioning recovers installed panel stock for recycling |
+| Caustic soda | `caustic_soda_production` |
+| Nitric acid | `industrial_nitric_acid_synthesis` |
+| Purified phosphoric acid | `phosphoric_acid_purification` or `thermal_phosphoric_acid_production` |
+| Hydrochloric acid | `hydrogen_chloride_synthesis` |
+| Refined zinc | `zinc_refining`; photovoltaic zinc chloride electrolysis also recovers reusable zinc |
+| Carbon monoxide | Existing smelting and reduction applications, including `ferromanganese_smelting` |
+
+Recovered cell recyclate, silver chloride and lead oxide are outputs of the photovoltaic recycling and purification applications themselves. Inputs and recovered stock remain local to each body's market until transported elsewhere.
+
+Mechanical recycling outputs also reconnect to existing material loops:
+
+| Recovered stream | Existing reuse application |
+| --- | --- |
+| Glass cullet | `glass_cullet_remelting` |
+| Aluminum scrap | `aluminum_scrap_refining` |
+| Copper scrap | `copper_scrap_refining` |
+| Cell recyclate | `photovoltaic_cell_silicon_purification` |
+
+The assay-matched vapor from photovoltaic aluminum-hydroxide calcination is typed as gas in material data so the existing orbital gas-reclamation capacity can capture it. Its composition and recipe yield are unchanged.
+
 ## Capital and construction
 
 Each size-one application requires 10,000 t steel, 200 t aluminum, 100 t copper and 5 t electronic-grade silicon. Processing plants additionally require 20 t industrial glass, 20 t PE, 10 t PP and 10 t industrial rubber for utility equipment. Process charges and machinery are additional. Mines retain metal-based construction.

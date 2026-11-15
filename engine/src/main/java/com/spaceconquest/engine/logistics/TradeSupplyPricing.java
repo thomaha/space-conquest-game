@@ -37,17 +37,21 @@ public final class TradeSupplyPricing {
         double operating = preview.route().onboardCostCredits() + outgoing.fuelCredits() + outgoing.launchCredits()
                 + back.fuelCredits() + back.launchCredits();
         double capital = ShipConstructionRequirements.estimate(design).materialsKg().entrySet().stream()
-                .mapToDouble(e -> e.getValue() * (source.activeOrders().containsKey(e.getKey())
-                        ? source.activeOrders().get(e.getKey()).pricePerKg() : MarketProcessor.basePricePerKg(e.getKey()))).sum();
+                .mapToDouble(e -> e.getValue() * MarketHubPricing.buyerPrice(source,
+                        source.activeOrders().containsKey(e.getKey())
+                                ? source.activeOrders().get(e.getKey()).pricePerKg()
+                                : MarketProcessor.basePricePerKg(e.getKey()))).sum();
         var policy = SupplyPricingPolicy.current(); double days = outgoing.days() + back.days();
         operating += days * (capital * policy.transportMaintenanceDailyFraction() + policy.transportOperatingCreditsPerDay());
         double reserve = days * capital / policy.capitalRecoveryDays();
         double tax = SupplyPricingPolicy.taxRate(state, fleet.ownerEntityId());
         double receipts = policy.requiredReceipts(operating, reserve, tax);
-        String controller = state.empires().stream().filter(e -> e.controlledSystemIds().contains(FleetPositioning.systemForHub(state, target)))
-                .map(Empire::id).findFirst().orElse(null);
-        double tariff = controller == null || controller.equals(fleet.ownerEntityId()) ? 0 : Math.clamp(target.transactionTariffRate(), 0, 1);
-        double price = receipts / quantity / IndustryMarketProcessor.WHOLESALE_SHARE / (1 - tariff);
+        double tariff = com.spaceconquest.engine.market.MarketTariffPolicy
+                .tariffRate(state, target, fleet.ownerEntityId());
+        double netReceiptRate = IndustryMarketProcessor.WHOLESALE_SHARE
+                - tariff * (1 + target.transactionProfitMarginRate());
+        if (netReceiptRate <= 0) return null;
+        double price = receipts / quantity / netReceiptRate;
         double buyerCash = HubReplenishment.buyerCashAvailable(state, target, null);
         if (!Double.isFinite(price) || price <= 0 || price * quantity * IndustryMarketProcessor.WHOLESALE_SHARE > buyerCash) return null;
         return new SupplyOffer(fleet.ownerEntityId(), material, quantity / days, price, outgoing.days(), operating / days, reserve / days, tax);

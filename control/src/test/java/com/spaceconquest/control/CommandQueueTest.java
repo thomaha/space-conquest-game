@@ -6,6 +6,9 @@ import com.spaceconquest.control.command.CommandQueue;
 import com.spaceconquest.control.command.CorporateInvestCommand;
 import com.spaceconquest.control.command.NationalizeAssetCommand;
 import com.spaceconquest.control.command.SetDiplomaticTierCommand;
+import com.spaceconquest.control.command.ProposeDiplomaticPactCommand;
+import com.spaceconquest.control.command.ResolveDiplomaticProposalCommand;
+import com.spaceconquest.engine.governance.DiplomaticParticipant;
 import com.spaceconquest.control.command.SetTariffRateCommand;
 import com.spaceconquest.control.command.SubsidizeCorporationCommand;
 import com.spaceconquest.engine.CommercialHub;
@@ -177,6 +180,34 @@ public class CommandQueueTest {
         assertFalse(updated.diplomaticRelations().isEmpty());
         assertEquals("COMMERCIAL_ALLIANCE", updated.diplomaticRelations().getFirst().tier());
         assertEquals(0.50, updated.diplomaticRelations().getFirst().mutualTariffDiscount(), 0.001);
+    }
+
+    @Test
+    public void independentCorporationCanAcceptAnEmpireTreatyWithoutIdCollision() {
+        var independentCorporations = initialState.corporations().stream()
+                .map(corporation -> corporation.id().equals("corp_mining")
+                        ? new com.spaceconquest.engine.Corporation(corporation.id(), corporation.name(), "",
+                        corporation.headquartersEntityId(), corporation.marketOrientation(),
+                        corporation.liquidCapitalReserves(), corporation.ownedFacilityIds(),
+                        corporation.ownedShipIds(), corporation.claimedVeinIds()) : corporation)
+                .toList();
+        GameState independentState = initialState.toBuilder().corporations(independentCorporations).build();
+        var empireParty = DiplomaticParticipant.empire("terran");
+        var corporationParty = DiplomaticParticipant.corporation("corp_mining");
+        var proposalCommand = ProposeDiplomaticPactCommand.forParties(empireParty, corporationParty,
+                com.spaceconquest.engine.governance.DiplomaticPact.MUTUAL_TRADE_AGREEMENT);
+
+        assertTrue(proposalCommand.validate(independentState));
+        GameState proposed = proposalCommand.apply(independentState);
+        var proposal = proposed.diplomaticProposals().getLast();
+        var resolveCommand = ResolveDiplomaticProposalCommand.forReceiver(proposal.id(), corporationParty, true);
+
+        assertTrue(resolveCommand.validate(proposed));
+        GameState resolved = resolveCommand.apply(proposed);
+
+        assertEquals(com.spaceconquest.engine.governance.DiplomacyProcessor.COMMERCIAL_ALLIANCE,
+                new com.spaceconquest.engine.governance.DiplomacyProcessor().getDiplomaticTier(
+                        empireParty, corporationParty, resolved.diplomaticRelations()));
     }
 
     @Test

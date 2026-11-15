@@ -6,6 +6,8 @@ import com.spaceconquest.control.ai.ShadowSyndicateAIController;
 import com.spaceconquest.engine.Empire;
 import com.spaceconquest.engine.GameClock;
 import com.spaceconquest.engine.GameState;
+import com.spaceconquest.engine.combat.FleetEngagementRecord;
+import com.spaceconquest.engine.combat.TacticalCombatProcessor;
 import com.spaceconquest.engine.scenario.VictoryConditionChecker;
 import com.spaceconquest.frontend.empire.EmpireView;
 import javafx.application.Platform;
@@ -13,6 +15,7 @@ import javafx.event.Event;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.control.Button;
+import javafx.scene.control.CheckBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.Tooltip;
 import javafx.scene.input.MouseEvent;
@@ -34,6 +37,7 @@ import java.util.stream.Collectors;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.prefs.Preferences;
 
 import static com.almasb.fxgl.dsl.FXGL.*;
 
@@ -56,6 +60,11 @@ public class Menubar {
 
     private final MenubarViewRegistry viewRegistry = new MenubarViewRegistry();
     private final MenubarClockController clockController = new MenubarClockController();
+    private final Preferences preferences = createPreferences();
+    private Button pauseButton;
+    private boolean autoPauseOnCombat = loadAutoPauseOnCombat();
+    private double subdailyCombatSeconds;
+    private final CombatStartTracker combatStartTracker = new CombatStartTracker();
     private final MenubarNavigation navigation = new MenubarNavigation();
     private final AtomicLong worldGeneration = new AtomicLong();
     private volatile GameState publishedState;
@@ -66,6 +75,23 @@ public class Menubar {
     });
 
     private Main mainApp;
+
+    private static Preferences createPreferences() {
+        try {
+            return Preferences.userNodeForPackage(Menubar.class);
+        } catch (SecurityException exception) {
+            return null;
+        }
+    }
+
+    private boolean loadAutoPauseOnCombat() {
+        if (preferences == null) return true;
+        try {
+            return preferences.getBoolean("autoPauseOnCombat", true);
+        } catch (SecurityException exception) {
+            return true;
+        }
+    }
 
     public HumanController getHumanController() {
         return humanController;
@@ -82,6 +108,7 @@ public class Menubar {
     public void invalidateWorldRefreshes() {
         worldGeneration.incrementAndGet();
         publishedState = null;
+        combatStartTracker.reset();
     }
 
     GameState getPublishedState() {
@@ -94,6 +121,7 @@ public class Menubar {
 
     public void setPlayerEmpireId(String empireId) {
         if (empireId != null && !empireId.isEmpty()) {
+            if (!empireId.equals(playerEmpireId)) combatStartTracker.reset();
             this.playerEmpireId = empireId;
             viewRegistry.setPlayerEmpireId(empireId);
         }
@@ -112,12 +140,9 @@ public class Menubar {
     public CorporateView getCorporateView() { return viewRegistry.getCorporateView(); }
     public DiplomacyView getDiplomacyView() { return viewRegistry.getDiplomacyView(); }
     public CommercialHubView getCommercialHubView() { return viewRegistry.getCommercialHubView(); }
-    public ColonyManagementView getColonyManagementView() { return viewRegistry.getColonyManagementView(); }
     public CampaignManagerView getCampaignManagerView() { return viewRegistry.getCampaignManagerView(); }
     public OrbitalStationView getOrbitalStationView() { return viewRegistry.getOrbitalStationView(); }
     public EspionageView getEspionageView() { return viewRegistry.getEspionageView(); }
-    public RefinementView getRefinementView() { return viewRegistry.getRefinementView(); }
-    public TacticalBattlePlaybackView getBattlePlaybackView() { return viewRegistry.getBattlePlaybackView(); }
     public TerraformingView getTerraformingView() { return viewRegistry.getTerraformingView(); }
     public MegastructureView getMegastructureView() { return viewRegistry.getMegastructureView(); }
     public GalacticSenateView getGalacticSenateView() { return viewRegistry.getGalacticSenateView(); }
@@ -129,7 +154,6 @@ public class Menubar {
     public PlanetDetailView getPlanetDetailView() { return viewRegistry.getPlanetDetailView(); }
     public VictoryDefeatView getVictoryDefeatView() { return viewRegistry.getVictoryDefeatView(); }
     public TutorialOnboardingView getTutorialView() { return viewRegistry.getTutorialView(); }
-    public TacticalCombatArenaView getCombatArenaView() { return viewRegistry.getCombatArenaView(); }
     public EmpireCreationWizardView getEmpireWizardView() { return viewRegistry.getEmpireWizardView(); }
     public AudioSettingsView getAudioSettingsView() { return viewRegistry.getAudioSettingsView(); }
     public ScreenSettingsView getScreenSettingsView() { return viewRegistry.getScreenSettingsView(); }
@@ -207,18 +231,17 @@ public class Menubar {
         toolbar.setAlignment(Pos.CENTER_LEFT);
 
         toolbar.getChildren().addAll(
-                buildNavButton("Empire\nview", this::showEmpireView),
-                buildNavButton("Diplomacy\npacts", () -> getDiplomacyView().show()),
-                buildNavButton("Technology\nresearch", this::showTechView),
-                buildNavButton("Shipyard\ndesigner", this::showShipyardView),
-                buildNavButton("Fleets\nnaval hub", this::showFleetsView),
-                buildNavButton("Trade\nlogistics", this::showCommercialHubView),
-                buildNavButton("Espionage\nintelligence", this::showEspionageView),
-                buildNavButton("Galactic\nSenate", this::showSenateView),
-                buildNavButton("Tactical\ncanvas", this::showCanvasView),
-                buildNavButton("Combat\nplayback", () -> getBattlePlaybackView().show()),
-                navigation.createSpecialButton("Tutorial", MenubarNavigation.STYLE_TUTORIAL_NORMAL, this::showTutorialView),
-                navigation.createNavButton("Galaxy\nmap view", this::showGalaxyView)
+                buildNavButton(LocalizationCatalog.text("ui.navigation.empire"), this::showEmpireView),
+                buildNavButton(LocalizationCatalog.text("ui.navigation.diplomacy"), () -> getDiplomacyView().show()),
+                buildNavButton(LocalizationCatalog.text("ui.navigation.technology"), this::showTechView),
+                buildNavButton(LocalizationCatalog.text("ui.navigation.shipyard"), this::showShipyardView),
+                buildNavButton(LocalizationCatalog.text("ui.navigation.fleets"), this::showFleetsView),
+                buildNavButton(LocalizationCatalog.text("ui.navigation.trade"), this::showCommercialHubView),
+                buildNavButton(LocalizationCatalog.text("ui.navigation.espionage"), this::showEspionageView),
+                buildNavButton(LocalizationCatalog.text("ui.navigation.senate"), this::showSenateView),
+                buildNavButton(LocalizationCatalog.text("ui.navigation.systems"), this::showCanvasView),
+                navigation.createSpecialButton(LocalizationCatalog.text("ui.navigation.tutorial"), MenubarNavigation.STYLE_TUTORIAL_NORMAL, this::showTutorialView),
+                navigation.createNavButton(LocalizationCatalog.text("ui.navigation.galaxy_map"), this::showGalaxyView)
         );
 
         VBox timeView = new VBox(2, clockController.getClockLabel(), clockController.getSpeedLabel());
@@ -226,24 +249,40 @@ public class Menubar {
         HBox.setHgrow(timeView, Priority.ALWAYS);
 
         Button slower = MenubarNavigation.createSmallButton("−");
-        slower.setTooltip(new Tooltip("Decrease game speed"));
+        slower.setTooltip(new Tooltip(LocalizationCatalog.text("ui.time.decrease_speed")));
         slower.setOnAction(e -> clockController.changeSpeed(-1));
 
-        Button pause = MenubarNavigation.createSmallButton("Ⅱ");
-        pause.setTooltip(new Tooltip("Pause or resume game time"));
-        pause.setOnAction(e -> clockController.togglePaused(pause));
+        pauseButton = MenubarNavigation.createSmallButton("Ⅱ");
+        clockController.bindPauseButton(pauseButton);
+        pauseButton.setTooltip(new Tooltip(LocalizationCatalog.text("ui.time.pause_resume")));
+        pauseButton.setOnAction(e -> clockController.togglePaused(pauseButton));
+
+        CheckBox autoPause = new CheckBox(LocalizationCatalog.text("ui.time.auto_pause_combat"));
+        autoPause.setSelected(autoPauseOnCombat);
+        autoPause.setTooltip(new Tooltip(LocalizationCatalog.text("ui.time.auto_pause_combat_tooltip")));
+        autoPause.setStyle("-fx-text-fill: white;");
+        autoPause.selectedProperty().addListener((observable, oldValue, selected) -> {
+            autoPauseOnCombat = selected;
+            if (preferences != null) {
+                try {
+                    preferences.putBoolean("autoPauseOnCombat", selected);
+                } catch (SecurityException ignored) {
+                    // Optional UI preference persistence may be unavailable in restricted environments.
+                }
+            }
+        });
 
         Button faster = MenubarNavigation.createSmallButton("+");
-        faster.setTooltip(new Tooltip("Increase game speed"));
+        faster.setTooltip(new Tooltip(LocalizationCatalog.text("ui.time.increase_speed")));
         faster.setOnAction(e -> clockController.changeSpeed(1));
 
-        Button gameMenu = new Button("Game menu");
+        Button gameMenu = new Button(LocalizationCatalog.text("ui.game_menu.title"));
         gameMenu.setStyle(MenubarNavigation.STYLE_NORMAL);
         gameMenu.setPrefHeight(52);
         gameMenu.setCursor(javafx.scene.Cursor.HAND);
         gameMenu.setOnAction(e -> toggleGameMenu());
 
-        HBox timeControls = new HBox(4, timeView, slower, pause, faster, gameMenu);
+        HBox timeControls = new HBox(4, timeView, slower, pauseButton, faster, autoPause, gameMenu);
         timeControls.setAlignment(Pos.CENTER_RIGHT);
         toolbar.getChildren().add(timeControls);
 
@@ -311,7 +350,7 @@ public class Menubar {
     private void showEspionageView() {
         GameState state = publishedState;
         if (state != null) {
-            getEspionageView().updateData(state.sleeperAgents(), state.espionageOperations(), state.pirateBases());
+            getEspionageView().updateData(state);
         }
         getEspionageView().show();
     }
@@ -319,7 +358,7 @@ public class Menubar {
     private void showSenateView() {
         GameState state = publishedState;
         if (state != null) {
-            getGalacticSenateView().updateData(state.galacticCommunity());
+            getGalacticSenateView().updateData(state);
         }
         getGalacticSenateView().show();
     }
@@ -437,6 +476,23 @@ public class Menubar {
         clockController.openPage();
     }
 
+    public void showPlanetDetails(PlanetaryBodyEntry body) {
+        if (body == null || publishedState == null) return;
+        hideAllPanels();
+        openPage();
+        var view = getPlanetDetailView();
+        view.updateData(publishedState);
+        view.setSelectedBody(body);
+        view.show();
+    }
+
+    public void showIndustryForBody(String bodyId) {
+        if (bodyId == null) return;
+        hideAllPanels();
+        openPage();
+        getIndustryView().showForBody(bodyId);
+    }
+
     public void closePage() {
         if (mainApp != null && !mainApp.hasActiveCampaign()) {
             clockController.showNoCampaign();
@@ -452,6 +508,9 @@ public class Menubar {
             simulationExecutor.execute(() -> {
                 synchronized (mainApp.getEngine()) {
                     mainApp.getEngine().getGameClock().setSpeed(speed);
+                    boolean minuteCombat = speed == GameClock.ClockSpeed.SPEED_1_MIN;
+                    mainApp.getEngine().setSubdailyCombatEnabled(minuteCombat);
+                    if (!minuteCombat) subdailyCombatSeconds = 0.0;
                 }
             });
         }
@@ -464,18 +523,43 @@ public class Menubar {
             GameState state = null;
             VictoryConditionChecker.VictoryCheckResult victoryResult = null;
             LocalDateTime time;
+            boolean autoPausedForCombat = false;
+            FleetEngagementRecord combatFocusEncounter = null;
             synchronized (mainApp.getEngine()) {
                 GameClock gameClock = mainApp.getEngine().getGameClock();
+                boolean minuteCombat = gameClock.getSpeed() == GameClock.ClockSpeed.SPEED_1_MIN;
+                mainApp.getEngine().setSubdailyCombatEnabled(minuteCombat);
                 int dueTurns = gameClock.update(realSeconds);
+                int processedTurns = 0;
                 for (int i = 0; i < dueTurns; i++) {
                     GameState currentState = mainApp.getEngine().getGameState();
                     updateEmpireAIControllers(currentState);
                     if (shadowSyndicateAIController != null) shadowSyndicateAIController.onGameStateUpdate(currentState);
                     humanController.getCommandQueue().processCommands(mainApp.getEngine());
                     mainApp.getEngine().processScheduledTurn();
+                    processedTurns++;
+                    GameState turnState = mainApp.getEngine().getGameState();
+                    FleetEngagementRecord startedEncounter = combatStartTracker.combatStarted(currentState, turnState, playerEmpireId);
+                    if (autoPauseOnCombat && startedEncounter != null) {
+                        combatFocusEncounter = startedEncounter;
+                        gameClock.discardScheduledTurns(dueTurns - processedTurns);
+                        autoPausedForCombat = true;
+                        break;
+                    }
+                }
+                int combatIntervals = minuteCombat ? collectMinuteCombatIntervals(realSeconds, gameClock) : 0;
+                for (int i = 0; i < combatIntervals && !autoPausedForCombat; i++) {
+                    GameState currentState = mainApp.getEngine().getGameState();
+                    humanController.getCommandQueue().processCommands(mainApp.getEngine());
+                    GameState combatState = mainApp.getEngine().processCombatInterval();
+                    FleetEngagementRecord startedEncounter = combatStartTracker.combatStarted(currentState, combatState, playerEmpireId);
+                    if (autoPauseOnCombat && startedEncounter != null) {
+                        combatFocusEncounter = startedEncounter;
+                        autoPausedForCombat = true;
+                    }
                 }
                 time = gameClock.getGameTime();
-                if (dueTurns > 0) {
+                if (dueTurns > 0 || combatIntervals > 0) {
                     state = mainApp.getEngine().getGameState();
                     VictoryConditionChecker checker = mainApp.getEngine().getVictoryConditionChecker();
                     if (checker != null) {
@@ -486,12 +570,26 @@ public class Menubar {
             }
             GameState stateForUi = state;
             VictoryConditionChecker.VictoryCheckResult victoryForUi = victoryResult;
+            boolean autoPauseForUi = autoPausedForCombat;
+            FleetEngagementRecord focusEncounterForUi = combatFocusEncounter;
             Platform.runLater(() -> {
                 if (generation != worldGeneration.get()) return;
+                if (autoPauseForUi) {
+                    hideAllPanels();
+                    if (focusEncounterForUi != null) mainApp.focusCombat(focusEncounterForUi, stateForUi);
+                    clockController.pauseForEvent(pauseButton);
+                }
                 clockController.displayTime(time);
                 if (stateForUi != null) refreshAfterTurn(stateForUi, victoryForUi);
             });
         });
+    }
+
+    private int collectMinuteCombatIntervals(double realSeconds, GameClock gameClock) {
+        subdailyCombatSeconds += realSeconds * gameClock.getSpeed().getRateMultiplier() * 3_600.0;
+        int intervals = (int) Math.floor(subdailyCombatSeconds / TacticalCombatProcessor.SECONDS_PER_ROUND);
+        subdailyCombatSeconds -= intervals * TacticalCombatProcessor.SECONDS_PER_ROUND;
+        return intervals;
     }
 
     private void updateEmpireAIControllers(GameState state) {
@@ -510,10 +608,25 @@ public class Menubar {
     private void refreshAfterTurn(GameState state, VictoryConditionChecker.VictoryCheckResult victoryResult) {
         publishedState = state;
         humanController.onGameStateUpdate(state);
+        if (mainApp != null) mainApp.updateCombatPresentation(state, playerEmpireId);
         viewRegistry.refreshOnTick(state);
         if (victoryResult != null && victoryResult.isVictoryAchieved()
                 && getVictoryDefeatView() != null && !getVictoryDefeatView().isSandboxModeActive()) {
-            getVictoryDefeatView().showVictory(victoryResult, playerEmpireId);
+            getVictoryDefeatView().showVictory(victoryResult, playerEmpireId, state);
+        }
+    }
+
+    public List<FleetEngagementRecord> restoreCombatState(GameState state) {
+        List<FleetEngagementRecord> activeEncounters = combatStartTracker.restoreActiveEncounters(state, playerEmpireId);
+        if (!autoPauseOnCombat || activeEncounters.isEmpty()) return activeEncounters;
+        hideAllPanels();
+        clockController.pauseForEvent(pauseButton);
+        return activeEncounters;
+    }
+
+    public void focusRestoredCombat(List<FleetEngagementRecord> encounters, GameState state) {
+        if (autoPauseOnCombat && encounters != null && !encounters.isEmpty() && mainApp != null) {
+            mainApp.focusCombat(encounters.getLast(), state);
         }
     }
 }

@@ -8,7 +8,9 @@ public record SetFleetShieldPolicyCommand(String ownerEntityId, String fleetId, 
     @Override public boolean validate(GameState state) {
         return state != null && ownerEntityId != null && fleetId != null && policy != null
                 && state.fleets().stream().filter(fleet -> fleetId.equals(fleet.id())).count() == 1
-                && state.fleets().stream().anyMatch(fleet -> fleetId.equals(fleet.id()) && ownerEntityId.equals(fleet.ownerEntityId()));
+                && state.fleets().stream().anyMatch(fleet -> fleetId.equals(fleet.id())
+                && ownerEntityId.equals(fleet.ownerEntityId())
+                && com.spaceconquest.engine.galaxy.CommandLinkCoverage.canReceiveOrders(state, fleet));
     }
     @Override public GameState apply(GameState state) {
         if (!validate(state)) return state;

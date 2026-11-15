@@ -2,7 +2,6 @@ package com.spaceconquest.engine;
 
 import com.spaceconquest.engine.macrostructure.OrbitalStation;
 import java.util.List;
-import java.util.Locale;
 
 /** Shared provisional stellar luminosity and inverse-square illumination, relative to Sol at 1 AU. */
 public final class SolarRadiation {
@@ -12,11 +11,11 @@ public final class SolarRadiation {
 
     public static double luminosity(SolarSystem system) {
         if (system == null || !Double.isFinite(system.sunMass()) || system.sunMass() <= 0) return 0;
-        String type = system.description() == null ? "" : system.description().toLowerCase(Locale.ROOT);
-        if (type.contains("black hole")) return 0;
+        var type = StellarAppearance.classify(system);
+        if (type == StellarAppearance.StellarClass.BLACK_HOLE) return 0;
         double strength = Math.pow(system.sunMass() / SOLAR_MASS_KG, 3.5);
-        if (type.contains("white dwarf")) strength *= .01;
-        else if (type.contains("giant")) strength *= 100;
+        if (type == StellarAppearance.StellarClass.WHITE_DWARF) strength *= .01;
+        else if (type == StellarAppearance.StellarClass.GIANT) strength *= 100;
         return Double.isFinite(strength) ? strength : 0;
     }
 

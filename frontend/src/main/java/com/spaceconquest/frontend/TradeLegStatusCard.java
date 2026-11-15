@@ -13,21 +13,25 @@ final class TradeLegStatusCard {
     private TradeLegStatusCard() {}
 
     static Label create(GameState state, TradeRoute route) {
-        var label = new Label("Checking next-leg supplies...");
+        var label = new Label(LocalizationCatalog.text("ui.trade_leg.checking"));
         label.setTextFill(javafx.scene.paint.Color.LIGHTCYAN);
         label.setWrapText(true);
-        CompletableFuture.supplyAsync(() -> status(state, route)).whenComplete((message, failure) ->
-                Platform.runLater(() -> label.setText(failure == null ? message : "Supply status unavailable. Refresh the port.")));
+        FrontendWorkPool.supplyAsync(() -> status(state, route)).whenComplete((message, failure) ->
+                Platform.runLater(() -> label.setText(failure == null ? message
+                        : LocalizationCatalog.text("ui.trade_leg.unavailable"))));
         return label;
     }
 
     static String status(GameState state, TradeRoute route) {
-        if ((route.roaming() || TradeRoute.SUPPLY_REPOSITIONING.equals(route.phase())) && !route.status().isBlank()) return route.status();
-        var fleet = state.fleets().stream().filter(item -> item.ships().stream()
+        if ((route.roaming() || TradeRoute.SUPPLY_REPOSITIONING.equals(route.phase())) && !route.status().isBlank())
+            return TradeReadinessDisplayText.savedRouteStatus(state, route);
+        var fleet = java.util.stream.Stream.concat(state.fleets().stream(), state.independentShips().stream()
+                        .map(com.spaceconquest.engine.ship.IndependentShip::asFleetProxy))
+                .filter(item -> item.ships().stream()
                 .anyMatch(ship -> route.assignedFreighterIds().contains(ship.id()))).findFirst().orElse(null);
-        if (fleet == null) return "Waiting: no assigned carrier is available.";
+        if (fleet == null) return LocalizationCatalog.text("ui.trade_leg.no_carrier");
         if (fleet.hasInterstellarOrder() || fleet.location().inTransit())
-            return "Journey in progress. The next leg will be checked after arrival and trading.";
+            return LocalizationCatalog.text("ui.trade_leg.in_transit");
         String hubId = TradeRoute.RETURNING.equals(route.phase()) || TradeRoute.SUPPLY_REPOSITIONING.equals(route.phase())
                 ? route.originEntityId() : route.destinationEntityId();
         var hub = state.commercialHubs().stream().filter(item -> item.id().equals(hubId)).findFirst().orElse(null);
@@ -36,8 +40,10 @@ final class TradeLegStatusCard {
             var supplied = TradeLegReadiness.prepare(state, fleet, hub);
             var prepared = supplied.fleets().stream().filter(item -> item.id().equals(fleet.id())).findFirst().orElseThrow();
             if (TradeLegReadiness.inspect(supplied, prepared, hub).ready())
-                return "Next leg can depart after paid local resupply. " + FleetPortReadiness.inspect(state, fleet, hub).explanation();
+                return LocalizationCatalog.format("ui.trade_leg.ready_after_resupply",
+                        TradeReadinessDisplayText.port(FleetPortReadiness.inspect(state, fleet, hub)));
         }
-        return readiness.explanation() + " " + FleetPortReadiness.inspect(state, fleet, hub).explanation();
+        return TradeReadinessDisplayText.tradeLeg(readiness.explanation()) + " "
+                + TradeReadinessDisplayText.port(FleetPortReadiness.inspect(state, fleet, hub));
     }
 }

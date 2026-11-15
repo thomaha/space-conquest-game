@@ -18,6 +18,7 @@ class MunicipalMaterialProcessorTest {
         assertEquals(charged.planetaryBalanceSheets().getFirst().uncollectedLocalCredits(), sheet.uncollectedLocalCredits(), 1e-8);
         assertEquals(1e6 - 1050, sheet.uncollectedLocalCredits(), 1e-8);
         assertTrue(materials.purchasesKg().get("precast_concrete") > 0);
+        assertTrue(materials.purchasesKg().get("sawn_timber") > 0);
         assertEquals(0, materials.recoveredStock().lots().size());
         assertEquals(MunicipalMaterialPolicy.load().sectors().keySet(), materials.sectorAssets().keySet());
         assertElements(elements(initial), elements(apply(charged, result)));
@@ -33,6 +34,22 @@ class MunicipalMaterialProcessorTest {
         assertEquals(0, processor.process(indebted).balanceSheets().getFirst().municipalMaterials().purchaseCredits());
     }
 
+    @Test void municipalPurchasesPayTheHubMarginWithoutChangingItsPostedPrice() {
+        var initial = municipal(world(true, 1));
+        var hub = initial.commercialHubs().getFirst().withTransactionProfitMarginRate(0.2);
+        var priced = initial.withCommercialHubs(List.of(hub));
+
+        var result = processor.process(priced);
+        var materials = result.balanceSheets().getFirst().municipalMaterials();
+        var updatedHub = result.commercialHubs().getFirst();
+        double purchasedKg = materials.purchasesKg().values().stream().mapToDouble(Double::doubleValue).sum();
+
+        assertTrue(purchasedKg > 0);
+        assertEquals(1.0, updatedHub.activeOrders().get("precast_concrete").pricePerKg(), 1e-9);
+        assertEquals(purchasedKg * 1.2, materials.purchaseCredits(), 1e-7);
+        assertEquals(materials.purchaseCredits(), result.marketAccounts().getFirst().unsettledSalesCredits(), 1e-7);
+    }
+
     @Test void retirementConservesAssaysRetainsUnfundedScrapAndSurvivesCurrentSaveReload() throws Exception {
         var first = processor.process(municipal(world(true, 1))); var state = apply(world(true, 1), first);
         state = state.toBuilder().turn(2).build();
@@ -44,6 +61,7 @@ class MunicipalMaterialProcessorTest {
         assertTrue(m.recoveredStock().massKg("polyethylene_scrap") > 0);
         assertTrue(m.recoveredStock().massKg("polypropylene_scrap") > 0);
         assertTrue(m.recoveredStock().massKg("rubber_scrap") > 0);
+        assertTrue(m.recoveredStock().massKg("wood_chips") > 0);
         assertTrue(m.recoveredStock().massKg("manganese_steel_scrap") > 0);
         assertTrue(m.recoveredStock().massKg("stainless_steel_scrap") > 0);
         assertTrue(m.recoveredStock().massKg("galvanized_steel_scrap") > 0);
@@ -151,7 +169,8 @@ class MunicipalMaterialProcessorTest {
                 orders.put(id, new MarketOrder(id, supplied ? 100000 : 0, 0, 1, 0))));
         var hub = new CommercialHub("hub", "earth", 0, 1e8, orders.values().stream().mapToDouble(MarketOrder::supplyKg).sum(), 1, orders);
         return GameState.builder().turn(turn).solarSystems(List.of(system)).empires(List.of(empire)).commercialHubs(List.of(hub))
-                .systemEconomies(List.of(SystemEconomy.createDefault("sol", "owner", 100000)))
+                .systemEconomies(List.of(SystemEconomy.createDefault("sol", "owner", 100000)
+                        .withBudgetAtPopulation(1000, 100000)))
                 .marketAccounts(List.of(new MarketAccount("hub", 0)))
                 .planetaryBalanceSheets(List.of(PlanetaryBalanceSheet.createEmpty("earth", "sol", "owner").withUncollectedLocalCredits(1e6))).build();
     }

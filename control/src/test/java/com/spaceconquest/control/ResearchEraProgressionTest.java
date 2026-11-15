@@ -53,7 +53,7 @@ class ResearchEraProgressionTest {
             long improvements = end.applicationOptimizations().stream().filter(value -> value.completedRefinements() > 0
                     && (value.result().effectMultiplier() != 1 || value.result().costMultiplier() != 1 || value.result().complexityShift() != 0)).count();
             assertTrue(fundedProgress, era.name()); assertTrue(discoveries + improvements > 0, era.name() + " must produce usable research");
-            report.append("| ").append(era.displayName()).append(" | ").append(remaining.size()).append(" | ").append(eligible)
+            report.append("| ").append(era.name()).append(" | ").append(remaining.size()).append(" | ").append(eligible)
                     .append(" | ").append(discoveries).append(" | ").append(improvements).append(" |\n");
         }
         Files.createDirectories(Path.of("target")); Files.writeString(Path.of("target/research-era-progression.md"), report);

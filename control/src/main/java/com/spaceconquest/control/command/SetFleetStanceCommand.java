@@ -2,9 +2,8 @@ package com.spaceconquest.control.command;
 
 import com.spaceconquest.engine.GameState;
 import com.spaceconquest.engine.ship.Fleet;
-
-import java.util.ArrayList;
 import java.util.List;
+
 
 /**
  * Command to set the tactical operational stance of a fleet.
@@ -23,7 +22,9 @@ public record SetFleetStanceCommand(
                 || "AGGRESSIVE".equalsIgnoreCase(newStance)
                 || "PATROL".equalsIgnoreCase(newStance)
                 || "ESCORT".equalsIgnoreCase(newStance);
-        return stanceValid && state.fleets().stream().anyMatch(f -> f.id().equals(fleetId));
+        var fleet = state.fleets().stream().filter(item -> item.id().equals(fleetId)).findFirst().orElse(null);
+        return stanceValid && fleet != null && com.spaceconquest.engine.galaxy.CommandLinkCoverage
+                .canReceiveOrders(state, fleet);
     }
 
     @Override
@@ -32,33 +33,8 @@ public record SetFleetStanceCommand(
             return state;
         }
 
-        List<Fleet> updatedFleets = new ArrayList<>();
-        for (Fleet fleet : state.fleets()) {
-            if (fleet.id().equals(fleetId)) {
-                updatedFleets.add(new Fleet(
-                        fleet.id(),
-                        fleet.name(),
-                        fleet.ownerEntityId(),
-                        fleet.currentSystemId(),
-                        fleet.targetSystemId(),
-                        fleet.coordinateX(),
-                        fleet.coordinateY(),
-                        fleet.transitProgress(),
-                        fleet.isInWarp(),
-                        newStance.toUpperCase(),
-                        fleet.ships(),
-                        fleet.location(), fleet.interstellarMode(), fleet.interstellarTravelDays(),
-                        fleet.interstellarDistanceMeters(), fleet.interstellarAccelerationMps2(),
-                        fleet.interstellarElapsedDays(), fleet.interstellarPeakSpeedMps(),
-                        fleet.interstellarFuelBudgetKg(), fleet.flightMotion(), fleet.journeyPropulsion()
-                ).withFuelPolicy(fleet.fuelPolicy()).withShieldPolicy(fleet.shieldPolicy()).withEscortOrder(fleet.escortOrder()));
-            } else {
-                updatedFleets.add(fleet);
-            }
-        }
-
-        return state.toBuilder()
-                .fleets(updatedFleets)
-                .build();
+        List<Fleet> updatedFleets = state.fleets().stream().map(fleet -> fleet.id().equals(fleetId)
+                ? fleet.withStance(newStance.toUpperCase()) : fleet).toList();
+        return state.withFleets(updatedFleets);
     }
 }

@@ -20,7 +20,7 @@ PowerPlantCatalog reads those definitions. PowerGenerationProcessor uses the sam
 
 ## Bounded verification
 
-AIPowerInvestmentTest follows repeated shortage observations, queued construction, duplicate rejection, actual material purchases, a partial-construction disk checkpoint, paid staffing and measured generation that clears a brownout. It also verifies a staffed plant's incremental expansion quote, combustion fuel consumption, environment and staffing blockers, stale command rejection and controller integration.
+AIPowerInvestmentTest follows repeated shortage observations, queued construction, duplicate rejection, actual material purchases, a partial-construction disk checkpoint, paid construction crews and measured generation that clears a brownout. It also verifies size-scaled expansion materials, work and output, combustion fuel purchases at the hub's buyer price, environment and staffing blockers, stale command rejection and controller integration. Construction completion retains the final step's actual material-source receipts for commissioning and end-of-life recovery.
 
 PowerPlantApplicationDataTest changes application JSON values in an isolated catalog snapshot and verifies actual output, partial staffing and paid fuel consumption. Existing generation, research eligibility, industry commands and research-to-production tests cover the surrounding paths.
 

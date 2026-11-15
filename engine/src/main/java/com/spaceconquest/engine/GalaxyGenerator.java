@@ -53,6 +53,7 @@ public class GalaxyGenerator {
     private final List<Material> naturalMaterials;
     private final List<Race> races;
     private final List<StarProperty> starProperties;
+    private final PlanetaryGeologyPolicy geologyPolicy;
 
     public GalaxyGenerator() throws IOException {
         this.naturalMaterials = DataModelLoader.loadMaterials().stream()
@@ -60,6 +61,7 @@ public class GalaxyGenerator {
                 .toList();
         this.races = DataModelLoader.loadRaces();
         this.starProperties = DataModelLoader.loadStarProperties();
+        this.geologyPolicy = PlanetaryGeologyPolicy.load();
     }
 
     public List<SolarSystem> generate(int numSystems) {
@@ -165,7 +167,12 @@ public class GalaxyGenerator {
                     for (Population pop : p.populations()) {
                         sysPop += pop.totalCount();
                     }
+                    for (Moon moon : p.moons()) {
+                        for (Population pop : moon.populations()) sysPop += pop.totalCount();
+                    }
                 }
+                for (AsteroidBelt belt : sys.asteroidBelts())
+                    for (Population pop : belt.populations()) sysPop += pop.totalCount();
                 if (sysPop > 0) {
                     allEconomies.add(com.spaceconquest.engine.economy.SystemEconomy.createDefault(
                             sys.id(), emp.id(), sysPop
@@ -205,7 +212,8 @@ public class GalaxyGenerator {
         }
         com.spaceconquest.engine.economy.PlanetaryMunicipalProcessor municipalProcessor =
                 new com.spaceconquest.engine.economy.PlanetaryMunicipalProcessor();
-        return initial.withPlanetaryBalanceSheets(municipalProcessor.createOpeningBalanceSheets(initial));
+        initial = initial.withPlanetaryBalanceSheets(municipalProcessor.createOpeningBalanceSheets(initial));
+        return new com.spaceconquest.engine.scenario.StartingResidentialHousingSeeder().seed(initial, activeScenario);
     }
 
     private List<IndustryAccount> fundOpeningPublicIndustry(List<Empire> empires,
@@ -304,21 +312,22 @@ public class GalaxyGenerator {
                         openingHub.storageCapacityKg() + Math.max(1_000_000.0,
                                 openingHub.currentStoredWeightKg() * 0.25),
                         openingHub.currentStoredWeightKg(), openingHub.logisticsRangeUnits(),
-                        openingHub.activeOrders(), openingHub.stockTargets(), openingHub.stockHistory(), openingHub.reservedTradeFuel());
+                        openingHub.activeOrders(), openingHub.stockTargets(), openingHub.stockHistory(),
+                        openingHub.reservedTradeFuel(), openingHub.transactionProfitMarginRate());
             }
             hubs.add(openingHub);
             
-            deposits.add(new com.spaceconquest.engine.industry.GeologicalDeposit(
-                    "dep_" + homePlanet.id() + "_iron", homePlanet.id(), "iron_ore",
-                    1_000_000_000.0, 1_000_000_000.0, 1.2, true, empire.id()
-            ));
-            addHomeDeposits(homePlanet, empire, deposits);
+            var startingGeology = com.spaceconquest.engine.scenario.StartingGeologySetup.load();
+            var ironDeposit = startingGeology.ironDeposit(homePlanet, empire);
+            if (ironDeposit != null) deposits.add(ironDeposit);
+            deposits.addAll(startingGeology.homeDeposits(homePlanet, empire));
+            addIceDeposit(homePlanet, empire, deposits);
 
             grids.add(new com.spaceconquest.engine.industry.PowerGridState(
                     homePlanet.id(), 5000.0, 2500.0, 2500.0, 10000.0, 5000.0, false
             ));
 
-            StartingEconomySeeder.HomeAssets assets = economySeeder.createHomeAssets(empire, homePlanet, scenario);
+            StartingEconomySeeder.HomeAssets assets = economySeeder.createHomeAssets(empire, homePlanet, scenario, deposits);
             corps.addAll(assets.corporations());
             facilities.addAll(assets.facilities());
         }
@@ -347,37 +356,10 @@ public class GalaxyGenerator {
         }
     }
 
-    private void addHomeDeposits(Planet home, Empire empire,
-                                 List<com.spaceconquest.engine.industry.GeologicalDeposit> deposits) {
-        double population = home.populations().stream().mapToLong(Population::totalCount).sum();
-        Map<String, Double> reserveShares = Map.ofEntries(
-                Map.entry("silicates", 10.0), Map.entry("aluminum_ore", 0.5),
-                Map.entry("copper_ore", 0.25), Map.entry("carbon", 0.3),
-                Map.entry("hydrocarbons", 0.05),
-                Map.entry("nitrates", 0.5), Map.entry("phosphates", 0.3),
-                Map.entry("potash", 0.3), Map.entry("rare_earth_fluorides", 0.02),
-                Map.entry("silver_ore", 0.003), Map.entry("gold", 0.0002),
-                Map.entry("uranium_ore", 0.003), Map.entry("thorium_ore", 0.002),
-                Map.entry("lithium_ore", 0.02),
-                Map.entry("nickel_ore", 0.05));
-        for (var entry : reserveShares.entrySet()) {
-            String material = entry.getKey();
-            double variation = 0.75 + Math.floorMod((home.id() + material).hashCode(), 5) * 0.125;
-            double reserve = Math.max(100_000.0, population * 20.0 * entry.getValue() * variation);
-            deposits.add(new com.spaceconquest.engine.industry.GeologicalDeposit(
-                    "dep_" + home.id() + "_" + material, home.id(), material,
-                    reserve, reserve, variation, true, empire.id()));
-        }
-    }
-
     private void addIceDeposit(Planet body, Empire empire,
                                List<com.spaceconquest.engine.industry.GeologicalDeposit> deposits) {
-        if (body.hasLiquidWater() || (!body.resources().contains("water_ice") && body.waterLevel() <= 0.0)) return;
-        double reserve = Math.max(1_000_000.0,
-                body.populations().stream().mapToLong(Population::totalCount).sum() * 20.0);
-        deposits.add(new com.spaceconquest.engine.industry.GeologicalDeposit(
-                "dep_" + body.id() + "_water_ice", body.id(), "water_ice",
-                reserve, reserve, 1.0, true, empire.id()));
+        var deposit = com.spaceconquest.engine.scenario.StartingGeologySetup.load().iceDeposit(body, empire);
+        if (deposit != null) deposits.add(deposit);
     }
 
     private SolarSystem generateSolarSystem(String name, int index) {
@@ -458,8 +440,11 @@ public class GalaxyGenerator {
             }
         }
 
+        String systemId = "sys_" + index;
+        List<AsteroidBelt> asteroidBelts = AsteroidBeltGeneration.generate(systemId, sunMass, luminosity,
+                planets, naturalMaterials, random);
         return new SolarSystem(
-            "sys_" + index,
+            systemId,
             name,
             description,
             x, y, z,
@@ -467,7 +452,7 @@ public class GalaxyGenerator {
             sunDiameter,
             sunColor,
             planets,
-            List.of()
+            asteroidBelts
         );
     }
 
@@ -546,12 +531,6 @@ public class GalaxyGenerator {
         double gravity = (6.674e-11 * mass) / Math.pow(diameter * 500, 2);
         double inclination = random.nextDouble(-5, 5);
 
-        List<String> resources = new ArrayList<>();
-        if (type.equals("barren") || type.equals("lava") || type.equals("desert")) {
-            if (random.nextDouble() < 0.6) resources.add("iron_ore");
-        }
-        resources.addAll(pickRandomResources(random.nextInt(1, 4)));
-        
         boolean inHabitableZone = distance >= hzInner && distance <= hzOuter;
         boolean enoughMass = mass >= 1.0e24;
         boolean hasLiquidWater = inHabitableZone && enoughMass;
@@ -581,6 +560,7 @@ public class GalaxyGenerator {
         }
 
         PlanetAtmosphereInfo atmoInfo = determineAtmosphereAndDescription(type, hasLiquidWater, waterLevel, random);
+        List<String> resources = geologyPolicy.generateResources(type, random);
 
         return new Planet(
             name.toLowerCase().replace(" ", "_"),
@@ -606,7 +586,7 @@ public class GalaxyGenerator {
         double diameter = random.nextDouble(500, 4000);
         double mass = random.nextDouble(1.0e22, 1.0e23);
         double gravity = (6.674e-11 * mass) / Math.pow(diameter * 500, 2);
-        List<String> resources = pickRandomResources(random.nextInt(1, 3));
+        List<String> resources = geologyPolicy.generateResources("moon", random);
         
         boolean hasLiquidWater = false; // Moons rarely have liquid water on surface unless massive or special
         double waterLevel = 0.0;
@@ -635,17 +615,6 @@ public class GalaxyGenerator {
             resources,
             List.of()
         );
-    }
-
-    private List<String> pickRandomResources(int count) {
-        ThreadLocalRandom random = ThreadLocalRandom.current();
-        Set<String> selected = new HashSet<>();
-        int attempts = 0;
-        while (selected.size() < count && attempts < 10) {
-            selected.add(naturalMaterials.get(random.nextInt(naturalMaterials.size())).id());
-            attempts++;
-        }
-        return new ArrayList<>(selected);
     }
 
     private Population generatePopulation() {
@@ -734,7 +703,7 @@ public class GalaxyGenerator {
                 first.id(), first.name(), "The cradle world of civilization.",
                 5.97e24, 9.81, first.distance(), first.inclination(), 12742.0,
                 "terrestrial", RespirationPolicy.load().forRace(primaryRace).nativeAtmosphere(), true, 0.71,
-                first.resources(), first.moons(),
+                geologyPolicy.generateResources("terrestrial", ThreadLocalRandom.current()), first.moons(),
                 List.of(generateColonyPopulation(primaryRace, 7_800_000_000L))
         ));
         return 0;
@@ -746,7 +715,7 @@ public class GalaxyGenerator {
             return new Planet(
                     p.id(), p.name(), p.description(), p.mass(), p.gravity(), p.distance(),
                     p.inclination(), p.diameter(), p.type(), atmosphere, p.hasLiquidWater(),
-                    p.waterLevel(), homeResources(p.resources()), p.moons(),
+                    p.waterLevel(), p.resources(), p.moons(),
                     List.of(generateColonyPopulation(primaryRace, 7_800_000_000L))
             );
         }
@@ -797,14 +766,6 @@ public class GalaxyGenerator {
                 );
             }
         };
-    }
-
-    private List<String> homeResources(List<String> original) {
-        Set<String> resources = new LinkedHashSet<>(original);
-        resources.addAll(List.of("iron_ore", "silicates", "aluminum_ore", "copper_ore", "carbon",
-                "nitrates", "phosphates", "potash", "rare_earth_fluorides", "silver_ore",
-                "gold", "uranium_ore", "thorium_ore", "lithium_ore", "nickel_ore"));
-        return List.copyOf(resources);
     }
 
     private List<AsteroidBelt> configureAsteroidBeltsForScenario(List<AsteroidBelt> belts, Race primaryRace, GameStartScenario scenario) {
@@ -888,8 +849,8 @@ public class GalaxyGenerator {
                 RespirationPolicy.load().forRace(race).nativeAtmosphere(),
                 true,
                 0.71,
-                List.of("iron_ore", "silicon", "liquid_water"),
-                List.of(new Moon("moon_" + name.toLowerCase().replace(" ", "_"), "Luna", "A natural satellite.", 7.34e22, 1.62, 384400.0, 3474.0, "none", false, 0.0, List.of("silicates", "titanium"), List.of())),
+                geologyPolicy.generateResources("terrestrial", ThreadLocalRandom.current()),
+                List.of(new Moon("moon_" + name.toLowerCase().replace(" ", "_"), "Luna", "A natural satellite.", 7.34e22, 1.62, 384400.0, 3474.0, "none", false, 0.0, geologyPolicy.generateResources("moon", ThreadLocalRandom.current()), List.of())),
                 List.of(generateColonyPopulation(race, 7_800_000_000L))
         );
     }

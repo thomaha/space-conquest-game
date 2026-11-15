@@ -3,6 +3,7 @@ package com.spaceconquest.frontend;
 import com.spaceconquest.engine.Moon;
 import com.spaceconquest.engine.Planet;
 import com.spaceconquest.engine.SolarSystem;
+import com.spaceconquest.engine.StellarAppearance;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.control.Button;
@@ -48,11 +49,11 @@ public class GalaxyListView {
                       "-fx-border-radius: 10; -fx-background-radius: 10;");
         root.setPrefSize(1000, 800);
 
-        Text title = new Text("Galaxy view");
+        Text title = new Text(LocalizationCatalog.text("ui.galaxy.title"));
         title.setFill(Color.WHITE);
         title.setFont(Font.font("Verdana", FontWeight.BOLD, 24));
 
-        Button closeButton = new Button("Close");
+        Button closeButton = new Button(LocalizationCatalog.text("ui.common.close"));
         closeButton.setStyle("-fx-background-color: #c0392b; -fx-text-fill: white; -fx-font-weight: bold;");
         closeButton.setOnAction(e -> hide());
 
@@ -108,7 +109,7 @@ public class GalaxyListView {
 
         // Star visual
         Circle starCircle = new Circle(Math.max(10, ss.sunDiameter() / 50000.0));
-        boolean isBlackHole = ss.description() != null && ss.description().contains("Black Hole");
+        boolean isBlackHole = StellarAppearance.isBlackHole(ss);
 
         try {
             starCircle.setFill(isBlackHole ? Color.BLACK : Color.web(ss.sunColor()));
@@ -122,12 +123,15 @@ public class GalaxyListView {
         }
         
         VBox starInfo = new VBox(2);
-        Text starName = new Text(ss.name() + (isBlackHole ? " (Black Hole)" : " (Star)"));
+        String starNameText = LocalizationCatalog.textOr("system." + ss.id() + ".name", ss.name());
+        Text starName = new Text(LocalizationCatalog.format(isBlackHole
+                ? "ui.galaxy.black_hole_name" : "ui.galaxy.star_name", starNameText));
         starName.setFill(Color.WHITE);
         starName.setFont(Font.font("Verdana", FontWeight.BOLD, 18));
         
-        String typeStr = isBlackHole ? "Black Hole" : "Star";
-        Text starDetails = new Text(String.format("Type: %s | Size: %,.0f km", typeStr, ss.sunDiameter()));
+        String typeStr = LocalizationCatalog.text(isBlackHole ? "ui.galaxy.black_hole_type" : "ui.galaxy.star_type");
+        Text starDetails = new Text(LocalizationCatalog.format("ui.galaxy.star_details", typeStr,
+                String.format("%,.0f", ss.sunDiameter())));
         starDetails.setFill(Color.LIGHTGRAY);
         starDetails.setFont(Font.font("Verdana", 12));
 
@@ -162,15 +166,15 @@ public class GalaxyListView {
         }
 
         VBox planetInfo = new VBox(2);
-        Text planetName = new Text(p.name());
+        Text planetName = new Text(LocalizationCatalog.textOr("body." + p.id() + ".name", p.name()));
         planetName.setFill(Color.LIGHTBLUE);
         planetName.setFont(Font.font("Verdana", FontWeight.BOLD, 16));
 
         String resourcesStr = resourceText(p.resources());
-        String atmosphere = p.atmosphere() != null ? p.atmosphere().replace("_", " ") : "none";
-        String waterInfo = p.hasLiquidWater() ? " | Liquid water: Yes" : "";
-        Text planetDetails = new Text(String.format("Type: %s | Atmosphere: %s%s | %s | Resources: %s",
-                p.type() != null ? p.type() : "unknown", atmosphere, waterInfo, populationText(p), resourcesStr));
+        String atmosphere = PlanetaryBodyEntry.atmosphereName(p.atmosphere());
+        String waterInfo = p.hasLiquidWater() ? LocalizationCatalog.text("ui.galaxy.liquid_water_suffix") : "";
+        Text planetDetails = new Text(LocalizationCatalog.format("ui.galaxy.planet_details",
+                PlanetaryBodyEntry.typeName(p.type()), atmosphere, waterInfo, populationText(p), resourcesStr));
         planetDetails.setFill(Color.GAINSBORO);
         planetDetails.setFont(Font.font("Verdana", 12));
 
@@ -199,14 +203,15 @@ public class GalaxyListView {
         moonCircle.setFill(Color.LIGHTGRAY);
 
         VBox moonInfo = new VBox(2);
-        Text moonName = new Text(m.name() + " (Moon)");
+        String localizedMoonName = LocalizationCatalog.textOr("body." + m.id() + ".name", m.name());
+        Text moonName = new Text(LocalizationCatalog.format("ui.planet.body.name_with_moon", localizedMoonName));
         moonName.setFill(Color.WHITESMOKE);
         moonName.setFont(Font.font("Verdana", FontWeight.BOLD, 14));
 
         String resourcesStr = resourceText(m.resources());
-        String atmosphere = m.atmosphere() != null ? m.atmosphere().replace("_", " ") : "none";
-        String waterInfo = m.hasLiquidWater() ? " | Liquid water: Yes" : "";
-        Text moonDetails = new Text(String.format("Type: Moon | Atmosphere: %s%s | Resources: %s", atmosphere, waterInfo, resourcesStr));
+        String atmosphere = PlanetaryBodyEntry.atmosphereName(m.atmosphere());
+        String waterInfo = m.hasLiquidWater() ? LocalizationCatalog.text("ui.galaxy.liquid_water_suffix") : "";
+        Text moonDetails = new Text(LocalizationCatalog.format("ui.galaxy.moon_details", atmosphere, waterInfo, resourcesStr));
         moonDetails.setFill(Color.SILVER);
         moonDetails.setFont(Font.font("Verdana", 11));
 
@@ -218,7 +223,8 @@ public class GalaxyListView {
     }
 
     private static String resourceText(List<String> resources) {
-        return resources == null || resources.isEmpty() ? "None" : String.join(", ", resources);
+        return resources == null || resources.isEmpty() ? LocalizationCatalog.text("ui.galaxy.no_resources")
+                : String.join(", ", PlanetaryBodyEntry.resourceNames(resources));
     }
 
     private static boolean hasAtmosphere(Planet p) {
@@ -239,13 +245,13 @@ public class GalaxyListView {
 
     private static String populationText(Planet p) {
         if (p.populations() == null || p.populations().isEmpty()) {
-            return "Uninhabited";
+            return LocalizationCatalog.text("ui.galaxy.uninhabited");
         }
         long total = p.populations().stream()
                 .flatMap(pop -> pop.ageGroups().values().stream())
                 .mapToLong(Long::longValue)
                 .sum();
-        return String.format("Inhabited: %,d", total);
+        return LocalizationCatalog.format("ui.galaxy.inhabited", String.format("%,d", total));
     }
 
     private Color getPlanetColor(Planet p) {

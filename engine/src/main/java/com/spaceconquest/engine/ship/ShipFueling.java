@@ -3,6 +3,7 @@ package com.spaceconquest.engine.ship;
 import com.spaceconquest.engine.GameState;
 import com.spaceconquest.engine.industry.ConstructionMaterials;
 import com.spaceconquest.engine.logistics.LaunchService;
+import com.spaceconquest.engine.market.MarketPurchaseQueue;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -30,15 +31,27 @@ public final class ShipFueling {
 
     public static GameState refuel(GameState state, String shipId, String bodyId,
                                    double quantityKg, String reactorFuelId) {
+        return refuel(state, shipId, bodyId, quantityKg, reactorFuelId, null);
+    }
+
+    public static GameState refuel(GameState state, String shipId, String bodyId,
+                                   double quantityKg, String reactorFuelId,
+                                   MarketPurchaseQueue sharedPurchases) {
         if (ShipRefitPlan.reserved(state, shipId)) return state;
         if (state == null || shipId == null || bodyId == null
                 || !Double.isFinite(quantityKg) || quantityKg <= 0.0) return state;
-        Fleet fleet = state.fleets().stream().filter(item -> item.ships().stream()
-                .anyMatch(ship -> shipId.equals(ship.id()))).findFirst().orElse(null);
-        String sourceSystemId = ConstructionMaterials.systemForBody(state, bodyId);
+        var selectedHub = state.commercialHubs().stream()
+                .filter(hub -> bodyId.equals(hub.id())).findFirst().orElse(null);
+        String marketHubId = selectedHub == null ? null : selectedHub.id();
+        String locationBodyId = selectedHub == null ? bodyId : selectedHub.entityId();
+        Fleet fleet = ShipMiningProcessor.fleet(state, shipId);
+        String sourceSystemId = ConstructionMaterials.systemForBody(state, locationBodyId);
         if (sourceSystemId == null) sourceSystemId = state.orbitalStations().stream()
-                .filter(station -> bodyId.equals(station.id()))
+                .filter(station -> locationBodyId.equals(station.id()))
                 .map(station -> station.systemId()).findFirst().orElse(null);
+        if (sourceSystemId == null) sourceSystemId = state.solarSystems().stream()
+                .filter(system -> system.asteroidBelts().stream().anyMatch(belt -> locationBodyId.equals(belt.id())))
+                .map(com.spaceconquest.engine.SolarSystem::id).findFirst().orElse(null);
         if (fleet == null || fleet.hasInterstellarOrder() || fleet.location().underway()
                 || !fleet.currentSystemId().equals(sourceSystemId))
             return state;
@@ -63,27 +76,37 @@ public final class ShipFueling {
         double cargoKg = ship.storedCargoKg().values().stream()
                 .mapToDouble(Double::doubleValue).sum();
         if (cargoKg + reactorKg > design.maxCargoMassKg() + 0.000001) return state;
-        boolean surface = fleet.location().stationaryAt(FleetLocation.Site.surface(bodyId));
-        boolean stationHub = fleet.location().stationaryAt(FleetLocation.Site.docked(bodyId));
-        boolean orbit = fleet.location().stationaryAt(FleetLocation.Site.orbit(bodyId))
+        boolean surface = fleet.location().stationaryAt(FleetLocation.Site.surface(locationBodyId));
+        boolean stationHub = fleet.location().stationaryAt(FleetLocation.Site.docked(locationBodyId));
+        boolean deepSpaceHub = fleet.location().stationaryAt(FleetLocation.Site.deepSpace(locationBodyId))
+                && state.commercialHubs().stream().anyMatch(hub -> locationBodyId.equals(hub.entityId()));
+        boolean orbit = fleet.location().stationaryAt(FleetLocation.Site.orbit(locationBodyId))
                 || state.orbitalStations().stream().anyMatch(station ->
-                bodyId.equals(station.planetOrbitId())
+                locationBodyId.equals(station.planetOrbitId())
                         && fleet.location().stationaryAt(FleetLocation.Site.docked(station.id())));
-        if (!surface && !orbit && !stationHub) return state;
+        if (!surface && !orbit && !stationHub && !deepSpaceHub) return state;
         Map<String, Double> request = new HashMap<>();
         request.putAll(drive.propellantMaterials(quantityKg));
         if (reactorKg > 0.0) request.merge(reactorFuel.materialId(), reactorKg, Double::sum);
-        ConstructionMaterials.Purchase purchase = ConstructionMaterials.buyUpTo(state,
-                bodyId, ship.ownerEntityId(), request);
+        ConstructionMaterials.Purchase purchase = marketHubId == null
+                ? sharedPurchases == null
+                    ? ConstructionMaterials.buyUpTo(state, locationBodyId, ship.ownerEntityId(), request)
+                    : ConstructionMaterials.buyComplete(state, locationBodyId, ship.ownerEntityId(), request, sharedPurchases)
+                : sharedPurchases == null
+                    ? ConstructionMaterials.buyUpToAtHub(state, marketHubId, ship.ownerEntityId(), request,
+                            Double.POSITIVE_INFINITY, null)
+                    : ConstructionMaterials.buyCompleteAtHub(state, marketHubId, ship.ownerEntityId(), request,
+                            sharedPurchases);
         if (!purchase.covers(request)) return state;
         GameState paid = purchase.state();
         if (orbit) {
-            LaunchService.Plan launch = LaunchService.choose(paid, bodyId,
+            LaunchService.Plan launch = LaunchService.choose(paid, locationBodyId,
                     ship.ownerEntityId(), quantityKg + reactorKg, false, false, 0.0);
             if (launch == null) return state;
-            paid = LaunchService.settle(paid, ship.ownerEntityId(), launch);
+            GameState beforeLaunch = paid;
+            paid = LaunchService.settle(paid, ship.ownerEntityId(), launch, sharedPurchases);
+            if (paid == beforeLaunch) return state;
         }
-        List<Fleet> fleets = new ArrayList<>(paid.fleets());
         List<ShipInstance> ships = new ArrayList<>(fleet.ships());
         Map<String, Double> cargo = new HashMap<>(ship.storedCargoKg());
         if (reactorKg > 0.0) cargo.merge(reactorFuel.materialId(), reactorKg, Double::sum);
@@ -91,7 +114,27 @@ public final class ShipFueling {
                 ship.ownerEntityId(), ship.currentHullHealth(), ship.currentShieldHealth(),
                 ship.currentFuelKg() + quantityKg, Map.copyOf(cargo),
                 ship.passengerCount(), ship.passengerRaceId(), ship.transitMode(), ship.powerState(), ship.supplyState(), ship.moduleDamage()).withOreInventory(ship.oreInventory().adjusted(ship.storedCargoKg(), Map.copyOf(cargo))));
-        fleets.set(fleets.indexOf(fleet), fleet.withShips(ships));
-        return paid.withFleets(fleets);
+        return FleetReturnTravel.replace(paid, fleet.withShips(ships));
+    }
+
+    public static GameState refuelUpTo(GameState state, String shipId, String hubBodyId,
+                                       double maximumQuantityKg) {
+        return refuelUpTo(state, shipId, hubBodyId, maximumQuantityKg, null);
+    }
+
+    public static GameState refuelUpTo(GameState state, String shipId, String hubBodyId,
+                                       double maximumQuantityKg, MarketPurchaseQueue sharedPurchases) {
+        Fleet fleet = ShipMiningProcessor.fleet(state, shipId);
+        ShipInstance ship = fleet == null ? null : fleet.ships().stream()
+                .filter(item -> shipId.equals(item.id())).findFirst().orElse(null);
+        ShipDesign design = ship == null ? null : FleetSupplySimulation.design(state, ship);
+        if (design == null || !Double.isFinite(maximumQuantityKg) || maximumQuantityKg <= 0) return state;
+        double low = 0, high = Math.min(maximumQuantityKg, design.fuelCapacityKg() - ship.currentFuelKg());
+        for (int attempt = 0; attempt < 32 && high - low > 1e-6; attempt++) {
+            double middle = (low + high) / 2;
+            if (canRefuel(state, shipId, hubBodyId, middle)) low = middle;
+            else high = middle;
+        }
+        return low <= 1e-6 ? state : refuel(state, shipId, hubBodyId, low, null, sharedPurchases);
     }
 }

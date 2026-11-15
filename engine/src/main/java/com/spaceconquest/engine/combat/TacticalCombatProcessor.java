@@ -132,7 +132,9 @@ public class TacticalCombatProcessor {
             List<CarrierWing> survivingDefenderWings,
             List<CombatVisualRound> visualRounds,
             PlanetaryDefenseBattery survivingPlanetaryBattery,
-            List<PlanetaryDefenseBattery> survivingPlanetaryBatteries
+            List<PlanetaryDefenseBattery> survivingPlanetaryBatteries,
+            List<InFlightCombatProjectile> activeProjectiles,
+            List<CombatProjectileEvent> projectileEvents
     ) {
         public CombatEngagementResult {
             survivingPlanetaryBatteries = survivingPlanetaryBatteries == null
@@ -142,15 +144,17 @@ public class TacticalCombatProcessor {
             survivingAttackerWings = survivingAttackerWings == null ? List.of() : List.copyOf(survivingAttackerWings);
             survivingDefenderWings = survivingDefenderWings == null ? List.of() : List.copyOf(survivingDefenderWings);
             visualRounds = List.copyOf(visualRounds);
+            activeProjectiles = activeProjectiles == null ? List.of() : List.copyOf(activeProjectiles);
+            projectileEvents = projectileEvents == null ? List.of() : List.copyOf(projectileEvents);
         }
         public CombatEngagementResult(String winner, Fleet attacker, Fleet defender, List<CombatRoundReport> reports,
                                       List<CarrierWing> attWings, List<CarrierWing> defWings, List<CombatVisualRound> visuals,
                                       PlanetaryDefenseBattery battery) {
-            this(winner, attacker, defender, reports, attWings, defWings, visuals, battery, null);
+            this(winner, attacker, defender, reports, attWings, defWings, visuals, battery, null, List.of(), List.of());
         }
         public CombatEngagementResult(String winner, Fleet attacker, Fleet defender, List<CombatRoundReport> reports,
                                       List<CarrierWing> attWings, List<CarrierWing> defWings, List<CombatVisualRound> visuals) {
-            this(winner, attacker, defender, reports, attWings, defWings, visuals, null);
+            this(winner, attacker, defender, reports, attWings, defWings, visuals, null, null, List.of(), List.of());
         }
         public CombatEngagementResult(
                 String winnerOwnerEntityId,
@@ -158,7 +162,7 @@ public class TacticalCombatProcessor {
                 Fleet survivingDefenderFleet,
                 List<CombatRoundReport> roundReports
         ) {
-            this(winnerOwnerEntityId, survivingAttackerFleet, survivingDefenderFleet, roundReports, List.of(), List.of(), List.of());
+            this(winnerOwnerEntityId, survivingAttackerFleet, survivingDefenderFleet, roundReports, List.of(), List.of(), List.of(), null, null, List.of(), List.of());
         }
 
         public CombatEngagementResult(
@@ -169,7 +173,7 @@ public class TacticalCombatProcessor {
                 List<CarrierWing> survivingAttackerWings,
                 List<CarrierWing> survivingDefenderWings
         ) {
-            this(winnerOwnerEntityId, survivingAttackerFleet, survivingDefenderFleet, roundReports, survivingAttackerWings, survivingDefenderWings, List.of());
+            this(winnerOwnerEntityId, survivingAttackerFleet, survivingDefenderFleet, roundReports, survivingAttackerWings, survivingDefenderWings, List.of(), null, null, List.of(), List.of());
         }
     }
 
@@ -228,9 +232,19 @@ public class TacticalCombatProcessor {
             PlanetaryDefenseBattery planetaryBattery, String targetedSubsystem,
             BiFunction<Fleet, Fleet, Withdrawal> withdrawal, java.util.function.BiPredicate<Fleet, Fleet> targeting,
             java.util.function.ToDoubleBiFunction<Fleet, Fleet> separation) {
+        return resolveFleetEngagementWithCarrierWings(attackerFleet, defenderFleet, designs, attackerWings,
+                defenderWings, planetaryBattery, targetedSubsystem, withdrawal, targeting, separation, 10);
+    }
+
+    public CombatEngagementResult resolveFleetEngagementWithCarrierWings(
+            Fleet attackerFleet, Fleet defenderFleet, List<ShipDesign> designs,
+            List<CarrierWing> attackerWings, List<CarrierWing> defenderWings,
+            PlanetaryDefenseBattery planetaryBattery, String targetedSubsystem,
+            BiFunction<Fleet, Fleet, Withdrawal> withdrawal, java.util.function.BiPredicate<Fleet, Fleet> targeting,
+            java.util.function.ToDoubleBiFunction<Fleet, Fleet> separation, int maximumRounds) {
         return resolveSurfaceEngagement(attackerFleet, defenderFleet, designs, attackerWings, defenderWings,
                 planetaryBattery == null ? List.of() : List.of(planetaryBattery), targetedSubsystem,
-                withdrawal == null ? null : (a, b, batteries) -> withdrawal.apply(a, b), targeting, separation);
+                withdrawal == null ? null : (a, b, batteries) -> withdrawal.apply(a, b), targeting, separation, maximumRounds);
     }
 
     @FunctionalInterface public interface BatteryWithdrawal {
@@ -243,10 +257,31 @@ public class TacticalCombatProcessor {
             List<PlanetaryDefenseBattery> surfaceBatteries, String targetedSubsystem,
             BatteryWithdrawal withdrawal, java.util.function.BiPredicate<Fleet, Fleet> targeting,
             java.util.function.ToDoubleBiFunction<Fleet, Fleet> separation) {
+        return resolveSurfaceEngagement(attackerFleet, defenderFleet, designs, attackerWings, defenderWings,
+                surfaceBatteries, targetedSubsystem, withdrawal, targeting, separation, 10);
+    }
+
+    public CombatEngagementResult resolveSurfaceEngagement(
+            Fleet attackerFleet, Fleet defenderFleet, List<ShipDesign> designs,
+            List<CarrierWing> attackerWings, List<CarrierWing> defenderWings,
+            List<PlanetaryDefenseBattery> surfaceBatteries, String targetedSubsystem,
+            BatteryWithdrawal withdrawal, java.util.function.BiPredicate<Fleet, Fleet> targeting,
+            java.util.function.ToDoubleBiFunction<Fleet, Fleet> separation, int maximumRounds) {
+        return resolveSurfaceEngagement(attackerFleet, defenderFleet, designs, attackerWings, defenderWings, surfaceBatteries,
+                targetedSubsystem, withdrawal, targeting, separation, maximumRounds, List.of());
+    }
+
+    public CombatEngagementResult resolveSurfaceEngagement(
+            Fleet attackerFleet, Fleet defenderFleet, List<ShipDesign> designs,
+            List<CarrierWing> attackerWings, List<CarrierWing> defenderWings,
+            List<PlanetaryDefenseBattery> surfaceBatteries, String targetedSubsystem,
+            BatteryWithdrawal withdrawal, java.util.function.BiPredicate<Fleet, Fleet> targeting,
+            java.util.function.ToDoubleBiFunction<Fleet, Fleet> separation, int maximumRounds,
+            List<InFlightCombatProjectile> previouslyActiveProjectiles) {
         var batteries = new ArrayList<>(surfaceBatteries);
         if (attackerFleet == null || defenderFleet == null) {
             return new CombatEngagementResult("DRAW", attackerFleet, defenderFleet, List.of(), attackerWings, defenderWings, List.of(),
-                    batteries.isEmpty() ? null : batteries.getFirst(), batteries);
+                    batteries.isEmpty() ? null : batteries.getFirst(), batteries, List.of(), List.of());
         }
 
         List<ShipInstance> attackers = new ArrayList<>(attackerFleet.ships());
@@ -255,24 +290,23 @@ public class TacticalCombatProcessor {
         List<CarrierWing> defWings = new ArrayList<>(defenderWings != null ? defenderWings : List.of());
         List<CombatRoundReport> reports = new ArrayList<>();
         List<CombatVisualRound> visualRounds = new ArrayList<>();
-        var attackerMissiles = new GuidedMissileFlight();
-        var defenderMissiles = new GuidedMissileFlight();
+        var prior = previouslyActiveProjectiles == null ? List.<InFlightCombatProjectile>of() : previouslyActiveProjectiles;
+        String attackerId = attackerFleet.id();
+        String defenderId = defenderFleet.id();
+        var attackerMissiles = new GuidedMissileFlight(attackerId, defenderId,
+                prior.stream().filter(projectile -> projectile.sourceFleetId().equals(attackerId)).toList());
+        var defenderMissiles = new GuidedMissileFlight(defenderId, attackerId,
+                prior.stream().filter(projectile -> projectile.sourceFleetId().equals(defenderId)).toList());
 
         int round = 1;
-        while (!attackers.isEmpty() && !defenders.isEmpty() && round <= 10) {
+        int roundsThisUpdate = Math.clamp(maximumRounds, 1, 10);
+        while (!attackers.isEmpty() && !defenders.isEmpty() && round <= roundsThisUpdate) {
             var currentAttacker = attackerFleet.withShips(attackers);
             var currentDefender = defenderFleet.withShips(defenders);
             boolean attackContact = targeting == null || targeting.test(currentAttacker, currentDefender);
             boolean defendContact = targeting == null || targeting.test(currentDefender, currentAttacker);
-            if (!attackContact && !defendContact) {
-                if (!visualRounds.isEmpty()) {
-                    var logs = visualRounds.getLast().eventLogs();
-                    logs.add("Both fleets lost live sensor contact; firing ends.");
-                    attackerMissiles.end(logs, "live guidance contact lost");
-                    defenderMissiles.end(logs, "live guidance contact lost");
-                }
-                break;
-            }
+            boolean contactLostByBoth = !attackContact && !defendContact;
+            if (contactLostByBoth && attackerMissiles.isEmpty() && defenderMissiles.isEmpty()) break;
             RoundExecutionResult res = executeCombatRound(
                     round, attackers, defenders, attackerFleet, defenderFleet, designs,
                     attWings, defWings, batteries, targetedSubsystem, attackContact, defendContact,
@@ -283,6 +317,7 @@ public class TacticalCombatProcessor {
             defenders = res.updatedDefenders();
             reports.add(res.report());
             visualRounds.add(res.visualRound());
+            if (contactLostByBoth) break;
             if (withdrawal != null && !attackers.isEmpty() && !defenders.isEmpty()) {
                 var decision = withdrawal.apply(attackerFleet.withShips(attackers), defenderFleet.withShips(defenders), List.copyOf(batteries));
                 attackerFleet = decision.attacker();
@@ -297,7 +332,8 @@ public class TacticalCombatProcessor {
             round++;
         }
 
-        if (!visualRounds.isEmpty()) {
+        boolean keepProjectiles = maximumRounds == 1 && !attackers.isEmpty() && !defenders.isEmpty();
+        if (!visualRounds.isEmpty() && !keepProjectiles) {
             attackerMissiles.end(visualRounds.getLast().eventLogs(), "engagement ended");
             defenderMissiles.end(visualRounds.getLast().eventLogs(), "engagement ended");
         }
@@ -306,8 +342,16 @@ public class TacticalCombatProcessor {
         Fleet updatedAttacker = createUpdatedFleet(attackerFleet, attackers);
         Fleet updatedDefender = createUpdatedFleet(defenderFleet, defenders);
 
+        var activeProjectiles = new ArrayList<InFlightCombatProjectile>();
+        if (keepProjectiles) {
+            activeProjectiles.addAll(attackerMissiles.snapshots());
+            activeProjectiles.addAll(defenderMissiles.snapshots());
+        }
+        var projectileEvents = new ArrayList<CombatProjectileEvent>();
+        projectileEvents.addAll(attackerMissiles.events());
+        projectileEvents.addAll(defenderMissiles.events());
         return new CombatEngagementResult(winner, updatedAttacker, updatedDefender, reports, List.copyOf(attWings), List.copyOf(defWings), visualRounds,
-                batteries.isEmpty() ? null : batteries.getFirst(), batteries);
+                batteries.isEmpty() ? null : batteries.getFirst(), batteries, activeProjectiles, projectileEvents);
     }
 
     private record RoundExecutionResult(
@@ -366,7 +410,8 @@ public class TacticalCombatProcessor {
         int prevAttCount = attackers.size();
         int prevDefCount = defenders.size();
 
-        List<ShipVisualState> attVisualStates = buildVisualStates(attackers, designs, true, TARGET_SUBSYSTEM_ALL);
+        String defenderTargetedSubsystem = defenderFleet.combatTargetSubsystem();
+        List<ShipVisualState> attVisualStates = buildVisualStates(attackers, designs, true, defenderTargetedSubsystem);
         List<ShipVisualState> defVisualStates = buildVisualStates(defenders, designs, false, targetedSubsystem);
 
         var currentAttacker = attackerFleet.withShips(attackers); var currentDefender = defenderFleet.withShips(defenders);
@@ -376,7 +421,7 @@ public class TacticalCombatProcessor {
                 ships -> targeting != null && targeting.test(currentAttacker.withShips(ships), currentDefender));
         var defenderHits = WeaponImpactResolver.apply(defenders, attHits, designs, targetedSubsystem, random, roundActions,
                 CombatTargetingDoctrine.defaults(), attacking);
-        var attackerHits = WeaponImpactResolver.apply(attackers, defHits, designs, TARGET_SUBSYSTEM_ALL, random, roundActions,
+        var attackerHits = WeaponImpactResolver.apply(attackers, defHits, designs, defenderTargetedSubsystem, random, roundActions,
                 CombatTargetingDoctrine.defaults(), defending);
         roundActions.stream().filter(action -> action.phase().equals("WEAPON_HIT") || action.phase().equals("WEAPON_MISS")
                 || action.phase().equals("TARGET_SELECTION"))
@@ -528,7 +573,9 @@ public class TacticalCombatProcessor {
             var design = findDesign(ship.designId(), designs);
             var threats = incoming.incomingThreats(range, guidanceContact);
             var result = ShipCombatPower.roundThreats(ship, design, SECONDS_PER_ROUND / 3600, firing,
-                    policy != com.spaceconquest.engine.ship.FleetShieldPolicy.Mode.CONSERVE_ENERGY, separationMeters, threats);
+                    policy != com.spaceconquest.engine.ship.FleetShieldPolicy.Mode.CONSERVE_ENERGY, separationMeters, threats,
+                    StationCombatParticipant.isProxy(defendedFleet) && design != null && design.powerProfile() != null
+                            ? design.powerProfile().solarKw() : 0);
             WeaponFiringReport.append(ship, design, result, firing, separationMeters, threats, eventLogs, actions);
             incoming.intercept(result.pointDefenseShots(), defendedFleet, eventLogs, actions);
             if (result.requestedWeaponKwh() > 0)

@@ -14,13 +14,16 @@ import static com.spaceconquest.engine.ship.VectorFlight.*;
 
 class OrbitalRendezvousTest {
     GameState world() throws Exception {
-        var research = List.of("electricity", "industrial_production", "ship_cannons", "nuclear_fission", "nuclear_fusion", "energy_fields", "scanners");
+        var research = List.of("electricity", "industrial_production", "electronics", "electronic_computers", "ship_cannons", "nuclear_fission", "nuclear_fusion", "energy_fields", "scanners");
         var owner = new Empire("owner", "Owner", "human", "Individualist", 1e6, 0, List.of("sol"), List.of(), Map.of(), research, List.of());
         var enemy = new Empire("enemy", "Enemy", "human", "Individualist", 1e6, 0, List.of(), List.of(), Map.of(), research, List.of());
         var sol = DataModelLoader.loadSolarSystems().stream().filter(system -> system.id().equals("sol")).findFirst().orElseThrow();
         var earth = sol.planets().stream().filter(planet -> planet.id().equals("earth")).findFirst().orElseThrow();
         var system = new SolarSystem(sol.id(), sol.name(), sol.description(), 0, 0, 0, sol.sunMass(), sol.sunDiameter(), sol.sunColor(), List.of(earth), List.of());
         var state = GameState.builder().empires(List.of(owner, enemy)).solarSystems(List.of(system))
+                .developmentKnowledge(com.spaceconquest.engine.technology.DevelopmentKnowledge.empty()
+                        .learn("owner", "electronics", 10).learn("owner", "electronic_computers", 10)
+                        .learn("enemy", "electronics", 10).learn("enemy", "electronic_computers", 10))
                 .diplomaticRelations(List.of(new DiplomaticRelation("owner", "enemy", "TOTAL_WAR", 0))).build();
         var yards = new ArrayList<OrbitalStation>();
         for (String id : List.of("owner", "enemy")) yards.add(new OrbitalStation(id + "-yard", id, "sol", "earth", id,

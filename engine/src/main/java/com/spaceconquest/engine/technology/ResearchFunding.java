@@ -13,16 +13,17 @@ public record ResearchFunding(long capacity, long requested, double pointsPerSci
         long capacity = workforce.stream().mapToLong(ResearchWorkforce.Scientists::count).sum();
         long requested = state.researchProjects().stream().filter(project -> empire.id().equals(project.empireId())
                         && !project.isComplete() && DevelopmentResearch.eligible(state, empire, project, catalog))
-                .mapToLong(project -> Math.max(0, project.assignedScientists())).sum();
+                .mapToLong(project -> project.requestedScientists(capacity)).sum();
         double output = workforce.stream().mapToDouble(group -> {
             Race race = races.stream().filter(value -> group.raceId().equalsIgnoreCase(value.id())).findFirst().orElse(null);
-            return group.count() * processor.calculateTurnResearchPoints(1, group.training(), race, empire, 1);
+            return group.count() * group.proficiencyMultiplier()
+                    * processor.calculateTurnResearchPoints(1, group.training(), race, empire, 1);
         }).sum();
         return new ResearchFunding(capacity, requested, capacity == 0 ? 0 : output / capacity,
                 ResearchExchange.active(state, catalog));
     }
     public double scientists(ResearchProject project) {
-        return requested <= 0 ? 0 : Math.min(requested, capacity) * (double) Math.max(0, project.assignedScientists()) / requested;
+        return requested <= 0 ? 0 : Math.min(requested, capacity) * (double) project.requestedScientists(capacity) / requested;
     }
     public double basePoints(ResearchProject project) { return scientists(project) * pointsPerScientist; }
     public double points(ResearchProject project) { return earned(project, basePoints(project), routes); }
@@ -36,3 +37,4 @@ public record ResearchFunding(long capacity, long requested, double pointsPerSci
         return Math.max(0, base) * Math.max(0, project.speedModifier()) * (1 + exchangeBonus(project, routes));
     }
 }
+

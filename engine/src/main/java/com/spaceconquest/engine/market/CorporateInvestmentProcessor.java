@@ -11,54 +11,126 @@ import com.spaceconquest.engine.technology.ApplicationProduction;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /** Converts funded corporate investments into physical game-state assets. */
 public class CorporateInvestmentProcessor {
     public static final double INFRASTRUCTURE_COST = 8000.0;
     public static final double SHIP_PROCUREMENT_COST = 12000.0;
-    public static final double SHORTCOMING_INFRASTRUCTURE_THRESHOLD = 0.50;
-    public static final double SHORTCOMING_FLEET_THRESHOLD = 0.40;
+    private static final Map<String, List<IndustryRecipeCatalog.Recipe>> INVESTMENT_RECIPES_BY_OUTPUT =
+            indexInvestmentRecipes();
+
+    private record InvestmentCandidate(MarketOrder order, String applicationId, double score) {}
+
+    private static Map<String, List<IndustryRecipeCatalog.Recipe>> indexInvestmentRecipes() {
+        Map<String, List<IndustryRecipeCatalog.Recipe>> recipes = new HashMap<>();
+        for (IndustryRecipeCatalog.Recipe recipe : IndustryRecipeCatalog.all()) {
+            if (recipe.infrastructure() == null) continue;
+            for (String output : recipe.outputsKg().keySet())
+                recipes.computeIfAbsent(output, ignored -> new ArrayList<>()).add(recipe);
+        }
+        recipes.replaceAll((output, values) -> List.copyOf(values));
+        return Map.copyOf(recipes);
+    }
+
+    private List<IndustryRecipeCatalog.Recipe> candidatesFor(Corporation corporation, String resourceId) {
+        return INVESTMENT_RECIPES_BY_OUTPUT.getOrDefault(resourceId, List.of()).stream()
+                .filter(recipe -> recipe.infrastructure().marketOrientations().stream()
+                        .anyMatch(corporation.marketOrientation()::equalsIgnoreCase))
+                .toList();
+    }
 
     public GameState processCorporateInvestments(GameState state, Map<String, Double> trustPenalties) {
+        return processCorporateInvestments(state, trustPenalties,
+                com.spaceconquest.engine.industry.GridSupplyPricing.forecast(state));
+    }
+
+    public GameState processCorporateInvestments(GameState state, Map<String, Double> trustPenalties,
+                                                  com.spaceconquest.engine.industry.GridSupplyPricing.Forecast powerForecast) {
         GameState current = state;
+        var hubsByEmpire = controlledHubsByEmpire(state);
         for (Corporation corporation : state.corporations()) {
+            if (corporation.isIndependentNation()) continue;
             if (trustPenalties != null && trustPenalties.getOrDefault(corporation.empireId(), 0.0) < -20.0) continue;
             if ("TRANSPORT".equalsIgnoreCase(corporation.marketOrientation())) continue;
-            GameState snapshot = current;
-            CommercialHub target = current.commercialHubs().stream()
-                    .filter(hub -> controlsBody(snapshot, corporation, hub.entityId()))
-                    .filter(hub -> bestInvestmentOrder(snapshot, corporation, hub, true) != null)
-                    .max(Comparator.comparingDouble(hub ->
-                            opportunityScore(snapshot, corporation, hub, bestInvestmentOrder(snapshot, corporation, hub, true))))
-                    .orElse(null);
-            if (target == null) continue;
-            MarketOrder order = bestInvestmentOrder(current, corporation, target, true);
-            if (order.shortcomingScore() >= SHORTCOMING_INFRASTRUCTURE_THRESHOLD
-                    && opportunityScore(current, corporation, target, order) > 0.0) {
+            InvestmentCandidate candidate = null;
+            CommercialHub target = null;
+            for (CommercialHub hub : hubsByEmpire.getOrDefault(corporation.empireId(), List.of())) {
+                InvestmentCandidate hubCandidate = bestInvestmentCandidate(current, corporation, hub, true, powerForecast);
+                if (hubCandidate == null) continue;
+                if (candidate == null || hubCandidate.score() > candidate.score()) {
+                    candidate = hubCandidate;
+                    target = hub;
+                }
+            }
+            if (target == null || candidate == null) continue;
+            MarketOrder order = candidate.order();
+            if (CorporateInvestmentPolicy.current().qualifiesForInfrastructure(order.shortcomingScore())
+                    && opportunityScore(current, corporation, target, order, powerForecast,
+                    candidate.applicationId()) > 0.0) {
+                String application = candidate.applicationId();
                 current = invest(current, corporation.id(), target.entityId(), "INFRASTRUCTURE",
-                        infrastructureCost(applicationForBody(current, corporation, target.entityId(), order.resourceId())));
+                        infrastructureCost(application), powerForecast);
             }
         }
         return current;
     }
 
+    private Map<String, List<CommercialHub>> controlledHubsByEmpire(GameState state) {
+        Map<String, Set<String>> empiresBySystem = new HashMap<>();
+        for (Empire empire : state.empires()) for (String systemId : empire.controlledSystemIds())
+            empiresBySystem.computeIfAbsent(systemId, ignored -> new java.util.HashSet<>()).add(empire.id());
+        Map<String, String> systemsByBody = systemsByBody(state);
+        Map<String, List<CommercialHub>> indexed = new HashMap<>();
+        for (CommercialHub hub : state.commercialHubs()) {
+            String systemId = systemsByBody.get(hub.entityId());
+            if (systemId == null) continue;
+            for (String empireId : empiresBySystem.getOrDefault(systemId, Set.of()))
+                indexed.computeIfAbsent(empireId, ignored -> new ArrayList<>()).add(hub);
+        }
+        indexed.replaceAll((empireId, hubs) -> List.copyOf(hubs));
+        return Map.copyOf(indexed);
+    }
+
+    private Map<String, String> systemsByBody(GameState state) {
+        Map<String, String> indexed = new HashMap<>();
+        for (var station : state.orbitalStations()) indexed.putIfAbsent(station.id(), station.systemId());
+        for (var system : state.solarSystems()) {
+            for (var belt : system.asteroidBelts()) indexed.putIfAbsent(belt.id(), system.id());
+            for (var planet : system.planets()) {
+                indexed.putIfAbsent(planet.id(), system.id());
+                for (var moon : planet.moons()) indexed.putIfAbsent(moon.id(), system.id());
+            }
+        }
+        return indexed;
+    }
+
     public boolean canInvest(GameState state, String corporationId, String bodyId, String type, double credits) {
+        return canInvest(state, corporationId, bodyId, type, credits, null);
+    }
+
+    private boolean canInvest(GameState state, String corporationId, String bodyId, String type, double credits,
+                              com.spaceconquest.engine.industry.GridSupplyPricing.Forecast powerForecast) {
         if (state == null || corporationId == null || bodyId == null || type == null || !Double.isFinite(credits)) return false;
         Corporation corporation = state.corporations().stream()
                 .filter(item -> corporationId.equals(item.id())).findFirst().orElse(null);
-        if (corporation == null || !controlsBody(state, corporation, bodyId)) return false;
+        if (corporation == null || corporation.isIndependentNation()
+                || !controlsBody(state, corporation, bodyId)) return false;
         CommercialHub hub = state.commercialHubs().stream()
                 .filter(item -> bodyId.equals(item.entityId())).findFirst().orElse(null);
         if (hub == null) return false;
-        Empire empire = state.empires().stream().filter(item -> corporation.empireId().equals(item.id()))
+        Empire empire = state.empires().stream().filter(item -> item.id().equals(corporation.empireId()))
                 .findFirst().orElse(null);
         if ("INFRASTRUCTURE".equalsIgnoreCase(type)) {
-            MarketOrder order = bestInvestmentOrder(state, corporation, hub);
+            var forecast = powerForecast == null
+                    ? com.spaceconquest.engine.industry.GridSupplyPricing.forecast(state) : powerForecast;
+            MarketOrder order = bestInvestmentOrder(state, corporation, hub, false, forecast);
             String application = order == null ? null
-                    : applicationForBody(state, corporation, bodyId, order.resourceId());
+                    : applicationForBody(state, corporation, bodyId, order.resourceId(), forecast);
             if (application == null) return false;
             boolean alreadyBuilding = state.expansionProjects().stream().anyMatch(project ->
                     state.industrialFacilities().stream().anyMatch(facility ->
@@ -89,7 +161,16 @@ public class CorporateInvestmentProcessor {
     }
 
     public GameState invest(GameState state, String corporationId, String bodyId, String type, double credits) {
-        if (!canInvest(state, corporationId, bodyId, type, credits)) return state;
+        return invest(state, corporationId, bodyId, type, credits, null);
+    }
+
+    private GameState invest(GameState state, String corporationId, String bodyId, String type, double credits,
+                             com.spaceconquest.engine.industry.GridSupplyPricing.Forecast powerForecast) {
+        if (state == null) return null;
+        var forecast = powerForecast;
+        if (forecast == null && "INFRASTRUCTURE".equalsIgnoreCase(type))
+            forecast = com.spaceconquest.engine.industry.GridSupplyPricing.forecast(state);
+        if (!canInvest(state, corporationId, bodyId, type, credits, forecast)) return state;
         Corporation corporation = state.corporations().stream()
                 .filter(item -> corporationId.equals(item.id())).findFirst().orElseThrow();
         List<String> facilityIds = new ArrayList<>(corporation.ownedFacilityIds());
@@ -99,7 +180,7 @@ public class CorporateInvestmentProcessor {
             CommercialHub hub = state.commercialHubs().stream()
                     .filter(item -> bodyId.equals(item.entityId())).findFirst().orElseThrow();
             String application = applicationForBody(state, corporation, bodyId,
-                    bestInvestmentOrder(state, corporation, hub).resourceId());
+                    bestInvestmentOrder(state, corporation, hub, false, forecast).resourceId(), forecast);
             IndustryRecipeCatalog.Recipe recipe = IndustryRecipeCatalog.find(application);
             var existing = existingFactory(state, corporationId, bodyId, application);
             var developed = developedQuote(state, corporationId, bodyId, application);
@@ -162,12 +243,12 @@ public class CorporateInvestmentProcessor {
 
     private boolean expansionMaterialsAvailable(GameState state, String owner, String body, String application,
                                                 com.spaceconquest.engine.industry.DevelopedFactory.Quote quote) {
-        if (existingFactory(state, owner, body, application) == null) return true;
-        var hub = state.commercialHubs().stream().filter(h -> h.entityId().equals(body)).findFirst().orElse(null);
-        return hub != null && quote.materialsKg().entrySet().stream().allMatch(material -> {
-            var stock = hub.activeOrders().get(material.getKey());
-            return stock != null && stock.supplyKg() + 1e-6 >= material.getValue();
-        });
+        var existing = existingFactory(state, owner, body, application);
+        if (existing == null) return true;
+        var hub = com.spaceconquest.engine.industry.FacilityMarketAccess.hub(state, existing);
+        return hub != null && com.spaceconquest.engine.industry.MaterialGradePolicy.marketShortfallsKg(
+                quote.materialsKg(), 1, com.spaceconquest.engine.industry.MaterialGradePolicy.marketStock(hub),
+                com.spaceconquest.engine.industry.MaterialGradePolicy.catalog()).isEmpty();
     }
 
     private String fleetRole(Corporation corporation) {
@@ -198,29 +279,61 @@ public class CorporateInvestmentProcessor {
         return bestInvestmentOrder(state, corporation, hub, false);
     }
     private MarketOrder bestInvestmentOrder(GameState state, Corporation corporation, CommercialHub hub, boolean requireProfit) {
-        var empire = state.empires().stream().filter(value -> corporation.empireId().equals(value.id())).findFirst().orElse(null);
-        return hub.activeOrders().values().stream().filter(order -> {
-            String application = applicationForBody(state, corporation, hub.entityId(), order.resourceId());
-            if (application == null) return false;
+        return bestInvestmentOrder(state, corporation, hub, requireProfit,
+                com.spaceconquest.engine.industry.GridSupplyPricing.forecast(state));
+    }
+    private MarketOrder bestInvestmentOrder(GameState state, Corporation corporation, CommercialHub hub,
+                                            boolean requireProfit,
+                                            com.spaceconquest.engine.industry.GridSupplyPricing.Forecast powerForecast) {
+        InvestmentCandidate candidate = bestInvestmentCandidate(state, corporation, hub, requireProfit, powerForecast);
+        return candidate == null ? null : candidate.order();
+    }
+
+    private InvestmentCandidate bestInvestmentCandidate(GameState state, Corporation corporation, CommercialHub hub,
+                                                          boolean requireProfit,
+                                                          com.spaceconquest.engine.industry.GridSupplyPricing.Forecast powerForecast) {
+        var empire = state.empires().stream().filter(value -> value.id().equals(corporation.empireId())).findFirst().orElse(null);
+        InvestmentCandidate best = null;
+        for (MarketOrder order : hub.activeOrders().values()) {
+            String application = applicationForBody(state, corporation, hub.entityId(), order.resourceId(), powerForecast);
+            if (application == null) continue;
             var recipe = IndustryRecipeCatalog.find(application);
-            if (!IndustryRecipeCatalog.isUnlocked(recipe, empire)) return false;
+            if (!IndustryRecipeCatalog.isUnlocked(recipe, empire)) continue;
             if (state.industrialFacilities().stream().anyMatch(facility -> corporation.id().equals(facility.ownerEntityId())
-                    && hub.entityId().equals(facility.planetId()) && application.equals(facility.applicationId()) && facility.isUndergoingExpansion())) return false;
-            return com.spaceconquest.engine.industry.ProcessInput.maximumBatches(state, hub.entityId(),
-                    recipe.inputSources(), state.geologicalDeposits()) > 0;
-        }).filter(order -> order.shortcomingScore() >= SHORTCOMING_INFRASTRUCTURE_THRESHOLD
-                && (!requireProfit || opportunityScore(state, corporation, hub, order) > 0))
-                .max(Comparator.<MarketOrder>comparingDouble(order -> opportunityScore(state, corporation, hub, order)).thenComparing(MarketOrder::resourceId)).orElse(null);
+                    && hub.entityId().equals(facility.planetId()) && application.equals(facility.applicationId()) && facility.isUndergoingExpansion())) continue;
+            if (com.spaceconquest.engine.industry.ProcessInput.maximumBatches(state, hub.entityId(),
+                    recipe.inputSources(), state.geologicalDeposits()) <= 0) continue;
+            if (!CorporateInvestmentPolicy.current().qualifiesForInfrastructure(order.shortcomingScore())) continue;
+            double score = opportunityScore(state, corporation, hub, order, powerForecast, application);
+            if (requireProfit && score <= 0) continue;
+            if (best == null || score > best.score()
+                    || (score == best.score() && order.resourceId().compareTo(best.order().resourceId()) > 0)) {
+                best = new InvestmentCandidate(order, application, score);
+            }
+        }
+        return best;
     }
 
     private double opportunityScore(Corporation corporation, CommercialHub hub, MarketOrder order) {
         return opportunityScore(null, corporation, hub, order);
     }
     private double opportunityScore(GameState state, Corporation corporation, CommercialHub hub, MarketOrder order) {
+        var forecast = state == null ? null : com.spaceconquest.engine.industry.GridSupplyPricing.forecast(state);
+        return opportunityScore(state, corporation, hub, order, forecast);
+    }
+    private double opportunityScore(GameState state, Corporation corporation, CommercialHub hub, MarketOrder order,
+                                    com.spaceconquest.engine.industry.GridSupplyPricing.Forecast powerForecast) {
+        String application = state == null ? applicationFor(corporation, order.resourceId())
+                : applicationForBody(state, corporation, hub.entityId(), order.resourceId(), powerForecast);
+        return opportunityScore(state, corporation, hub, order, powerForecast, application);
+    }
+
+    private double opportunityScore(GameState state, Corporation corporation, CommercialHub hub, MarketOrder order,
+                                    com.spaceconquest.engine.industry.GridSupplyPricing.Forecast powerForecast,
+                                    String application) {
         if ("TRANSPORT".equalsIgnoreCase(corporation.marketOrientation())) {
             return order.shortcomingScore();
         }
-        String application = state == null ? applicationFor(corporation, order.resourceId()) : applicationForBody(state, corporation, hub.entityId(), order.resourceId());
         IndustryRecipeCatalog.Recipe recipe = IndustryRecipeCatalog.find(application);
         if (recipe == null || order.demandKg() <= 0.0 || order.shortcomingScore() <= 0.0) return 0.0;
         var existing = state == null ? null : existingFactory(state, corporation.id(), hub.entityId(), application);
@@ -229,7 +342,7 @@ public class CorporateInvestmentProcessor {
         int tier = state == null ? recipe.minTier() : Math.max(recipe.minTier(), Math.max(existing == null ? 1 : existing.tier() + 1,
                 FacilityManufacturingCapacity.minimumTier(state, corporation.id(), application)));
         double effect = state == null ? 1 : ApplicationProduction.modifiersForOwner(state, corporation.id(), application).effectMultiplier();
-        var empire = state == null ? null : state.empires().stream().filter(value -> corporation.empireId().equals(value.id())).findFirst().orElse(null);
+        var empire = state == null ? null : state.empires().stream().filter(value -> value.id().equals(corporation.empireId())).findFirst().orElse(null);
         double technology = empire == null ? 1 : recipe.technologyMultiplier(empire);
         boolean workBased = com.spaceconquest.engine.industry.ProductionWork.definition(application) != null && state != null;
         String profession = "industrial_worker";
@@ -257,14 +370,16 @@ public class CorporateInvestmentProcessor {
         double inputs = operatingRecipe.inputsKg().entrySet().stream().mapToDouble(input -> {
             MarketOrder seller = hub.activeOrders().get(input.getKey());
             return input.getValue() * (throughput - priorThroughput) * (seller == null
-                    ? MarketProcessor.basePricePerKg(input.getKey()) : seller.pricePerKg());
+                    ? MarketProcessor.basePricePerKg(input.getKey())
+                    : MarketHubPricing.buyerPrice(hub, seller.pricePerKg()));
         }).sum();
         double payroll = (existing == null ? operators : developed == null ? 0 : Math.max(0, operators - existing.allocatedWorkers()))
                 * Profession.getBaseWageForProfession(profession);
         if (state != null) revenue = Math.min(revenue, inputs + state.marketAccounts().stream()
                 .filter(a -> a.hubId().equals(hub.id())).mapToDouble(com.spaceconquest.engine.economy.MarketAccount::unsettledSalesCredits).findFirst().orElse(0));
         double tariff = state == null ? com.spaceconquest.engine.industry.PowerBillingProcessor.PRICE_PER_KWH
-                : com.spaceconquest.engine.industry.GridSupplyPricing.priceWithFacility(state, preview, corporation.liquidCapitalReserves());
+                : powerForecast.tariffs().getOrDefault(hub.entityId(),
+                com.spaceconquest.engine.industry.PowerBillingProcessor.PRICE_PER_KWH);
         double power = workBased ? Math.max(0, throughput - priorThroughput)
                 * com.spaceconquest.engine.industry.ProductionWork.definition(state, preview).energyKwhPerBatch() * tariff
                 : recipe.powerDrawKw() * (tier - (existing == null ? 0 : existing.tier())) * 24.0 * tariff;
@@ -295,18 +410,21 @@ public class CorporateInvestmentProcessor {
     }
 
     private String applicationFor(Corporation corporation, String resourceId) {
-        var defined = IndustryRecipeCatalog.all().stream()
-                .filter(recipe -> recipe.infrastructure() != null && recipe.outputsKg().containsKey(resourceId)
-                        && recipe.infrastructure().marketOrientations().stream().anyMatch(corporation.marketOrientation()::equalsIgnoreCase))
+        var defined = candidatesFor(corporation, resourceId).stream()
                 .map(IndustryRecipeCatalog.Recipe::applicationId).sorted().findFirst();
         return defined.orElse(null);
     }
 
     private String applicationForBody(GameState state, Corporation corporation, String bodyId,
                                       String resourceId) {
-        var candidates = IndustryRecipeCatalog.all().stream().filter(recipe -> recipe.infrastructure() != null
-                && recipe.outputsKg().containsKey(resourceId) && recipe.infrastructure().marketOrientations().stream()
-                .anyMatch(corporation.marketOrientation()::equalsIgnoreCase)).toList();
+        return applicationForBody(state, corporation, bodyId, resourceId,
+                com.spaceconquest.engine.industry.GridSupplyPricing.forecast(state));
+    }
+
+    private String applicationForBody(GameState state, Corporation corporation, String bodyId,
+                                      String resourceId,
+                                      com.spaceconquest.engine.industry.GridSupplyPricing.Forecast powerForecast) {
+        var candidates = candidatesFor(corporation, resourceId);
         if (candidates.isEmpty()) return applicationFor(corporation, resourceId);
         var empire = state.empires().stream().filter(e -> e.id().equals(corporation.empireId())).findFirst().orElse(null);
         return candidates.stream().filter(recipe -> IndustryRecipeCatalog.isUnlocked(recipe, empire)
@@ -314,19 +432,22 @@ public class CorporateInvestmentProcessor {
                 && cultivationSite(state, corporation, bodyId, recipe)
                 && com.spaceconquest.engine.industry.ProcessInput.maximumBatches(state, bodyId,
                 recipe.inputSources(), state.geologicalDeposits()) > 0)
-                .min(Comparator.comparingDouble((IndustryRecipeCatalog.Recipe recipe) -> unitProcessCost(state, bodyId, recipe, resourceId))
+                .min(Comparator.comparingDouble((IndustryRecipeCatalog.Recipe recipe) ->
+                                unitProcessCost(state, bodyId, recipe, resourceId, powerForecast))
                         .thenComparing(IndustryRecipeCatalog.Recipe::applicationId))
                 .map(IndustryRecipeCatalog.Recipe::applicationId).orElse(null);
     }
 
-    private double unitProcessCost(GameState state, String body, IndustryRecipeCatalog.Recipe recipe, String product) {
+    private double unitProcessCost(GameState state, String body, IndustryRecipeCatalog.Recipe recipe, String product,
+                                   com.spaceconquest.engine.industry.GridSupplyPricing.Forecast powerForecast) {
         var hub = state.commercialHubs().stream().filter(h -> h.entityId().equals(body)).findFirst().orElse(null);
         double inputs = recipe.inputsKg().entrySet().stream().mapToDouble(i -> {
             var order = hub == null ? null : hub.activeOrders().get(i.getKey());
             return i.getValue() * (order == null ? MarketProcessor.basePricePerKg(i.getKey()) : Math.max(0, order.pricePerKg()));
         }).sum();
         return (inputs + com.spaceconquest.engine.industry.ProductionWork.definition(recipe.applicationId()).energyKwhPerBatch()
-                * com.spaceconquest.engine.industry.GridSupplyPricing.price(state, body)) / recipe.outputsKg().get(product);
+                * powerForecast.tariffs().getOrDefault(body,
+                com.spaceconquest.engine.industry.PowerBillingProcessor.PRICE_PER_KWH)) / recipe.outputsKg().get(product);
     }
 
     private boolean cultivationSite(GameState state, Corporation corporation, String body, IndustryRecipeCatalog.Recipe recipe) {
@@ -390,7 +511,7 @@ public class CorporateInvestmentProcessor {
 
     private boolean controlsBody(GameState state, Corporation corporation, String bodyId) {
         String systemId = systemForBody(state, bodyId);
-        return systemId != null && state.empires().stream().anyMatch(empire -> corporation.empireId().equals(empire.id())
+        return systemId != null && state.empires().stream().anyMatch(empire -> empire.id().equals(corporation.empireId())
                 && empire.controlledSystemIds().contains(systemId));
     }
 

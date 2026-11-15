@@ -8,6 +8,7 @@ import com.spaceconquest.engine.technology.ResearchProject;
 import com.spaceconquest.engine.technology.ResearchWorkforce;
 import com.spaceconquest.engine.technology.ResearchPolicy;
 import com.spaceconquest.engine.technology.ResearchExchange;
+import com.spaceconquest.engine.technology.ResearchInsightBank;
 
 import java.io.IOException;
 
@@ -147,8 +148,12 @@ public record StartResearchCommand(
                 : assignedScientists == 0 ? com.spaceconquest.engine.technology.ResearchEvent.Kind.PAUSED
                 : previous.assignedScientists() == 0 ? com.spaceconquest.engine.technology.ResearchEvent.Kind.RESUMED
                 : com.spaceconquest.engine.technology.ResearchEvent.Kind.REASSIGNED;
-        var project = updatedProjects.stream().filter(value -> empireId.equals(value.empireId()) && targetTechOrAppId.equals(value.targetTechOrAppId())).findFirst().orElseThrow();
-        return com.spaceconquest.engine.technology.ResearchHistory.record(state.withResearchProjects(updatedProjects),
+        GameState updated = state.withResearchProjects(updatedProjects);
+        if (previous == null && isApplication) {
+            updated = ResearchInsightBank.applyToProject(updated, empireId, targetTechOrAppId);
+        }
+        var project = updated.researchProjects().stream().filter(value -> empireId.equals(value.empireId()) && targetTechOrAppId.equals(value.targetTechOrAppId())).findFirst().orElseThrow();
+        return com.spaceconquest.engine.technology.ResearchHistory.record(updated,
                 new com.spaceconquest.engine.technology.ResearchEvent(state.turn(), empireId, project.id(), targetTechOrAppId, kind, receipt, null));
     }
 

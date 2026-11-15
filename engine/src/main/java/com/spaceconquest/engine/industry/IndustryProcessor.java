@@ -4,6 +4,7 @@ import com.spaceconquest.engine.Corporation;
 import com.spaceconquest.engine.CourierShip;
 import com.spaceconquest.engine.Empire;
 import com.spaceconquest.engine.GameState;
+import com.spaceconquest.engine.market.MarketPurchaseQueue;
 import com.spaceconquest.engine.SolarSystem;
 import com.spaceconquest.engine.economy.SystemEconomy;
 import com.spaceconquest.engine.ship.ShipConstructionProcessor;
@@ -66,13 +67,22 @@ public class IndustryProcessor {
     /** Advances construction using workers actually hired and paid during the current payroll. */
     public GameState processIndustrialProduction(GameState state,
                                                  Map<String, Integer> paidWorkersByFacility) {
+        return processIndustrialProduction(state, paidWorkersByFacility, null);
+    }
+
+    /** Advances construction, shipbuilding and housing purchases in the active turn queue. */
+    public GameState processIndustrialProduction(GameState state,
+                                                 Map<String, Integer> paidWorkersByFacility,
+                                                 MarketPurchaseQueue sharedPurchases) {
         var construction = FactoryConstruction.allocate(state, paidWorkersByFacility == null ? Map.of() : paidWorkersByFacility);
         GameState current = construction.state();
         List<FacilityExpansionProject> remaining = new ArrayList<>();
         Map<String, FacilityExpansionProject> completedUpgrades = new HashMap<>();
+        Map<String, IndustrialFacility> facilitiesById = new HashMap<>();
+        for (IndustrialFacility facility : state.industrialFacilities())
+            facilitiesById.putIfAbsent(facility.id(), facility);
         for (FacilityExpansionProject proj : state.expansionProjects()) {
-            IndustrialFacility facility = state.industrialFacilities().stream()
-                    .filter(item -> proj.facilityId().equals(item.id())).findFirst().orElse(null);
+            IndustrialFacility facility = facilitiesById.get(proj.facilityId());
             if (facility == null) continue;
             var definition = FactoryDefinition.find(facility.applicationId());
             if (proj.targetEquipment() != null) {
@@ -84,25 +94,31 @@ public class IndustryProcessor {
             if (definition == null && service != null) definition = service.capability().infrastructure();
             ConstructionProgress.Step step = ConstructionProgress.advance(current,
                     facility.planetId(), facility.ownerEntityId(),
-                    proj.requiredMaterialsKg(), proj.consumedMaterialsKg(),
+                    proj.requiredMaterialsKg(), proj.consumedMaterialsKg(), proj.consumedMaterialSourcesKg(),
                     proj.accumulatedWorkHours(), proj.requiredWorkHours(), FactoryConstruction.applies(state, facility)
-                            ? construction.work().getOrDefault(proj.projectId(), 0.0) : definition == null ? 100.0 : definition.constructionWorkPerDay());
+                            ? construction.work().getOrDefault(proj.projectId(), 0.0) : definition == null ? 100.0 : definition.constructionWorkPerDay(),
+                    sharedPurchases);
             current = step.state();
             if (step.complete()) {
-                completedUpgrades.put(proj.facilityId(), proj);
+                completedUpgrades.put(proj.facilityId(), new FacilityExpansionProject(
+                        proj.projectId(), proj.facilityId(), proj.targetTier(), step.workHours(),
+                        proj.requiredWorkHours(), proj.costCredits(), proj.requiredMaterialsKg(),
+                        step.consumedKg(), proj.targetEquipment(), step.consumedSourcesKg()));
             } else {
                 remaining.add(new FacilityExpansionProject(
                         proj.projectId(), proj.facilityId(), proj.targetTier(),
                         step.workHours(), proj.requiredWorkHours(), proj.costCredits(),
-                        proj.requiredMaterialsKg(), step.consumedKg(), proj.targetEquipment()
+                        proj.requiredMaterialsKg(), step.consumedKg(), proj.targetEquipment(), step.consumedSourcesKg()
                 ));
             }
         }
         GameState completed = current.toBuilder().expansionProjects(remaining)
                 .industrialFacilities(applyCompletedUpgrades(current.industrialFacilities(),
                         completedUpgrades, remaining)).build();
-        GameState ships = new ShipConstructionProcessor().process(completed, paidWorkersByFacility);
-        return FactoryEquipmentRecovery.settleRetiredMachinery(ships);
+        GameState ships = new ShipConstructionProcessor().process(completed, paidWorkersByFacility, sharedPurchases);
+        GameState housing = new com.spaceconquest.engine.economy.ResidentialConstructionProcessor()
+                .advance(ships, sharedPurchases);
+        return FactoryEquipmentRecovery.settleRetiredMachinery(housing);
     }
 
     private List<IndustrialFacility> applyCompletedUpgrades(
@@ -121,11 +137,15 @@ public class IndustryProcessor {
             if (completedUpgrades.containsKey(fac.id())) {
                 var project = completedUpgrades.get(fac.id());
                 int newTier = project.targetTier();
+                var targetEquipment = project.targetEquipment();
+                if (targetEquipment != null && targetEquipment.installation() != null) {
+                    targetEquipment = targetEquipment.withInstallation(completedInstallation(fac, project));
+                }
                 return new IndustrialFacility(
                         fac.id(), fac.planetId(), fac.applicationId(), fac.ownerEntityId(),
                         fac.ownershipType(), newTier, project.targetEquipment() == null ? fac.allocatedWorkers()
                                 : Math.toIntExact(project.targetEquipment().referenceCrew()),
-                        fac.workerProfessionId(), false, 0.0, project.targetEquipment() == null ? fac.productionEquipment() : project.targetEquipment()
+                        fac.workerProfessionId(), false, 0.0, targetEquipment == null ? fac.productionEquipment() : targetEquipment
                 );
             }
             FacilityExpansionProject project = pending.get(fac.id());
@@ -138,6 +158,43 @@ public class IndustryProcessor {
             }
             return fac;
         }).toList();
+    }
+
+    private FactoryInstallation completedInstallation(IndustrialFacility facility, FacilityExpansionProject project) {
+        var target = project.targetEquipment().installation();
+        var prior = DevelopedFactory.installation(facility);
+        var constructionSources = new HashMap<>(project.consumedMaterialSourcesKg());
+        subtractNewMachinerySources(constructionSources, target, prior);
+        var addedEmbodiedMaterials = new HashMap<>(target.embodiedMaterialsKg());
+        if (prior != null) prior.embodiedMaterialsKg().forEach((id, kg) -> addedEmbodiedMaterials.computeIfPresent(id, (key, amount) -> {
+            double remaining = amount - kg;
+            return remaining <= 1e-6 ? null : remaining;
+        }));
+        var receipts = FactoryConstructionMaterialReceipt.allocate(addedEmbodiedMaterials, constructionSources,
+                target.constructionRecoveryOutputsKgPerInputKg(), target.constructionRecoveryResidualKgPerInputKg());
+        return target.withInstalledMaterialSources(project.consumedMaterialSourcesKg()).withConstructionMaterialReceipts(receipts);
+    }
+
+    private void subtractNewMachinerySources(Map<String, Double> sources, FactoryInstallation target, FactoryInstallation prior) {
+        var oldMass = machineMassByMaterial(prior);
+        var newMass = machineMassByMaterial(target);
+        newMass.forEach((id, kg) -> {
+            double added = Math.max(0, kg - oldMass.getOrDefault(id, 0.0));
+            if (added <= 0) return;
+            sources.computeIfPresent(id, (key, amount) -> {
+                double remaining = amount - added;
+                return remaining <= 1e-6 ? null : remaining;
+            });
+        });
+    }
+
+    private Map<String, Double> machineMassByMaterial(FactoryInstallation installation) {
+        var amounts = new HashMap<String, Double>();
+        if (installation == null) return amounts;
+        var machines = new ArrayList<>(installation.machinery());
+        machines.addAll(installation.retiredMachinery());
+        machines.forEach(machine -> amounts.merge(machine.materialId(), machine.kg(), Double::sum));
+        return amounts;
     }
 
     public record MassDriverLaunchResult(

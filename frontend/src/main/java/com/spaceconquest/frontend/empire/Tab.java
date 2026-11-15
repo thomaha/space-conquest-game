@@ -1,20 +1,23 @@
 package com.spaceconquest.frontend.empire;
 
+import com.spaceconquest.frontend.LocalizationCatalog;
+
 public enum Tab {
-    ECONOMY("Economy"),
-    CABINET("Empire cabinet"),
-    PLANETS("Planets"),
-    STATIONS("Orbital stations and shipyards"),
-    CORPORATIONS("Corporation registry"),
-    MEGASTRUCTURES("Megastructures");
+    ECONOMY("ui.tab.economy.name"),
+    POLICIES("ui.tab.policies.name"),
+    CABINET("ui.tab.cabinet.name"),
+    PLANETS("ui.tab.planets.name"),
+    STATIONS("ui.tab.stations.name"),
+    CORPORATIONS("ui.tab.corporations.name"),
+    MEGASTRUCTURES("ui.tab.megastructures.name");
 
-    private final String displayName;
+    private final String fieldId;
 
-    Tab(String displayName) {
-        this.displayName = displayName;
+    Tab(String fieldId) {
+        this.fieldId = fieldId;
     }
 
     public String getDisplayName() {
-        return displayName;
+        return LocalizationCatalog.text(fieldId);
     }
 }

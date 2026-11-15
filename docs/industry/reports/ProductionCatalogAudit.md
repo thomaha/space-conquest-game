@@ -1,5 +1,15 @@
 # Production catalog audit
 
+## Current catalog snapshot (23 October 2026)
+
+As of 11 November 2026, the live catalog contains 663 technological applications, 1,489 unique material IDs and 1,063 generation-specific production recipes, including 1,056 factory processes and seven cultivation processes. See [ProductionCoverage.md](../ProductionCoverage.md) for the current catalog counts and the historical application-level coverage summary.
+
+Medical demand now includes liquid helium for superconducting imaging equipment when electronics, computers and superconductor technologies are researched and machinery is installed locally. This is a conditional end-use requirement in the health basket, not a production recipe. Recipe-only reachability therefore does not represent all material demand.
+
+**The detailed inventories, closure totals and recipe economics below are a historical snapshot, not a current audit.** They were generated when the catalog had 31 foundations, 189 applications, 127 materials and 103 recipes. The report generator is currently embedded in `ProductionChainAuditTest`; its generated tables need regeneration after moving the report logic into a non-test audit command.
+
+## Historical snapshot
+
 Catalog: 31 foundations, 189 applications, 127 materials and 103 production recipes, including cultivation.
 
 Consumer classifications reported by ApplicationIntegration: {AVAILABLE=14, PARTIAL=136, PLANNED=39}. These are metadata classifications, not proof of complete production chains.
@@ -316,6 +326,6 @@ Declared requiredMaterials are names without quantities. Hardware receipts can d
 | warp | warp_drive | None | [] |
 | stellar_megastructures | dyson_swarm_assembly | None | [] |
 | stellar_megastructures | hyperlane_gateway_construction | None | [] |
-| auxiliary_warfare | carrier_hangars | CombatModuleCatalog / ShipApplicationProduction | [] |
+| auxiliary_warfare | military_hangar | CombatModuleCatalog / ShipApplicationProduction | [] |
 | auxiliary_warfare | strike_craft_chassis | AuxiliaryApplicationCatalog | [] |
 | auxiliary_warfare | surface_weapon_emplacements | AuxiliaryApplicationCatalog | [] |

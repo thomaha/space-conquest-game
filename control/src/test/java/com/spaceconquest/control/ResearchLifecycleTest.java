@@ -42,6 +42,34 @@ class ResearchLifecycleTest {
         assertEquals(5, tick(lost).projects().getFirst().assignedScientists());
         assertEquals(5, tick(active).projects().getFirst().accumulatedPoints());
     }
+    @Test void startingEligibleApplicationResearchConsumesItsBankedSalvageInsight() throws Exception {
+        var catalog = DataModelLoader.loadTechnologies();
+        var application = catalog.stream().flatMap(technology -> technology.applications().stream())
+                .filter(item -> DevelopmentKnowledge.definition(item.id()) == null)
+                .findFirst().orElseThrow();
+        String parentTechnologyId = catalog.stream().filter(technology -> technology.applications().contains(application))
+                .map(Technology::id).findFirst().orElseThrow();
+        var known = catalog.stream().flatMap(technology -> java.util.stream.Stream.concat(
+                        java.util.stream.Stream.of(technology.id()), technology.applications().stream()
+                                .map(TechnicalApplication::id)))
+                .filter(id -> !id.equals(application.id())).distinct().toList();
+        var owner = new Empire("research", "Research", "human", "Individualist", 100000, 0,
+                List.of("sol"), List.of(), Map.of(), known, List.of());
+        var state = ResearchTestWorld.staffed(GameState.builder().empires(List.of(owner)).build())
+                .withResearchInsights(List.of(new ResearchInsight("research", application.id(), 25)));
+        var start = new StartResearchCommand("research", application.id(), true, 5);
+
+        assertTrue(start.validate(state), application.id());
+        var started = start.apply(state);
+
+        assertTrue(started.researchInsights().isEmpty());
+        var project = started.researchProjects().stream().filter(item -> item.targetTechOrAppId().equals(application.id()))
+                .findFirst().orElseThrow();
+        assertTrue(project.isApplication());
+        assertTrue(project.accumulatedPoints() >= 25);
+        assertTrue(project.accumulatedPoints() < project.requiredPoints());
+        assertTrue(known.contains(parentTechnologyId));
+    }
     @Test void competingAssignmentsRevalidateAndShortagesAreSharedWithoutInventedOutput() {
         var state = world(); var queue = new CommandQueue();
         var owner = state.empires().getFirst(); var known = new ArrayList<>(owner.unlockedTechIds()); known.add("industrial_production");

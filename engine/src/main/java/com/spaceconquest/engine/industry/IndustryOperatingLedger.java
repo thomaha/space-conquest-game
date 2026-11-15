@@ -17,6 +17,10 @@ public final class IndustryOperatingLedger {
                 .operatingCashCredits());
     }
 
+    IndustryAccount account(String facilityId) {
+        return accounts.get(facilityId);
+    }
+
     public void change(IndustrialFacility facility, double delta) {
         IndustryAccount account = accounts.getOrDefault(facility.id(), IndustryAccount.empty(facility.id()));
         accounts.put(facility.id(), account.withOperatingCash(account.operatingCashCredits() + delta));

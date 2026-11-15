@@ -78,7 +78,8 @@ class HouseholdDemandPolicyTest {
     @Test void openingReservesUseTheSameFallbackPopulationBasket() throws Exception {
         var population = new Population("human", Map.of(25, 1_000L));
         var seeder = new StartingEconomySeeder(DataModelLoader.loadRaces());
-        var hub = seeder.createOpeningHub("market", "earth", "BREATHABLE", List.of(population), 10);
+        var hub = seeder.createOpeningHub("market", "earth", "BREATHABLE", List.of(population), 10)
+                .withTransactionProfitMarginRate(0);
         var owner = world("farmer", 0, 0).empires().getFirst();
         var stockedOrders = new HashMap<>(hub.activeOrders());
         stockedOrders.put("consumer_goods", stockedOrders.get("consumer_goods").withSupply(10_000));
@@ -159,7 +160,8 @@ class HouseholdDemandPolicyTest {
                         "fine_food", new MarketOrder("fine_food", 1_000, 0, 8, 0),
                         "exclusive_food", new MarketOrder("exclusive_food", 1_000, 0, 24, 0),
                         "consumer_goods", new MarketOrder("consumer_goods", 10_000, 0, 12, 0),
-                        "luxury_goods", new MarketOrder("luxury_goods", luxuryStock, 0, 24, 0)));
+                        "luxury_goods", new MarketOrder("luxury_goods", luxuryStock, 0, 24, 0)))
+                .withTransactionProfitMarginRate(0);
         return GameState.builder().solarSystems(List.of(system)).empires(List.of(owner))
                 .householdAccounts(List.of(account)).commercialHubs(List.of(hub)).build();
     }

@@ -29,6 +29,14 @@ public class GalaxyRegistry {
         info.put(key, infoText);
     }
 
+    public void unregister(String name) {
+        if (name == null) return;
+        String key = name.toLowerCase();
+        entities.remove(key);
+        type.remove(key);
+        info.remove(key);
+    }
+
     public Entity get(String name) {
         return entities.get(name.toLowerCase());
     }

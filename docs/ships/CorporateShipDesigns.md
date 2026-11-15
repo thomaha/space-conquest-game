@@ -12,7 +12,7 @@ Equivalent captured designs are reused. Changed research creates a new model wit
 
 ## Paid procurement and first transport model
 
-Corporate fleet investment replaces the previous fabricated dry mass, launch threshold and structural rating with the factory's calculations. Orbital hubs resolve through the shared construction site lookup. Invalid candidates create no model, order or charge. The existing 12,000-credit corporate procurement charge remains separate from later material purchases and yard fees.
+Corporate fleet investment replaces the previous fabricated dry mass, launch threshold and structural rating with the factory's calculations. Orbital construction sites resolve through the shared site lookup; an orbital market is associated with the station hosting its commercial hub module. Invalid candidates create no model, order or charge. The existing 12,000-credit corporate procurement charge remains separate from later material purchases and yard fees.
 
 After repeated facility shortages, transport AI can request a new corporate model even when the company has none registered. An empty design ID denotes this request inside RequestAIFacilityTransportBuildCommand. Discarded previews register nothing in the live state. Execution repeats model selection, actual material and service quotes, company reserve checks, operating profit and payback checks before registering the selected model and queuing paid construction. Existing public models remain the fallback.
 

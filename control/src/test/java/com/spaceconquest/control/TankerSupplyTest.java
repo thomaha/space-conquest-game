@@ -59,6 +59,34 @@ class TankerSupplyTest {
         return state.withFleets(new FleetProcessor().processFleetMovements(ShipPowerProcessor.advanceDay(state), List.of(), List.of()));
     }
 
+    @Test void centralSupplyOrdersRequireContactWhenSupplierIsAutonomous() {
+        var initial = state();
+        var donor = initial.shipDesigns().getFirst();
+        var autonomousDonor = new ShipDesign(donor.id(), donor.name(), donor.ownerEntityId(), donor.role(),
+                donor.hullMaterialId(), List.of("mod_uncrewed_control_module"), donor.armorMaterialId(),
+                donor.armorThicknessCm(), donor.totalDryMassKg(), donor.maxCargoMassKg(), donor.fuelCapacityKg(),
+                donor.powerBalanceKw(), donor.calculatedStructuralIntegrity(), donor.minLaunchThrustRequiredN(),
+                donor.totalThrustN(), donor.isValidForLaunch(), donor.isProprietaryCorporateDesign(),
+                donor.manufacturingProfile(), donor.powerProfile());
+        var disconnected = initial.withShipDesigns(List.of(autonomousDonor, initial.shipDesigns().getLast()));
+        assertFalse(com.spaceconquest.engine.galaxy.CommandLinkCoverage.shipCanReceiveOrders(disconnected, "supplier"));
+
+        var schedule = new ScheduleFleetSupplyCommand("supplier", "receiver", "rp1", 10, 2);
+        assertFalse(schedule.validate(disconnected));
+        assertSame(disconnected, schedule.apply(disconnected));
+        var scheduledBeforeContactLoss = schedule.apply(initial);
+        var disconnectedScheduled = scheduledBeforeContactLoss.withShipDesigns(List.of(autonomousDonor,
+                scheduledBeforeContactLoss.shipDesigns().getLast()));
+        var cancel = new CancelFleetSupplyCommand("supplier");
+        assertFalse(cancel.validate(disconnectedScheduled));
+        assertSame(disconnectedScheduled, cancel.apply(disconnectedScheduled));
+
+        var transfer = new TransferShipSuppliesCommand("supplier", "receiver", ShipSupplyTransfer.Source.CARGO,
+                ShipSupplyTransfer.Destination.ELECTRICAL_FUEL, "rp1", 10);
+        assertFalse(transfer.validate(disconnected));
+        assertSame(disconnected, transfer.apply(disconnected));
+    }
+
     private GameState nuclear(String driveId, String feed, double feedKg) {
         var initial = state();
         var d = initial.shipDesigns().getLast();
@@ -694,6 +722,40 @@ class TankerSupplyTest {
         assertEquals(supplier(initial).currentFuelKg(), supplier(next).currentFuelKg());
         assertSame(next, new BuyShipSupplyFuelCommand("supplier", "yard", "food_matrix", 1).apply(next));
         assertSame(next, new BuyShipSupplyFuelCommand("supplier", "yard", "rp1_kerosene", 100000).apply(next));
+        var supplierFleet = initial.fleets().getFirst();
+        var independent = new IndependentShip(supplierFleet.ships().getFirst(), supplierFleet.currentSystemId(),
+                supplierFleet.coordinateX(), supplierFleet.coordinateY(), supplierFleet.location(), null);
+        var independentState = initial.toBuilder().fleets(List.of()).independentShips(List.of(independent)).build();
+        var independentNext = buy.apply(independentState);
+        assertTrue(independentNext.fleets().isEmpty()); assertEquals(1, independentNext.independentShips().size());
+        assertEquals(1560, independentNext.independentShips().getFirst().ship().supplyState().materialsKg().get("rp1_kerosene"));
+        assertTrue(independentNext.empires().getFirst().treasuryCredits() < independentState.empires().getFirst().treasuryCredits());
+        var supplierShip = supplierFleet.ships().getFirst();
+        var independentPartlyFueled = new ShipInstance(supplierShip.id(), supplierShip.designId(), supplierShip.ownerEntityId(),
+                supplierShip.currentHullHealth(), supplierShip.currentShieldHealth(), 10000, supplierShip.storedCargoKg(),
+                supplierShip.passengerCount(), supplierShip.passengerRaceId(), supplierShip.transitMode(),
+                supplierShip.powerState(), supplierShip.supplyState());
+        var independentFuelState = independentState.toBuilder().independentShips(List.of(independent.withShip(independentPartlyFueled))).build();
+        var independentRefueled = ShipFueling.refuel(independentFuelState, "supplier", "yard", 1000);
+        assertEquals(11000, independentRefueled.independentShips().getFirst().ship().currentFuelKg());
+        assertTrue(independentRefueled.fleets().isEmpty());
+        assertTrue(independentRefueled.empires().getFirst().treasuryCredits() < independentFuelState.empires().getFirst().treasuryCredits());
+        var surfaceIndependent = new IndependentShip(supplierFleet.ships().getFirst(), supplierFleet.currentSystemId(),
+                supplierFleet.coordinateX(), supplierFleet.coordinateY(), FleetLocation.at(FleetLocation.Site.surface("earth")), null);
+        var stationHub = initial.commercialHubs().getFirst();
+        var surfaceHub = new CommercialHub("surface-hub", "earth", stationHub.transactionTariffRate(),
+                stationHub.storageCapacityKg(), stationHub.currentStoredWeightKg(), stationHub.logisticsRangeUnits(), stationHub.activeOrders());
+        var bodySystem = initial.solarSystems().getFirst();
+        var earth = new Planet("earth", "Earth", "", 1, 9.81, 1, 0, 12742,
+                "terrestrial", "breathable", true, 1, List.of(), List.of(), List.of());
+        var surfaceSystems = List.of(new SolarSystem(bodySystem.id(), bodySystem.name(), bodySystem.description(),
+                bodySystem.x(), bodySystem.y(), bodySystem.z(), bodySystem.sunMass(), bodySystem.sunDiameter(),
+                bodySystem.sunColor(), List.of(earth), bodySystem.asteroidBelts()), initial.solarSystems().get(1));
+        var surfaceState = initial.toBuilder().fleets(List.of()).independentShips(List.of(surfaceIndependent))
+                .commercialHubs(List.of(stationHub, surfaceHub)).solarSystems(surfaceSystems).build();
+        var surfaceNext = new BuyShipSupplyFuelCommand("supplier", "earth", "rp1_kerosene", 1000).apply(surfaceState);
+        assertEquals(1560, surfaceNext.independentShips().getFirst().ship().supplyState().materialsKg().get("rp1_kerosene"));
+        assertTrue(surfaceNext.launchUsageKg().isEmpty());
         var ship = supplier(next);
         var partlyFueled = ShipPowerResupply.replace(next, new ShipInstance(ship.id(), ship.designId(), ship.ownerEntityId(),
                 ship.currentHullHealth(), ship.currentShieldHealth(), 10000, ship.storedCargoKg(), ship.passengerCount(),
@@ -701,6 +763,27 @@ class TankerSupplyTest {
         var refueled = ShipFueling.refuel(partlyFueled, ship.id(), "yard", 1000);
         assertEquals(11000, supplier(refueled).currentFuelKg());
         assertEquals(ship.supplyState(), supplier(refueled).supplyState());
+    }
+
+    @Test void dedicatedSupplyPurchaseUsesTheSelectedCoLocatedMarket() {
+        var initial = state();
+        var yard = new OrbitalStation("yard", "Yard", "a", "earth", "owner",
+                OrbitalStation.OWNERSHIP_PUBLIC_STATE, 10, List.of(), Map.of(), 0, 0, 0,
+                0, 100, 100, "steel", 1, true);
+        var first = new CommercialHub("hub", "yard", 0, 100000, 10000, 1,
+                Map.of("rp1_kerosene", new MarketOrder("rp1_kerosene", 10000, 0, 2, 0)));
+        var selected = new CommercialHub("hub-selected", "yard", 0, 100000, 10000, 1,
+                Map.of("rp1_kerosene", new MarketOrder("rp1_kerosene", 4000, 0, 3, 0)));
+        var fleet = initial.fleets().getFirst().withLocation(FleetLocation.at(FleetLocation.Site.docked("yard")));
+        var state = initial.toBuilder().orbitalStations(List.of(yard)).commercialHubs(List.of(first, selected))
+                .fleets(List.of(fleet)).build();
+
+        var result = new BuyShipSupplyFuelCommand("supplier", selected.id(), "rp1_kerosene", 1000).apply(state);
+
+        assertEquals(10000, result.commercialHubs().stream().filter(hub -> hub.id().equals(first.id()))
+                .findFirst().orElseThrow().activeOrders().get("rp1_kerosene").supplyKg());
+        assertEquals(3000, result.commercialHubs().stream().filter(hub -> hub.id().equals(selected.id()))
+                .findFirst().orElseThrow().activeOrders().get("rp1_kerosene").supplyKg());
     }
     @Test void dedicatedSupplySharingConservesMixturesAndOrdersProtectTheirStores() {
         var initial = state();

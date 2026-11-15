@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class GameStateSnapshotTest {
@@ -28,6 +29,8 @@ class GameStateSnapshotTest {
         List<SolarSystem> systems = new ArrayList<>(List.of(system));
 
         GameState snapshot = GameState.builder().solarSystems(systems).build();
+        GameState derived = snapshot.withTurn(1);
+        assertSame(snapshot.solarSystems(), derived.solarSystems());
 
         ages.put(31, 50L);
         moonPopulations.clear();

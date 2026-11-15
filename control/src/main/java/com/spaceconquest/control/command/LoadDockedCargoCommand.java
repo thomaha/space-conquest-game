@@ -7,25 +7,44 @@ import java.util.*;
 
 /** Paid transfer of goods already at the ship's docked orbital hub. */
 public record LoadDockedCargoCommand(String shipId, String stationId, String materialId, double quantityKg) implements GameCommand {
-    private Fleet fleet(GameState state) { return state.fleets().stream().filter(item -> item.ships().stream().anyMatch(ship -> shipId.equals(ship.id()))).findFirst().orElse(null); }
+    private Fleet fleet(GameState state) { return ShipMiningProcessor.fleet(state, shipId); }
     @Override public boolean validate(GameState state) {
+        if (state == null || !com.spaceconquest.engine.galaxy.CommandLinkCoverage.shipCanReceiveOrders(state, shipId)) return false;
         if (com.spaceconquest.engine.ship.ShipRefitPlan.reserved(state, shipId)) return false;
-        if (state == null || shipId == null || stationId == null || materialId == null || !Double.isFinite(quantityKg) || quantityKg <= 0) return false;
+        if (shipId == null || stationId == null || materialId == null || !Double.isFinite(quantityKg) || quantityKg <= 0) return false;
+        String station = stationEntity(state);
         var fleet = fleet(state);
-        if (fleet == null || fleet.hasInterstellarOrder() || fleet.location().inTransit() || !fleet.location().stationaryAt(FleetLocation.Site.docked(stationId))
-                || state.orbitalStations().stream().noneMatch(station -> stationId.equals(station.id()) && fleet.currentSystemId().equals(station.systemId()) && station.isOperational())) return false;
+        if (fleet == null || station == null || fleet.hasInterstellarOrder() || fleet.location().inTransit()
+                || !fleet.location().stationaryAt(FleetLocation.Site.docked(station))
+                || state.orbitalStations().stream().noneMatch(item -> station.equals(item.id())
+                && fleet.currentSystemId().equals(item.systemId()) && item.isOperational())) return false;
         var ship = fleet.ships().stream().filter(item -> shipId.equals(item.id())).findFirst().orElseThrow(); var design = FleetSupplySimulation.design(state, ship);
         if (!fleet.ownerEntityId().equals(ship.ownerEntityId()) || design == null || !ship.ownerEntityId().equals(design.ownerEntityId())
                 || ship.storedCargoKg().values().stream().mapToDouble(Double::doubleValue).sum() + ship.passengerCount() * 80.0 + quantityKg > design.maxCargoMassKg()) return false;
-        return ConstructionMaterials.buyUpTo(state, stationId, ship.ownerEntityId(), Map.of(materialId, quantityKg)).covers(Map.of(materialId, quantityKg));
+        return purchase(state, ship.ownerEntityId()).covers(Map.of(materialId, quantityKg));
     }
     @Override public GameState apply(GameState state) {
         if (!validate(state)) return state;
         var fleet = fleet(state); var ship = fleet.ships().stream().filter(item -> shipId.equals(item.id())).findFirst().orElseThrow();
-        var paid = ConstructionMaterials.buyUpTo(state, stationId, ship.ownerEntityId(), Map.of(materialId, quantityKg)).state();
+        var paid = purchase(state, ship.ownerEntityId()).state();
         var cargo = new HashMap<>(ship.storedCargoKg()); cargo.merge(materialId, quantityKg, Double::sum);
         var loaded = new ShipInstance(ship.id(), ship.designId(), ship.ownerEntityId(), ship.currentHullHealth(), ship.currentShieldHealth(), ship.currentFuelKg(), cargo,
-                ship.passengerCount(), ship.passengerRaceId(), ship.transitMode(), ship.powerState(), ship.supplyState(), ship.moduleDamage()).withOreInventory(ship.oreInventory().plus(com.spaceconquest.engine.industry.OreTransfers.fromBody(state, stationId, Map.of(materialId, quantityKg))));
+                ship.passengerCount(), ship.passengerRaceId(), ship.transitMode(), ship.powerState(), ship.supplyState(), ship.moduleDamage()).withOreInventory(ship.oreInventory().plus(com.spaceconquest.engine.industry.OreTransfers.fromBody(state, stationEntity(state), Map.of(materialId, quantityKg))));
         return FleetReturnTravel.replace(paid, fleet.withShips(fleet.ships().stream().map(item -> shipId.equals(item.id()) ? loaded : item).toList()));
+    }
+
+    private String stationEntity(GameState state) {
+        var exactHub = state.commercialHubs().stream().filter(hub -> stationId.equals(hub.id()))
+                .findFirst().orElse(null);
+        return exactHub == null ? stationId : exactHub.entityId();
+    }
+
+    private ConstructionMaterials.Purchase purchase(GameState state, String ownerId) {
+        var hub = state.commercialHubs().stream().filter(item -> stationId.equals(item.id()))
+                .findFirst().orElse(null);
+        return hub == null ? ConstructionMaterials.buyUpTo(state, stationId, ownerId,
+                Map.of(materialId, quantityKg))
+                : ConstructionMaterials.buyUpToAtHub(state, hub.id(), ownerId,
+                Map.of(materialId, quantityKg), Double.POSITIVE_INFINITY, null);
     }
 }

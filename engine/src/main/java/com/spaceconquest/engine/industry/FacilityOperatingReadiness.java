@@ -1,6 +1,7 @@
 package com.spaceconquest.engine.industry;
 
 import com.spaceconquest.engine.*;
+import com.spaceconquest.engine.market.MarketStockpilePolicy;
 import com.spaceconquest.engine.technology.ApplicationProduction;
 import java.util.*;
 
@@ -28,7 +29,9 @@ public record FacilityOperatingReadiness(String facilityId, Status status, int p
         if (policy == null) return blocked(facilityId, Status.NO_POLICY);
         if (facility.tier() <= 0 || facility.isUndergoingExpansion() || state.expansionProjects().stream()
                 .anyMatch(project -> facilityId.equals(project.facilityId()))) return blocked(facilityId, Status.NOT_OPERATIONAL);
-        var plant = PowerPlantCatalog.forFacility(facility); var recipe = IndustryRecipeCatalog.forFacility(state, facility);
+        var plant = PowerPlantCatalog.forFacility(facility);
+        var facilityPlan = IndustryRecipeCatalog.planForFacility(state, facility);
+        var recipe = facilityPlan.recipe();
         var service = com.spaceconquest.engine.logistics.InfrastructureService.find(facility.applicationId());
         if ((plant == null && recipe == null && service == null) || !ApplicationProduction.isAvailable(empire, ApplicationProduction.capabilityApplication(facility.applicationId()))
                 || (recipe != null && !IndustryRecipeCatalog.isUnlocked(recipe, empire))
@@ -45,21 +48,23 @@ public record FacilityOperatingReadiness(String facilityId, Status status, int p
                 plant == null ? service == null ? Integer.MAX_VALUE : facility.productionEquipment().referenceCrew() : GenerationCapacity.workers(facility, plant));
         if (workers <= 0 && (facility.productionEquipment() == null || facility.productionEquipment().autonomousFraction() <= 0))
             return blocked(facilityId, Status.NO_WORKERS);
-        var hub = state.commercialHubs().stream().filter(value -> value.entityId().equals(facility.planetId())).findFirst().orElse(null);
+        var hub = FacilityMarketAccess.hub(state, facility);
         if (hub == null && (plant == null || plant.fuelMaterialId() != null)) return blocked(facilityId, Status.NO_HUB);
         var operating = facility;
         if (plant == null && recipe != null && recipe.work() != null) {
             var trainedFacility = new IndustrialFacility(facility.id(), facility.planetId(), facility.applicationId(), facility.ownerEntityId(),
                     facility.ownershipType(), facility.tier(), workers, facility.workerProfessionId(), facility.isUndergoingExpansion(),
                     facility.expansionProgress(), facility.productionEquipment());
-            operating = FactoryStaffing.forAvailableWork(state, trainedFacility, ProductionWork.quote(state, trainedFacility, workers).energyKwh());
+            var work = ProductionWork.quote(state, trainedFacility, workers, facilityPlan);
+            operating = FactoryStaffing.forAvailableWork(state, trainedFacility, work.energyKwh(), null, facilityPlan);
             workers = operating.allocatedWorkers();
             if (workers == 0 && facility.productionEquipment().autonomousFraction() == 0)
                 return blocked(facilityId, FactoryStaffing.replenishmentBatches(state, facility, recipe, hub) <= 0 ? Status.NO_DEMAND : Status.NO_INPUTS);
         }
         double reserveUnits = OperatingReservePolicy.capacityUnits(facility);
         var operation = service != null ? new Operation(null, 0)
-                : plant == null ? factory(state, empire, operating, recipe, hub, workers, policy.maximumCashCredits() * reserveUnits) : generation(state, empire, facility, plant, hub, workers);
+                : plant == null ? factory(state, empire, operating, facilityPlan, recipe, hub, workers,
+                policy.maximumCashCredits() * reserveUnits) : generation(state, empire, facility, plant, hub, workers);
         if (operation.blocker() != null) return blocked(facilityId, operation.blocker());
         double units = plant == null ? 1 : GenerationCapacity.capacityUnits(facility);
         double daily = operation.cost() + workers * Profession.getBaseWageForProfession(facility.workerProfessionId())
@@ -77,23 +82,27 @@ public record FacilityOperatingReadiness(String facilityId, Status status, int p
         double environment = PowerGenerationProcessor.environmentFactor(state.solarSystems(), facility);
         if (environment <= 0) return new Operation(Status.NO_ENVIRONMENT, 0);
         double scale = GenerationCapacity.scale(facility, plant, workers);
-        double output = plant.kwPerTier() * scale * environment * ApplicationProduction.modifiersForFacility(state, facility).effectMultiplier();
+        double output = PowerPlantCatalog.effectiveKwPerTier(plant, facility) * scale * environment
+                * ApplicationProduction.modifiersForFacility(state, facility).effectMultiplier();
         double ownKw = state.industryAccounts().stream().filter(account -> facility.id().equals(account.facilityId()))
                 .mapToDouble(account -> account.generatedKwh() / 24).findFirst().orElse(0);
         if (output <= 0 || state.powerGrids().stream().noneMatch(grid -> facility.planetId().equals(grid.entityId())
                 && (grid.isDeficitBrownoutActive() || grid.totalDemandKw() > Math.max(0, grid.totalGenerationKw() - ownKw))))
             return new Operation(Status.NO_DEMAND, 0);
         return plant.fuelMaterialId() == null ? new Operation(null, 0)
-                : inputs(hub, Map.of(plant.fuelMaterialId(), plant.fuelKgPerTierDay() * scale));
+                : inputs(state, facility, hub, Map.of(plant.fuelMaterialId(), plant.fuelKgPerTierDay() * scale));
     }
-    private static Operation factory(GameState state, Empire empire, IndustrialFacility facility, IndustryRecipeCatalog.Recipe recipe,
-                                     CommercialHub hub, int workers, double workingCash) {
+    private static Operation factory(GameState state, Empire empire, IndustrialFacility facility,
+                                     IndustryRecipeCatalog.FacilityPlan facilityPlan,
+                                     IndustryRecipeCatalog.Recipe recipe, CommercialHub hub, int workers,
+                                     double workingCash) {
         if (!AssayProcess.accepts(recipe, hub)) return new Operation(Status.NO_INPUTS, 0);
         if (!ProcessInput.environmentAvailable(state, facility.planetId(), recipe.inputSources())) return new Operation(Status.NO_ENVIRONMENT, 0);
         double legacyBatches = workers * facility.getEffectiveThroughputMultiplier()
                 * ApplicationProduction.modifiersForOwner(state, empire.id(), facility.applicationId()).effectMultiplier()
                 * recipe.technologyMultiplier(empire) / recipe.workersPerBatch();
-        var work = ProductionWork.definition(facility.applicationId()) == null ? null : ProductionWork.quote(state, facility, workers);
+        var work = ProductionWork.definition(facility.applicationId()) == null ? null
+                : ProductionWork.quote(state, facility, workers, facilityPlan);
         if (work != null && !work.blocker().isEmpty()) return new Operation(Status.NO_CAPACITY, 0);
         double batches = work == null ? legacyBatches : work.batchesPerDay();
         batches = Math.min(batches, FactoryStaffing.replenishmentBatches(state, facility, recipe, hub));
@@ -101,10 +110,11 @@ public record FacilityOperatingReadiness(String facilityId, Status status, int p
         if (facility.tier() < recipe.minTier()) return new Operation(Status.NO_CAPACITY, 0);
         double requiredBatches = batches;
         var required = new HashMap<String, Double>(); recipe.inputsKg().forEach((id, kg) -> required.put(id, kg * requiredBatches));
-        var input = inputs(hub, required); if (input.blocker() != null) return input;
+        var input = inputs(state, facility, hub, required); if (input.blocker() != null) return input;
         if (ProcessInput.maximumBatches(state, facility.planetId(), recipe.inputSources(), state.geologicalDeposits()) + 1e-8 < batches)
             return new Operation(Status.NO_DEPOSIT, 0);
-        double kw = work == null ? PowerProcessor.requestedIndustryKw(facility, workers) : batches * ProductionWork.definition(state, facility).energyKwhPerBatch() / 24;
+        double kw = work == null ? PowerProcessor.requestedIndustryKw(facility, workers)
+                : batches * ProductionWork.definition(facilityPlan).energyKwhPerBatch() / 24;
         var grid = state.powerGrids().stream().filter(value -> facility.planetId().equals(value.entityId())).findFirst().orElse(null);
         var account = state.industryAccounts().stream().filter(value -> facility.id().equals(value.facilityId())).findFirst().orElse(IndustryAccount.empty(facility.id()));
         double tariff = GridSupplyPricing.priceWithOperatingCash(state, facility, workingCash);
@@ -114,7 +124,8 @@ public record FacilityOperatingReadiness(String facilityId, Status status, int p
                 - Math.max(0, grid.totalDemandKw() - previousLoad) < kw)) return new Operation(Status.NO_POWER, 0);
         boolean wanted = recipe.outputsKg().keySet().stream().anyMatch(id -> {
             var order = hub.activeOrders().get(id);
-            return order != null && order.demandKg() > 0 && order.supplyKg() < order.demandKg() * 30;
+            return order != null && order.demandKg() > 0 && order.supplyKg()
+                    < order.demandKg() * MarketStockpilePolicy.refillHorizonDays();
         });
         double hubCash = state.marketAccounts().stream().filter(accountValue -> hub.id().equals(accountValue.hubId()))
                 .mapToDouble(accountValue -> accountValue.unsettledSalesCredits()).findFirst().orElse(0);
@@ -122,14 +133,12 @@ public record FacilityOperatingReadiness(String facilityId, Status status, int p
                 || hubCash + input.cost() <= 0) return new Operation(Status.NO_DEMAND, 0);
         return new Operation(null, input.cost() + kw * 24 * tariff);
     }
-    private static Operation inputs(CommercialHub hub, Map<String, Double> requirements) {
-        double cost = 0;
-        for (var input : requirements.entrySet()) {
-            var order = hub.activeOrders().get(input.getKey());
-            if (order == null || order.supplyKg() < input.getValue()) return new Operation(Status.NO_INPUTS, 0);
-            cost += input.getValue() * Math.max(0, order.pricePerKg());
-        }
-        return new Operation(null, cost);
+    private static Operation inputs(GameState state, IndustrialFacility facility, CommercialHub hub,
+                                    Map<String, Double> requirements) {
+        var plan = MaterialGradePolicy.planMarketInputs(requirements, 1,
+                MaterialGradePolicy.marketStock(state, facility, hub), MaterialGradePolicy.catalog());
+        return plan.batches() + 1e-8 < 1
+                ? new Operation(Status.NO_INPUTS, 0) : new Operation(null, plan.costCredits());
     }
     /** Spare dispatch is available only from actual paid crews, current fuel stock and supplier cash. */
     private static double availableGenerationKw(GameState state, String body) {

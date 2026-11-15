@@ -2,7 +2,7 @@
   "drives": ["mod_fission_thruster", "mod_chemical_rocket"],
   "cargoModules": ["mod_cargo_hold_large"],
   "hullMaterials": ["refined_aluminum", "steel"],
-  "armorMaterial": "steel",
+  "armorMaterial": "steel_armor_plate",
   "armorThicknessCm": 0.5,
   "maximumCargoModules": 3,
   "maximumFuelTanks": 3,

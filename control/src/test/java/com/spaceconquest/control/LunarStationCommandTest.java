@@ -17,7 +17,7 @@ class LunarStationCommandTest {
     }
     @Test void lunarConstructionUsesMoonSphereAndRetainsChosenAltitude() throws Exception {
         var owner = new Empire("owner", "Owner", "human", "Individualist", 1e6, 0, List.of("sol"), List.of(), Map.of(),
-                List.of("space_stations", "rocketry"), List.of());
+                List.of("space_stations", "rocketry", "orbital_station_assembly"), List.of());
         var state = GameState.builder().solarSystems(DataModelLoader.loadSolarSystems()).empires(List.of(owner)).build();
         for (double altitude : List.of(100.0, 500.0, 8000.0)) {
             var command = command(altitude); assertTrue(command.validate(state));

@@ -5,6 +5,7 @@ import com.spaceconquest.engine.GameState;
 import com.spaceconquest.engine.market.HubStockHistory;
 import com.spaceconquest.engine.ship.FleetPositioning;
 import com.spaceconquest.engine.ship.ShipRole;
+import com.spaceconquest.engine.ship.ShipCapabilities;
 import java.util.*;
 
 /** Read-only stock coverage, without voyage simulation or implied delivery guarantees. */
@@ -13,13 +14,19 @@ public final class HubFuelCoverage {
                              boolean configured, double reorderKg, double targetKg, boolean refillRequested,
                              double requestedKg, double sourceStockKg, HubStockHistory.Average history) {}
     public record Suppliers(int directedRoutes, int roamingRoutes, int unavailableRoutes) {}
+    public enum WarningCode { NO_USABLE_FUEL, OBSERVED_STOCKOUT, BELOW_REORDER_THRESHOLD,
+        NO_ACCESSIBLE_SOURCE_STOCK, NO_DIRECTED_ROUTE, ROAMING_ONLY, UNAVAILABLE_ROUTES }
+    public record Warning(WarningCode code, List<String> materialIds, int stockoutDays) {
+        public Warning { materialIds = List.copyOf(materialIds); }
+    }
     public record Coverage(String fuelId, String label, double usableKg, double positionUsableKg,
                            List<String> limitingIngredients, List<Ingredient> ingredients,
-                           Suppliers suppliers, List<String> warnings) {
+                           Suppliers suppliers, List<String> warnings, List<Warning> warningDetails) {
         public Coverage {
             limitingIngredients = List.copyOf(limitingIngredients);
             ingredients = List.copyOf(ingredients);
             warnings = List.copyOf(warnings);
+            warningDetails = List.copyOf(warningDetails);
         }
     }
     private HubFuelCoverage() {}
@@ -33,23 +40,41 @@ public final class HubFuelCoverage {
                 <= Math.max(1e-6, usable * 1e-9)).map(Ingredient::materialId).toList();
         var suppliers = suppliers(state, hub);
         var warnings = new ArrayList<String>();
-        if (usable < 1e-4) warnings.add("No usable fuel on hand. Missing: " + String.join(", ", limiting) + ".");
+        var warningDetails = new ArrayList<Warning>();
+        if (usable < 1e-4) {
+            warnings.add("No usable fuel on hand. Missing: " + String.join(", ", limiting) + ".");
+            warningDetails.add(new Warning(WarningCode.NO_USABLE_FUEL, limiting, 0));
+        }
         for (var item : ingredients) {
-            if (item.history().stockoutDays() > 0)
+            if (item.history().stockoutDays() > 0) {
                 warnings.add(item.materialId() + ": " + item.history().stockoutDays()
                         + " observed stockout days; measured withdrawals may understate demand.");
-            if (item.configured() && item.onHandKg() + 1e-6 < item.reorderKg())
+                warningDetails.add(new Warning(WarningCode.OBSERVED_STOCKOUT,
+                        List.of(item.materialId()), item.history().stockoutDays()));
+            }
+            if (item.configured() && item.onHandKg() + 1e-6 < item.reorderKg()) {
                 warnings.add("Below reorder threshold on hand: " + item.materialId() + ".");
-            if (item.requestedKg() > 1e-6 && item.sourceStockKg() <= 1e-6)
+                warningDetails.add(new Warning(WarningCode.BELOW_REORDER_THRESHOLD,
+                        List.of(item.materialId()), 0));
+            }
+            if (item.requestedKg() > 1e-6 && item.sourceStockKg() <= 1e-6) {
                 warnings.add("No stock at an accessible source hub: " + item.materialId() + ".");
+                warningDetails.add(new Warning(WarningCode.NO_ACCESSIBLE_SOURCE_STOCK,
+                        List.of(item.materialId()), 0));
+            }
         }
         if (ingredients.stream().anyMatch(item -> item.requestedKg() > 1e-6) && suppliers.directedRoutes() == 0) {
-            warnings.add(suppliers.roamingRoutes() == 0 ? "No active supplier route with an assigned cargo ship."
-                    : "Only potential roaming suppliers; none is currently directed to this hub.");
+            boolean roamingOnly = suppliers.roamingRoutes() > 0;
+            warnings.add(roamingOnly ? "Only potential roaming suppliers; none is currently directed to this hub."
+                    : "No active supplier route with an assigned cargo ship.");
+            warningDetails.add(new Warning(roamingOnly ? WarningCode.ROAMING_ONLY : WarningCode.NO_DIRECTED_ROUTE,
+                    List.of(), 0));
         }
-        if (suppliers.unavailableRoutes() > 0)
+        if (suppliers.unavailableRoutes() > 0) {
             warnings.add("Some supplier routes are inactive or lack an available cargo ship or source port.");
-        return new Coverage(fuel.id(), fuel.label(), usable, position, limiting, ingredients, suppliers, warnings);
+            warningDetails.add(new Warning(WarningCode.UNAVAILABLE_ROUTES, List.of(), 0));
+        }
+        return new Coverage(fuel.id(), fuel.label(), usable, position, limiting, ingredients, suppliers, warnings, warningDetails);
     }
 
     private static Ingredient ingredient(GameState state, CommercialHub hub, String material, double fraction) {
@@ -92,6 +117,6 @@ public final class HubFuelCoverage {
         return state.fleets().stream().filter(fleet -> fleet.ownerEntityId().equals(route.ownerEntityId()))
                 .flatMap(fleet -> fleet.ships().stream()).anyMatch(ship -> ship.id().equals(assigned)
                         && ship.ownerEntityId().equals(route.ownerEntityId()) && state.shipDesigns().stream()
-                        .anyMatch(design -> design.id().equals(ship.designId()) && ShipRole.CARGO_TRANSPORT.equalsIgnoreCase(design.role())));
+                        .anyMatch(design -> design.id().equals(ship.designId()) && ShipCapabilities.cargo(design)));
     }
 }

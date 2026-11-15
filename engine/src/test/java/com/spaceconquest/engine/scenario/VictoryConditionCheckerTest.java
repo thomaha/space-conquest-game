@@ -79,4 +79,23 @@ public class VictoryConditionCheckerTest {
         assertTrue(res.isVictoryAchieved());
         assertEquals(CampaignSetup.VICTORY_DIPLOMATIC_FEDERATION, res.victoryConditionType());
     }
+
+    @Test
+    public void noRivalCampaignDoesNotImmediatelyMeetDominationVictory() {
+        Empire player = new Empire("player", "Player", "human", "Individualist", 1000, 0.1,
+                List.of("sol"), List.of(), Map.of(), List.of(), List.of());
+        var planet = new com.spaceconquest.engine.Planet("earth", "Earth", "", 1, 1, 1, 0, 1,
+                "Terrestrial", "Oxygen", true, 1, List.of(), List.of(),
+                List.of(new com.spaceconquest.engine.Population("human", Map.of(30, 1000L))));
+        var system = new com.spaceconquest.engine.SolarSystem("sol", "Sol", "", 0, 0, 0, 1, 1,
+                "yellow", List.of(planet), List.of());
+        GameState state = GameState.builder().solarSystems(List.of(system)).empires(List.of(player)).build();
+        CampaignSetup setup = new CampaignSetup("No rivals", 5, 0, 0.2, CampaignSetup.AI_BALANCED, 1,
+                CampaignSetup.VICTORY_DOMINATION, 60);
+
+        var result = checker.evaluateVictory(state, setup, null, List.of());
+
+        assertFalse(result.isVictoryAchieved());
+        assertEquals("Domination requires at least one rival empire", result.summary());
+    }
 }

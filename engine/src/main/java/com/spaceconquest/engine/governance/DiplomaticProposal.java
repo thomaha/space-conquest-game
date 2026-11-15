@@ -17,7 +17,9 @@ public record DiplomaticProposal(
         String receiverEmpireId,
         String proposalType,
         long expiresOnTurn,
-        String status
+        String status,
+        DiplomaticParticipant.Type senderType,
+        DiplomaticParticipant.Type receiverType
 ) {
     public static final long DEFAULT_DURATION_TURNS = 30;
     public static final String STATUS_PENDING = "PENDING";
@@ -29,13 +31,27 @@ public record DiplomaticProposal(
 
     public DiplomaticProposal(String id, String senderEmpireId, String receiverEmpireId,
                               String proposalType, String status) {
-        this(id, senderEmpireId, receiverEmpireId, proposalType, Long.MAX_VALUE, status);
+        this(id, senderEmpireId, receiverEmpireId, proposalType, Long.MAX_VALUE, status,
+                DiplomaticParticipant.Type.EMPIRE, DiplomaticParticipant.Type.EMPIRE);
+    }
+
+    public DiplomaticProposal(String id, String senderEmpireId, String receiverEmpireId,
+                              String proposalType, long expiresOnTurn, String status) {
+        this(id, senderEmpireId, receiverEmpireId, proposalType, expiresOnTurn, status,
+                DiplomaticParticipant.Type.EMPIRE, DiplomaticParticipant.Type.EMPIRE);
+    }
+
+    public DiplomaticProposal(String id, DiplomaticParticipant sender, DiplomaticParticipant receiver,
+                              String proposalType, long expiresOnTurn, String status) {
+        this(id, sender.id(), receiver.id(), proposalType, expiresOnTurn, status, sender.type(), receiver.type());
     }
 
     public DiplomaticProposal {
         if (expiresOnTurn <= 0) {
             expiresOnTurn = Long.MAX_VALUE;
         }
+        if (senderType == null) senderType = DiplomaticParticipant.Type.EMPIRE;
+        if (receiverType == null) receiverType = DiplomaticParticipant.Type.EMPIRE;
     }
 
     public boolean isPendingAtTurn(long turn) {
@@ -44,6 +60,9 @@ public record DiplomaticProposal(
 
     public DiplomaticProposal withStatus(String updatedStatus) {
         return new DiplomaticProposal(id, senderEmpireId, receiverEmpireId,
-                proposalType, expiresOnTurn, updatedStatus);
+                proposalType, expiresOnTurn, updatedStatus, senderType, receiverType);
     }
+
+    public DiplomaticParticipant sender() { return new DiplomaticParticipant(senderType, senderEmpireId); }
+    public DiplomaticParticipant receiver() { return new DiplomaticParticipant(receiverType, receiverEmpireId); }
 }

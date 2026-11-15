@@ -27,7 +27,7 @@ final class ChemicalFreighterDesignCard {
 
     static VBox create(GameState state, String owner, HumanController controller, Label feedback) {
         var box = new VBox(6);
-        box.getChildren().add(new Label("Small-hold chemical freighter"));
+        box.getChildren().add(new Label(LocalizationCatalog.text("ui.chemical_freighter.title")));
         if (state == null) return box;
         var technologies = state.empires().stream().filter(empire -> empire.id().equals(owner))
                 .map(empire -> empire.unlockedTechIds()).findFirst().orElse(List.of());
@@ -37,11 +37,11 @@ final class ChemicalFreighterDesignCard {
                 .filter(id -> PropulsionCatalog.researched(List.of(id), technologies)
                         && ShipComponentCatalog.powerResearched(ChemicalFreighterCatalog.modules(id), technologies)
                         && ChemicalFreighterCatalog.researched(ChemicalFreighterCatalog.modules(id), technologies)).toList());
-        var name = new TextField("Orbital chemical freighter");
-        var preview = new Label("Research solar power, industrial production and a chemical drive.");
+        var name = new TextField(LocalizationCatalog.text("ui.chemical_freighter.name"));
+        var preview = new Label(LocalizationCatalog.text("ui.chemical_freighter.research_prompt"));
         preview.setId("chemical-freighter-preview");
         preview.setWrapText(true);
-        var register = new Button("Register chemical freighter blueprint");
+        var register = new Button(LocalizationCatalog.text("ui.chemical_freighter.register"));
         register.setId("register-chemical-freighter");
         register.setDisable(true);
         String id = "freighter_" + UUID.randomUUID();
@@ -51,16 +51,16 @@ final class ChemicalFreighterDesignCard {
             register.setDisable(true);
             if (drive.getValue() == null) return;
             var spec = specification(id, name.getText(), owner, drive.getValue());
-            preview.setText("Calculating freighter blueprint...");
-            CompletableFuture.supplyAsync(() -> ShipBlueprintFactory.evaluate(state, spec)).whenComplete((result, failure) -> Platform.runLater(() -> {
+            preview.setText(LocalizationCatalog.text("ui.chemical_freighter.calculating"));
+            FrontendWorkPool.supplyAsync(() -> ShipBlueprintFactory.evaluate(state, spec)).whenComplete((result, failure) -> Platform.runLater(() -> {
                 if (current != version[0]) return;
                 if (failure != null || !result.valid()) {
-                    preview.setText(failure == null ? String.join("; ", result.errors()) : "Freighter preview failed.");
+                    preview.setText(failure == null ? ShipDesignValidationText.join(result.errors(), "; ")
+                            : LocalizationCatalog.text("ui.chemical_freighter.preview_failed"));
                     return;
                 }
-                preview.setText("2,500 kg mixed cargo | 120,000 kg main tank | Solar and battery auxiliary power. "
-                        + "Requires an operational orbital yard. Buy compatible fuel and charge batteries before departure. "
-                        + "Unpowered tank conditioning vents propellant. Planetary orbital navigation remains provisional.");
+                preview.setText(LocalizationCatalog.format("ui.chemical_freighter.capacity_preview",
+                        result.design().maxCargoMassKg(), result.design().fuelCapacityKg()));
                 register.setDisable(controller == null);
             }));
         };
@@ -69,13 +69,13 @@ final class ChemicalFreighterDesignCard {
         register.setOnAction(event -> {
             ++version[0];
             box.setDisable(true);
-            feedback.setText("Queued chemical freighter blueprint registration.");
+            feedback.setText(LocalizationCatalog.text("ui.chemical_freighter.queued"));
             controller.stageTrackedCommand(new DesignShipCommand(specification(id, name.getText(), owner, drive.getValue())))
                     .whenComplete((outcome, failure) -> Platform.runLater(() -> feedback.setText(failure != null
-                            ? "Freighter registration failed." : switch (outcome) {
-                        case EXECUTED -> "Freighter blueprint registered. Build it at an orbital yard.";
-                        case REJECTED -> "Freighter registration rejected: research or blueprint requirements changed.";
-                        case CANCELLED -> "Freighter registration cancelled.";
+                            ? LocalizationCatalog.text("ui.chemical_freighter.registration_failed") : switch (outcome) {
+                        case EXECUTED -> LocalizationCatalog.text("ui.chemical_freighter.registered");
+                        case REJECTED -> LocalizationCatalog.text("ui.chemical_freighter.registration_rejected");
+                        case CANCELLED -> LocalizationCatalog.text("ui.chemical_freighter.registration_cancelled");
                     })));
         });
         box.getChildren().addAll(new HBox(6, name, drive), preview, register);

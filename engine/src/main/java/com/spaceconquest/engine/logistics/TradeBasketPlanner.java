@@ -30,11 +30,11 @@ final class TradeBasketPlanner {
         double buyerCash = state.marketAccounts().stream().filter(account -> account.hubId().equals(target.id()))
                 .mapToDouble(account -> account.unsettledSalesCredits()).findFirst().orElse(0);
         buyerCash = Math.min(buyerCash, HubReplenishment.buyerCashAvailable(state, target, route.id()));
-        var sorted = source.activeOrders().values().stream().filter(item -> margin(item, target) > 0
+        var sorted = source.activeOrders().values().stream().filter(item -> margin(item, source, target) > 0
                         && HubReplenishment.requestedKg(state, target, item.resourceId(), route.id()) > 0)
                 .sorted(Comparator.<MarketOrder>comparingDouble(item ->
                                 TradeFuelPriority.urgency(state, target, item.resourceId(), route.id())).reversed()
-                        .thenComparing(Comparator.<MarketOrder>comparingDouble(item -> margin(item, target)).reversed())
+                        .thenComparing(Comparator.<MarketOrder>comparingDouble(item -> margin(item, source, target)).reversed())
                         .thenComparing(MarketOrder::resourceId)).toList();
         var requested = basket(state, route, target, sorted, room, buyerCash, Map.of());
         var greedy = sized(state, route.withDestination(target.id()), requested);
@@ -107,11 +107,12 @@ final class TradeBasketPlanner {
         return best.profit() > 1e-6 ? best : null;
     }
 
-    private static double margin(MarketOrder seller, CommercialHub target) {
+    private static double margin(MarketOrder seller, CommercialHub source, CommercialHub target) {
         var buyer = target.activeOrders().get(seller.resourceId());
         if (buyer == null || !Double.isFinite(seller.pricePerKg()) || seller.pricePerKg() < 0
                 || !Double.isFinite(buyer.pricePerKg())) return -1;
-        return com.spaceconquest.engine.market.OrePricing.incomingBid(target, seller) * IndustryMarketProcessor.WHOLESALE_SHARE - seller.pricePerKg();
+        return com.spaceconquest.engine.market.OrePricing.incomingBid(target, seller) * IndustryMarketProcessor.WHOLESALE_SHARE
+                - com.spaceconquest.engine.market.MarketHubPricing.buyerPrice(source, seller.pricePerKg());
     }
 
     private static TradeShipmentSizing.Selection evaluate(GameState state, TradeRoute route, Map<String, Double> requested, double scale) {

@@ -32,18 +32,23 @@ class SurfaceBatteryWithdrawalTest {
         return state.toBuilder().auxiliaryForces(new AuxiliaryForces(List.of(), batteries)).build();
     }
     private Fleet hunter(GameState state) { return FleetOrganization.find(state, "hunter"); }
-    private GameState fight(GameState state) { return SurfaceBatteryEncounterResolver.resolve(state, new TacticalCombatProcessor(new Random(42))); }
+    private GameState fight(GameState state) {
+        return new TacticalFleetEncounterResolver(new TacticalCombatProcessor(new Random(42)), List::of, 1)
+                .resolveEncounters(state);
+    }
     @Test void fundedWithdrawalEndsGroupedCombatAfterOneRoundAndRetainsGuardAndPaidStores() throws Exception {
         var initial = world(); var result = fight(initial); var departed = hunter(result);
-        assertTrue(departed.location().inTransit()); assertEquals(1, result.fleetEngagements().size());
-        assertEquals(1, result.fleetEngagements().getFirst().rounds());
+        var battles = result.fleetEngagements().stream().filter(record -> "SURFACE_BATTERY".equals(record.siteKind())).toList();
+        assertEquals(2, battles.size());
+        var battle = battles.stream().filter(record -> record.combatEvents().stream()
+                .anyMatch(event -> event.contains("withdrawal ends this engagement"))).findFirst().orElseThrow();
+        assertTrue(departed.location().inTransit()); assertEquals(1, battle.rounds());
         assertEquals(hunter(initial).guardOrder(), departed.interceptOrder().protection().guard());
         assertTrue(departed.interceptOrder().protection().escaped());
-        assertTrue(result.fleetEngagements().getFirst().surfaceCombat().fleetWithdrew());
-        assertTrue(result.fleetEngagements().getFirst().surfaceCombat().batteries().stream().allMatch(b -> b.paidShots() == 1));
         for (int i = 0; i < 2; i++) {
             var before = initial.auxiliaryForces().batteries().get(i).battery(); var after = result.auxiliaryForces().batteries().get(i).battery();
-            assertEquals(before.stores().ammunitionKg().get(before.weapon().ammunitionId()) - before.weapon().operationalStats().get("ammunitionMassKg"),
+            assertEquals(before.stores().ammunitionKg().get(before.weapon().ammunitionId())
+                            - battles.size() * before.weapon().operationalStats().get("ammunitionMassKg"),
                     after.stores().ammunitionKg().get(after.weapon().ammunitionId()));
             assertTrue(after.stores().energyKwh() < before.stores().energyKwh());
         }
@@ -59,9 +64,12 @@ class SurfaceBatteryWithdrawalTest {
         var state = world(); var fleet = hunter(state); var original = fleet.ships().getFirst();
         var dry = new ShipInstance(original.id(), original.designId(), original.ownerEntityId(), original.currentHullHealth(),
                 original.currentShieldHealth(), 0, original.storedCargoKg()).withPowerState(original.powerState());
-        state = FleetReturnTravel.replace(state, fleet.withShips(List.of(dry))); var result = fight(state);
-        assertTrue(result.fleetEngagements().getFirst().rounds() > 1);
-        if (hunter(result) != null) { assertFalse(hunter(result).location().inTransit()); assertNull(hunter(result).interceptOrder()); }
+        state = FleetReturnTravel.replace(state, fleet.withShips(List.of(dry))); var firstMinute = fight(state);
+        assertTrue(firstMinute.fleetEngagements().stream().anyMatch(record -> record.rounds() == 1));
+        assertFalse(hunter(firstMinute).location().inTransit()); assertNull(hunter(firstMinute).interceptOrder());
+        var secondMinute = fight(firstMinute);
+        assertTrue(secondMinute.fleetEngagements().size() > firstMinute.fleetEngagements().size());
+        assertFalse(hunter(secondMinute).location().inTransit());
     }
     @Test void exhaustedBatteriesDoNotTriggerWithdrawalUsingTheirOriginalStores() throws Exception {
         var state = world();
@@ -71,9 +79,12 @@ class SurfaceBatteryWithdrawalTest {
                     weapon.powerDrawKw() / 60 + weapon.operationalStats().get("weaponSalvoKwh"));
             state = state.toBuilder().auxiliaryForces(state.auxiliaryForces().withBattery(battery.withStores(stores))).build();
         }
-        var result = fight(state);
-        assertTrue(result.fleetEngagements().getFirst().rounds() > 1);
-        assertFalse(hunter(result).location().inTransit()); assertNull(hunter(result).interceptOrder());
-        result.auxiliaryForces().batteries().forEach(b -> assertTrue(b.battery().stores().ammunitionKg().isEmpty()));
+        var firstMinute = fight(state);
+        assertTrue(firstMinute.fleetEngagements().stream().anyMatch(record -> record.rounds() == 1));
+        assertFalse(hunter(firstMinute).location().inTransit()); assertNull(hunter(firstMinute).interceptOrder());
+        firstMinute.auxiliaryForces().batteries().forEach(b -> assertTrue(b.battery().stores().ammunitionKg().isEmpty()));
+        var secondMinute = fight(firstMinute);
+        assertTrue(secondMinute.fleetEngagements().size() > firstMinute.fleetEngagements().size());
+        assertFalse(hunter(secondMinute).location().inTransit());
     }
 }

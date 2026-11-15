@@ -152,16 +152,20 @@ public record SetSystemEconomyBudgetCommand(
                 existing != null ? existing.healthAndWelfareLevel() : 1.0,
                 existing != null ? existing.infrastructureLevel() : 1.0,
                 existing != null ? existing.planetaryMilitiaLevel() : 1.0,
-                existing != null ? existing.employedTeachers() : Math.max(10, Math.round(systemPop * 0.0005)),
-                existing != null ? existing.employedScientists() : Math.max(10, Math.round(systemPop * 0.0003)),
-                existing != null ? existing.employedPolice() : Math.max(15, Math.round(systemPop * 0.0008)),
-                existing != null ? existing.employedMedics() : Math.max(10, Math.round(systemPop * 0.0004)),
-                existing != null ? existing.employedEngineers() : Math.max(20, Math.round(systemPop * 0.0010)),
-                existing != null ? existing.employedTechnicians() : Math.max(30, Math.round(systemPop * 0.0015)),
-                existing != null ? existing.employedSoldiers() : Math.max(25, Math.round(systemPop * 0.0012)),
-                existing != null ? existing.recruitableSoldiers() : Math.max(100, Math.round(systemPop * 0.0050)),
+                existing != null ? existing.employedTeachers() : staff(systemPop, 0.0005),
+                existing != null ? existing.employedScientists() : staff(systemPop, 0.0003),
+                existing != null ? existing.employedPolice() : staff(systemPop, 0.0008),
+                existing != null ? existing.employedMedics() : staff(systemPop, 0.0004),
+                existing != null ? existing.employedEngineers() : staff(systemPop, 0.0010),
+                existing != null ? existing.employedTechnicians() : staff(systemPop, 0.0015),
+                existing != null ? existing.employedSoldiers() : staff(systemPop, 0.0012),
+                existing != null ? existing.recruitableSoldiers() : staff(systemPop, 0.0050),
                 taxRate,
-                empireContributionRate
+                empireContributionRate, systemPop <= 0 ? 0.0 : totalBudgetCredits / systemPop
         );
+    }
+
+    private long staff(long population, double share) {
+        return Math.max(0, Math.round(Math.max(0, population) * share));
     }
 }

@@ -25,9 +25,6 @@ import javafx.scene.text.Text;
  */
 public class ScenarioEditorView {
 
-    private static final int EXPRESS_SYSTEM_COUNT = 50;
-    private static final int EXPRESS_AI_EMPIRE_COUNT = 3;
-
     private VBox root;
     private final Menubar menubar;
     private final AudioSynthesizer audioSynthesizer;
@@ -41,6 +38,7 @@ public class ScenarioEditorView {
     private Label scenarioDescriptionLabel;
     private ComboBox<String> aiCombo;
     private ComboBox<String> victoryCombo;
+    private Button expressStartButton;
 
     public ScenarioEditorView(Menubar menubar, AudioSynthesizer audioSynthesizer) {
         this.menubar = menubar;
@@ -68,11 +66,11 @@ public class ScenarioEditorView {
     }
 
     private HBox buildHeader() {
-        Text title = new Text("New campaign setup — scenario and galaxy configuration");
+        Text title = new Text(LocalizationCatalog.text("ui.campaign.editor.title"));
         title.setFill(Color.WHITE);
         title.setFont(Font.font("Verdana", FontWeight.BOLD, 19));
 
-        Button closeButton = new Button("Close");
+        Button closeButton = new Button(LocalizationCatalog.text("ui.common.close"));
         closeButton.setStyle("-fx-background-color: #c0392b; -fx-text-fill: white; -fx-font-weight: bold;");
         closeButton.setOnAction(e -> hide());
 
@@ -100,10 +98,14 @@ public class ScenarioEditorView {
     }
 
     private void buildScenarioRow(GridPane grid) {
-        Label eraLabel = new Label("Starting date / technology:");
+        Label eraLabel = new Label(LocalizationCatalog.text("ui.campaign.setup.scenario"));
         eraLabel.setTextFill(Color.LIGHTCYAN);
         scenarioCombo = new ComboBox<>();
         scenarioCombo.getItems().addAll(GameStartScenario.values());
+        scenarioCombo.setConverter(new javafx.util.StringConverter<>() {
+            @Override public String toString(GameStartScenario item) { return scenarioName(item); }
+            @Override public GameStartScenario fromString(String value) { return null; }
+        });
         scenarioCombo.setValue(GameStartScenario.PRE_SPACE_FLIGHT);
         scenarioCombo.setPrefWidth(380);
 
@@ -111,18 +113,18 @@ public class ScenarioEditorView {
             @Override
             protected void updateItem(GameStartScenario item, boolean empty) {
                 super.updateItem(item, empty);
-                setText(empty || item == null ? null : item.toString());
+                setText(empty || item == null ? null : scenarioName(item));
             }
         });
         scenarioCombo.setButtonCell(new ListCell<>() {
             @Override
             protected void updateItem(GameStartScenario item, boolean empty) {
                 super.updateItem(item, empty);
-                setText(empty || item == null ? null : item.toString());
+                setText(empty || item == null ? null : scenarioName(item));
             }
         });
 
-        scenarioDescriptionLabel = new Label(scenarioCombo.getValue().description());
+        scenarioDescriptionLabel = new Label(scenarioDescription(scenarioCombo.getValue()));
         scenarioDescriptionLabel.setTextFill(Color.LIGHTGRAY);
         scenarioDescriptionLabel.setWrapText(true);
         scenarioDescriptionLabel.setMaxWidth(380);
@@ -131,7 +133,7 @@ public class ScenarioEditorView {
         scenarioCombo.valueProperty().addListener((obs, oldV, newV) -> {
             if (newV != null) {
                 selectedScenario = newV;
-                scenarioDescriptionLabel.setText(newV.description());
+                scenarioDescriptionLabel.setText(scenarioDescription(newV));
             }
         });
 
@@ -140,7 +142,7 @@ public class ScenarioEditorView {
     }
 
     private void buildSliderRows(GridPane grid) {
-        Label starLabel = new Label("Galaxy star count (5 - 1000):");
+        Label starLabel = new Label(LocalizationCatalog.text("ui.campaign.editor.star_count"));
         starLabel.setTextFill(Color.LIGHTCYAN);
         starCountSlider = new Slider(5, 1000, currentSetup.starSystemCount());
         starCountSlider.setShowTickLabels(true);
@@ -150,7 +152,7 @@ public class ScenarioEditorView {
         grid.add(starLabel, 0, 1);
         grid.add(starCountSlider, 1, 1);
 
-        Label aiEmpireLabel = new Label("AI empire count (0 - 10):");
+        Label aiEmpireLabel = new Label(LocalizationCatalog.text("ui.campaign.editor.ai_count"));
         aiEmpireLabel.setTextFill(Color.LIGHTCYAN);
         aiEmpireCountSlider = new Slider(0, 10, currentSetup.aiEmpireCount());
         aiEmpireCountSlider.setShowTickLabels(true);
@@ -161,7 +163,7 @@ public class ScenarioEditorView {
         grid.add(aiEmpireLabel, 0, 2);
         grid.add(aiEmpireCountSlider, 1, 2);
 
-        Label nebLabel = new Label("Nebula density (0.0 - 1.0):");
+        Label nebLabel = new Label(LocalizationCatalog.text("ui.campaign.editor.nebula_density"));
         nebLabel.setTextFill(Color.LIGHTCYAN);
         nebulaSlider = new Slider(0.0, 1.0, currentSetup.nebulaDensity());
         nebulaSlider.setShowTickLabels(true);
@@ -172,19 +174,21 @@ public class ScenarioEditorView {
     }
 
     private void buildComboRows(GridPane grid) {
-        Label aiLabel = new Label("AI personality distribution:");
+        Label aiLabel = new Label(LocalizationCatalog.text("ui.campaign.editor.ai_personality"));
         aiLabel.setTextFill(Color.LIGHTCYAN);
         aiCombo = new ComboBox<>();
         aiCombo.getItems().addAll(CampaignSetup.AI_BALANCED, CampaignSetup.AI_AGGRESSIVE, CampaignSetup.AI_ISOLATIONIST, CampaignSetup.AI_MERCANTILE, CampaignSetup.AI_SCIENTIFIC);
+        aiCombo.setConverter(optionConverter("ui.campaign.ai_personality."));
         aiCombo.setValue(currentSetup.aiPersonalityDistribution());
         aiCombo.setPrefWidth(380);
         grid.add(aiLabel, 0, 4);
         grid.add(aiCombo, 1, 4);
 
-        Label vicLabel = new Label("Victory condition:");
+        Label vicLabel = new Label(LocalizationCatalog.text("ui.campaign.editor.victory_condition"));
         vicLabel.setTextFill(Color.LIGHTCYAN);
         victoryCombo = new ComboBox<>();
         victoryCombo.getItems().addAll(CampaignSetup.VICTORY_DOMINATION, CampaignSetup.VICTORY_ECONOMIC_MONOPOLY, CampaignSetup.VICTORY_MEGASTRUCTURE_ASCENSION, CampaignSetup.VICTORY_DIPLOMATIC_FEDERATION);
+        victoryCombo.setConverter(optionConverter("ui.campaign.victory."));
         victoryCombo.setValue(currentSetup.victoryConditionType());
         victoryCombo.setPrefWidth(380);
         grid.add(vicLabel, 0, 5);
@@ -195,7 +199,7 @@ public class ScenarioEditorView {
         HBox actions = new HBox(12);
         actions.setAlignment(Pos.CENTER_RIGHT);
 
-        Button backBtn = new Button("Back to game menu");
+        Button backBtn = new Button(LocalizationCatalog.text("ui.campaign.editor.back"));
         backBtn.setStyle("-fx-background-color: #34495e; -fx-text-fill: white; -fx-font-weight: bold;");
         backBtn.setOnAction(e -> {
             hide();
@@ -204,16 +208,25 @@ public class ScenarioEditorView {
             }
         });
 
-        Button launchDefaultBtn = new Button("Express Terran start (50 systems, 3 rival races)");
-        launchDefaultBtn.setStyle("-fx-background-color: #27ae60; -fx-text-fill: white; -fx-font-weight: bold;");
-        launchDefaultBtn.setOnAction(e -> handleLaunchDefault());
+        expressStartButton = new Button();
+        expressStartButton.setStyle("-fx-background-color: #27ae60; -fx-text-fill: white; -fx-font-weight: bold;");
+        expressStartButton.setOnAction(e -> handleLaunchDefault());
+        starCountSlider.valueProperty().addListener((observable, oldValue, newValue) -> updateExpressLabel());
+        aiEmpireCountSlider.valueProperty().addListener((observable, oldValue, newValue) -> updateExpressLabel());
+        updateExpressLabel();
 
-        Button nextEmpireBtn = new Button("Next: custom empire and species architect →");
+        Button nextEmpireBtn = new Button(LocalizationCatalog.text("ui.campaign.editor.next_empire"));
         nextEmpireBtn.setStyle("-fx-background-color: #8e44ad; -fx-text-fill: white; -fx-font-weight: bold;");
         nextEmpireBtn.setOnAction(e -> handleProceedToEmpireWizard());
 
-        actions.getChildren().addAll(backBtn, launchDefaultBtn, nextEmpireBtn);
+        actions.getChildren().addAll(backBtn, expressStartButton, nextEmpireBtn);
         return actions;
+    }
+
+    private void updateExpressLabel() {
+        if (expressStartButton == null || starCountSlider == null || aiEmpireCountSlider == null) return;
+        expressStartButton.setText(LocalizationCatalog.format("ui.campaign.editor.express_start",
+                (int) starCountSlider.getValue(), (int) aiEmpireCountSlider.getValue()));
     }
 
     private void syncSetupFromControls() {
@@ -240,7 +253,8 @@ public class ScenarioEditorView {
         audioSynthesizer.triggerCue(AudioSynthesizer.EVENT_WARP_TRANSIT);
         hide();
         if (menubar != null && menubar.getMainApp() != null) {
-            menubar.getMainApp().createNewGalaxy(EXPRESS_SYSTEM_COUNT, EXPRESS_AI_EMPIRE_COUNT, selectedScenario);
+            menubar.setPlayerEmpireId("terran_confederation");
+            menubar.getMainApp().createNewGalaxy(currentSetup.starSystemCount(), currentSetup.aiEmpireCount(), selectedScenario);
         }
     }
 
@@ -280,5 +294,25 @@ public class ScenarioEditorView {
     public GameStartScenario getSelectedScenario() {
         syncSetupFromControls();
         return selectedScenario;
+    }
+
+    private static String scenarioName(GameStartScenario scenario) {
+        if (scenario == null) return "";
+        return LocalizationCatalog.format("ui.campaign.scenario", scenario.startTime().getYear(),
+                LocalizationCatalog.text("scenario." + scenario.name() + ".name"));
+    }
+
+    private static String scenarioDescription(GameStartScenario scenario) {
+        return scenario == null ? "" : LocalizationCatalog.text("scenario." + scenario.name() + ".description");
+    }
+
+    private static javafx.util.StringConverter<String> optionConverter(String keyPrefix) {
+        return new javafx.util.StringConverter<>() {
+            @Override public String toString(String value) {
+                return value == null ? "" : LocalizationCatalog.text(keyPrefix
+                        + value.toLowerCase(java.util.Locale.ROOT));
+            }
+            @Override public String fromString(String value) { return null; }
+        };
     }
 }

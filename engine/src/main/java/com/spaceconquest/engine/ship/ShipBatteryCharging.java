@@ -48,7 +48,8 @@ public final class ShipBatteryCharging {
         var grids = new ArrayList<>(paid.powerGrids());
         grids.set(grids.indexOf(grid), new PowerGridState(grid.entityId(), grid.totalGenerationKw(),
                 grid.totalDemandKw(), grid.netBalanceKw(), grid.batteryCapacityKwh(),
-                grid.currentStoredKwh() - inputKwh, grid.isDeficitBrownoutActive()));
+                grid.currentStoredKwh() - inputKwh, grid.isDeficitBrownoutActive(),
+                grid.lastCombatBatteryDrawKwh(), grid.combatIndustrySuspended()));
         var next = new ShipPowerState(power.generatorMaterialsKg(), power.chemicalMixture(), power.reactorFuel(),
                 power.batteryChargeKwh() + stored, power.arraysDeployed(), power.arrayCondition(), power.orientationFraction(),
                 power.unmetEssentialHours(), power.unmetDriveKwh(), power.unmetCargoKwh(), power.lastUnmetEssentialKwh(),

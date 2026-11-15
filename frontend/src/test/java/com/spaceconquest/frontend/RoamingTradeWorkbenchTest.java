@@ -38,9 +38,11 @@ class RoamingTradeWorkbenchTest {
         var task = new FutureTask<Void>(() -> {
             var view = new CommercialHubView(null);
             view.setPlayerEmpireId("owner"); view.initializeAfterConstruction(); view.updateData(state); view.show(state.commercialHubs(), state.tradeRoutes());
+            String steel = MaterialDisplayNames.name("steel");
+            String copper = MaterialDisplayNames.name("refined_copper");
             assertTrue(nodes(view.getRoot()).filter(javafx.scene.control.Label.class::isInstance)
-                    .map(javafx.scene.control.Label.class::cast).anyMatch(label -> label.getText().contains("steel:")
-                            && label.getText().contains("refined_copper:")));
+                    .map(javafx.scene.control.Label.class::cast).anyMatch(label -> label.getText().contains(steel + ":")
+                            && label.getText().contains(copper + ":")));
             assertEquals(20, state.tradeRoutes().getFirst().onboardKg());
             return null;
         });
@@ -62,7 +64,8 @@ class RoamingTradeWorkbenchTest {
             view.initializeAfterConstruction(); view.updateData(state); view.show(state.commercialHubs());
             var mode = nodes(view.getRoot()).filter(CheckBox.class::isInstance).map(CheckBox.class::cast).findFirst().orElseThrow();
             var commission = nodes(view.getRoot()).filter(Button.class::isInstance).map(Button.class::cast)
-                    .filter(button -> button.getText().equals("Commission trade route")).findFirst().orElseThrow();
+                    .filter(button -> button.getText().equals(LocalizationCatalog.text(
+                            "ui.commercial_hubs.create_route.commission"))).findFirst().orElseThrow();
             assertTrue(commission.isDisabled());
             mode.setSelected(true);
             assertFalse(commission.isDisabled());

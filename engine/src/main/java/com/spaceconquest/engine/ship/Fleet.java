@@ -58,7 +58,8 @@ public record Fleet(
         FleetGuardOrder guardOrder,
         FleetEscortOrder escortOrder,
         FleetInterceptOrder interceptOrder,
-        FleetShieldPolicy.Mode shieldPolicy
+        FleetShieldPolicy.Mode shieldPolicy,
+        String combatTargetSubsystem
 ) {
     public static final String MODE_WARP = "WARP";
     public static final String MODE_SUBLIGHT = "SUBLIGHT";
@@ -67,6 +68,7 @@ public record Fleet(
 
     public Fleet {
         if (shieldPolicy == null) shieldPolicy = FleetShieldPolicy.Mode.AUTOMATIC;
+        if (combatTargetSubsystem == null || combatTargetSubsystem.isBlank()) combatTargetSubsystem = "ALL";
         if (interceptOrder != null && (ships == null || ships.isEmpty() || isInWarp
                 || targetSystemId != null && !targetSystemId.isBlank()
                 || !java.util.Objects.equals(currentSystemId, interceptOrder.systemId())
@@ -99,6 +101,23 @@ public record Fleet(
                 || !Double.isFinite(interstellarElapsedDays) || interstellarElapsedDays < 0.0
                 || !Double.isFinite(interstellarPeakSpeedMps) || interstellarPeakSpeedMps < 0.0)
             throw new IllegalArgumentException("Invalid interstellar travel profile");
+    }
+
+    /** Compatibility constructor for callers predating saved combat targeting. */
+    public Fleet(String id, String name, String ownerEntityId, String currentSystemId,
+                 String targetSystemId, double coordinateX, double coordinateY, double transitProgress,
+                 boolean isInWarp, String fleetStance, List<ShipInstance> ships, FleetLocation location,
+                 String interstellarMode, double interstellarTravelDays, double interstellarDistanceMeters,
+                 double interstellarAccelerationMps2, double interstellarElapsedDays, double interstellarPeakSpeedMps,
+                 Map<String, Double> interstellarFuelBudgetKg, FlightMotion flightMotion,
+                 Map<String, JourneyPropulsion> journeyPropulsion, FleetFuelPolicy fuelPolicy,
+                 FleetGuardOrder guardOrder, FleetEscortOrder escortOrder, FleetInterceptOrder interceptOrder,
+                 FleetShieldPolicy.Mode shieldPolicy) {
+        this(id, name, ownerEntityId, currentSystemId, targetSystemId, coordinateX, coordinateY, transitProgress,
+                isInWarp, fleetStance, ships, location, interstellarMode, interstellarTravelDays,
+                interstellarDistanceMeters, interstellarAccelerationMps2, interstellarElapsedDays,
+                interstellarPeakSpeedMps, interstellarFuelBudgetKg, flightMotion, journeyPropulsion,
+                fuelPolicy, guardOrder, escortOrder, interceptOrder, shieldPolicy, "ALL");
     }
 
     public Fleet(String id, String name, String ownerEntityId, String currentSystemId,
@@ -180,25 +199,33 @@ public record Fleet(
                 fuelPolicy, guardOrder, escortOrder, interceptOrder, value);
     }
 
+    public Fleet withCombatTargetSubsystem(String value) {
+        return new Fleet(id, name, ownerEntityId, currentSystemId, targetSystemId, coordinateX, coordinateY,
+                transitProgress, isInWarp, fleetStance, ships, location, interstellarMode, interstellarTravelDays,
+                interstellarDistanceMeters, interstellarAccelerationMps2, interstellarElapsedDays,
+                interstellarPeakSpeedMps, interstellarFuelBudgetKg, flightMotion, journeyPropulsion,
+                fuelPolicy, guardOrder, escortOrder, interceptOrder, shieldPolicy, value);
+    }
+
     public Fleet withInterceptOrder(FleetInterceptOrder value) {
         return new Fleet(id, name, ownerEntityId, currentSystemId, targetSystemId, coordinateX, coordinateY,
                 transitProgress, isInWarp, fleetStance, ships, location, interstellarMode, interstellarTravelDays,
                 interstellarDistanceMeters, interstellarAccelerationMps2, interstellarElapsedDays,
                 interstellarPeakSpeedMps, interstellarFuelBudgetKg, flightMotion, journeyPropulsion,
-                fuelPolicy, guardOrder, escortOrder, value, shieldPolicy);
+                fuelPolicy, guardOrder, escortOrder, value, shieldPolicy, combatTargetSubsystem);
     }
 
     public Fleet withStance(String value) {
         return new Fleet(id, name, ownerEntityId, currentSystemId, targetSystemId, coordinateX, coordinateY,
                 transitProgress, isInWarp, value, ships, location, interstellarMode, interstellarTravelDays,
                 interstellarDistanceMeters, interstellarAccelerationMps2, interstellarElapsedDays, interstellarPeakSpeedMps,
-                interstellarFuelBudgetKg, flightMotion, journeyPropulsion, fuelPolicy, guardOrder, escortOrder, interceptOrder, shieldPolicy);
+                interstellarFuelBudgetKg, flightMotion, journeyPropulsion, fuelPolicy, guardOrder, escortOrder, interceptOrder, shieldPolicy, combatTargetSubsystem);
     }
     public Fleet withEscortOrder(FleetEscortOrder value) {
         return new Fleet(id, name, ownerEntityId, currentSystemId, targetSystemId, coordinateX, coordinateY,
                 transitProgress, isInWarp, fleetStance, ships, location, interstellarMode, interstellarTravelDays,
                 interstellarDistanceMeters, interstellarAccelerationMps2, interstellarElapsedDays,
-                interstellarPeakSpeedMps, interstellarFuelBudgetKg, flightMotion, journeyPropulsion, fuelPolicy, guardOrder, value, interceptOrder, shieldPolicy);
+                interstellarPeakSpeedMps, interstellarFuelBudgetKg, flightMotion, journeyPropulsion, fuelPolicy, guardOrder, value, interceptOrder, shieldPolicy, combatTargetSubsystem);
     }
 
     public Fleet withGuardOrder(FleetGuardOrder value) {
@@ -206,14 +233,14 @@ public record Fleet(
                 transitProgress, isInWarp, value != null ? "GUARD" : "GUARD".equals(fleetStance) ? "PASSIVE" : fleetStance,
                 ships, location, interstellarMode, interstellarTravelDays, interstellarDistanceMeters,
                 interstellarAccelerationMps2, interstellarElapsedDays, interstellarPeakSpeedMps,
-                interstellarFuelBudgetKg, flightMotion, journeyPropulsion, fuelPolicy, value, escortOrder, value == null ? interceptOrder : null, shieldPolicy);
+                interstellarFuelBudgetKg, flightMotion, journeyPropulsion, fuelPolicy, value, escortOrder, value == null ? interceptOrder : null, shieldPolicy, combatTargetSubsystem);
     }
 
     public Fleet withFuelPolicy(FleetFuelPolicy value) {
         return new Fleet(id, name, ownerEntityId, currentSystemId, targetSystemId, coordinateX, coordinateY,
                 transitProgress, isInWarp, fleetStance, ships, location, interstellarMode, interstellarTravelDays,
                 interstellarDistanceMeters, interstellarAccelerationMps2, interstellarElapsedDays,
-                interstellarPeakSpeedMps, interstellarFuelBudgetKg, flightMotion, journeyPropulsion, value, guardOrder, escortOrder, interceptOrder, shieldPolicy);
+                interstellarPeakSpeedMps, interstellarFuelBudgetKg, flightMotion, journeyPropulsion, value, guardOrder, escortOrder, interceptOrder, shieldPolicy, combatTargetSubsystem);
     }
 
     public Fleet(String id, String name, String ownerEntityId, String currentSystemId,
@@ -289,7 +316,7 @@ public record Fleet(
                 coordinateX, coordinateY, transitProgress, isInWarp, fleetStance, ships, location,
                 interstellarMode, interstellarTravelDays, interstellarDistanceMeters,
                 interstellarAccelerationMps2, interstellarElapsedDays,
-                interstellarPeakSpeedMps, interstellarFuelBudgetKg, flightMotion, value, fuelPolicy, guardOrder, escortOrder, interceptOrder, shieldPolicy);
+                interstellarPeakSpeedMps, interstellarFuelBudgetKg, flightMotion, value, fuelPolicy, guardOrder, escortOrder, interceptOrder, shieldPolicy, combatTargetSubsystem);
     }
 
     public Fleet withLocation(FleetLocation value) {
@@ -297,7 +324,7 @@ public record Fleet(
                 coordinateX, coordinateY, transitProgress, isInWarp, fleetStance, ships, value,
                 interstellarMode, interstellarTravelDays, interstellarDistanceMeters,
                 interstellarAccelerationMps2, interstellarElapsedDays,
-                interstellarPeakSpeedMps, interstellarFuelBudgetKg, flightMotion, journeyPropulsion, fuelPolicy, guardOrder, escortOrder, interceptOrder, shieldPolicy);
+                interstellarPeakSpeedMps, interstellarFuelBudgetKg, flightMotion, journeyPropulsion, fuelPolicy, guardOrder, escortOrder, interceptOrder, shieldPolicy, combatTargetSubsystem);
     }
 
     public Fleet withShips(List<ShipInstance> value) {
@@ -305,7 +332,7 @@ public record Fleet(
                 coordinateX, coordinateY, transitProgress, isInWarp, fleetStance, value, location,
                 interstellarMode, interstellarTravelDays, interstellarDistanceMeters,
                 interstellarAccelerationMps2, interstellarElapsedDays,
-                interstellarPeakSpeedMps, interstellarFuelBudgetKg, flightMotion, journeyPropulsion, fuelPolicy, guardOrder, escortOrder, interceptOrder, shieldPolicy);
+                interstellarPeakSpeedMps, interstellarFuelBudgetKg, flightMotion, journeyPropulsion, fuelPolicy, guardOrder, escortOrder, interceptOrder, shieldPolicy, combatTargetSubsystem);
     }
 
     /** Retains last known progress and consumed reserves while invalidating the controlled arrival plan. */
@@ -314,7 +341,7 @@ public record Fleet(
                 coordinateX, coordinateY, transitProgress, false, fleetStance, ships, location,
                 MODE_POWER_INTERRUPTED, interstellarTravelDays, interstellarDistanceMeters,
                 interstellarAccelerationMps2, interstellarElapsedDays,
-                interstellarPeakSpeedMps, interstellarFuelBudgetKg, flightMotion, journeyPropulsion, fuelPolicy, guardOrder, escortOrder, interceptOrder, shieldPolicy);
+                interstellarPeakSpeedMps, interstellarFuelBudgetKg, flightMotion, journeyPropulsion, fuelPolicy, guardOrder, escortOrder, interceptOrder, shieldPolicy, combatTargetSubsystem);
     }
 
     public boolean isInterstellarTransit() {

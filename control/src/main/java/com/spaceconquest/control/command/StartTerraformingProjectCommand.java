@@ -5,6 +5,7 @@ import com.spaceconquest.engine.GameState;
 import com.spaceconquest.engine.industry.ConstructionMaterialCatalog;
 import com.spaceconquest.engine.industry.ConstructionMaterials;
 import com.spaceconquest.engine.terraforming.GeoengineeringProject;
+import com.spaceconquest.engine.terraforming.TerraformingTechnology;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -35,6 +36,7 @@ public record StartTerraformingProjectCommand(
         String systemId = ConstructionMaterials.systemForBody(state, planetId);
         return systemId != null && ConstructionMaterials.bodyForSystem(state, systemId, planetId) != null
                 && state.empires().stream().anyMatch(e -> e.id().equalsIgnoreCase(empireId)
+                && e.unlockedTechIds().contains(TerraformingTechnology.TECHNOLOGY_ID)
                 && e.controlledSystemIds().contains(systemId) && e.treasuryCredits() >= 10000.0);
     }
 

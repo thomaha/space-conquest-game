@@ -22,6 +22,7 @@ public class CorporateView {
     private VBox root;
     private VBox content;
     private List<Corporation> corporations = List.of();
+    private GameState gameState;
     private final Menubar menubar;
 
     public CorporateView(Menubar menubar) {
@@ -43,11 +44,11 @@ public class CorporateView {
                 "-fx-border-radius: 10; -fx-background-radius: 10;");
         root.setPrefSize(750, 550);
 
-        Text title = new Text("Private corporations registry");
+        Text title = new Text(LocalizationCatalog.text("ui.corporations.registry_title"));
         title.setFill(Color.WHITE);
         title.setFont(Font.font("Verdana", FontWeight.BOLD, 22));
 
-        Button closeButton = new Button("Close");
+        Button closeButton = new Button(LocalizationCatalog.text("ui.common.close"));
         closeButton.setStyle("-fx-background-color: #c0392b; -fx-text-fill: white; -fx-font-weight: bold;");
         closeButton.setOnAction(e -> hide());
 
@@ -78,6 +79,7 @@ public class CorporateView {
     }
 
     public void updateData(GameState state) {
+        gameState = state;
         corporations = state == null ? List.of() : state.corporations();
         if (root.isVisible()) loadData();
     }
@@ -101,13 +103,13 @@ public class CorporateView {
         box.setPadding(new Insets(12));
         box.setStyle("-fx-background-color: rgba(40, 60, 100, 0.6); -fx-background-radius: 6;");
 
-        Text nameText = new Text(corp.name() + " (" + corp.marketOrientation() + ")");
+        Text nameText = new Text(corp.name() + " (" + MarketOrientationDisplayNames.name(corp.marketOrientation()) + ")");
         nameText.setFill(Color.LIGHTBLUE);
         nameText.setFont(Font.font("Verdana", FontWeight.BOLD, 16));
 
-        Text metricsText = new Text(String.format("HQ: %s | Liquid reserves: %,.0f credits | Facilities: %d | Ships: %d",
-                corp.headquartersEntityId(), corp.liquidCapitalReserves(),
-                corp.ownedFacilityIds().size(), corp.ownedShipIds().size()));
+        Text metricsText = new Text(LocalizationCatalog.format("ui.corporations.registry_details",
+                CorporateDisplayNames.headquarters(gameState, corp.headquartersEntityId()),
+                String.format("%,.0f", corp.liquidCapitalReserves()), corp.ownedFacilityIds().size(), corp.ownedShipIds().size()));
         metricsText.setFill(Color.GAINSBORO);
         metricsText.setFont(Font.font("Verdana", 12));
 

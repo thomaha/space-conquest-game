@@ -3,9 +3,8 @@ import com.spaceconquest.engine.audio.AudioSynthesizer;
 import com.spaceconquest.engine.combat.ColonizationProcessor;
 import com.spaceconquest.engine.combat.OrbitalBombardmentProcessor;
 import com.spaceconquest.engine.combat.TacticalCombatProcessor;
-import com.spaceconquest.engine.combat.FleetEncounterResolver;
 import com.spaceconquest.engine.combat.FleetEngagementRecord;
-import com.spaceconquest.engine.combat.TacticalFleetEncounterResolver;
+import com.spaceconquest.engine.combat.CombatEncounterSchedule;
 import com.spaceconquest.engine.community.GalacticCommunity;
 import com.spaceconquest.engine.community.GalacticCommunityProcessor;
 import com.spaceconquest.engine.economy.PlanetaryBalanceSheet;
@@ -82,6 +81,7 @@ public class SpaceConquestEngine implements GameEngine {
     private static final Logger logger = LogManager.getLogger(SpaceConquestEngine.class);
     private final AtomicBoolean running = new AtomicBoolean(false);
     private long turn = 0;
+    private com.spaceconquest.engine.market.MarketPurchaseQueue marketPurchasesForTurn;
     private List<SolarSystem> solarSystems = new ArrayList<>();
     private List<Race> races = new ArrayList<>();
     private List<Material> materials = new ArrayList<>();
@@ -98,10 +98,19 @@ public class SpaceConquestEngine implements GameEngine {
     private List<ShipConstructionOrder> shipConstructionOrders = new ArrayList<>();
     private com.spaceconquest.engine.ship.ShipyardLedger shipyardLedger = com.spaceconquest.engine.ship.ShipyardLedger.empty();
     private List<Fleet> fleets = new ArrayList<>();
-    private List<GeologicalDeposit> geologicalDeposits = new ArrayList<>(); private com.spaceconquest.engine.ship.ShipMiningState shipMiningState = com.spaceconquest.engine.ship.ShipMiningState.empty();
+    private List<IndependentShip> independentShips = new ArrayList<>();
+    private List<com.spaceconquest.engine.ship.ShipSalvageOrder> shipSalvageOrders = new ArrayList<>();
+    private List<com.spaceconquest.engine.technology.ResearchInsight> researchInsights = new ArrayList<>();
+    private List<com.spaceconquest.engine.governance.EmpirePolicySetting> empirePolicySettings = new ArrayList<>();
+    private List<GeologicalDeposit> geologicalDeposits = new ArrayList<>();
+    private List<GeologicalDeposit> geologicalDepositSnapshotSource;
+    private List<GeologicalDeposit> geologicalDepositSnapshot = List.of();
+    private List<AsteroidMiningBase> asteroidMiningBases = new ArrayList<>();
+    private com.spaceconquest.engine.ship.ShipMiningState shipMiningState = com.spaceconquest.engine.ship.ShipMiningState.empty();
     private List<PowerGridState> powerGrids = new ArrayList<>();
     private List<PassengerManifest> passengerManifests = new ArrayList<>();
     private List<IndustrialFacility> industrialFacilities = new ArrayList<>();
+    private Map<String, String> facilityMarketHubIds = new HashMap<>();
     private List<FacilityExpansionProject> expansionProjects = new ArrayList<>();
     private List<OrbitalStation> orbitalStations = new ArrayList<>();
     private List<SpaceElevator> spaceElevators = new ArrayList<>();
@@ -155,9 +164,11 @@ public class SpaceConquestEngine implements GameEngine {
     private final PowerGenerationProcessor powerGenerationProcessor = new PowerGenerationProcessor();
     private final IndustryProcessor industryProcessor = new IndustryProcessor();
     private final IndustryMarketProcessor industryMarketProcessor = new IndustryMarketProcessor();
+    private final com.spaceconquest.engine.macrostructure.OrbitalResourceRecoveryProcessor orbitalResourceRecoveryProcessor =
+            new com.spaceconquest.engine.macrostructure.OrbitalResourceRecoveryProcessor();
     private final java.util.Random combatRandom = new java.util.Random();
     private final TacticalCombatProcessor tacticalCombatProcessor = new TacticalCombatProcessor(combatRandom);
-    private final FleetEncounterResolver fleetEncounterResolver = new TacticalFleetEncounterResolver(tacticalCombatProcessor, () -> races);
+    private final CombatEncounterSchedule combatSchedule = new CombatEncounterSchedule(tacticalCombatProcessor, () -> races);
     private final OrbitalBombardmentProcessor orbitalBombardmentProcessor = new OrbitalBombardmentProcessor();
     private final ColonizationProcessor colonizationProcessor = new ColonizationProcessor();
     private final MacroStructureProcessor macroStructureProcessor = new MacroStructureProcessor();
@@ -193,6 +204,7 @@ public class SpaceConquestEngine implements GameEngine {
             solarSystems = DataModelLoader.loadSolarSystems();
             empires = DataModelLoader.loadEmpires();
             corporations = DataModelLoader.loadCorporations();
+            pirateBases = DataModelLoader.loadPirateBases();
             for (SolarSystem sys : solarSystems) {
                 for (Planet p : sys.planets()) {
                     if (!p.populations().isEmpty()) {
@@ -208,7 +220,7 @@ public class SpaceConquestEngine implements GameEngine {
                     }
                 }
             }
-            systemEconomies = initializeDefaultSystemEconomies(solarSystems, empires);
+            systemEconomies = initializeDefaultSystemEconomies(solarSystems, empires, orbitalStations);
             planetaryBalanceSheets = planetaryMunicipalProcessor.createOpeningBalanceSheets(getGameState());
         } catch (java.io.IOException e) {
             throw new IllegalStateException("Failed to load the Sol scenario", e);
@@ -278,97 +290,78 @@ public class SpaceConquestEngine implements GameEngine {
 
     private void runDailyTurn() {
         turn++;
+        long tickStart = EngineTickPerformanceDiagnostics.start();
+        long phaseStart = EngineTickPerformanceDiagnostics.start();
         commercialHubs = commercialHubs.stream().map(hub -> hub.observeDay(turn)).toList();
+        EngineTickPerformanceDiagnostics.finish(turn, "opening_hub_observation", commercialHubs.size(), phaseStart);
         diplomaticProposals = diplomacyProcessor.expirePendingProposals(diplomaticProposals, turn);
         imperialFinance.beginTurn();
         logger.info("Advancing to turn {}", turn);
         // Demographic age brackets are measured in years, unlike daily work turns.
         if (gameClock.beginsNewYearAtTurn(turn)) {
+            phaseStart = EngineTickPerformanceDiagnostics.start();
             updatePopulations();
+            EngineTickPerformanceDiagnostics.finish(turn, "annual_population", solarSystems.size(), phaseStart);
         }
 
+        phaseStart = EngineTickPerformanceDiagnostics.start();
         updateGovernance();
+        EngineTickPerformanceDiagnostics.finish(turn, "governance", solarSystems.size(), phaseStart);
+        phaseStart = EngineTickPerformanceDiagnostics.start();
         updateMarketsAndEconomy();
+        EngineTickPerformanceDiagnostics.finish(turn, "markets_and_economy", solarSystems.size(), phaseStart);
+        phaseStart = EngineTickPerformanceDiagnostics.start();
         updateResearch();
-        updateMacroStructures();
+        EngineTickPerformanceDiagnostics.finish(turn, "research", empires.size(), phaseStart);
+        phaseStart = EngineTickPerformanceDiagnostics.start();
+        updateMacroStructures(marketPurchasesForTurn);
+        EngineTickPerformanceDiagnostics.finish(turn, "macrostructures", orbitalStations.size() + constructionProjects.size(), phaseStart);
+        phaseStart = EngineTickPerformanceDiagnostics.start();
         updateEspionage();
-        updateFleets();
-        updateTerraforming();
-        updateMegastructures();
+        EngineTickPerformanceDiagnostics.finish(turn, "espionage", empires.size(), phaseStart);
+        phaseStart = EngineTickPerformanceDiagnostics.start();
+        updateFleets(marketPurchasesForTurn);
+        EngineTickPerformanceDiagnostics.finish(turn, "fleets", fleets.size() + independentShips.size(), phaseStart);
+        phaseStart = EngineTickPerformanceDiagnostics.start();
+        updateTerraforming(marketPurchasesForTurn);
+        EngineTickPerformanceDiagnostics.finish(turn, "terraforming", terraformingProjects.size(), phaseStart);
+        phaseStart = EngineTickPerformanceDiagnostics.start();
+        updateMegastructures(marketPurchasesForTurn);
+        EngineTickPerformanceDiagnostics.finish(turn, "megastructures", megastructures.size(), phaseStart);
+        if (marketPurchasesForTurn != null) marketPurchasesForTurn.finish();
+        marketPurchasesForTurn = null;
+        phaseStart = EngineTickPerformanceDiagnostics.start();
         updateGalacticCommunity();
+        EngineTickPerformanceDiagnostics.finish(turn, "galactic_community", empires.size(), phaseStart);
+        phaseStart = EngineTickPerformanceDiagnostics.start();
         updateCouriers();
+        EngineTickPerformanceDiagnostics.finish(turn, "couriers", courierShips.size(), phaseStart);
+        phaseStart = EngineTickPerformanceDiagnostics.start();
         ImperialFinanceCoordinator.Settlement settlement = imperialFinance.settle(turn, empires, imperialBalanceSheets);
         empires = settlement.empires();
         imperialBalanceSheets = settlement.balanceSheets();
+        EngineTickPerformanceDiagnostics.finish(turn, "imperial_finance", empires.size(), phaseStart);
         launchUsageKg = new HashMap<>();
         launchActivities = new ArrayList<>();
+        phaseStart = EngineTickPerformanceDiagnostics.start();
         commercialHubs = commercialHubs.stream().map(hub -> hub.observeDay(turn)).toList();
+        EngineTickPerformanceDiagnostics.finish(turn, "closing_hub_observation", commercialHubs.size(), phaseStart);
+        EngineTickPerformanceDiagnostics.finish(turn, "daily_tick_total", solarSystems.size(), tickStart);
     }
     private void updateCouriers() {
         if (courierShips.isEmpty()) return;
         List<Empire> beforeTreasuries = empires;
-        List<CourierShip> remainingCouriers = new ArrayList<>();
-        Map<String, Double> empireTreasuryDeltas = new HashMap<>();
-        Map<String, Double> corpReserveDeltas = new HashMap<>();
-
-        for (CourierShip ship : courierShips) {
-            CourierShip updated = ship.withReducedTravel();
-            if (updated.hasArrived()) {
-                // Determine if owner is an empire or a corporation
-                boolean foundOwner = false;
-                for (Empire emp : empires) {
-                    if (emp.id().equals(ship.ownerEmpireId())) {
-                        empireTreasuryDeltas.merge(emp.id(), ship.credits(), Double::sum);
-                        foundOwner = true;
-                        break;
-                    }
-                }
-                if (!foundOwner) {
-                    for (Corporation corp : corporations) {
-                        if (corp.id().equals(ship.ownerEmpireId())) {
-                            corpReserveDeltas.merge(corp.id(), ship.credits(), Double::sum);
-                            break;
-                        }
-                    }
-                }
-            } else if (!updated.isIntercepted()) {
-                remainingCouriers.add(updated);
-            }
-        }
-
-        courierShips = remainingCouriers;
-        // Apply deliveries to empires
-        if (!empireTreasuryDeltas.isEmpty()) {
-            empires = empires.stream().map(emp -> {
-                double delta = empireTreasuryDeltas.getOrDefault(emp.id(), 0.0);
-                if (delta == 0) return emp;
-                return new Empire(
-                        emp.id(), emp.name(), emp.raceId(), emp.societyStructure(),
-                        emp.treasuryCredits() + delta, emp.corporateTaxRate(), emp.controlledSystemIds(),
-                        emp.ministries(), emp.systemGovernorAssignments(), emp.unlockedTechIds(), emp.activeShipDesignIds()
-                );
-            }).toList();
-        }
-        // Apply deliveries to corporations
-        if (!corpReserveDeltas.isEmpty()) {
-            corporations = corporations.stream().map(corp -> {
-                double delta = corpReserveDeltas.getOrDefault(corp.id(), 0.0);
-                if (delta == 0) return corp;
-                return new Corporation(
-                        corp.id(), corp.name(), corp.empireId(),
-                        corp.headquartersEntityId(), corp.marketOrientation(),
-                        corp.liquidCapitalReserves() + delta, corp.ownedFacilityIds(),
-                        corp.ownedShipIds(), corp.claimedVeinIds()
-                );
-            }).toList();
-        }
+        CourierArrivalProcessor.Result result = new CourierArrivalProcessor().advance(courierShips, empires, corporations);
+        courierShips = new ArrayList<>(result.couriers());
+        empires = new ArrayList<>(result.empires());
+        corporations = new ArrayList<>(result.corporations());
         imperialFinance.recordTreasuryChanges(beforeTreasuries, empires);
     }
 
-    private void updateTerraforming() {
+    private void updateTerraforming(com.spaceconquest.engine.market.MarketPurchaseQueue marketPurchases) {
         if (terraformingProjects.isEmpty()) return;
         List<Empire> beforeConstruction = empires;
-        GameState construction = terraformingProcessor.processConstruction(getGameState());
+        GameState construction = terraformingProcessor.processConstruction(getGameState(), marketPurchases);
         if (construction.terraformingProjects().stream().anyMatch(project -> project.isCompleted()
                 && terraformingProjects.stream().anyMatch(old -> old.id().equals(project.id())
                 && !old.isCompleted()))) audioSynthesizer.triggerCue(AudioSynthesizer.EVENT_TERRAFORM_COMPLETE);
@@ -378,10 +371,10 @@ public class SpaceConquestEngine implements GameEngine {
         imperialFinance.recordTreasuryChanges(beforeConstruction, empires);
     }
 
-    private void updateMegastructures() {
+    private void updateMegastructures(com.spaceconquest.engine.market.MarketPurchaseQueue marketPurchases) {
         if (megastructures.isEmpty()) return;
         List<Empire> beforeConstruction = empires;
-        GameState construction = megastructureProcessor.processMegastructures(getGameState());
+        GameState construction = megastructureProcessor.processMegastructures(getGameState(), marketPurchases);
         megastructures = construction.megastructures(); empires = construction.empires();
         corporations = construction.corporations(); commercialHubs = construction.commercialHubs();
         fleets = construction.fleets();
@@ -406,28 +399,28 @@ public class SpaceConquestEngine implements GameEngine {
         }
     }
 
-    private void updateMacroStructures() {
-        List<OrbitalStation> updatedStations = new ArrayList<>();
-        double totalStationTariff = 0.0;
-        double totalStationResearch = 0.0;
-        for (OrbitalStation station : orbitalStations) {
-            MacroStructureProcessor.StationTurnResult res = macroStructureProcessor.processOrbitalStation(station, 0.05, solarSystems);
-            if (res.updatedStation() != null) {
-                updatedStations.add(res.updatedStation());
-                totalStationTariff += res.collectedTariffCredits();
-                totalStationResearch += res.generatedResearchPoints();
-            }
-        }
-        orbitalStations = updatedStations;
+    private void updateMacroStructures(com.spaceconquest.engine.market.MarketPurchaseQueue marketPurchases) {
         List<Empire> beforeConstruction = empires;
-        GameState construction = macroStructureProcessor.advanceConstructionProjects(getGameState());
+        GameState construction = macroStructureProcessor.advanceConstructionProjects(
+                getGameState(), marketPurchases);
         constructionProjects = construction.constructionProjects();
+        asteroidMiningBases = construction.asteroidMiningBases();
         orbitalStations = construction.orbitalStations();
         spaceElevators = construction.spaceElevators(); industrialFacilities = construction.industrialFacilities(); industryAccounts = construction.industryAccounts();
         fleets = construction.fleets();
         empires = construction.empires(); corporations = construction.corporations();
         commercialHubs = construction.commercialHubs(); marketAccounts = construction.marketAccounts();
+        industrialFacilities = new com.spaceconquest.engine.macrostructure.OrbitalFactoryFacilityProcessor()
+                .synchronize(getGameState()).industrialFacilities();
         imperialFinance.recordTreasuryChanges(beforeConstruction, empires);
+    }
+
+    private void updateOrbitalStationPower() {
+        var result = new com.spaceconquest.engine.macrostructure.OrbitalStationPowerProcessor().process(
+                orbitalStations, powerGrids, solarSystems, macroStructureProcessor,
+                combatSchedule::stationCombatActive);
+        orbitalStations = result.stations();
+        powerGrids = result.powerGrids();
     }
 
     private void updateEspionage() {
@@ -439,10 +432,11 @@ public class SpaceConquestEngine implements GameEngine {
         pirateBases = espRes.updatedBases();
     }
 
-    private void updateIndustryAndPower(HouseholdEconomyProcessor.TurnResult payroll) {
+    private void updateIndustryAndPower(HouseholdEconomyProcessor.TurnResult payroll,
+                                        com.spaceconquest.engine.market.MarketPurchaseQueue marketPurchases) {
         List<Empire> beforeConstruction = empires;
         GameState construction = industryProcessor.processIndustrialProduction(getGameState(),
-                payroll.paidWorkersByFacility());
+                payroll.paidWorkersByFacility(), marketPurchases);
         industrialFacilities = construction.industrialFacilities();
         expansionProjects = construction.expansionProjects();
         shipyardLedger = construction.shipyardLedger(); shipConstructionOrders = construction.shipConstructionOrders(); fleets = construction.fleets(); auxiliaryForces = construction.auxiliaryForces();
@@ -453,7 +447,7 @@ public class SpaceConquestEngine implements GameEngine {
         imperialFinance.recordTreasuryChanges(beforeConstruction, empires);
         List<Empire> beforeFuel = empires;
         PowerGenerationProcessor.Result power = powerGenerationProcessor.process(getGameState(),
-                payroll.paidWorkersByFacility(), payroll.wagesByFacility());
+                payroll.paidWorkersByFacility(), payroll.wagesByFacility(), true, marketPurchases);
         empires = power.empires();
         corporations = power.corporations();
         commercialHubs = power.hubs();
@@ -475,7 +469,7 @@ public class SpaceConquestEngine implements GameEngine {
         imperialFinance.recordIndustryFlows(billing.imperialReceipts(), billing.imperialExpenses());
         IndustryMarketProcessor.TurnResult marketResult = industryMarketProcessor.process(
                 getGameState(), billing.poweredWorkers(), payroll.wagesByFacility(),
-                payroll.paidWorkersByFacility(), billing.productionEnergy());
+                payroll.paidWorkersByFacility(), billing.productionEnergy(), marketPurchases);
         empires = marketResult.empires(); corporations = marketResult.corporations();
         commercialHubs = marketResult.hubs();
         marketAccounts = marketResult.marketAccounts();
@@ -489,26 +483,65 @@ public class SpaceConquestEngine implements GameEngine {
                         billing.plantSales().getOrDefault(id, 0.0) + marketResult.productionPlantSales().getOrDefault(id, 0.0))
                         .withMaintenanceCost(settled.maintenanceCostsCredits())));
         industryAccounts = List.copyOf(accounts.values()); businessLedger = marketResult.businessLedger();
+        GameState recovery = orbitalResourceRecoveryProcessor.process(getGameState());
+        commercialHubs = recovery.commercialHubs();
+        industryAccounts = recovery.industryAccounts();
         imperialFinance.recordIndustryFlows(marketResult.imperialReceipts(), marketResult.imperialExpenses());
     }
     private void updateFleets() {
+        updateFleets(marketPurchasesForTurn);
+    }
+
+    private void updateFleets(com.spaceconquest.engine.market.MarketPurchaseQueue marketPurchases) {
         fogOfWarStates = sensorProcessor.updateSensorCoverage(getGameState(), List.of());
-        GameState protection = com.spaceconquest.engine.ship.FleetProtectionProcessor.advance(getGameState(), races);
-        fleets = protection.fleets();
-        tradeRoutes = protection.tradeRoutes();
-        GameState interception = com.spaceconquest.engine.ship.FleetInterceptProcessor.advance(getGameState());
-        fleets = interception.fleets(); fleetServiceEvents = interception.fleetServiceEvents();
-        commercialHubs = interception.commercialHubs(); marketAccounts = interception.marketAccounts();
-        empires = interception.empires(); corporations = interception.corporations();
-        GameState mining = com.spaceconquest.engine.ship.ShipMiningProcessor.powerAndAdvance(getGameState()); geologicalDeposits = mining.geologicalDeposits(); shipMiningState = mining.shipMiningState();
-        fleets = fleetProcessor.processFleetMovements(mining.fleets(), orbitalStations, diplomaticRelations);
-        GameState arrivals = com.spaceconquest.engine.ship.BaseRepairProcessor.advanceDay(PassengerTransitProcessor.advanceDay(getGameState(), races));
-        GameState engagements = fleetEncounterResolver.resolveEncounters(arrivals);
-        fleets = engagements.fleets(); commercialHubs = arrivals.commercialHubs(); marketAccounts = arrivals.marketAccounts();
+        GameState operation = IndependentFleetProjection.addProxies(getGameState());
+        operation = com.spaceconquest.engine.ship.AutonomousFleetFuelSharingProcessor.advance(operation);
+        GameState protection = com.spaceconquest.engine.ship.FleetProtectionProcessor.advance(operation, races);
+        GameState interception = com.spaceconquest.engine.ship.FleetInterceptProcessor.advance(protection, marketPurchases);
+        GameState mining = com.spaceconquest.engine.ship.ShipMiningProcessor.powerAndAdvance(
+                interception, marketPurchases);
+        GameState salvaging = com.spaceconquest.engine.combat.ShipSalvageOrderProcessor.beforeFleetMovement(mining);
+        GameState debrisAvoidance = salvaging.withFleets(salvaging.fleets().stream()
+                .map(fleet -> com.spaceconquest.engine.ship.LocalSpaceTravel.rerouteForDetectedDebris(salvaging, fleet)).toList());
+        GameState moved = debrisAvoidance.withFleets(fleetProcessor.processFleetMovements(
+                debrisAvoidance.fleets(), orbitalStations, diplomaticRelations));
+        GameState salvageArrivals = com.spaceconquest.engine.combat.ShipSalvageOrderProcessor.afterFleetMovement(moved);
+        GameState debrisCollisions = salvageArrivals.withFleets(
+                com.spaceconquest.engine.combat.SpaceDebrisHazardProcessor.applyCollisions(debrisAvoidance, salvageArrivals));
+        GameState restored = IndependentFleetProjection.restore(debrisCollisions);
+        fleets = restored.fleets(); independentShips = new ArrayList<>(restored.independentShips());
+        shipSalvageOrders = new ArrayList<>(restored.shipSalvageOrders());
+        researchProjects = new ArrayList<>(restored.researchProjects());
+        researchInsights = new ArrayList<>(restored.researchInsights());
+        tradeRoutes = restored.tradeRoutes(); fleetServiceEvents = restored.fleetServiceEvents();
+        commercialHubs = restored.commercialHubs(); marketAccounts = restored.marketAccounts();
+        empires = restored.empires(); corporations = restored.corporations();
+        geologicalDeposits = restored.geologicalDeposits(); shipMiningState = restored.shipMiningState();
+        GameState arrivals = com.spaceconquest.engine.ship.BaseRepairProcessor.advanceDay(
+                PassengerTransitProcessor.advanceDay(getGameState(), races), marketPurchases);
+        GameState engagements = combatSchedule.resolveDaily(arrivals);
+        GameState stationSalvage = com.spaceconquest.engine.combat.SpaceDebrisSalvageProcessor
+                .salvageOrbitalStations(engagements);
+        fleets = engagements.fleets(); independentShips = new ArrayList<>(engagements.independentShips());
+        commercialHubs = arrivals.commercialHubs(); marketAccounts = arrivals.marketAccounts();
         solarSystems = arrivals.solarSystems(); empires = arrivals.empires(); corporations = arrivals.corporations();
         passengerManifests = arrivals.passengerManifests();
-        fleetEngagements = new ArrayList<>(engagements.fleetEngagements()); auxiliaryForces = engagements.auxiliaryForces();
+        fleetEngagements = new ArrayList<>(stationSalvage.fleetEngagements());
+        orbitalStations = new ArrayList<>(stationSalvage.orbitalStations());
+        researchProjects = new ArrayList<>(stationSalvage.researchProjects());
+        researchInsights = new ArrayList<>(stationSalvage.researchInsights());
+        auxiliaryForces = engagements.auxiliaryForces();
+        shipSalvageOrders = new ArrayList<>(engagements.shipSalvageOrders());
         fogOfWarStates = sensorProcessor.updateSensorCoverage(getGameState(), List.of());
+    }
+
+    public synchronized void setSubdailyCombatEnabled(boolean enabled) {
+        combatSchedule.setMinuteMode(enabled);
+    }
+
+    public synchronized GameState processCombatInterval() {
+        if (combatSchedule.minuteMode()) applyGameStateInternal(combatSchedule.resolveMinute(getGameState()));
+        return getGameState();
     }
     private void updateResearch() {
         var result = new ResearchTickProcessor().process(getGameState(), races, researchProcessor);
@@ -583,15 +616,24 @@ public class SpaceConquestEngine implements GameEngine {
                     .map(Empire::id).findFirst().orElse(null);
             List<Population> grown = station.populations().stream()
                     .map(population -> updatePopulation(population, station.id(), empireId)).toList();
-            return station.withPopulations(fitOrbitalCapacity(grown, station.habitationCapacity()));
+            return station.withPopulations(fitOrbitalCapacity(grown, station.habitationCapacityByAtmosphereProfile()));
         }).toList();
         householdAccounts = householdAccounts.stream()
                 .map(HouseholdAccount::withResetAnnualShortfall).toList();
     }
 
     private void updateMarketsAndEconomy() {
-        commercialHubs = marketProcessor.updateCommercialHubs(getGameState(),
-                marketDemandProcessor.refresh(getGameState(), races));
+        GameState gasCargo = new com.spaceconquest.engine.macrostructure.OrbitalFuelGasTransferProcessor()
+                .transferToStationCargo(getGameState());
+        orbitalStations = gasCargo.orbitalStations();
+        GameState storedOrbitalCargo = new com.spaceconquest.engine.macrostructure.OrbitalStationCargoStorageProcessor()
+                .storeCargo(gasCargo);
+        orbitalStations = storedOrbitalCargo.orbitalStations();
+        commercialHubs = storedOrbitalCargo.commercialHubs();
+        GameState marketOpening = getGameState();
+        List<CommercialHub> repricedHubs = marketProcessor.updateCommercialHubs(marketOpening,
+                marketDemandProcessor.refresh(marketOpening, races));
+        commercialHubs = marketDemandProcessor.refresh(marketOpening.withCommercialHubs(repricedHubs), races);
         ensureMarketAccounts();
         GameState procurement = com.spaceconquest.engine.market.SupplyProcurement.prepare(getGameState()); businessLedger = procurement.businessLedger(); marketAccounts = procurement.marketAccounts();
         Map<String, Double> trustPenalties = activeCorporateTrustPenalties();
@@ -601,45 +643,68 @@ public class SpaceConquestEngine implements GameEngine {
         expansionProjects = invested.expansionProjects();
         shipDesigns = invested.shipDesigns();
         fleets = invested.fleets();
+        marketPurchasesForTurn = com.spaceconquest.engine.market.MarketPurchaseQueue.openFor(getGameState());
+        var marketPurchases = marketPurchasesForTurn;
 
         // 4. Automated Trade & Logistics Routes
         LogisticsProcessor.FreightResult logisticsResult =
-                logisticsProcessor.processTradeRoutes(getGameState());
+                logisticsProcessor.processTradeRoutes(IndependentFleetProjection.addProxies(getGameState()),
+                        marketPurchases);
+        GameState logisticsState = IndependentFleetProjection.restore(logisticsResult.state());
         List<Empire> beforeTreasuries = empires;
-        tradeRoutes = logisticsResult.state().tradeRoutes();
-        commercialHubs = logisticsResult.state().commercialHubs();
-        marketAccounts = logisticsResult.state().marketAccounts();
-        powerGrids = logisticsResult.state().powerGrids();
-        launchUsageKg = new HashMap<>(logisticsResult.state().launchUsageKg());
-        launchActivities = new ArrayList<>(logisticsResult.state().launchActivities());
-        fleets = logisticsResult.state().fleets();
-        empires = logisticsResult.state().empires();
+        tradeRoutes = logisticsState.tradeRoutes();
+        commercialHubs = logisticsState.commercialHubs();
+        marketAccounts = logisticsState.marketAccounts();
+        powerGrids = logisticsState.powerGrids();
+        launchUsageKg = new HashMap<>(logisticsState.launchUsageKg());
+        launchActivities = new ArrayList<>(logisticsState.launchActivities());
+        fleets = logisticsState.fleets(); independentShips = new ArrayList<>(logisticsState.independentShips());
+        empires = logisticsState.empires();
         imperialFinance.recordTreasuryChanges(beforeTreasuries, empires);
-        corporations = logisticsResult.state().corporations();
+        corporations = logisticsState.corporations();
+
+        GameState reactorFuel = com.spaceconquest.engine.macrostructure.OrbitalReactorFuelResupply
+                .transferDeliveredFuel(getGameState(), turn);
+        orbitalStations = reactorFuel.orbitalStations();
+        commercialHubs = reactorFuel.commercialHubs();
+        updateOrbitalStationPower();
 
         SystemEconomyProcessor.SystemEconomyTurnResult economyResult = systemEconomyProcessor.processSystemEconomies(getGameState());
         systemEconomies = economyResult.updatedEconomies();
         empires = economyResult.updatedEmpires();
 
-        businessLedger = com.spaceconquest.engine.economy.BusinessOperatingPlan.prepare(getGameState()).businessLedger();
-        HouseholdEconomyProcessor.TurnResult householdResult = householdEconomyProcessor.process(getGameState(), races);
+        GameState householdOpening = com.spaceconquest.engine.industry.FactoryConstruction
+                .prepare(getGameState(), marketPurchases);
+        var operatingForecast = com.spaceconquest.engine.industry.GridSupplyPricing.forecast(householdOpening);
+        GameState operatingPlan = com.spaceconquest.engine.economy.BusinessOperatingPlan
+                .prepare(householdOpening, operatingForecast);
+        businessLedger = operatingPlan.businessLedger();
+        HouseholdEconomyProcessor.TurnResult householdResult = householdEconomyProcessor.processPrepared(
+                operatingPlan, races, gameClock.beginsNewMonthAtTurn(turn), marketPurchases,
+                operatingForecast.tariffs());
         householdAccounts = householdResult.householdAccounts();
         orbitalStations = householdResult.orbitalStations();
         marketAccounts = householdResult.marketAccounts();
         commercialHubs = householdResult.commercialHubs();
         corporations = householdResult.corporations();
         industryAccounts = householdResult.industryAccounts(); businessLedger = householdResult.businessLedger();
+        GameState capturedRespirationGas = new com.spaceconquest.engine.macrostructure.OrbitalRespirationGasCaptureProcessor()
+                .process(getGameState(), races);
+        orbitalStations = capturedRespirationGas.orbitalStations();
         List<Empire> beforeIndustryPayroll = empires;
         empires = householdResult.empires();
         imperialFinance.recordTreasuryChanges(beforeIndustryPayroll, empires);
-        updateIndustryAndPower(householdResult);
+        updateIndustryAndPower(householdResult, marketPurchases);
         var survival = com.spaceconquest.engine.economy.SubsistenceMortality.apply(getGameState());
         solarSystems = survival.solarSystems(); orbitalStations = survival.orbitalStations(); householdAccounts = survival.householdAccounts();
-        var survey = com.spaceconquest.engine.industry.SurveyOperations.advance(getGameState(), householdResult.paidWorkersByFacility());
+        var survey = com.spaceconquest.engine.industry.SurveyOperations.advance(getGameState(),
+                householdResult.paidWorkersByFacility(), marketPurchases);
         fleets = survey.fleets(); industryAccounts = survey.industryAccounts(); surveyTeams = survey.surveyTeams(); geologicalDeposits = survey.geologicalDeposits(); commercialHubs = survey.commercialHubs(); marketAccounts = survey.marketAccounts(); empires = survey.empires();
         var beforeOperatingCapital = empires; var profitTax = com.spaceconquest.engine.economy.BusinessSettlement.closeDay(getGameState());
         corporations = profitTax.state().corporations(); corporateTaxAccounts = profitTax.state().corporateTaxAccounts();
         empires = profitTax.state().empires(); industryAccounts = profitTax.state().industryAccounts(); businessLedger = profitTax.state().businessLedger(); imperialFinance.recordTreasuryChanges(beforeOperatingCapital, empires);
+        GameState piracy = new com.spaceconquest.engine.espionage.CorporatePiracyProcessor().process(getGameState());
+        corporations = piracy.corporations(); pirateBases = piracy.pirateBases();
         PlanetaryMunicipalProcessor.MunicipalTurnResult municipalResult =
                 planetaryMunicipalProcessor.processMunicipalFinances(getGameState(), householdResult,
                         profitTax.collectedByBody());
@@ -649,8 +714,10 @@ public class SpaceConquestEngine implements GameEngine {
             courierShips.addAll(municipalResult.dispatchedCouriers());
         }
         empires = municipalResult.updatedEmpires();
-        var municipalMaterials = new com.spaceconquest.engine.economy.MunicipalMaterialProcessor().process(getGameState());
+        var municipalMaterials = new com.spaceconquest.engine.economy.MunicipalMaterialProcessor()
+                .process(getGameState(), marketPurchases);
         planetaryBalanceSheets = municipalMaterials.balanceSheets(); commercialHubs = municipalMaterials.commercialHubs(); marketAccounts = municipalMaterials.marketAccounts();
+        householdAccounts = com.spaceconquest.engine.economy.WorkforceSkillPolicy.settleDailyLearning(getGameState());
         imperialFinance.recordMunicipal(planetaryBalanceSheets, empires, municipalResult.newImperialDebtCredits());
         GameState currentState = getGameState();
         CrimeProcessor.CrimeResult crimeResult = crimeProcessor.processCrime(currentState);
@@ -668,14 +735,55 @@ public class SpaceConquestEngine implements GameEngine {
     }
 
     private void ensureMarketAccounts() {
+        List<Empire> beforeCapitalization = empires;
+        empires = new ArrayList<>(empires);
+        corporations = new ArrayList<>(corporations);
         java.util.Set<String> funded = marketAccounts.stream()
                 .map(MarketAccount::hubId).collect(java.util.stream.Collectors.toSet());
         List<MarketAccount> updated = new ArrayList<>(marketAccounts);
         for (CommercialHub hub : commercialHubs) {
             if (!funded.add(hub.id())) continue;
-            updated.add(new MarketAccount(hub.id(), 100_000.0));
+            double requested = com.spaceconquest.engine.market.MarketStockpilePolicy.initialHubAccountCredits();
+            updated.add(new MarketAccount(hub.id(), capitalizeMarketHub(hub, requested)));
         }
         marketAccounts = updated;
+        imperialFinance.recordTreasuryChanges(beforeCapitalization, empires);
+    }
+
+    private double capitalizeMarketHub(CommercialHub hub, double requestedCredits) {
+        var owner = com.spaceconquest.engine.economy.MarketHubOwner.resolve(getGameState(), hub).orElse(null);
+        if (owner == null) return 0;
+        if (owner.corporation()) {
+            for (int index = 0; index < corporations.size(); index++) {
+                Corporation corporation = corporations.get(index);
+                if (!owner.entityId().equals(corporation.id())) continue;
+                double funded = Math.min(requestedCredits, Math.max(0, corporation.liquidCapitalReserves()));
+                corporations.set(index, withCapital(corporation,
+                        corporation.liquidCapitalReserves() - funded));
+                return funded;
+            }
+            return 0;
+        }
+        for (int index = 0; index < empires.size(); index++) {
+            Empire empire = empires.get(index);
+            if (!owner.entityId().equals(empire.id())) continue;
+            double funded = Math.min(requestedCredits, Math.max(0, empire.treasuryCredits()));
+            empires.set(index, withTreasury(empire, empire.treasuryCredits() - funded));
+            return funded;
+        }
+        return 0;
+    }
+
+    private Corporation withCapital(Corporation corporation, double capital) {
+        return new Corporation(corporation.id(), corporation.name(), corporation.empireId(),
+                corporation.headquartersEntityId(), corporation.marketOrientation(), capital,
+                corporation.ownedFacilityIds(), corporation.ownedShipIds(), corporation.claimedVeinIds());
+    }
+
+    private Empire withTreasury(Empire empire, double treasury) {
+        return new Empire(empire.id(), empire.name(), empire.raceId(), empire.societyStructure(), treasury,
+                empire.corporateTaxRate(), empire.controlledSystemIds(), empire.ministries(),
+                empire.systemGovernorAssignments(), empire.unlockedTechIds(), empire.activeShipDesignIds());
     }
     private Moon updateMoon(Moon m, String empireId) {
         return new Moon(
@@ -708,39 +816,43 @@ public class SpaceConquestEngine implements GameEngine {
         return populationProcessor.advanceYears(pop, race, 1, 1, List.of(), averageStress + warStress);
     }
 
-    private List<Population> fitOrbitalCapacity(List<Population> populations, long capacity) {
-        long total = populations.stream().mapToLong(Population::totalCount).sum();
-        if (total <= capacity || total == 0) return populations;
-        double ratio = (double) capacity / total;
-        List<Population> fitted = new ArrayList<>();
-        long assigned = 0;
+    private List<Population> fitOrbitalCapacity(List<Population> populations, Map<String, Long> capacityByProfile) {
+        var policy = RespirationPolicy.load();
+        var racesById = races.stream().collect(java.util.stream.Collectors.toMap(Race::id, race -> race));
+        var countsByProfile = new HashMap<String, Long>();
         for (Population population : populations) {
-            Map<Integer, Long> ages = new HashMap<>();
-            for (var age : population.ageGroups().entrySet()) {
-                long count = (long) Math.floor(age.getValue() * ratio);
-                if (count > 0) ages.put(age.getKey(), count);
-                assigned += count;
-            }
-            fitted.add(new Population(population.raceId(), ages));
+            var race = racesById.get(population.raceId());
+            if (race != null) countsByProfile.merge(policy.profileIdForRace(race), population.totalCount(), Math::addExact);
         }
-        long remainder = capacity - assigned;
-        for (int index = 0; index < fitted.size() && remainder > 0; index++, remainder--) {
-            Population population = fitted.get(index);
-            Map<Integer, Long> ages = new HashMap<>(population.ageGroups());
-            int age = ages.keySet().stream().findFirst().orElse(18);
-            ages.merge(age, 1L, Long::sum);
-            fitted.set(index, new Population(population.raceId(), ages));
-        }
-        return List.copyOf(fitted);
+        var ratios = new HashMap<String, Double>();
+        countsByProfile.forEach((profile, residents) -> ratios.put(profile, residents == 0 ? 1
+                : Math.min(1, (double) capacityByProfile.getOrDefault(profile, 0L) / residents)));
+        return populations.stream().map(population -> {
+            var race = racesById.get(population.raceId());
+            return race == null ? population : scalePopulation(population,
+                    ratios.getOrDefault(policy.profileIdForRace(race), 0.0));
+        }).toList();
+    }
+
+    private Population scalePopulation(Population population, double ratio) {
+        if (ratio >= 1) return population;
+        var ages = new HashMap<Integer, Long>();
+        population.ageGroups().forEach((age, count) -> {
+            long fitted = (long) Math.floor(count * ratio);
+            if (fitted > 0) ages.put(age, fitted);
+        });
+        return new Population(population.raceId(), ages);
     }
 
     double activeCivilianWarStress(String empireId) {
         if (empireId == null) return 0.0;
         return warDeclarations.stream()
+                .filter(declaration -> declaration.initiatorType()
+                        == com.spaceconquest.engine.governance.DiplomaticParticipant.Type.EMPIRE)
                 .filter(declaration -> empireId.equals(declaration.initiatorEmpireId()))
                 .filter(declaration -> DiplomacyProcessor.TOTAL_WAR.equalsIgnoreCase(
-                        diplomacyProcessor.getDiplomaticTier(declaration.initiatorEmpireId(),
-                                declaration.targetEmpireId(), diplomaticRelations)))
+                        diplomacyProcessor.getDiplomaticTier(declaration.initiator(),
+                                declaration.target(), diplomaticRelations)))
                 .mapToDouble(declaration -> Math.max(0.0, -declaration.civilianHappinessPenalty()))
                 .max().orElse(0.0);
     }
@@ -748,8 +860,11 @@ public class SpaceConquestEngine implements GameEngine {
     Map<String, Double> activeCorporateTrustPenalties() {
         Map<String, Double> penalties = new HashMap<>();
         for (WarDeclarationRecord declaration : warDeclarations) {
+            if (declaration.initiatorType() != com.spaceconquest.engine.governance.DiplomaticParticipant.Type.EMPIRE) {
+                continue;
+            }
             if (!DiplomacyProcessor.TOTAL_WAR.equalsIgnoreCase(diplomacyProcessor.getDiplomaticTier(
-                    declaration.initiatorEmpireId(), declaration.targetEmpireId(), diplomaticRelations))) {
+                    declaration.initiator(), declaration.target(), diplomaticRelations))) {
                 continue;
             }
             if (declaration.corporateTrustPenalty() < 0.0) {
@@ -765,15 +880,23 @@ public class SpaceConquestEngine implements GameEngine {
                 turn, running.get() ? "RUNNING" : "STOPPED", solarSystems, empires,
                 corporations, commercialHubs, shadowSyndicates, diplomaticRelations,
                 systemGovernors, researchProjects, technologyExchangeRoutes, shipDesigns,
-                shipConstructionOrders, fleets, passengerManifests, geologicalDeposits,
-                powerGrids, industrialFacilities, expansionProjects, orbitalStations,
+                shipConstructionOrders, fleets, passengerManifests, geologicalDepositSnapshot(), asteroidMiningBases,
+                powerGrids, industrialFacilities, facilityMarketHubIds, expansionProjects, orbitalStations,
                 spaceElevators, constructionProjects, sleeperAgents, espionageOperations,
                 pirateBases, terraformingProjects, megastructures, galacticCommunity,
                 tradeRoutes, fogOfWarStates, systemEconomies, courierShips,
                 planetaryBalanceSheets, imperialBalanceSheets, householdAccounts, marketAccounts,
                 industryAccounts, corporateTaxAccounts, launchUsageKg, launchActivities,
-                warDeclarations, diplomaticProposals, fleetEngagements, applicationOptimizations, auxiliaryForces, fleetServiceEvents, researchHistory, shipyardLedger, shipMiningState, businessLedger, supplyDevelopmentPlans, surveyTeams, developmentKnowledge
+                warDeclarations, diplomaticProposals, fleetEngagements, applicationOptimizations, auxiliaryForces, fleetServiceEvents, researchHistory, shipyardLedger, shipMiningState, businessLedger, supplyDevelopmentPlans, surveyTeams, developmentKnowledge, independentShips, shipSalvageOrders, researchInsights, empirePolicySettings
         );
+    }
+
+    private List<GeologicalDeposit> geologicalDepositSnapshot() {
+        if (geologicalDepositSnapshotSource != geologicalDeposits) {
+            geologicalDepositSnapshotSource = geologicalDeposits;
+            geologicalDepositSnapshot = List.copyOf(geologicalDeposits);
+        }
+        return geologicalDepositSnapshot;
     }
 
     public ResearchProcessor getResearchProcessor() { return researchProcessor; }
@@ -880,10 +1003,16 @@ public class SpaceConquestEngine implements GameEngine {
         this.technologyExchangeRoutes = new ArrayList<>(state.technologyExchangeRoutes());
         this.shipyardLedger = state.shipyardLedger(); this.shipDesigns = new ArrayList<>(state.shipDesigns()); this.shipConstructionOrders = new ArrayList<>(state.shipConstructionOrders());
         this.fleets = new ArrayList<>(state.fleets());
+        this.independentShips = new ArrayList<>(state.independentShips());
+        this.shipSalvageOrders = new ArrayList<>(state.shipSalvageOrders());
+        this.researchInsights = new ArrayList<>(state.researchInsights());
+        this.empirePolicySettings = new ArrayList<>(state.empirePolicySettings());
         this.passengerManifests = new ArrayList<>(state.passengerManifests());
         this.geologicalDeposits = new ArrayList<>(state.geologicalDeposits()); this.shipMiningState = state.shipMiningState();
+        this.asteroidMiningBases = new ArrayList<>(state.asteroidMiningBases());
         this.powerGrids = new ArrayList<>(state.powerGrids());
         this.industrialFacilities = new ArrayList<>(state.industrialFacilities());
+        this.facilityMarketHubIds = new HashMap<>(state.facilityMarketHubIds());
         this.expansionProjects = new ArrayList<>(state.expansionProjects());
         this.orbitalStations = new ArrayList<>(state.orbitalStations());
         this.spaceElevators = new ArrayList<>(state.spaceElevators());
@@ -899,7 +1028,7 @@ public class SpaceConquestEngine implements GameEngine {
         if (state.systemEconomies() != null && !state.systemEconomies().isEmpty()) {
             this.systemEconomies = new ArrayList<>(state.systemEconomies());
         } else {
-            this.systemEconomies = initializeDefaultSystemEconomies(this.solarSystems, this.empires);
+            this.systemEconomies = initializeDefaultSystemEconomies(this.solarSystems, this.empires, this.orbitalStations);
         }
         if (state.planetaryBalanceSheets() != null) {
             this.planetaryBalanceSheets = new ArrayList<>(state.planetaryBalanceSheets());
@@ -937,7 +1066,8 @@ public class SpaceConquestEngine implements GameEngine {
     public void setSystemEconomies(List<SystemEconomy> systemEconomies) {
         this.systemEconomies = systemEconomies != null ? new ArrayList<>(systemEconomies) : new ArrayList<>();
     }
-    private List<SystemEconomy> initializeDefaultSystemEconomies(List<SolarSystem> systems, List<Empire> empiresList) {
+    private List<SystemEconomy> initializeDefaultSystemEconomies(List<SolarSystem> systems, List<Empire> empiresList,
+                                                                 List<OrbitalStation> stations) {
         List<SystemEconomy> list = new ArrayList<>();
         if (systems == null) return list;
         for (SolarSystem sys : systems) {
@@ -957,6 +1087,16 @@ public class SpaceConquestEngine implements GameEngine {
                                 }
                             }
                         }
+                    }
+                }
+                for (AsteroidBelt belt : sys.asteroidBelts()) {
+                    if (belt.populations() != null) {
+                        for (Population pop : belt.populations()) totalPop += pop.totalCount();
+                    }
+                }
+                for (OrbitalStation station : stations) {
+                    if (sys.id().equals(station.systemId()) && station.populations() != null) {
+                        for (Population pop : station.populations()) totalPop += pop.totalCount();
                     }
                 }
             }

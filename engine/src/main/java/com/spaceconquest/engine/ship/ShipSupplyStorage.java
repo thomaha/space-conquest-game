@@ -12,7 +12,10 @@ public final class ShipSupplyStorage {
     public static GameState buy(GameState state, String shipId, String bodyId, String materialId, double kg) {
         if (ShipRefitPlan.reserved(state, shipId)) return state;
         if (state == null || shipId == null || bodyId == null || materialId == null || !Double.isFinite(kg) || kg <= 0) return state;
-        var fleet = state.fleets().stream().filter(item -> item.ships().stream().anyMatch(ship -> shipId.equals(ship.id()))).findFirst().orElse(null);
+        var selectedHub = state.commercialHubs().stream().filter(hub -> bodyId.equals(hub.id())).findFirst().orElse(null);
+        String hubId = selectedHub == null ? null : selectedHub.id();
+        String locationBodyId = selectedHub == null ? bodyId : selectedHub.entityId();
+        var fleet = ShipMiningProcessor.fleet(state, shipId);
         if (fleet == null || !ShipSupplyTransfer.stationary(fleet) || fleet.hasInterstellarOrder() || fleet.location().inTransit()) return state;
         var ship = fleet.ships().stream().filter(item -> shipId.equals(item.id())).findFirst().orElseThrow();
         var design = state.shipDesigns().stream().filter(item -> ship.designId().equals(item.id())).findFirst().orElse(null);
@@ -20,18 +23,22 @@ public final class ShipSupplyStorage {
         Map<String, Double> stock = new HashMap<>(ship.supplyState().materialsKg());
         stock.merge(materialId, kg, Double::sum);
         if (!ShipSupplyCatalog.fits(design, stock)) return state;
-        String systemId = ConstructionMaterials.systemForBody(state, bodyId);
-        if (systemId == null) systemId = state.orbitalStations().stream().filter(station -> station.id().equals(bodyId))
+        String systemId = ConstructionMaterials.systemForBody(state, locationBodyId);
+        if (systemId == null) systemId = state.orbitalStations().stream().filter(station -> station.id().equals(locationBodyId))
                 .map(station -> station.systemId()).findFirst().orElse(null);
         if (!fleet.currentSystemId().equals(systemId)) return state;
-        boolean orbit = fleet.location().isAt(FleetLocation.Site.orbit(bodyId)) || state.orbitalStations().stream()
-                .anyMatch(station -> bodyId.equals(station.planetOrbitId()) && fleet.location().isAt(FleetLocation.Site.docked(station.id())));
-        if (!orbit && !fleet.location().isAt(FleetLocation.Site.surface(bodyId)) && !fleet.location().isAt(FleetLocation.Site.docked(bodyId))) return state;
-        var purchase = ConstructionMaterials.buyUpTo(state, bodyId, ship.ownerEntityId(), Map.of(materialId, kg));
+        boolean orbit = fleet.location().isAt(FleetLocation.Site.orbit(locationBodyId)) || state.orbitalStations().stream()
+                .anyMatch(station -> locationBodyId.equals(station.planetOrbitId()) && fleet.location().isAt(FleetLocation.Site.docked(station.id())));
+        if (!orbit && !fleet.location().isAt(FleetLocation.Site.surface(locationBodyId))
+                && !fleet.location().isAt(FleetLocation.Site.docked(locationBodyId))) return state;
+        var purchase = hubId == null
+                ? ConstructionMaterials.buyUpTo(state, locationBodyId, ship.ownerEntityId(), Map.of(materialId, kg))
+                : ConstructionMaterials.buyUpToAtHub(state, hubId, ship.ownerEntityId(), Map.of(materialId, kg),
+                        Double.POSITIVE_INFINITY, null);
         if (!purchase.covers(Map.of(materialId, kg))) return state;
         GameState paid = purchase.state();
         if (orbit) {
-            var launch = LaunchService.choose(paid, bodyId, ship.ownerEntityId(), kg, false, false, 0);
+            var launch = LaunchService.choose(paid, locationBodyId, ship.ownerEntityId(), kg, false, false, 0);
             if (launch == null) return state;
             paid = LaunchService.settle(paid, ship.ownerEntityId(), launch);
         }

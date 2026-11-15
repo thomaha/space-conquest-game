@@ -1,0 +1,13 @@
+{
+  "ambientHousingApplicationId": "conventional_surface_housing",
+  "enclosedHousingApplicationByProfile": {
+    "oxygen": "oxygen_atmosphere_surface_housing",
+    "nitrogen": "nitrogen_atmosphere_surface_housing",
+    "vacuum": "vacuum_profile_surface_housing"
+  },
+  "scenarioCapacityRatio": {
+    "PRE_SPACE_FLIGHT": 1.0,
+    "ADVANCED_ROCKETRY": 1.0,
+    "BASIC_WARP": 1.0
+  }
+}

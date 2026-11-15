@@ -12,6 +12,7 @@ final class OpeningIndustryPlan {
     final Empire owner;
     final Planet body;
     final Map<String, Integer> units = new TreeMap<>();
+    final Map<String, Double> plannedBatchesPerDay = new TreeMap<>();
     final Map<String, Double> dailyInputs = new TreeMap<>();
     final Map<String, Double> retainedDemand = new TreeMap<>();
     final Map<String, Double> residentSources = new TreeMap<>();
@@ -70,15 +71,23 @@ final class OpeningIndustryPlan {
     private void add(String app, int extra, Set<String> path) {
         if (!path.add(app) || path.size() > definition.maximumPasses()) throw new IllegalArgumentException("Cyclic opening supplier chain: " + app);
         int total = Math.addExact(units.getOrDefault(app, 0), extra);
-        if (total > definition.maximumUnits()) throw new IllegalArgumentException("Opening supplier exceeds unit bound: " + app);
+        if (total > definition.maximumUnits()) throw new IllegalArgumentException("Opening supplier exceeds unit bound: " + app
+                + " (required=" + total + ", maximum=" + definition.maximumUnits() + ", applications=" + new TreeSet<>(path) + ")");
         units.put(app, total);
         var generation = DevelopmentKnowledge.definition(app).generation(1);
         if (generation.recipe() != null) {
-            var recipe = generation.recipe(); double batches = baseBatches(app) * extra;
-            recipe.inputsKg().forEach((material, kg) -> require(material, kg * batches, path));
+            double targetBatches = baseBatches(app) * total;
+            double additionalBatches = targetBatches - plannedBatchesPerDay.getOrDefault(app, 0.0);
+            planInputs(app, generation.recipe(), additionalBatches, path);
         } else if (generation.powerPlant() != null && generation.powerPlant().fuelMaterialId() != null)
             require(generation.powerPlant().fuelMaterialId(), generation.powerPlant().fuelKgPerTierDay() * extra, path);
         path.remove(app);
+    }
+
+    private void planInputs(String app, IndustryRecipeCatalog.Recipe recipe, double batches, Set<String> path) {
+        if (batches <= 1e-10) return;
+        plannedBatchesPerDay.merge(app, batches, Double::sum);
+        recipe.inputsKg().forEach((material, kg) -> require(material, kg * batches, path));
     }
 
     private void require(String material, double kg, Set<String> path) {
@@ -90,9 +99,21 @@ final class OpeningIndustryPlan {
         var recipe = DevelopmentKnowledge.definition(supplier).generation(1).recipe();
         double output = recipe.outputsKg().getOrDefault(material, 0.0) * baseBatches(supplier);
         if (output <= 0) throw new IllegalArgumentException("Opening supplier does not produce " + material);
-        int needed = (int) Math.ceil((dailyInputs.get(material) + retainedDemand.getOrDefault(material, 0.0)) / output - 1e-10);
-        int extra = needed - units.getOrDefault(supplier, 0);
-        if (extra > 0) add(supplier, extra, path);
+        double requiredKg = dailyInputs.get(material) + retainedDemand.getOrDefault(material, 0.0);
+        double requiredBatches = requiredKg / recipe.outputsKg().get(material);
+        int needed = (int) Math.ceil(requiredBatches / baseBatches(supplier) - 1e-10);
+        int total = Math.max(needed, units.getOrDefault(supplier, 0));
+        if (total > definition.maximumUnits()) throw new IllegalArgumentException("Opening supplier exceeds unit bound: " + supplier
+                + " (required=" + total + ", maximum=" + definition.maximumUnits() + ", for=" + material + ")");
+        units.put(supplier, total);
+        double targetBatches = Math.min(requiredBatches, baseBatches(supplier) * total);
+        double additionalBatches = targetBatches - plannedBatchesPerDay.getOrDefault(supplier, 0.0);
+        if (additionalBatches > 1e-10) {
+            if (!path.add(supplier) || path.size() > definition.maximumPasses())
+                throw new IllegalArgumentException("Cyclic opening supplier chain: " + supplier);
+            planInputs(supplier, recipe, additionalBatches, path);
+            path.remove(supplier);
+        }
     }
 
     double baseBatches(String app) {

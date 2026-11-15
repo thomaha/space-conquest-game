@@ -1,39 +1,79 @@
 package com.spaceconquest.engine.industry;
 
 import com.spaceconquest.engine.GameState;
+import com.spaceconquest.engine.Planet;
+import com.spaceconquest.engine.biome.BiomeAdjacencyProcessor;
 import java.util.List;
 
 /** Application-owned biological production on renewable land, separate from factory processing. */
 public record FarmingDefinition(double hectaresPerLine, int growingDays, double usableLandFraction,
                                 boolean requiresLiquidWater, List<String> allowedAtmospheres,
-                                FactoryDefinition infrastructure, ControlledCultivation controlled) {
+                                FactoryDefinition infrastructure, ControlledCultivation controlled,
+                                int establishmentDays, List<String> allowedBodyTypes,
+                                List<String> allowedSurfaceBiomes) {
     public FarmingDefinition(double hectaresPerLine, int growingDays, double usableLandFraction,
                              boolean requiresLiquidWater, List<String> allowedAtmospheres, FactoryDefinition infrastructure) {
-        this(hectaresPerLine, growingDays, usableLandFraction, requiresLiquidWater, allowedAtmospheres, infrastructure, null);
+        this(hectaresPerLine, growingDays, usableLandFraction, requiresLiquidWater, allowedAtmospheres,
+                infrastructure, null, 0, List.of(), List.of());
+    }
+    public FarmingDefinition(double hectaresPerLine, int growingDays, double usableLandFraction,
+                             boolean requiresLiquidWater, List<String> allowedAtmospheres,
+                             FactoryDefinition infrastructure, ControlledCultivation controlled) {
+        this(hectaresPerLine, growingDays, usableLandFraction, requiresLiquidWater, allowedAtmospheres,
+                infrastructure, controlled, 0, List.of(), List.of());
+    }
+    public FarmingDefinition(double hectaresPerLine, int growingDays, double usableLandFraction,
+                             boolean requiresLiquidWater, List<String> allowedAtmospheres,
+                             FactoryDefinition infrastructure, ControlledCultivation controlled, int establishmentDays) {
+        this(hectaresPerLine, growingDays, usableLandFraction, requiresLiquidWater, allowedAtmospheres,
+                infrastructure, controlled, establishmentDays, List.of(), List.of());
+    }
+    public FarmingDefinition(double hectaresPerLine, int growingDays, double usableLandFraction,
+                             boolean requiresLiquidWater, List<String> allowedAtmospheres,
+                             FactoryDefinition infrastructure, ControlledCultivation controlled,
+                             int establishmentDays, List<String> allowedBodyTypes) {
+        this(hectaresPerLine, growingDays, usableLandFraction, requiresLiquidWater, allowedAtmospheres,
+                infrastructure, controlled, establishmentDays, allowedBodyTypes, List.of());
     }
     public FarmingDefinition {
-        allowedAtmospheres = List.copyOf(allowedAtmospheres);
+        allowedAtmospheres = allowedAtmospheres == null ? List.of() : List.copyOf(allowedAtmospheres);
+        allowedBodyTypes = allowedBodyTypes == null ? List.of() : List.copyOf(allowedBodyTypes);
+        allowedSurfaceBiomes = allowedSurfaceBiomes == null ? List.of() : List.copyOf(allowedSurfaceBiomes);
         if (!Double.isFinite(hectaresPerLine) || hectaresPerLine <= 0 || growingDays <= 0
                 || !Double.isFinite(usableLandFraction) || usableLandFraction <= 0 || usableLandFraction > 1
-                || controlled == null && allowedAtmospheres.isEmpty() || infrastructure == null)
+                || controlled == null && allowedAtmospheres.isEmpty() || infrastructure == null || establishmentDays < 0)
             throw new IllegalArgumentException("Invalid cultivation definition");
     }
 
     public double availableHectares(GameState state, String body) {
         for (var system : state.solarSystems()) for (var planet : system.planets()) {
-            if (planet.id().equals(body)) return controlled != null && !controlled.allowedBodyTypes().contains(planet.type()) ? 0
-                    : land(planet.diameter(), planet.waterLevel(), planet.hasLiquidWater(), planet.atmosphere());
+            if (planet.id().equals(body)) return !allowsBodyType(planet.type()) ? 0
+                    : land(planet, planet.diameter(), planet.waterLevel(), planet.hasLiquidWater(), planet.atmosphere());
             for (var moon : planet.moons()) if (moon.id().equals(body))
-                return controlled != null && !controlled.allowedBodyTypes().contains("moon") ? 0
-                        : land(moon.diameter(), moon.waterLevel(), moon.hasLiquidWater(), moon.atmosphere());
+                return !allowsBodyType("moon") ? 0
+                        : land(new Planet(moon.id(), moon.name(), moon.description(), moon.mass(), moon.gravity(),
+                        moon.distance(), 0, moon.diameter(), "MOON", moon.atmosphere(), moon.hasLiquidWater(),
+                        moon.waterLevel(), moon.resources(), List.of(), moon.populations()), moon.diameter(),
+                        moon.waterLevel(), moon.hasLiquidWater(), moon.atmosphere());
         }
         return 0;
     }
 
-    private double land(double diameterKm, double waterLevel, boolean liquidWater, String atmosphere) {
+    private boolean allowsBodyType(String bodyType) {
+        List<String> allowed = controlled == null ? allowedBodyTypes : controlled.allowedBodyTypes();
+        return allowed.isEmpty() || allowed.contains(bodyType);
+    }
+
+    private double land(Planet body, double diameterKm, double waterLevel, boolean liquidWater, String atmosphere) {
         if (requiresLiquidWater && !liquidWater || controlled == null && !allowedAtmospheres.contains(atmosphere)
                 || !Double.isFinite(diameterKm) || diameterKm <= 0 || !Double.isFinite(waterLevel)) return 0;
-        return Math.PI * diameterKm * diameterKm * 100 * (1 - Math.clamp(waterLevel, 0, 1)) * usableLandFraction;
+        double terrainFraction = 1;
+        if (!allowedSurfaceBiomes.isEmpty()) {
+            var biomes = new BiomeAdjacencyProcessor();
+            terrainFraction = biomes.compatibleLandFraction(biomes.generateDefaultGrid(body, List.of()), allowedSurfaceBiomes);
+        }
+        return Math.PI * diameterKm * diameterKm * 100 * (1 - Math.clamp(waterLevel, 0, 1))
+                * usableLandFraction * terrainFraction;
     }
 
     public double requiredHectares(IndustrialFacility facility) {

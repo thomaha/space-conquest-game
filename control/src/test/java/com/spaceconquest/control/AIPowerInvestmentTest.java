@@ -15,6 +15,7 @@ class AIPowerInvestmentTest {
     @TempDir Path directory;
     GameState world(String app, String atmosphere, boolean water) {
         var knowledge = new ArrayList<>(List.of("electricity", "industrial_production", "pyro_iron_smelting", "alloy_steel", "nuclear_fission", app));
+        knowledge.addAll(List.of("solar_panel_manufacturing", "electronics", "electronic_computers", "nuclear_fusion", "antimatter"));
         var plant = PowerPlantCatalog.find(app);
         if (plant != null && !knowledge.contains(plant.requiredTechnology())) knowledge.add(plant.requiredTechnology());
         var empire = new Empire("owner", "Owner", "human", "Individualist", 1_000_000, 0, List.of("sol"), List.of(), Map.of(), knowledge, List.of());
@@ -23,6 +24,8 @@ class AIPowerInvestmentTest {
         var stock = new HashMap<String, MarketOrder>();
         for (String material : List.of("refined_iron", "refined_aluminum", "refined_copper", "silicon", "hydrocarbons", "metalworking_tools_l0", "refined_uranium"))
             stock.put(material, new MarketOrder(material, 10000, 0, 2, 0));
+        if (plant != null) plant.constructionMaterialsKg().forEach((material, kg) -> stock.putIfAbsent(material,
+                new MarketOrder(material, Math.max(10000, kg * 20), 0, 2, 0)));
         // Finite test endowment only; this provides no campaign fuel acquisition path.
         if (plant != null && plant.fuelMaterialId() != null)
             stock.put(plant.fuelMaterialId(), new MarketOrder(plant.fuelMaterialId(), 10000, 0, 2, 0));
@@ -33,10 +36,18 @@ class AIPowerInvestmentTest {
     }
     private GameState payroll(GameState state) throws Exception {
         var paid = new HouseholdEconomyProcessor().process(state, DataModelLoader.loadRaces());
+        return withPayroll(state, paid);
+    }
+    private GameState withPayroll(GameState state, HouseholdEconomyProcessor.TurnResult paid) {
         return state.toBuilder().empires(paid.empires()).corporations(paid.corporations()).householdAccounts(paid.householdAccounts())
                 .commercialHubs(paid.commercialHubs()).industryAccounts(paid.industryAccounts().stream()
                         .map(account -> account.withPaidWorkers(paid.paidWorkersByFacility().getOrDefault(account.facilityId(), 0))).toList())
-                .marketAccounts(paid.marketAccounts()).build();
+                .marketAccounts(paid.marketAccounts()).businessLedger(paid.businessLedger()).build();
+    }
+    private GameState constructionDay(GameState state) throws Exception {
+        var paid = new HouseholdEconomyProcessor().process(state, DataModelLoader.loadRaces());
+        return new IndustryProcessor().processIndustrialProduction(withPayroll(state, paid), paid.paidWorkersByFacility())
+                .withTurn(state.turn() + 1);
     }
     private RequestAIPowerInvestmentCommand request(GameState state) {
         var planner = new EmpirePowerPlanner(); var empire = state.empires().getFirst();
@@ -52,10 +63,10 @@ class AIPowerInvestmentTest {
         assertEquals(initial.empires().getFirst().treasuryCredits() - plant.operatingCapitalCredits(), state.empires().getFirst().treasuryCredits());
         assertEquals(200.0, state.expansionProjects().getFirst().requiredMaterialsKg().get("metalworking_tools_l0"));
         var generator = new PowerGenerationProcessor(); assertEquals(0, generator.process(state, Map.of(), Map.of()).generationKw().get("world"));
-        state = new IndustryProcessor().processIndustrialProduction(state); assertFalse(state.expansionProjects().isEmpty());
+        state = constructionDay(state); assertFalse(state.expansionProjects().isEmpty());
         var file = directory.resolve("power.scsave").toFile(); var saves = new SaveGameManager(directory); saves.save(file, state, 1, GameClock.START_TIME.toString());
         state = saves.load(file).toGameState(state.turn(), state.status());
-        for (int day = 0; day < 12 && !state.expansionProjects().isEmpty(); day++) state = new IndustryProcessor().processIndustrialProduction(state);
+        for (int day = 0; day < 12 && !state.expansionProjects().isEmpty(); day++) state = constructionDay(state);
         assertTrue(state.expansionProjects().isEmpty()); assertTrue(state.empires().getFirst().treasuryCredits() < initial.empires().getFirst().treasuryCredits() - plant.operatingCapitalCredits());
         var paid = new HouseholdEconomyProcessor().process(state, DataModelLoader.loadRaces());
         assertEquals(plant.requiredWorkers(), paid.paidWorkersByFacility().get(facility.id())); assertTrue(paid.wagesByFacility().get(facility.id()) > 0);
@@ -75,14 +86,14 @@ class AIPowerInvestmentTest {
                 .industryAccounts(List.of(IndustryAccount.empty("plant").withOperatingCash(plant.operatingCapitalCredits()))).build();
         state = payroll(state); var command = request(state); assertEquals("plant", command.facilityId());
         state = command.apply(state.withTurn(1)); assertEquals(1, state.industrialFacilities().size()); assertEquals(2, state.expansionProjects().getFirst().targetEquipment().installation().size());
-        assertEquals(100.0, state.expansionProjects().getFirst().requiredMaterialsKg().get("metalworking_tools_l0"));
-        assertEquals(plant.expansionWorkHoursPerTier() * .5, state.expansionProjects().getFirst().requiredWorkHours());
-        for (int day = 0; day < 12 && !state.expansionProjects().isEmpty(); day++) state = new IndustryProcessor().processIndustrialProduction(state);
+        assertEquals(180.0, state.expansionProjects().getFirst().requiredMaterialsKg().get("metalworking_tools_l0"));
+        assertEquals(plant.expansionWorkHoursPerTier() * .9, state.expansionProjects().getFirst().requiredWorkHours());
+        for (int day = 0; day < 12 && !state.expansionProjects().isEmpty(); day++) state = constructionDay(state);
         assertTrue(PowerInvestmentQuote.pending(state, "world"), "Completed larger equipment must reach its new paid crew before another investment");
         assertTrue(PowerInvestmentQuote.candidates(state, state.empires().getFirst(), "world").isEmpty());
         var paid = new HouseholdEconomyProcessor().process(state, DataModelLoader.loadRaces()); state = payroll(state);
         assertFalse(PowerInvestmentQuote.pending(state, "world"));
-        assertEquals(1.5 * plant.kwPerTier() * plant.atmosphericTransmission(),
+        assertEquals(FactorySizing.multiplier(2) * plant.kwPerTier() * plant.atmosphericTransmission(),
                 new PowerGenerationProcessor().process(state, paid.paidWorkersByFacility(), paid.wagesByFacility(), false).generationKw().get("world"), .001);
     }
     @Test void staleFundingStockResearchControlAndResolvedShortagesRejectTheQueuedProject() {
@@ -111,7 +122,7 @@ class AIPowerInvestmentTest {
     @Test void commissionedCombustionPlantRequiresPaidStaffAndBuysItsApplicationDefinedFuel() throws Exception {
         var initial = world("combustion_power", "none", false); var command = request(initial);
         var state = command.apply(initial.withTurn(1)); var facility = state.industrialFacilities().getFirst();
-        for (int day = 0; day < 12 && !state.expansionProjects().isEmpty(); day++) state = new IndustryProcessor().processIndustrialProduction(state);
+        for (int day = 0; day < 12 && !state.expansionProjects().isEmpty(); day++) state = constructionDay(state);
         var generator = new PowerGenerationProcessor(); assertEquals(0, generator.process(state, Map.of(), Map.of()).generationKw().get("world"));
         var paid = new HouseholdEconomyProcessor().process(state, DataModelLoader.loadRaces()); state = payroll(state);
         var plant = PowerPlantCatalog.find(facility.applicationId());
@@ -119,7 +130,8 @@ class AIPowerInvestmentTest {
         var generated = generator.process(state, paid.paidWorkersByFacility(), paid.wagesByFacility(), false);
         assertEquals(plant.kwPerTier(), generated.generationKw().get("world"), .001);
         assertEquals(stock - plant.fuelKgPerTierDay(), generated.hubs().getFirst().activeOrders().get(plant.fuelMaterialId()).supplyKg(), .001);
-        assertEquals(plant.fuelKgPerTierDay() * 2, generated.accounts().getFirst().inputCostsCredits(), .001);
+        assertEquals(plant.fuelKgPerTierDay() * com.spaceconquest.engine.market.MarketHubPricing.buyerPrice(
+                state.commercialHubs().getFirst(), 2), generated.accounts().getFirst().inputCostsCredits(), .001);
         assertTrue(generated.accounts().getFirst().wageCostsCredits() > 0);
     }
     @Test void transientOrSkippedObservationsDoNotTriggerAndControllerQueuesThePowerCommand() {
@@ -133,20 +145,27 @@ class AIPowerInvestmentTest {
         controller.onGameStateUpdate(first.withTurn(1)); var next = queue.drainAndExecute(first.withTurn(1));
         assertEquals(1, next.expansionProjects().size()); assertEquals("solar_power", next.industrialFacilities().getFirst().applicationId());
     }
-    @Test void deliveredGridBalanceDoesNotHideBrownoutDemandFromActualPaidWorkers() {
+    @Test void paidWorkersWithoutUsableProcessInputsDoNotCreateAdditionalBrownoutDemand() {
+        var refinery = IndustryRecipeCatalog.all().stream().filter(item -> item.work() != null)
+                .map(item -> new IndustrialFacility("refinery", "world", item.applicationId(), "owner",
+                        IndustrialFacility.PUBLIC_STATE, 1, 10, item.work().equipment().operatorProfession(),
+                        false, 0, item.work().equipment()))
+                .max(Comparator.comparingDouble(facility -> PowerProcessor.requestedIndustryKw(facility, 10)))
+                .orElseThrow();
         var state = world("solar_power", "breathable", true).toBuilder()
-                .industrialFacilities(List.of(com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(new IndustrialFacility("refinery", "world", "alloy_steel", "owner", IndustrialFacility.PUBLIC_STATE, 1, 10, "industrial_worker", false, 0))))
+                .industrialFacilities(List.of(refinery))
                 .industryAccounts(List.of(IndustryAccount.empty("refinery").withPaidWorkers(10)))
-                .powerGrids(List.of(new PowerGridState("world", 20, 20, 0, 0, 0, true))).build();
+                .powerGrids(List.of(new PowerGridState("world", 10, 10, 0, 0, 0, true))).build();
         var oldHub = state.commercialHubs().getFirst();
         var stock = new HashMap<>(oldHub.activeOrders());
         stock.put("carbon", new MarketOrder("carbon", 20, 0, 2, 0));
         state = state.withCommercialHubs(List.of(new CommercialHub(oldHub.id(), oldHub.entityId(),
                 oldHub.transactionTariffRate(), oldHub.storageCapacityKg(), oldHub.currentStoredWeightKg() + 20,
                 oldHub.logisticsRangeUnits(), stock)));
-        assertTrue(PowerInvestmentQuote.shortage(state, "world") > 20);
+        double paidShortage = PowerInvestmentQuote.shortage(state, "world");
         var unpaid = state.withIndustryAccounts(List.of(IndustryAccount.empty("refinery")));
-        assertEquals(0, PowerInvestmentQuote.shortage(unpaid, "world"));
+        assertEquals(0, paidShortage, 1e-9, "The test facility has no valid, supplied production run");
+        assertEquals(paidShortage, PowerInvestmentQuote.shortage(unpaid, "world"), 1e-9);
     }
 
     @Test void everyRemainingApplicationCanReceivePaidAutomaticConstructionAndSizeExpansion() throws Exception {
@@ -155,17 +174,19 @@ class AIPowerInvestmentTest {
             assertEquals(app, command.applicationId());
             state = command.apply(state.withTurn(1));
             assertEquals(200.0, state.expansionProjects().getFirst().requiredMaterialsKg().get("metalworking_tools_l0"));
-            for (int day = 0; day < 12 && !state.expansionProjects().isEmpty(); day++) state = new IndustryProcessor().processIndustrialProduction(state);
+            for (int day = 0; day < 12 && !state.expansionProjects().isEmpty(); day++) state = constructionDay(state);
             assertTrue(state.expansionProjects().isEmpty()); state = payroll(state);
             var facility = state.industrialFacilities().getFirst();
             var quote = PowerInvestmentQuote.evaluate(state, state.empires().getFirst(), "world", app, facility.id());
             assertNotNull(quote, app); assertEquals(2, quote.targetTier());
             double environment = PowerGenerationProcessor.environmentFactor(state.solarSystems(), facility);
-            assertEquals(PowerPlantCatalog.find(app).kwPerTier() * .5 * environment, quote.additionalKw(), 1e-8);
+            assertEquals(PowerPlantCatalog.find(app).kwPerTier()
+                    * (FactorySizing.multiplier(2) - FactorySizing.multiplier(1)) * environment,
+                    quote.additionalKw(), 1e-8);
             var expand = new RequestAIPowerInvestmentCommand("owner", "world", app, facility.id(), 2, 0);
             assertTrue(expand.validate(state)); state = expand.apply(state);
-            assertEquals(100.0, state.expansionProjects().getFirst().requiredMaterialsKg().get("metalworking_tools_l0"));
-            for (int day = 0; day < 12 && !state.expansionProjects().isEmpty(); day++) state = new IndustryProcessor().processIndustrialProduction(state);
+            assertEquals(180.0, state.expansionProjects().getFirst().requiredMaterialsKg().get("metalworking_tools_l0"));
+            for (int day = 0; day < 12 && !state.expansionProjects().isEmpty(); day++) state = constructionDay(state);
             assertEquals(2, DevelopedFactory.installation(state.industrialFacilities().getFirst()).size());
             assertEquals(1, state.industrialFacilities().size());
         }

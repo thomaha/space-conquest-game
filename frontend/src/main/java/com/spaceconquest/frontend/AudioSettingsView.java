@@ -59,11 +59,11 @@ public class AudioSettingsView {
     }
 
     private HBox buildHeader() {
-        Text title = new Text("Audio and acoustic settings");
+        Text title = new Text(LocalizationCatalog.text("ui.audio.title"));
         title.setFill(Color.WHITE);
         title.setFont(Font.font("Verdana", FontWeight.BOLD, 20));
 
-        Button closeButton = new Button("Close");
+        Button closeButton = new Button(LocalizationCatalog.text("ui.common.close"));
         closeButton.setStyle("-fx-background-color: #c0392b; -fx-text-fill: white; -fx-font-weight: bold; -fx-cursor: hand;");
         closeButton.setCursor(javafx.scene.Cursor.HAND);
         closeButton.setOnAction(e -> hide());
@@ -84,27 +84,27 @@ public class AudioSettingsView {
         grid.setVgap(14);
         grid.setPadding(new Insets(10));
 
-        Label masterLabel = new Label("Master volume:");
+        Label masterLabel = new Label(LocalizationCatalog.text("ui.audio.master_volume"));
         masterLabel.setTextFill(Color.LIGHTGREEN);
         masterVolumeSlider = createVolumeSlider(audioSynthesizer.getMasterVolume(), audioSynthesizer::setMasterVolume);
         grid.add(masterLabel, 0, 0);
         grid.add(masterVolumeSlider, 1, 0);
 
-        Label sfxLabel = new Label("Sound effects (SFX):");
+        Label sfxLabel = new Label(LocalizationCatalog.text("ui.audio.sound_effects"));
         sfxLabel.setTextFill(Color.LIGHTCYAN);
         sfxVolumeSlider = createVolumeSlider(audioSynthesizer.getSfxVolume(), audioSynthesizer::setSfxVolume);
         grid.add(sfxLabel, 0, 1);
         grid.add(sfxVolumeSlider, 1, 1);
 
-        Label musicLabel = new Label("Music and ambient:");
+        Label musicLabel = new Label(LocalizationCatalog.text("ui.audio.music_ambient"));
         musicLabel.setTextFill(Color.LIGHTCYAN);
         musicVolumeSlider = createVolumeSlider(audioSynthesizer.getMusicVolume(), audioSynthesizer::setMusicVolume);
         grid.add(musicLabel, 0, 2);
         grid.add(musicVolumeSlider, 1, 2);
 
-        Label muteLabel = new Label("Mute audio output:");
+        Label muteLabel = new Label(LocalizationCatalog.text("ui.audio.mute_label"));
         muteLabel.setTextFill(Color.LIGHTSALMON);
-        muteCheckBox = new CheckBox("Mute all synthesized sound cues");
+        muteCheckBox = new CheckBox(LocalizationCatalog.text("ui.audio.mute_all"));
         muteCheckBox.setCursor(javafx.scene.Cursor.HAND);
         muteCheckBox.setTextFill(Color.WHITE);
         muteCheckBox.setSelected(audioSynthesizer.isMuted());
@@ -132,20 +132,20 @@ public class AudioSettingsView {
 
     private VBox buildTestCueSection() {
         VBox testBox = new VBox(8);
-        Label testLabel = new Label("Test synthesized cues:");
+        Label testLabel = new Label(LocalizationCatalog.text("ui.audio.test_cues"));
         testLabel.setTextFill(Color.LIGHTSKYBLUE);
         testLabel.setFont(Font.font("Verdana", FontWeight.BOLD, 12));
 
         HBox testButtonsRow1 = new HBox(10,
-                createCueButton("UI click", AudioSynthesizer.EVENT_UI_CLICK),
-                createCueButton("Laser fire", AudioSynthesizer.EVENT_LASER_FIRE),
-                createCueButton("Kinetic fire", AudioSynthesizer.EVENT_KINETIC_FIRE)
+                createCueButton("ui.audio.cue.ui_click", AudioSynthesizer.EVENT_UI_CLICK),
+                createCueButton("ui.audio.cue.laser_fire", AudioSynthesizer.EVENT_LASER_FIRE),
+                createCueButton("ui.audio.cue.kinetic_fire", AudioSynthesizer.EVENT_KINETIC_FIRE)
         );
 
         HBox testButtonsRow2 = new HBox(10,
-                createCueButton("Warp transit", AudioSynthesizer.EVENT_WARP_TRANSIT),
-                createCueButton("Explosion", AudioSynthesizer.EVENT_EXPLOSION),
-                createCueButton("Victory fanfare", AudioSynthesizer.EVENT_VICTORY_FANFARE)
+                createCueButton("ui.audio.cue.warp_transit", AudioSynthesizer.EVENT_WARP_TRANSIT),
+                createCueButton("ui.audio.cue.explosion", AudioSynthesizer.EVENT_EXPLOSION),
+                createCueButton("ui.audio.cue.victory_fanfare", AudioSynthesizer.EVENT_VICTORY_FANFARE)
         );
 
         testBox.getChildren().addAll(testLabel, testButtonsRow1, testButtonsRow2);
@@ -155,7 +155,7 @@ public class AudioSettingsView {
     private HBox buildFooter() {
         HBox footer = new HBox(10);
         footer.setAlignment(Pos.CENTER_RIGHT);
-        Button backToMenuBtn = new Button("Back to game menu");
+        Button backToMenuBtn = new Button(LocalizationCatalog.text("ui.audio.back"));
         backToMenuBtn.setStyle("-fx-background-color: #34495e; -fx-text-fill: white; -fx-font-weight: bold; -fx-cursor: hand;");
         backToMenuBtn.setCursor(javafx.scene.Cursor.HAND);
         backToMenuBtn.setOnAction(e -> {
@@ -168,8 +168,8 @@ public class AudioSettingsView {
         return footer;
     }
 
-    private Button createCueButton(String text, String cueEvent) {
-        Button btn = new Button(text);
+    private Button createCueButton(String fieldId, String cueEvent) {
+        Button btn = new Button(LocalizationCatalog.text(fieldId));
         btn.setStyle("-fx-background-color: #2980b9; -fx-text-fill: white; -fx-font-weight: bold; -fx-font-size: 11px; -fx-cursor: hand;");
         btn.setCursor(javafx.scene.Cursor.HAND);
         btn.setOnAction(e -> audioSynthesizer.triggerCue(cueEvent));

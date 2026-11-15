@@ -11,6 +11,7 @@ import com.spaceconquest.engine.ship.Fleet;
 import com.spaceconquest.engine.ship.CargoPreservationState;
 import com.spaceconquest.engine.ship.FleetLocation;
 import com.spaceconquest.engine.ship.FleetProcessor;
+import com.spaceconquest.engine.ship.IndependentShip;
 import com.spaceconquest.engine.ship.ShipDesign;
 import com.spaceconquest.engine.ship.ShipInstance;
 import com.spaceconquest.engine.ship.ShipManufacturingProfile;
@@ -62,6 +63,30 @@ class ShipSupplyTransferTest {
         return new TransferShipSuppliesCommand("donor", "receiver", source, destination, fuel, kg);
     }
     private GameState receiverFleet(GameState state, Fleet fleet) { return state.withFleets(List.of(state.fleets().getFirst(), fleet)); }
+
+    private IndependentShip independent(Fleet fleet, ShipInstance ship) {
+        return new IndependentShip(ship, fleet.currentSystemId(), fleet.coordinateX(), fleet.coordinateY(), fleet.location(), null);
+    }
+
+    @Test void transfersBetweenIndependentAndFleetShipsPersistBothSidesWithoutCreatingFleetProxies() {
+        var initial = state(); var donorFleet = initial.fleets().getFirst(); var receiverFleet = initial.fleets().getLast();
+        var independentDonor = independent(donorFleet, donorFleet.ships().getFirst());
+        var independentReceiver = independent(receiverFleet, receiverFleet.ships().getFirst());
+        var independentState = initial.toBuilder().fleets(List.of()).independentShips(List.of(independentDonor, independentReceiver)).build();
+        var bothIndependent = command(CARGO, ELECTRICAL_FUEL, "rp1", 1000).apply(independentState);
+        assertTrue(bothIndependent.fleets().isEmpty()); assertEquals(2, bothIndependent.independentShips().size());
+        var updatedDonor = bothIndependent.independentShips().stream().filter(ship -> ship.id().equals("donor")).findFirst().orElseThrow().ship();
+        var updatedReceiver = bothIndependent.independentShips().stream().filter(ship -> ship.id().equals("receiver")).findFirst().orElseThrow().ship();
+        assertEquals(2520, updatedDonor.storedCargoKg().get("rp1_kerosene"));
+        assertEquals(1000, updatedReceiver.generatorFuelMassKg());
+
+        var mixedState = initial.toBuilder().fleets(List.of(donorFleet)).independentShips(List.of(independentReceiver)).build();
+        var mixed = command(CARGO, ELECTRICAL_FUEL, "rp1", 1000).apply(mixedState);
+        assertEquals(1, mixed.fleets().size()); assertEquals(1, mixed.independentShips().size());
+        assertEquals(2520, mixed.fleets().getFirst().ships().getFirst().storedCargoKg().get("rp1_kerosene"));
+        assertEquals(1000, mixed.independentShips().getFirst().ship().generatorFuelMassKg());
+        assertFalse(mixed.fleets().stream().anyMatch(fleet -> fleet.id().startsWith(IndependentShip.FLEET_PROXY_PREFIX)));
+    }
 
     @Test void freightMixtureTransferConservesBothMaterialsAndPreservesOtherElectricalState() {
         var initial = state();

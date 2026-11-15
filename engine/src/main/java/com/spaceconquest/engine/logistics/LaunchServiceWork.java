@@ -33,8 +33,7 @@ public final class LaunchServiceWork {
             capacity = elevator == null ? 0 : Math.min(capacity, elevator.transitThroughputCapacityKgPerTurn());
         }
         double payroll = Math.max(account.wageCostsCredits(), operators * Profession.getBaseWageForProfession(equipment.operatorProfession()));
-        double capital = FacilitySupplyPricing.capital(state, state.commercialHubs().stream()
-                .filter(h -> h.entityId().equals(facility.planetId())).findFirst().orElse(null), facility);
+        double capital = FacilitySupplyPricing.capital(state, FacilityMarketAccess.hub(state, facility), facility);
         return new Quote(capacity * service.work().unitsPerKg(), service.work().unitsPerKg(), capacity, payroll, FacilitySupplyPricing.declaredMaintenance(facility),
                 capital / SupplyPricingPolicy.current().capitalRecoveryDays());
     }
