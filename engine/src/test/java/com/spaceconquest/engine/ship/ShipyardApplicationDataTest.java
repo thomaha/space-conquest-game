@@ -27,7 +27,10 @@ class ShipyardApplicationDataTest {
         assertTrue(capability.materialsKg().get("refined_iron") > 0);
         assertEquals("space_stations", ShipyardTechnology.application(StationModule.TYPE_CAPITAL_SLIPWAY));
         assertEquals(capability.baseComplexity(), ShipManufacturingCapacity.limit(StationModule.TYPE_SHIPYARD_GRID, 1));
-        var surface = application.shipyardTechnology().yards().get("surface_shipyard");
+        var launchApplication = DataModelLoader.loadTechnologies().stream().flatMap(tech -> tech.applications().stream())
+                .filter(app -> app.id().equals("launch_facilities")).findFirst().orElseThrow();
+        var surface = launchApplication.shipyardTechnology().yards().get("surface_shipyard");
+        assertEquals("launch_facilities", ShipyardTechnology.application("surface_shipyard"));
         assertEquals(surface.baseComplexity() + 3 * surface.complexityPerTier(), ShipManufacturingCapacity.limit("surface_shipyard", 4));
     }
     @Test void orbitalAssemblyApplicationProducesTheLaunchableStationConstructionModule() throws Exception {

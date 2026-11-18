@@ -347,7 +347,7 @@ class ShipMiningProcessorTest {
         assertEquals(design.fuelCapacityKg(), resumedShip.currentFuelKg(), 1e-5);
     }
 
-    @Test void fullMinerReportsWhenNearestCommercialHubBuyerHasNoFunds() {
+    @Test void fullMinerSellsToDemandBackedHubWithoutCashAndResumesItsOrder() {
         var belt = new AsteroidBelt("belt", "Belt", "", List.of("nickel_ore"), List.of());
         var system = new SolarSystem("system", "System", "", 0, 0, 0, 1, 1, "yellow", List.of(), List.of(belt));
         var empire = new Empire("owner", "Owner", "human", "Individualist", 10_000, 0,
@@ -357,8 +357,18 @@ class ShipMiningProcessorTest {
                 new OreInventory(List.of(new OreLot("nickel_ore", "lot", 1000, OreAssay.standard("nickel_ore")))));
         var fleet = new Fleet("fleet", "Miner", "owner", "system", "", 0, 0, 0, false, "PASSIVE", List.of(ship),
                 FleetLocation.at(FleetLocation.Site.deepSpace("belt")));
-        var design = new ShipDesign("design", "Miner", "owner", ShipRole.MINING_SHIP, "steel",
-                List.of("mod_chemical_rocket"), "steel", 0, 5000, 1000, 100, 0, 1, 0, 0, true, false);
+        var miningModule = ShipMiningModuleCatalog.module("mod_ship_mining_array");
+        var solarModule = ShipComponentCatalog.module(ShipComponentCatalog.SOLAR_ARRAY_ID);
+        var driveModule = PropulsionCatalog.module("mod_chemical_rocket");
+        var assembly = new ShipBlueprintAssembly(new ShipProductionReceipt(Map.of(), 0),
+                new ShipProductionReceipt(Map.of(), 0), new ShipProductionReceipt(Map.of(), 0), List.of(
+                new ShipComponentInstallation("miner/drive", driveModule, "rocketry", new ShipProductionReceipt(Map.of(), 0), 0),
+                new ShipComponentInstallation("miner/mining", miningModule, "ship_mining_arrays", new ShipProductionReceipt(Map.of(), 0), 0),
+                new ShipComponentInstallation("miner/solar", solarModule, "solar_power", new ShipProductionReceipt(Map.of(), 0), 0)));
+        var design = new ShipDesign("design", "Miner", "owner", ShipRole.MINING_SHIP, "formed_ship_structure",
+                List.of(driveModule.id(), miningModule.id(), solarModule.id()), "steel_armor_plate", 0, 5000,
+                1000, 100, 0, 1, 0, 0, true, false, ShipManufacturingProfile.baseline(),
+                ShipPowerProfile.capture(List.of(miningModule, solarModule)), null, Map.of(), null, assembly);
         var hub = new CommercialHub("market", "belt", 0, 10_000, 1000, 10, Map.of(
                 "nickel_ore", new MarketOrder("nickel_ore", 0, 1000, 10, 1)));
         var order = new ShipMiningOrder("owner", "miner", "belt", null, -1, 1000, "Cargo hold full", "lot");
@@ -371,9 +381,10 @@ class ShipMiningProcessorTest {
 
         var waiting = ShipMiningProcessor.powerAndAdvance(state.withTurn(1));
 
-        assertEquals("Waiting: nearest commercial hub buyer funds are exhausted",
-                waiting.shipMiningState().orders().get("miner").status());
-        assertEquals(1000, waiting.fleets().getFirst().ships().getFirst().storedCargoKg().get("nickel_ore"), 1e-9);
+        assertEquals(1000, waiting.commercialHubs().getFirst().activeOrders().get("nickel_ore").supplyKg(), 1e-9);
+        assertEquals(0, waiting.fleets().getFirst().ships().getFirst().storedCargoKg().getOrDefault("nickel_ore", 0.0), 1e-9);
+        assertTrue(waiting.marketAccounts().getFirst().demandBackedCreditDebtCredits() > 0);
+        assertNotEquals("Cancelled", waiting.shipMiningState().orders().get("miner").status());
     }
 
     @Test void fullMinerReportsWhenNearestCommercialHubStorageIsFull() {

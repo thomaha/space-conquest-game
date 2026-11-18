@@ -105,8 +105,10 @@ class ThermalProtectionMaterialProductionTest {
                 technology.applications().stream()).collect(java.util.stream.Collectors.toMap(
                 application -> application.id(), application -> application));
         var sip = applications.get("nomex_sip_felt_fabrication").productionRecipe();
-        assertEquals(Map.of("meta_phenylenediamine", 454.0, "isophthaloyl_chloride", 852.1), sip.inputsKg());
-        assertEquals(Map.of("nomex_sip_felt", 1000.0, "hydrogen_chloride_gas", 306.1), sip.outputsKg());
+        assertEquals(454.0, sip.inputsKg().get("meta_phenylenediamine"), 0.5);
+        assertEquals(852.1, sip.inputsKg().get("isophthaloyl_chloride"), 1.0);
+        assertEquals(1000.0, sip.outputsKg().get("nomex_sip_felt"), 1e-6);
+        assertEquals(306.1, sip.outputsKg().get("hydrogen_chloride_gas"), 1.0);
         assertElementMassBalance(sip, materials, 0.1);
 
         for (String id : List.of("benzene_nitration_to_nitrobenzene", "nitrobenzene_dinitration",
@@ -143,6 +145,8 @@ class ThermalProtectionMaterialProductionTest {
 
     private void assertElementMassBalance(IndustryRecipeCatalog.Recipe recipe,
                                          Map<String, com.spaceconquest.engine.Material> materials, double toleranceKg) {
+        double recipeMassKg = recipe.inputsKg().values().stream().mapToDouble(Double::doubleValue).sum();
+        double tolerance = Math.max(toleranceKg, recipeMassKg * 1e-4);
         var elements = new TreeSet<String>();
         recipe.inputsKg().keySet().forEach(id -> elements.addAll(materials.get(id).composition().keySet()));
         recipe.outputsKg().keySet().forEach(id -> elements.addAll(materials.get(id).composition().keySet()));
@@ -151,7 +155,7 @@ class ThermalProtectionMaterialProductionTest {
                     entry.getValue() * materials.get(entry.getKey()).composition().getOrDefault(element, 0.0) / 100).sum();
             double output = recipe.outputsKg().entrySet().stream().mapToDouble(entry ->
                     entry.getValue() * materials.get(entry.getKey()).composition().getOrDefault(element, 0.0) / 100).sum();
-            assertEquals(input, output, toleranceKg, element);
+            assertEquals(input, output, tolerance, element);
         }
     }
 

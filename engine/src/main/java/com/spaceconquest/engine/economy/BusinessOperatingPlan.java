@@ -27,18 +27,25 @@ public final class BusinessOperatingPlan {
     public static GameState prepare(GameState state, GridSupplyPricing.Forecast forecast) {
         var decisions = new HashMap<String, Decision>();
         for (var assigned : state.industrialFacilities()) {
-            var facility = FactoryStaffing.forAvailableWork(state, assigned, forecast.productionEnergyKwh().getOrDefault(assigned.id(), 0.0));
-            boolean privateCorporate = IndustrialFacility.PRIVATE_CORPORATE.equals(facility.ownershipType());
-            boolean publicProfitabilityPolicy = IndustrialFacility.PUBLIC_STATE.equals(facility.ownershipType())
-                    && EmpirePolicyCatalog.selectedEffect(state, facility.ownerEntityId(),
+            boolean privateCorporate = IndustrialFacility.PRIVATE_CORPORATE.equals(assigned.ownershipType());
+            boolean publicProfitabilityPolicy = IndustrialFacility.PUBLIC_STATE.equals(assigned.ownershipType())
+                    && EmpirePolicyCatalog.selectedEffect(state, assigned.ownerEntityId(),
                     "state_industry_operation", "require_funded_profitability");
+            var facility = privateCorporate || publicProfitabilityPolicy
+                    ? FactoryStaffing.forAvailableWork(state, assigned,
+                            forecast.productionEnergyKwh().getOrDefault(assigned.id(), 0.0))
+                    : assigned;
             if (!privateCorporate && !publicProfitabilityPolicy) {
                 if (facility.tier() > 0 && (DevelopedFactory.recipe(facility) != null || PowerPlantCatalog.forFacility(facility) != null)) {
-                    int workers = Math.max(0, facility.allocatedWorkers());
+                    int workers = assignedOrderWorkers(state, assigned, facility, forecast);
                     boolean hasWork = workers > 0;
+                    String reason = usesOrderStaffing(facility)
+                            ? hasWork ? "ui.industry.operating.decision.order_backed_capacity"
+                            : "ui.industry.operating.decision.no_order_backed_work"
+                            : hasWork ? "ui.industry.operating.decision.assigned_capacity"
+                            : "ui.industry.operating.decision.no_assigned_capacity";
                     decisions.put(facility.id(), new Decision(workers, hasWork,
-                            hasWork ? "ui.industry.operating.decision.assigned_capacity"
-                                    : "ui.industry.operating.decision.no_assigned_capacity",
+                            reason,
                             0, 0, ProductionConstraints.inspect(state, assigned, forecast)));
                 }
                 continue;
@@ -62,7 +69,11 @@ public final class BusinessOperatingPlan {
                 var quoteState = state.toBuilder().industrialFacilities(state.industrialFacilities().stream()
                         .map(f -> f.id().equals(facility.id()) ? preview : f).toList()).build();
                 var offers = FacilitySupplyPricing.offers(quoteState, hub, forecast.tariffs().getOrDefault(hub.entityId(), .02), forecast.productionEnergyKwh(), facility.id());
-                double expected = 0, required = 0, spot = 0;
+                double expected = 0, required = 0, spot = 0, projectedCropReceipts = 0;
+                var marketAccount = state.marketAccounts().stream().filter(account -> account.hubId().equals(hub.id()))
+                        .findFirst().orElse(null);
+                double demandCredit = MarketCreditPolicy.availableDemandBasketCredit(hub, marketAccount);
+                double creditBackedSpot = 0;
                 for (var offer : offers) {
                     required += offer.quantityKg() * offer.retailPricePerKg() * IndustryMarketProcessor.WHOLESALE_SHARE;
                     double remaining = offer.quantityKg();
@@ -75,11 +86,26 @@ public final class BusinessOperatingPlan {
                     var order = hub.activeOrders().get(offer.materialId());
                     double wanted = order == null ? 0 : Math.max(0, order.demandKg()
                             * MarketStockpilePolicy.refillHorizonDays() - order.supplyKg());
-                    if (order != null) spot += Math.min(remaining, wanted) * order.pricePerKg() * IndustryMarketProcessor.WHOLESALE_SHARE;
+                    if (order != null) {
+                        double quantity = Math.min(remaining, wanted);
+                        double wholesalePrice = order.pricePerKg() * IndustryMarketProcessor.WHOLESALE_SHARE;
+                        double materialSpot = quantity * wholesalePrice;
+                        spot += materialSpot;
+                        double materialCredit = MarketCreditPolicy.availableSupplierCredit(hub, marketAccount,
+                                offer.materialId(), wholesalePrice);
+                        double financed = Math.min(demandCredit, Math.min(materialSpot, materialCredit));
+                        creditBackedSpot += financed;
+                        demandCredit -= financed;
+                        var recipe = IndustryRecipeCatalog.find(facility.applicationId());
+                        if (recipe != null && recipe.farming() != null && order.demandKg() > 0
+                                && order.supplyKg() < order.demandKg() * recipe.farming().growingDays()) {
+                            double likelyDailySales = Math.min(remaining, order.demandKg());
+                            projectedCropReceipts += Math.max(0, likelyDailySales - quantity) * wholesalePrice;
+                        }
+                    }
                 }
-                double buyerCash = state.marketAccounts().stream().filter(a -> a.hubId().equals(hub.id()))
-                        .mapToDouble(MarketAccount::unsettledSalesCredits).findFirst().orElse(0);
-                expected += Math.min(spot, buyerCash);
+                double buyerCash = marketAccount == null ? 0 : marketAccount.unsettledSalesCredits();
+                expected += Math.min(spot, buyerCash + creditBackedSpot) + projectedCropReceipts;
                 if (divisor == 1 && required > 0 && state.businessLedger().contracts().stream().anyMatch(c -> c.openAt(state.turn())
                         && c.facilityId().equals(facility.id()) && c.supplierOwnerId().equals(facility.ownerEntityId())))
                     committedWork = new Decision(workers, true, "Fulfilling funded contract; current margin below target", expected, required);
@@ -97,6 +123,20 @@ public final class BusinessOperatingPlan {
                     decision.expectedReceipts(), decision.requiredReceipts(), constraints));
         }
         return state.toBuilder().businessLedger(state.businessLedger().withDecisions(decisions)).build();
+    }
+    private static int assignedOrderWorkers(GameState state, IndustrialFacility assigned,
+                                            IndustrialFacility resolved, GridSupplyPricing.Forecast forecast) {
+        if (!usesOrderStaffing(resolved)) return Math.max(0, resolved.allocatedWorkers());
+        return Math.max(0, FactoryStaffing.forAvailableWork(state, assigned,
+                forecast.productionEnergyKwh().getOrDefault(assigned.id(), 0.0)).allocatedWorkers());
+    }
+    private static boolean usesOrderStaffing(IndustrialFacility facility) {
+        var recipe = IndustryRecipeCatalog.find(facility.applicationId());
+        var reserve = OperatingReservePolicy.forApplication(facility.applicationId());
+        return recipe != null && recipe.work() != null
+                && com.spaceconquest.engine.logistics.InfrastructureService.find(facility.applicationId()) == null
+                && (recipe.infrastructure() == null || recipe.infrastructure().shedDuringBrownout())
+                && (reserve == null || reserve.infrastructureFundingShare() <= 0);
     }
     public static boolean allowed(GameState state, IndustrialFacility facility) {
         var decision = state.businessLedger().operatingDecisions().get(facility.id());

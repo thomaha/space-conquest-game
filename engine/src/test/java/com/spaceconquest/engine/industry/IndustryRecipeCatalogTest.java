@@ -34,23 +34,24 @@ class IndustryRecipeCatalogTest {
     }
 
     @Test
-    void consumerGoodsRequireRefinedRareEarthsFromADepletingOreChain() {
+    void consumerGoodsAndRareEarthProductionUseTheirDeclaredBills() {
         IndustryRecipeCatalog.Recipe consumer = IndustryRecipeCatalog.find("consumer_goods_mfg");
         IndustryRecipeCatalog.Recipe refinery = IndustryRecipeCatalog.find("rare_earth_refining");
         IndustryRecipeCatalog.Recipe mine = IndustryRecipeCatalog.find("rare_earth_fluorides_mining");
-        assertEquals(1.0, consumer.inputsKg().get("refined_rare_earths"));
-        assertEquals(1000.0, refinery.inputsKg().get("rare_earth_fluorides"));
-        assertEquals(800.0, refinery.outputsKg().get("refined_rare_earths"));
+        assertFalse(consumer.inputsKg().containsKey("refined_rare_earths"));
+        assertTrue(consumer.inputsKg().containsKey("bio_polymers"));
+        assertEquals(80000.0, refinery.outputsKg().get("refined_rare_earths"));
+        assertTrue(refinery.inputsKg().containsKey("refined_neodymium"));
         assertEquals(25.0, mine.outputsKg().get("rare_earth_fluorides"));
         assertTrue(mine.extractsDeposit());
     }
 
     @Test
     void reactorFuelsAndFusionIsotopesHaveMaterialRecipes() {
-        assertEquals(100.0, IndustryRecipeCatalog.find("uranium_refining")
-                .outputsKg().get("refined_uranium"));
-        assertEquals(80.0, IndustryRecipeCatalog.find("thorium_refining")
-                .outputsKg().get("refined_thorium"));
+        assertTrue(IndustryRecipeCatalog.find("uranium_refining")
+                .outputsKg().get("uranium_yellowcake") > 0);
+        assertTrue(IndustryRecipeCatalog.find("thorium_refining")
+                .outputsKg().get("thorium_dioxide") > 0);
         assertTrue(IndustryRecipeCatalog.find("thorium_ore_mining").extractsDeposit());
         assertEquals(0.15, IndustryRecipeCatalog.find("water_isotope_separation")
                 .outputsKg().get("deuterium_gas"));

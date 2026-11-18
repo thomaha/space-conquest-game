@@ -34,6 +34,10 @@ class AntimatterFuelBoundaryTest {
                 work.equipment().operatorProfession(), false, 0);
         var orders = new HashMap<String, MarketOrder>();
         recipe.inputsKg().forEach((id, kg) -> orders.put(id, new MarketOrder(id, kg * 100, 0, 1, 0)));
+        recipe.outputsKg().forEach((id, kg) -> orders.compute(id, (key, old) -> old == null
+                ? new MarketOrder(id, 0, kg, 1, 0)
+                : new MarketOrder(id, old.supplyKg(), Math.max(old.demandKg(), kg),
+                        old.pricePerKg(), old.shortcomingScore(), old.oreInventory())));
         orders.put(EMPTY, new MarketOrder(EMPTY, 0, 1e6, 1, 0));
         var before = state(orders).toBuilder().industrialFacilities(List.of(factory))
                 .industryAccounts(List.of(IndustryAccount.empty("factory").withOperatingCash(1e9))).build();

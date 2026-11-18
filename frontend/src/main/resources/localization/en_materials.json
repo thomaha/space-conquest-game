@@ -282,6 +282,7 @@
     "material.copper_cobalt_sulfide_ore.name": "Copper-cobalt sulfide ore",
     "material.copper_cobalt_sulfide_concentrate.name": "Copper-cobalt sulfide concentrate",
     "material.copper_cobalt_sulfide_tailings.name": "Copper-cobalt sulfide flotation tailings",
+    "material.copper_cobalt_sulfide_pressure_leaching_residue.name": "Copper-cobalt sulfide leach residue",
     "material.isopropanol.name": "Isopropanol",
     "material.carbon_disulfide.name": "Carbon disulfide",
     "material.sodium_isopropyl_xanthate_synthesis_water.name": "Xanthate synthesis water",

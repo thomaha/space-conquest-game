@@ -18,8 +18,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class HeadlessCampaignIntegrationTest {
     private static final String PLAYER_EMPIRE_ID = "terran_confederation";
-    private static final int CAMPAIGN_DAYS = 180;
-    private static final int CHECKPOINT_INTERVAL_DAYS = 30;
+    private static final int CAMPAIGN_DAYS = Math.max(1,
+            Integer.getInteger("spaceconquest.headlessCampaign.days", 180));
+    private static final int CHECKPOINT_INTERVAL_DAYS = Math.max(1,
+            Integer.getInteger("spaceconquest.headlessCampaign.checkpointDays", 30));
 
     @Test
     @Timeout(value = 240, unit = TimeUnit.SECONDS)
@@ -30,7 +32,10 @@ class HeadlessCampaignIntegrationTest {
         long initialTurn = engine.getGameState().turn();
         LocalDateTime initialTime = engine.getGameClock().getGameTime();
         engine.getGameClock().setSpeed(GameClock.ClockSpeed.SPEED_1_DAY);
-        var manager = new SaveGameManager(tempDirectory);
+        String configuredSaveDirectory = System.getProperty("spaceconquest.headlessCampaign.saveDirectory");
+        Path saveDirectory = configuredSaveDirectory == null || configuredSaveDirectory.isBlank()
+                ? tempDirectory : Path.of(configuredSaveDirectory);
+        var manager = new SaveGameManager(saveDirectory);
 
         for (int day = 0; day < CAMPAIGN_DAYS; day++) {
             int scheduledDays = engine.getGameClock().update(1.0);

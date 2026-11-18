@@ -43,7 +43,7 @@ public final class FlightRecoveryReadiness {
                 blockers.add(ship.id() + ": carry compatible drive reactor feed in cargo ("
                         + PropulsionCatalog.reactorFuels(drive.moduleId(), design).stream().map(PropulsionCatalog.ReactorFuel::materialId)
                         .reduce((first, next) -> first + " or " + next).orElse("") + ").");
-            double mass = design.totalDryMassKg() + ship.currentFuelKg() + ship.generatorFuelMassKg() + ship.supplyFuelMassKg()
+            double mass = design.totalDryMassKg() + ship.currentFuelKg() + ship.generatorFuelMassKg() + ship.supplyFuelMassKg() + ship.cabinAtmosphereMassKg()
                     + ship.passengerCount() * 80.0 + ship.storedCargoKg().values().stream().mapToDouble(Double::doubleValue).sum();
             double thrust = ShipPowerProcessor.poweredThrust(design, ship, ShipSolarEnvironment.DARK);
             if (thrust <= 0) blockers.add(ship.id() + ": no powered thrust; check drive electricity and equipment.");

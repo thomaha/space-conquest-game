@@ -8,6 +8,37 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class FactoryStaffingTest {
+    @Test void onlyHighValueSaleableByproductsCanDriveProductionWithoutPrimaryDemand() throws Exception {
+        var state = new GalaxyGenerator().generateGameState(2, 0, GameStartScenario.PRE_SPACE_FLIGHT);
+        var facility = state.industrialFacilities().stream()
+                .filter(f -> f.applicationId().equals("food_processing")).findFirst().orElseThrow();
+        var recipe = IndustryRecipeCatalog.forFacility(state, facility);
+        var hub = FacilityMarketAccess.hub(state, facility);
+        var orders = new TreeMap<>(hub.activeOrders());
+        var staple = orders.get("food_matrix");
+        var biomass = orders.get("agricultural_biomass");
+        orders.put("food_matrix", new MarketOrder("food_matrix",
+                FactoryStaffing.replenishmentTargetKg(hub, recipe, "food_matrix"), staple.demandKg(),
+                staple.pricePerKg(), staple.shortcomingScore()));
+        orders.put("agricultural_biomass", new MarketOrder("agricultural_biomass", 0,
+                biomass.demandKg(), biomass.pricePerKg(), biomass.shortcomingScore()));
+        var adjustedHub = hub.withInventory(state.turn(), hub.currentStoredWeightKg(), orders);
+        state = state.withCommercialHubs(state.commercialHubs().stream()
+                .map(candidate -> candidate.id().equals(hub.id()) ? adjustedHub : candidate).toList());
+        assertEquals(0, FactoryStaffing.replenishmentBatches(state, facility, recipe, adjustedHub));
+
+        orders.put("agricultural_biomass", new MarketOrder("agricultural_biomass", 0,
+                biomass.demandKg(), 1000, biomass.shortcomingScore()));
+        var valuableByproductHub = adjustedHub.withInventory(state.turn(), adjustedHub.currentStoredWeightKg(), orders);
+        assertTrue(FactoryStaffing.replenishmentBatches(state, facility, recipe, valuableByproductHub) > 0);
+
+        orders.put("food_matrix", new MarketOrder("food_matrix",
+                FactoryStaffing.replenishmentTargetKg(adjustedHub, recipe, "food_matrix") - 1,
+                staple.demandKg(), staple.pricePerKg(), staple.shortcomingScore()));
+        var stapleShortage = adjustedHub.withInventory(state.turn(), adjustedHub.currentStoredWeightKg(), orders);
+        assertTrue(FactoryStaffing.replenishmentBatches(state, facility, recipe, stapleShortage) > 0);
+    }
+
     @Test void availableMaterialsAndEnergyDeterminePaidCrewWithoutReducingInstalledCapacity() throws Exception {
         var state = world(); var facility = state.industrialFacilities().getFirst();
         var recipe = IndustryRecipeCatalog.find(facility.applicationId());

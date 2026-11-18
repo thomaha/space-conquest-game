@@ -26,6 +26,8 @@ final class IndependentShipPowerCard {
         var design = FleetSupplySimulation.design(state, ship.ship());
         box.getChildren().add(ShipSupplyStorageCard.create(state, ship.asFleetProxy(), ship.ship(), design,
                 controller, feedback, false));
+        box.getChildren().add(ShipAtmosphereSupplyCard.create(ship.ship(), design));
+        box.getChildren().add(ShipHouseholdSupplyCard.create(ship.ship(), design));
         if (design == null || design.powerProfile() == null) {
             box.getChildren().add(new Label(LocalizationCatalog.text("ui.ship.power.equipment_unavailable")));
             return box;

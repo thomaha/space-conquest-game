@@ -22,6 +22,11 @@ public record HouseholdWater(long lastProcessedTurn, OreInventory wastewater, Ma
         return new HouseholdWater(lastProcessedTurn, wastewater, releasedElementsKg, requiredKg, purchasedKg, salesCredits, coverage);
     }
     public HouseholdWater consumed(long turn, double required, OreInventory supplied) {
+        return consumed(turn, required, supplied, HouseholdWaterPolicy.load().wastewaterFraction());
+    }
+    public HouseholdWater consumed(long turn, double required, OreInventory supplied, double wastewaterFraction) {
+        if (!Double.isFinite(wastewaterFraction) || wastewaterFraction < 0 || wastewaterFraction > 1)
+            throw new IllegalArgumentException("Invalid wastewater capture fraction");
         var policy = HouseholdWaterPolicy.load(); var held = wastewater; var released = new TreeMap<>(releasedElementsKg);
         double kg = 0;
         for (var lot : supplied.lots()) {
@@ -29,10 +34,14 @@ public record HouseholdWater(long lastProcessedTurn, OreInventory wastewater, Ma
                 throw new IllegalArgumentException("Households require the potable water grade");
             kg += lot.massKg();
             held = held.plus(new OreInventory(List.of(new OreLot(policy.wastewaterMaterialId(), "household:water",
-                    lot.massKg() * policy.wastewaterFraction(), lot.assay()))));
-            lot.assay().elementsKg(lot.massKg() * (1 - policy.wastewaterFraction()))
+                    lot.massKg() * wastewaterFraction, lot.assay()))));
+            lot.assay().elementsKg(lot.massKg() * (1 - wastewaterFraction))
                     .forEach((e, value) -> released.merge(e, value, Double::sum));
         }
         return new HouseholdWater(turn, held, released, required, kg, 0, sanitationCoverage);
+    }
+    public HouseholdWater withWastewater(OreInventory value) {
+        return new HouseholdWater(lastProcessedTurn, value, releasedElementsKg, requiredKg, purchasedKg,
+                salesCredits, sanitationCoverage);
     }
 }

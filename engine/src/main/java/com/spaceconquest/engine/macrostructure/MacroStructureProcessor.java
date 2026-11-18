@@ -107,7 +107,7 @@ public class MacroStructureProcessor {
                     0.0, station.maxShieldHealth(),
                     station.currentHullHealth(), station.maxHullHealth(),
                 station.armorMaterialId(), station.armorThicknessCm(),
-                false, station.populations(), station.parkingAltitudeKm(), station.orbitalPhaseRadians(), station.storedOreInventory(), station.storedFuelKg(), station.fuelPreservation(), station.structuralMaterialId(), station.constructionMaterialSourcesKg()
+                false, station.populations(), station.parkingAltitudeKm(), station.orbitalPhaseRadians(), station.storedOreInventory(), station.storedFuelKg(), station.fuelPreservation(), station.structuralMaterialId(), station.constructionMaterialSourcesKg(), station.cabinAtmosphereByProfile()
             );
             return new StationTurnResult(unpowered, 0.0, 0.0, Map.of());
             }
@@ -141,7 +141,7 @@ public class MacroStructureProcessor {
                 currentShield, station.maxShieldHealth(),
                 station.currentHullHealth(), station.maxHullHealth(),
                 station.armorMaterialId(), station.armorThicknessCm(),
-                true, station.populations(), station.parkingAltitudeKm(), station.orbitalPhaseRadians(), station.storedOreInventory(), generation.station().storedFuelKg(), station.fuelPreservation(), station.structuralMaterialId(), station.constructionMaterialSourcesKg()
+                true, station.populations(), station.parkingAltitudeKm(), station.orbitalPhaseRadians(), station.storedOreInventory(), generation.station().storedFuelKg(), station.fuelPreservation(), station.structuralMaterialId(), station.constructionMaterialSourcesKg(), station.cabinAtmosphereByProfile()
         );
 
         return new StationTurnResult(updatedStation, collectedTariffs, researchPoints, Map.of());
@@ -325,7 +325,7 @@ public class MacroStructureProcessor {
                 station.storedCargoKg(), generationKw, demandKw, station.currentShieldHealth(), station.maxShieldHealth(),
                 station.currentHullHealth(), station.maxHullHealth(), station.armorMaterialId(), station.armorThicknessCm(),
                 operational, station.populations(), station.parkingAltitudeKm(), station.orbitalPhaseRadians(),
-                station.storedOreInventory(), fuel, station.fuelPreservation(), station.structuralMaterialId(), station.constructionMaterialSourcesKg());
+                station.storedOreInventory(), fuel, station.fuelPreservation(), station.structuralMaterialId(), station.constructionMaterialSourcesKg(), station.cabinAtmosphereByProfile());
     }
 
     public GameState advanceConstructionProjects(GameState state) {
@@ -426,7 +426,7 @@ public class MacroStructureProcessor {
                                 station.currentShieldHealth(), station.maxShieldHealth(),
                                 station.currentHullHealth(), station.maxHullHealth(),
                                 station.armorMaterialId(), station.armorThicknessCm(),
-                                station.isOperational(), station.populations(), station.parkingAltitudeKm(), station.orbitalPhaseRadians(), station.storedOreInventory(), station.storedFuelKg(), station.fuelPreservation(), station.structuralMaterialId(), station.constructionMaterialSourcesKg());
+                                station.isOperational(), station.populations(), station.parkingAltitudeKm(), station.orbitalPhaseRadians(), station.storedOreInventory(), station.storedFuelKg(), station.fuelPreservation(), station.structuralMaterialId(), station.constructionMaterialSourcesKg(), station.cabinAtmosphereByProfile());
                         stations.set(index, installedStation);
                         boolean commerceModule = StationModule.TYPE_COMMERCE.equalsIgnoreCase(installedModule.type());
                         GameState hubCheckState = current;

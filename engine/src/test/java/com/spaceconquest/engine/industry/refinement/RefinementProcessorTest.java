@@ -20,51 +20,78 @@ class RefinementProcessorTest {
 
     @Test
     void testPyrometallurgicalSmeltingGravityConstraint() {
-        RefinementRecipe pyroSmelting = RefinementProcessor.STANDARD_RECIPES.stream()
-                .filter(r -> r.id().equals("pyro_iron_smelting"))
-                .findFirst()
-                .orElse(null);
+        RefinementRecipe pyroSmelting = refinement("pyro_iron_smelting");
         assertNotNull(pyroSmelting);
 
-        Map<String, Double> mats = Map.of("iron_ore", 1000.0, "carbon", 112.5);
+        Map<String, Double> mats = pyroSmelting.inputMaterialsKg();
 
         // Fails in microgravity (0.01 m/s² < 1.0 m/s²)
         RefinementProcessor.RefinementExecutionResult failRes = processor.processRecipeExecution(
-                pyroSmelting, mats, 5000.0, 0.01, 1
+                pyroSmelting, mats, pyroSmelting.powerDrawKw(), 0.01, 1
         );
         assertFalse(failRes.isSuccessful());
 
         // Succeeds on planet (9.81 m/s² > 1.0 m/s²)
         RefinementProcessor.RefinementExecutionResult successRes = processor.processRecipeExecution(
-                pyroSmelting, mats, 5000.0, 9.81, 1
+                pyroSmelting, mats, pyroSmelting.powerDrawKw(), 9.81, 1
         );
         assertTrue(successRes.isSuccessful());
-        assertEquals(700.0, successRes.producedOutputsKg().get("refined_iron"));
-        assertEquals(412.5, successRes.producedByproductsKg().get("carbon_dioxide_gas"));
+        assertEquals(pyroSmelting.outputMaterialsKg(), successRes.producedOutputsKg());
     }
 
     @Test
     void testZeroGMagneticRefiningConstraint() {
-        RefinementRecipe zeroGRecipe = RefinementProcessor.STANDARD_RECIPES.stream()
-                .filter(r -> r.id().equals("zero_g_platinum"))
-                .findFirst()
-                .orElse(null);
+        RefinementRecipe zeroGRecipe = refinement("zero_g_platinum");
         assertNotNull(zeroGRecipe);
 
-        Map<String, Double> mats = Map.of("platinum_ore", 1000.0);
+        Map<String, Double> mats = zeroGRecipe.inputMaterialsKg();
 
         // Fails on high gravity world (9.81 m/s² > 0.5 m/s²)
         RefinementProcessor.RefinementExecutionResult failRes = processor.processRecipeExecution(
-                zeroGRecipe, mats, 15000.0, 9.81, 2
+                zeroGRecipe, mats, zeroGRecipe.powerDrawKw(), 9.81, 2
         );
         assertFalse(failRes.isSuccessful());
 
         // Succeeds in microgravity (0.1 m/s² < 0.5 m/s²)
         RefinementProcessor.RefinementExecutionResult successRes = processor.processRecipeExecution(
-                zeroGRecipe, mats, 15000.0, 0.1, 2
+                zeroGRecipe, mats, zeroGRecipe.powerDrawKw(), 0.1, 2
         );
         assertTrue(successRes.isSuccessful());
-        assertEquals(500.0, successRes.producedOutputsKg().get("refined_platinum"));
+        assertEquals(zeroGRecipe.outputMaterialsKg(), successRes.producedOutputsKg());
+    }
+
+    @Test
+    void partialWorkforcePowerAndInputsProduceTheAttainableBatchFraction() {
+        RefinementRecipe recipe = refinement("alloy_steel");
+        var stock = new java.util.HashMap<>(recipe.inputMaterialsKg());
+        String primary = recipe.outputMaterialsKg().keySet().iterator().next();
+        String limitingInput = stock.keySet().iterator().next();
+        var partialPower = processor.processRecipeExecution(recipe, stock,
+                recipe.powerDrawKw() * 0.75, 0.8, 9.81, 1);
+        var partialCrew = processor.processRecipeExecution(recipe, stock,
+                recipe.powerDrawKw() * 0.8, 0.5, 9.81, 1);
+        stock.put(limitingInput, stock.get(limitingInput) * 0.5);
+        var partialInputs = processor.processRecipeExecution(recipe, stock,
+                recipe.powerDrawKw() * 0.8, 0.8, 9.81, 1);
+
+        assertPartialFraction(recipe, primary, partialPower, 0.75);
+        assertPartialFraction(recipe, primary, partialCrew, 0.5);
+        assertPartialFraction(recipe, primary, partialInputs, 0.5);
+        assertEquals(0.5, partialInputs.consumedInputsKg().get(limitingInput)
+                / recipe.inputMaterialsKg().get(limitingInput), 1e-9);
+    }
+
+    private void assertPartialFraction(RefinementRecipe recipe, String output,
+                                      RefinementProcessor.RefinementExecutionResult result, double fraction) {
+        assertTrue(result.isSuccessful());
+        assertEquals(recipe.outputMaterialsKg().get(output) * fraction, result.producedOutputsKg().get(output), 1e-9);
+        assertEquals(recipe.powerDrawKw() * fraction, result.powerConsumedKw(), 1e-9);
+    }
+
+    private RefinementRecipe refinement(String applicationId) {
+        var recipe = com.spaceconquest.engine.industry.IndustryRecipeCatalog.find(applicationId);
+        assertNotNull(recipe);
+        return recipe.factory().refinement(applicationId, recipe);
     }
 
     @Test

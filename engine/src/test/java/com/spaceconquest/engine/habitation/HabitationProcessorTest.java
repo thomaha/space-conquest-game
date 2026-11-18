@@ -42,15 +42,14 @@ public class HabitationProcessorTest {
         Race human = findRace("human");
         Population pop = new Population("human", Map.of(25, 10000L)); // 10k humans
 
+        Map<String, Double> required = processor.calculateDailyNutrientRequirements(pop.totalCount(), human);
         Map<String, Double> inventory = new HashMap<>();
-        inventory.put("oxygen_gas", 1000.0);
-        inventory.put("food_matrix", 2000.0);
+        required.forEach((material, kg) -> inventory.put(material, kg * 2));
 
         BiochemicalConsumptionResult res = processor.calculateBiochemicalConsumption(pop, human, inventory, true);
 
         assertFalse(res.isDeficit());
-        assertEquals(500.0, res.consumedResources().get("oxygen_gas"), 0.01);
-        assertEquals(1000.0, res.consumedResources().get("food_matrix"), 0.01);
+        required.forEach((material, kg) -> assertEquals(kg, res.consumedResources().get(material), 0.01));
         assertTrue(res.happinessModifier() > 0);
         assertTrue(res.growthModifier() > 1.0);
     }
@@ -156,10 +155,12 @@ public class HabitationProcessorTest {
                 Map.of(), 500, "human", ShipInstance.MODE_CONSCIOUS
         );
 
-        Map<String, Double> pantry = Map.of("oxygen_gas", 50.0, "food_matrix", 100.0);
+        Map<String, Double> requirements = processor.calculateDailyMarketRequirements(
+                shipConscious.passengerCount(), human, "none");
+        Map<String, Double> pantry = new HashMap<>();
+        requirements.forEach((material, kg) -> pantry.put(material, kg * 2));
         PassengerLogisticsResult consciousRes = processor.processPassengerLifeSupport(shipConscious, human, pantry);
         assertFalse(consciousRes.lifeSupportDeficit());
-        assertEquals(25.0, consciousRes.consumedSupplies().get("oxygen_gas"), 0.01);
-        assertEquals(50.0, consciousRes.consumedSupplies().get("food_matrix"), 0.01);
+        requirements.forEach((material, kg) -> assertEquals(kg, consciousRes.consumedSupplies().get(material), 0.01));
     }
 }

@@ -64,9 +64,10 @@ public record AssayProcess(String feedstock, Map<String, Map<String, Double>> ou
                 if (output.equals(residue)) fraction += Math.max(0, 1 - routed);
                 double before = result.get(output).getOrDefault(element, 0.0);
                 double background = before - reference.getOrDefault(element, 0.0) * fraction;
-                if (background < -1e-5) throw new IllegalArgumentException("Recovery routing exceeds reference output: " + output + "/" + element);
-                double after = Math.max(0, background) + actualElements.getOrDefault(element, 0.0) * fraction;
-                result.get(output).put(element, after);
+                double after = background + actualElements.getOrDefault(element, 0.0) * fraction;
+                if (background < -1e-5)
+                    throw new IllegalArgumentException("Recovery routing exceeds reference output: " + output + "/" + element);
+                result.get(output).put(element, Math.max(0, background) + actualElements.getOrDefault(element, 0.0) * fraction);
             }
         }
         return Collections.unmodifiableMap(result);

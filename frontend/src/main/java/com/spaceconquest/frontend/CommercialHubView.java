@@ -115,8 +115,11 @@ public class CommercialHubView {
     }
 
     public void updateData(GameState state) {
+        if (state == null) return;
+        boolean changed = !activeHubs.equals(state.commercialHubs())
+                || !activeTradeRoutes.equals(state.tradeRoutes());
         snapshot = state;
-        if (root.isVisible() && state != null)
+        if (root.isVisible() && changed)
             show(state.commercialHubs(), state.tradeRoutes());
     }
 
@@ -420,9 +423,16 @@ public class CommercialHubView {
         nameText.setFill(Color.LIGHTBLUE);
         nameText.setFont(Font.font("Verdana", FontWeight.BOLD, 16));
 
+        boolean storageLimited = com.spaceconquest.engine.market.MarketStoragePolicy
+                .capacityLimited(snapshot, hub.entityId());
+        String storage = storageLimited
+                ? LocalizationCatalog.format("ui.commercial_hubs.storage_finite",
+                        format(hub.currentStoredWeightKg()), format(hub.storageCapacityKg()))
+                : LocalizationCatalog.format("ui.commercial_hubs.storage_unlimited",
+                        format(hub.currentStoredWeightKg()));
         Text metricsText = new Text(LocalizationCatalog.format("ui.commercial_hubs.metrics",
-                format(hub.transactionTariffRate() * 100.0), format(hub.currentStoredWeightKg()),
-                format(hub.storageCapacityKg()), format(hub.logisticsRangeUnits())));
+                format(hub.transactionTariffRate() * 100.0), storage,
+                format(hub.logisticsRangeUnits())));
         metricsText.setFill(Color.GAINSBORO);
         metricsText.setFont(Font.font("Verdana", 12));
 

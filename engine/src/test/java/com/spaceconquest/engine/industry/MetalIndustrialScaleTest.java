@@ -66,7 +66,13 @@ class MetalIndustrialScaleTest {
         for (var recipe : List.of(iron, steel)) {
             var projected = recipe.factory().refinement("Plant", recipe);
             assertFalse(processor.processRecipeExecution(projected, Map.of(), recipe.powerDrawKw(), 9.81, 1).isSuccessful());
-            assertFalse(processor.processRecipeExecution(projected, recipe.inputsKg(), recipe.powerDrawKw() - 1, 9.81, 1).isSuccessful());
+            var partialPower = processor.processRecipeExecution(projected, recipe.inputsKg(), projected.powerDrawKw() / 2, 9.81, 1);
+            assertTrue(partialPower.isSuccessful());
+            var fullPower = processor.processRecipeExecution(projected, recipe.inputsKg(), projected.powerDrawKw(), 9.81, 1);
+            assertTrue(fullPower.isSuccessful());
+            String output = partialPower.producedOutputsKg().keySet().iterator().next();
+            assertEquals(0.5, partialPower.producedOutputsKg().get(output)
+                    / fullPower.producedOutputsKg().get(output), 1e-9);
             var balance = new HashMap<String, Double>();
             for (var material : DataModelLoader.loadMaterials()) {
                 double mass = recipe.inputSources().stream().filter(input -> input.materialId().equals(material.id()))

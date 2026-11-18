@@ -35,6 +35,10 @@ public class CameraController {
         return zoomLevel;
     }
 
+    public double mapUnitsPerScreenPixel() {
+        return 1.0 / scaleFor(zoomLevel);
+    }
+
     public void zoomIn() {
         if (zoomLevel > MIN_ZOOM) {
             zoomLevel--;
@@ -79,6 +83,23 @@ public class CameraController {
         updateZoom();
     }
 
+    public void refreshFocusedEntityPosition() {
+        if (focusedEntity == null) return;
+        centerOnFocusedEntity();
+    }
+
+    public void refreshFocusedEntityPosition(Entity movingEntity) {
+        if (focusedEntity != movingEntity) return;
+        centerOnFocusedEntity();
+    }
+
+    private void centerOnFocusedEntity() {
+        focusPoint = focusedEntity.getCenter();
+        double zoom = getGameScene().getViewport().getZoom();
+        getGameScene().getViewport().setX(focusPoint.getX() - getAppWidth() / (2.0 * zoom));
+        getGameScene().getViewport().setY(focusPoint.getY() - getAppHeight() / (2.0 * zoom));
+    }
+
     /**
      * Finds the searchable celestial body whose bounding circle contains (or is
      * closest to) the given world point, so that clicks near small bodies still hit.
@@ -114,6 +135,7 @@ public class CameraController {
                     e.setScaleX(uiScale / scale);
                     e.setScaleY(uiScale / scale);
                 });
+        rescaleMapMarkers();
 
         if (focusedEntity != null) {
             focusPoint = focusedEntity.getCenter();
@@ -142,5 +164,21 @@ public class CameraController {
             case 10 -> 0.03;
             default -> 1.0;
         };
+    }
+
+    /** Keeps compact operational markers legible without letting close zoom enlarge them over a planet. */
+    public void rescaleMapMarkers() {
+        double markerScale = ScreenSettingsManager.getInstance().getUiScale() / scaleFor(zoomLevel);
+        getGameWorld().getEntitiesByComponent(TypeComponent.class).stream()
+                .filter(entity -> isMapMarker(entity.getComponent(TypeComponent.class).getValue()))
+                .forEach(entity -> {
+                    entity.setScaleX(markerScale);
+                    entity.setScaleY(markerScale);
+                });
+    }
+
+    private boolean isMapMarker(Object type) {
+        return "ORBITAL_STATION".equals(type) || "SPACECRAFT".equals(type)
+                || "SPACE_DEBRIS".equals(type) || "ASSET_DESTRUCTION_EFFECT".equals(type);
     }
 }

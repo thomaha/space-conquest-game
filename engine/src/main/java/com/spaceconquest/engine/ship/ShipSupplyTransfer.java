@@ -14,7 +14,7 @@ public final class ShipSupplyTransfer {
             case CARGO -> "Cargo stock"; case TANK -> "Working fuel tank"; case SUPPLY_TANK -> "Dedicated supply tanks";
         }; }
     }
-    public enum Destination { ELECTRICAL_FUEL, PROPELLANT, DRIVE_REACTOR }
+    public enum Destination { ELECTRICAL_FUEL, PROPELLANT, DRIVE_REACTOR, CARGO_HOLD }
 
     private ShipSupplyTransfer() {}
 
@@ -74,6 +74,12 @@ public final class ShipSupplyTransfer {
                 materials = Map.of(fuelId, kg);
                 supplied = copy(receiver, receiver.currentFuelKg(), add(receiver.storedCargoKg(), materials));
             }
+            case CARGO_HOLD -> {
+                if (source != Source.CARGO || !validStock(receiver.storedCargoKg())
+                        || mass(receiver.storedCargoKg()) + kg > receiverDesign.maxCargoMassKg()) return state;
+                materials = Map.of(fuelId, kg);
+                supplied = copy(receiver, receiver.currentFuelKg(), add(receiver.storedCargoKg(), materials));
+            }
             default -> throw new IllegalStateException("Unknown supply destination");
         }
         ShipInstance depleted = withdraw(donor, donorDesign, source, destination, fuelId, kg, materials);
@@ -129,11 +135,22 @@ public final class ShipSupplyTransfer {
             case SURFACE, ORBIT -> fleet.currentSystemId().equals(ConstructionMaterials.systemForBody(state, site.entityId()));
             case DOCKED -> state.orbitalStations().stream().anyMatch(station -> station.id().equals(site.entityId())
                     && station.systemId().equals(fleet.currentSystemId()));
-            case DEEP_SPACE -> site.equals(FleetLocation.Site.deepSpace())
+            case DEEP_SPACE -> knownAsteroidLocation(state, fleet.currentSystemId(), site.entityId())
+                    || site.equals(FleetLocation.Site.deepSpace())
                     || site.entityId().equals(fleet.currentSystemId() + "_star")
                     || state.megastructures().stream().anyMatch(mega -> mega.systemId().equals(fleet.currentSystemId())
                     && mega.targetCelestialId().equals(site.entityId()));
         };
+    }
+
+    private static boolean knownAsteroidLocation(GameState state, String systemId, String siteId) {
+        if (siteId == null) return false;
+        var system = state.solarSystems().stream().filter(item -> item.id().equals(systemId)).findFirst().orElse(null);
+        if (system == null) return false;
+        return system.asteroidBelts().stream().anyMatch(belt -> siteId.equals(belt.id()))
+                || state.geologicalDeposits().stream().filter(deposit -> siteId.equals(deposit.id()))
+                .anyMatch(deposit -> system.asteroidBelts().stream()
+                        .anyMatch(belt -> belt.id().equals(deposit.planetId())));
     }
 
     private static ShipInstance withdraw(ShipInstance donor, ShipDesign design, Source source,
@@ -144,6 +161,7 @@ public final class ShipSupplyTransfer {
             var cargo = subtract(donor.storedCargoKg(), materials);
             return cargo == null ? null : copy(donor, donor.currentFuelKg(), cargo);
         }
+        if (destination == Destination.CARGO_HOLD) return null;
         if (destination == Destination.PROPELLANT) {
             var drive = PropulsionCatalog.mainDrive(design.equippedModuleIds());
             if (drive == null || !drive.propellantMaterials(kg).equals(materials)

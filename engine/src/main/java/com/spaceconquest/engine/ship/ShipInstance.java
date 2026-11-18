@@ -110,6 +110,9 @@ public record ShipInstance(
 
     public double supplyFuelMassKg() { return supplyState.massKg(); }
 
+    /** Gas inside the pressurized cabin, separate from stored cargo and unpressurized supply inventory. */
+    public double cabinAtmosphereMassKg() { return supplyState.cabinAtmosphere().massKg(); }
+
     public double generatorFuelMassKg() { return powerState == null ? 0 : powerState.fuelMassKg(); }
 
     public ShipInstance(

@@ -41,6 +41,30 @@ class TechnologyResearchViewTest {
         assertEquals(6, ResearchWorkforce.capacity(state, empire));
         return state.withResearchProjects(List.of(new ResearchProject("active", "owner", "nuclear_fission", false, 17, 3000, 6, 1)));
     }
+    @Test void progressRefreshKeepsTheAssignmentControlAndItsDraft() throws Exception {
+        var state = world();
+        var active = state.researchProjects().getFirst();
+        var next = state.withResearchProjects(List.of(new ResearchProject(active.id(), active.empireId(),
+                active.targetTechOrAppId(), active.isApplication(), 42, active.requiredPoints(),
+                active.assignedScientists(), active.speedModifier())));
+        fx(() -> {
+            var view = new TechnologyView(null);
+            view.setPlayerEmpireId("owner");
+            view.updateData(state);
+            view.show();
+            layout(view);
+            @SuppressWarnings("unchecked")
+            var assignment = (Spinner<Integer>) view.getRoot().lookup("#research-assignment-active");
+            var progress = (ProgressBar) view.getRoot().lookup("#research-progress-active");
+            assignment.getValueFactory().setValue(50);
+            view.updateData(next);
+            assertSame(assignment, view.getRoot().lookup("#research-assignment-active"));
+            assertEquals(50, assignment.getValue());
+            assertSame(progress, view.getRoot().lookup("#research-progress-active"));
+            assertEquals(42 / active.requiredPoints(), progress.getProgress(), 1e-9);
+        });
+    }
+
     @Test void fullyAssignedScientistsCanBeReducedPausedAndCancelledThroughQueuedControls() throws Exception {
         var state = world(); var queue = new CommandQueue();
         var catalog = DataModelLoader.loadTechnologies();
@@ -261,5 +285,72 @@ class TechnologyResearchViewTest {
 
     private static class DataModelLoaderUnchecked {
         static List<Technology> catalog() { try { return DataModelLoader.loadTechnologies(); } catch (java.io.IOException failure) { throw new java.io.UncheckedIOException(failure); } }
+    }
+
+    @Test void researchBrowserBuildsOnePageAndSearchesTheWholeCatalog() throws Exception {
+        fx(() -> {
+            var built = new java.util.concurrent.atomic.AtomicInteger();
+            var choices = java.util.stream.IntStream.range(0, 45).mapToObj(index ->
+                    new ResearchChoiceBrowser.Choice("Choice " + index, "", () -> {
+                        built.incrementAndGet();
+                        return new Label("Card " + index);
+                    }, false, "power")).toList();
+            var view = ResearchChoiceBrowser.create(choices, "", ignored -> {}, "all", ignored -> {},
+                    "all", ignored -> {}, 0, ignored -> {});
+            assertEquals(20, built.get());
+            new javafx.scene.Scene(view);
+            view.applyCss();
+            var next = view.lookupAll(".button").stream().filter(Button.class::isInstance)
+                    .map(Button.class::cast).filter(button -> button.getText().equals(
+                            LocalizationCatalog.text("ui.technology.next_page"))).findFirst().orElseThrow();
+            next.fire();
+            assertEquals(40, built.get());
+            ((TextField) view.lookup("#research-choice-search")).setText("Choice 44");
+            assertTrue(view.lookupAll(".label").stream().filter(Label.class::isInstance)
+                    .map(Label.class::cast).anyMatch(label -> label.getText().equals("Card 44")));
+        });
+    }
+
+    @Test void searchingForAnApplicationFindsItsSharedDiscovery() throws Exception {
+        var state = world().withResearchProjects(List.of());
+        var old = state.empires().getFirst();
+        var empire = new Empire(old.id(), old.name(), old.raceId(), old.societyStructure(),
+                old.treasuryCredits(), old.corporateTaxRate(), old.controlledSystemIds(), old.ministries(),
+                old.systemGovernorAssignments(), List.of("industrial_production", "electricity"), old.activeShipDesignIds());
+        fx(() -> {
+            var view = new TechnologyView(null);
+            view.setPlayerEmpireId(empire.id());
+            view.updateData(state.withEmpires(List.of(empire)));
+            view.show();
+            layout(view);
+            String name = TechnologyDisplayNames.application("limestone_quarrying");
+            ((TextField) view.getRoot().lookup("#research-choice-search")).setText(name);
+            layout(view);
+            assertNotNull(view.getRoot().lookup("#research-start-construction_material_quarrying"));
+            assertNull(view.getRoot().lookup("#research-start-limestone_quarrying"));
+            assertTrue(view.getRoot().lookupAll(".label").stream().filter(Label.class::isInstance)
+                    .map(Label.class::cast).anyMatch(label -> label.getText().startsWith("Unlocks at generation 1")
+                            && label.getText().contains(name)));
+            @SuppressWarnings("unchecked")
+            var category = (ComboBox<String>) view.getRoot().lookup("#research-choice-category");
+            category.setValue("foundational");
+            assertNull(view.getRoot().lookup("#research-start-construction_material_quarrying"));
+            category.setValue("application");
+            assertNotNull(view.getRoot().lookup("#research-start-construction_material_quarrying"));
+            @SuppressWarnings("unchecked")
+            var subject = (ComboBox<String>) view.getRoot().lookup("#research-choice-subject");
+            subject.setValue("metallurgy");
+            ((TextField) view.getRoot().lookup("#research-choice-search"))
+                    .setText(TechnologyDisplayNames.application("tin_copper_solder_manufacturing"));
+            assertNotNull(view.getRoot().lookup("#research-group-metallurgy"));
+            assertNotNull(view.getRoot().lookup("#research-start-tin_and_solder"));
+            assertNull(view.getRoot().lookup("#research-start-tin_copper_solder_manufacturing"));
+            subject.setValue("food_water");
+            ((TextField) view.getRoot().lookup("#research-choice-search"))
+                    .setText(TechnologyDisplayNames.application("household_wastewater_treatment"));
+            assertNotNull(view.getRoot().lookup("#research-group-food_water"));
+            assertNotNull(view.getRoot().lookup("#research-start-water_and_sanitation"));
+            assertNull(view.getRoot().lookup("#research-start-household_wastewater_treatment"));
+        });
     }
 }

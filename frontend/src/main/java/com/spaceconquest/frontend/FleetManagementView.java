@@ -7,6 +7,8 @@ import com.spaceconquest.control.command.QueueShipBuildCommand;
 import com.spaceconquest.control.command.LoadOrbitalCargoCommand;
 import com.spaceconquest.control.command.LoadSurfaceCargoCommand;
 import com.spaceconquest.control.command.LoadPassengersCommand;
+import com.spaceconquest.control.command.AssignShipCrewCommand;
+import com.spaceconquest.control.command.DisembarkShipCrewCommand;
 import com.spaceconquest.control.command.LoadTroopsCommand;
 import com.spaceconquest.control.command.InvadePlanetCommand;
 import com.spaceconquest.control.command.RefuelShipCommand;
@@ -704,9 +706,11 @@ public class FleetManagementView {
             ShipDesign design = snapshot == null ? null : snapshot.shipDesigns().stream()
                     .filter(item -> item.id().equals(ship.designId())).findFirst().orElse(null);
             var shipPower = ShipPowerCard.create(snapshot, fleet, ship, design, humanController, feedbackLabel);
-            var shipCargo = ShipCargoDeliveryCard.create(snapshot, ship, fleet.location(), humanController, feedbackLabel);
-            CommandLinkStatus.gateFleet(snapshot, fleet, List.of(shipPower, shipCargo));
-            shipList.getChildren().addAll(shipPower, shipCargo);
+            var shipCargo = ShipCargoDeliveryCard.unload(snapshot, ship, fleet.location(), humanController, feedbackLabel);
+            var shipPickup = ShipCargoDeliveryCard.pickup(snapshot, ship, fleet.location(), humanController, feedbackLabel);
+            var shipTransfer = ShipSupplyTransferCard.create(snapshot, fleet, ship, design, humanController, feedbackLabel);
+            CommandLinkStatus.gateFleet(snapshot, fleet, List.of(shipPower, shipCargo, shipPickup, shipTransfer));
+            shipList.getChildren().addAll(shipPower, shipCargo, shipPickup, shipTransfer);
             PropulsionCatalog.Drive drive = design == null ? null
                     : PropulsionCatalog.mainDrive(design.equippedModuleIds());
             if (drive != null) {
@@ -727,7 +731,10 @@ public class FleetManagementView {
                 }
             }
             if (ship.passengerCount() > 0) {
-                Label passengers = new Label(LocalizationCatalog.format("ui.fleets.active.passengers",
+                boolean permanentCrew = snapshot.passengerManifests().stream().anyMatch(manifest ->
+                        ship.id().equals(manifest.shipId()) && manifest.permanentCrew());
+                Label passengers = new Label(LocalizationCatalog.format(permanentCrew
+                        ? "ui.fleets.active.crew" : "ui.fleets.active.passengers",
                         ship.passengerCount(), PeopleDisplayNames.race(ship.passengerRaceId()),
                         transitModeName(ship.transitMode()), cargoSummary(ship.storedCargoKg())));
                 passengers.setTextFill(Color.LIGHTCYAN);
@@ -744,16 +751,17 @@ public class FleetManagementView {
         var interceptOrders = FleetInterceptCard.create(snapshot, fleet, playerEmpireId, humanController, feedbackLabel);
         var escortOrders = FleetEscortCard.create(snapshot, fleet, playerEmpireId, humanController, feedbackLabel);
         var passengerOrders = createPassengerOrders(fleet);
+        var crewOrders = createCrewOrders(fleet);
         var troopOrders = createTroopOrders(fleet);
         var invasionOrders = createInvasionOrders(fleet);
         var fuelReserve = FleetFuelReserveCard.create(snapshot, fleet, humanController, feedbackLabel);
         var orbitalStatus = OrbitalTravelCard.status(snapshot, fleet, humanController, feedbackLabel);
         List<javafx.scene.Node> orderControls = List.of(orderRow, localOrders, salvageOrders, combatOrders,
-                guardOrders, shieldOrders, interceptOrders, escortOrders, passengerOrders, troopOrders, invasionOrders,
+                guardOrders, shieldOrders, interceptOrders, escortOrders, passengerOrders, crewOrders, troopOrders, invasionOrders,
                 fuelReserve, orbitalStatus);
         CommandLinkStatus.gateFleet(snapshot, fleet, orderControls);
         card.getChildren().addAll(topRow, orbitalStatus, fuelReserve, orderRow, departurePreview, localOrders,
-                salvageOrders, combatOrders, guardOrders, shieldOrders, interceptOrders, escortOrders, passengerOrders, troopOrders,
+                salvageOrders, combatOrders, guardOrders, shieldOrders, interceptOrders, escortOrders, passengerOrders, crewOrders, troopOrders,
                 invasionOrders, FleetRepairStatusCard.create(snapshot, fleet, () -> snapshot, expandedRepairFleets),
                 FleetWeaponStatusCard.create(snapshot, fleet, playerEmpireId, humanController, feedbackLabel, () -> snapshot, expandedWeaponFleets),
                 FleetServiceStatusCard.create(snapshot, fleet, playerEmpireId, () -> snapshot, expandedWeaponFleets),
@@ -1099,6 +1107,87 @@ public class FleetManagementView {
         row.getChildren().addAll(new Label(LocalizationCatalog.text("ui.fleets.passengers.title")), ships, races,
                 destinations, count, mode, book);
         return row;
+    }
+
+    private HBox createCrewOrders(Fleet fleet) {
+        HBox row = new HBox(8);
+        if (snapshot == null || fleet.location().inTransit() || fleet.hasInterstellarOrder()) return row;
+        var crewManifest = snapshot.passengerManifests().stream().filter(manifest -> manifest.permanentCrew()
+                && fleet.ships().stream().anyMatch(ship -> ship.id().equals(manifest.shipId())))
+                .findFirst().orElse(null);
+        if (crewManifest != null) {
+            Button disembark = new Button(LocalizationCatalog.text("ui.fleets.crew.disembark"));
+            disembark.setOnAction(event -> {
+                var command = new DisembarkShipCrewCommand(fleet.id(), crewManifest.shipId());
+                if (humanController == null || !command.validate(snapshot)) return;
+                humanController.stageCommand(command);
+                feedbackLabel.setText(LocalizationCatalog.text("ui.fleets.crew.disembark_queued"));
+                feedbackLabel.setTextFill(Color.LIGHTGREEN);
+            });
+            row.getChildren().addAll(new Label(LocalizationCatalog.text("ui.fleets.crew.assigned")), disembark);
+            return row;
+        }
+        String source = fleet.location().current().entityId();
+        boolean validPort = fleet.location().current().kind() == FleetLocation.Kind.SURFACE
+                || fleet.location().current().kind() == FleetLocation.Kind.DOCKED
+                && snapshot.orbitalStations().stream().anyMatch(station -> station.id().equals(source)
+                && station.populations().stream().anyMatch(population -> population.totalCount() > 0));
+        if (!validPort) return row;
+        ComboBox<String> ships = new ComboBox<>();
+        ships.setConverter(new javafx.util.StringConverter<>() {
+            @Override public String toString(String id) { return shipDesignName(id); }
+            @Override public String fromString(String value) { return null; }
+        });
+        fleet.ships().stream().filter(ship -> ship.passengerCount() == 0)
+                .map(ShipInstance::id).forEach(ships.getItems()::add);
+        ships.setPromptText(LocalizationCatalog.text("ui.fleets.crew.ship_prompt"));
+        ComboBox<String> races = new ComboBox<>();
+        races.setConverter(new javafx.util.StringConverter<>() {
+            @Override public String toString(String id) { return PeopleDisplayNames.race(id); }
+            @Override public String fromString(String value) { return value; }
+        });
+        localPopulations(source).stream().filter(population -> adultResidents(population) > 0)
+                .map(Population::raceId).distinct().forEach(races.getItems()::add);
+        if (races.getItems().isEmpty()) return row;
+        races.setPromptText(LocalizationCatalog.text("ui.fleets.crew.race_prompt"));
+        int availableAdults = (int) Math.min(Integer.MAX_VALUE, localPopulations(source).stream()
+                .mapToLong(this::adultResidents).sum());
+        Spinner<Integer> count = new Spinner<>(1, Math.max(1, availableAdults), 1, 1);
+        count.setEditable(true);
+        Button assign = new Button(LocalizationCatalog.text("ui.fleets.crew.assign"));
+        assign.disableProperty().bind(ships.valueProperty().isNull().or(races.valueProperty().isNull()));
+        assign.setOnAction(event -> {
+            if (humanController == null) return;
+            var command = new AssignShipCrewCommand(fleet.id(), ships.getValue(), races.getValue(), count.getValue());
+            if (!command.validate(snapshot)) {
+                feedbackLabel.setText(LocalizationCatalog.text("ui.fleets.crew.unavailable"));
+                feedbackLabel.setTextFill(Color.SALMON);
+                return;
+            }
+            humanController.stageCommand(command);
+            feedbackLabel.setText(LocalizationCatalog.format("ui.fleets.crew.queued", count.getValue()));
+            feedbackLabel.setTextFill(Color.LIGHTGREEN);
+        });
+        row.getChildren().addAll(new Label(LocalizationCatalog.text("ui.fleets.crew.title")), ships,
+                races, count, assign);
+        return row;
+    }
+
+    private List<Population> localPopulations(String bodyId) {
+        var populations = new ArrayList<Population>();
+        snapshot.solarSystems().forEach(system -> system.planets().forEach(planet -> {
+            if (bodyId.equals(planet.id())) populations.addAll(planet.populations());
+            planet.moons().stream().filter(moon -> bodyId.equals(moon.id()))
+                    .forEach(moon -> populations.addAll(moon.populations()));
+        }));
+        snapshot.orbitalStations().stream().filter(station -> bodyId.equals(station.id()))
+                .forEach(station -> populations.addAll(station.populations()));
+        return List.copyOf(populations);
+    }
+
+    private long adultResidents(Population population) {
+        return population.ageGroups().entrySet().stream().filter(entry -> entry.getKey() >= 18 && entry.getKey() < 65)
+                .mapToLong(Map.Entry::getValue).sum();
     }
 
     private HBox createTroopOrders(Fleet fleet) {

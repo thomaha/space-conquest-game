@@ -18,8 +18,14 @@ public final class MarketCreditPolicy {
         double unmetKg = Math.max(0.0, order.demandKg() - order.supplyKg());
         double materialLimit = unmetKg * wholesalePrice;
         if (materialLimit <= 0.0) return 0.0;
+        return Math.min(materialLimit, availableDemandBasketCredit(hub, account));
+    }
+
+    /** Remaining credit across the hub's verified daily demand, before applying a resource-specific limit. */
+    public static double availableDemandBasketCredit(CommercialHub hub, MarketAccount account) {
+        if (hub == null) return 0.0;
         double outstandingDebt = account == null ? 0.0 : account.demandBackedCreditDebtCredits();
-        return Math.min(materialLimit, Math.max(0.0, dailyDemandValue(hub) - outstandingDebt));
+        return Math.max(0.0, dailyDemandValue(hub) - outstandingDebt);
     }
 
     private static double dailyDemandValue(CommercialHub hub) {

@@ -187,6 +187,10 @@ class HouseholdGoodsRecipeTest {
         var recipe = IndustryRecipeCatalog.find(app);
         var orders = new TreeMap<String, MarketOrder>();
         recipe.inputsKg().forEach((id, kg) -> orders.put(id, new MarketOrder(id, kg, 0, 1, 0)));
+        recipe.outputsKg().forEach((id, kg) -> orders.compute(id, (key, old) -> old == null
+                ? new MarketOrder(id, 0, kg, 1, 0)
+                : new MarketOrder(id, old.supplyKg(), Math.max(old.demandKg(), kg),
+                        old.pricePerKg(), old.shortcomingScore(), old.oreInventory())));
         var known = new ArrayList<String>();
         DataModelLoader.loadTechnologies().forEach(t -> { known.add(t.id()); t.applications().forEach(a -> known.add(a.id())); });
         var owner = new Empire("owner", "Owner", "human", "Individualist", 1e9, 0,

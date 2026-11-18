@@ -1,14 +1,11 @@
 package com.spaceconquest.frontend.empire;
-
 import com.spaceconquest.engine.industry.FacilityManufacturingCapacity;
-
 import com.spaceconquest.frontend.Menubar;
 import com.spaceconquest.frontend.PostConstructionInitializer;
 import com.spaceconquest.frontend.PlanetaryBodyEntry;
 import com.spaceconquest.frontend.LocalizationCatalog;
 import com.spaceconquest.frontend.TechnologyDisplayNames;
 import com.spaceconquest.frontend.components.SurfaceBiomeGridView;
-
 import com.spaceconquest.control.HumanController;
 import com.spaceconquest.control.command.PlaceFacilityOnTileCommand;
 import com.spaceconquest.control.command.SetPublicIndustrySubsidyCommand;
@@ -48,14 +45,12 @@ import javafx.scene.paint.Color;
 import javafx.scene.text.Font;
 import javafx.scene.text.FontWeight;
 import javafx.scene.text.Text;
-
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-
 /**
  * Interactive imperial administration and planetary management hub.
  * Features a modular tabbed interface supporting the Imperial Cabinet overview,
@@ -63,26 +58,28 @@ import java.util.Set;
  * and technology-gated contextual operations.
  */
 public class EmpireView {
-
     private VBox root;
     private HBox tabHeaderBar;
     private final Map<Tab, Button> tabButtons = new HashMap<>();
+    private final com.spaceconquest.frontend.ScrollPositionMemory scrollMemory =
+            new com.spaceconquest.frontend.ScrollPositionMemory();
+    private final com.spaceconquest.frontend.ControlStateMemory controlStateMemory =
+            new com.spaceconquest.frontend.ControlStateMemory();
+    private Tab renderedTab;
+    private List<Object> renderedFingerprint = List.of();
     private VBox tabContentContainer;
     private Label feedbackLabel;
     private final Menubar menubar;
     private GameState latestGameState;
     private final Map<String, com.spaceconquest.frontend.PlanetIndustryPanel.Selection> industrySelections = new java.util.HashMap<>();
-
     private Tab currentTab = Tab.ECONOMY;
     private EconomySubView currentEconomySubView = EconomySubView.IMPERIAL;
     private String selectedEconomySystemId = null;
     private FilterCategory currentFilter = FilterCategory.COLONIZED;
     private SortOption currentSort = SortOption.NAME_AZ;
     private PlanetaryBodyEntry selectedBody = null;
-
     private HumanController humanController;
     private String playerEmpireId = "terran_confederation";
-
     private final List<SolarSystem> solarSystems = new ArrayList<>();
     private final List<Empire> empires = new ArrayList<>();
     private final List<SystemGovernor> systemGovernors = new ArrayList<>();
@@ -102,7 +99,6 @@ public class EmpireView {
     private final List<FacilityExpansionProject> expansionProjects = new ArrayList<>();
     private final List<GeoengineeringProject> terraformingProjects = new ArrayList<>();
     private final List<ConstructionDeploymentProject> constructionProjects = new ArrayList<>();
-
     private EconomyTab economyTab;
     private CabinetTab cabinetTab;
     private PlanetsTab planetsTab;
@@ -110,11 +106,9 @@ public class EmpireView {
     private CorporationsTab corporationsTab;
     private MegastructuresTab megastructuresTab;
     private PoliciesTab policiesTab;
-
     public EmpireView(Menubar menubar) {
         this.menubar = menubar;
     }
-
     public void initializeAfterConstruction() {
         economyTab = new EconomyTab(this);
         policiesTab = new PoliciesTab(this);
@@ -125,7 +119,6 @@ public class EmpireView {
         megastructuresTab = new MegastructuresTab(this);
         build();
     }
-
     public List<SystemGovernor> getSystemGovernors() { return systemGovernors; }
     public List<GeologicalDeposit> getDeposits() { return deposits; }
     public List<IndustrialFacility> getFacilities() { return facilities; }
@@ -146,15 +139,12 @@ public class EmpireView {
     public List<PlanetaryBalanceSheet> getPlanetaryBalanceSheets() { return planetaryBalanceSheets; }
     public List<ImperialBalanceSheet> getImperialBalanceSheets() { return imperialBalanceSheets; }
     public List<CorporateTaxAccount> getCorporateTaxAccounts() { return corporateTaxAccounts; }
-
     public String getPlayerEmpireId() { return playerEmpireId; }
     public Menubar getMenubar() { return menubar; }
     public HumanController getHumanController() { return humanController; }
-
     public void setHumanController(HumanController controller) {
         this.humanController = controller;
     }
-
     public void setPlayerEmpireId(String empireId) {
         if (empireId != null && !empireId.isEmpty()) {
             this.playerEmpireId = empireId;
@@ -244,7 +234,6 @@ public class EmpireView {
         title.setFill(Color.AQUA);
         title.setFont(Font.font("Verdana", FontWeight.BOLD, 12));
         box.getChildren().add(title);
-
         if (body.isColonized()) {
             box.getChildren().add(createDetailRow(LocalizationCatalog.text("ui.planet.population.total"),
                     String.format(java.util.Locale.getDefault(), "%,d", body.totalPopulation())));
@@ -267,12 +256,10 @@ public class EmpireView {
         VBox card = new VBox(5);
         card.setPadding(new Insets(8));
         card.setStyle("-fx-background-color: rgba(30, 50, 90, 0.7); -fx-background-radius: 5;");
-
         Text name = new Text(com.spaceconquest.frontend.IndustrialFacilityDisplayNames.name(latestGameState, facility.id()));
         name.setFill(Color.GOLD);
         name.setFont(Font.font("Verdana", FontWeight.BOLD, 12));
         card.getChildren().add(name);
-
         var installation = com.spaceconquest.engine.industry.DevelopedFactory.installation(facility);
         String level = installation == null
                 ? industryCardText("tier", facility.tier())
@@ -441,7 +428,6 @@ public class EmpireView {
         title.setFill(Color.AQUA);
         title.setFont(Font.font("Verdana", FontWeight.BOLD, 12));
         box.getChildren().add(title);
-
         String type = PlanetaryBodyEntry.typeName(body.getBodyType());
         box.getChildren().add(createDetailRow(LocalizationCatalog.text("ui.planet.body.type_label"), type));
         box.getChildren().add(createDetailRow(LocalizationCatalog.text("ui.planet.body.gravity_label"),
@@ -453,7 +439,6 @@ public class EmpireView {
         box.getChildren().add(createDetailRow(LocalizationCatalog.text("ui.planet.body.liquid_water_label"),
                 LocalizationCatalog.text(body.hasLiquidWater()
                         ? "ui.planet.body.liquid_water_present" : "ui.planet.body.liquid_water_none")));
-
         SurfaceBiomeGridView biomeGrid = PostConstructionInitializer.initialize(
                 new SurfaceBiomeGridView(body, humanController, playerEmpireId, (id, tileIdx) -> {
             if (humanController != null) {
@@ -466,7 +451,6 @@ public class EmpireView {
         }), SurfaceBiomeGridView::initializeAfterConstruction);
         biomeGrid.setPrefHeight(520);
         box.getChildren().add(biomeGrid);
-
         return box;
     }
 
@@ -478,7 +462,6 @@ public class EmpireView {
         title.setFill(Color.AQUA);
         title.setFont(Font.font("Verdana", FontWeight.BOLD, 12));
         box.getChildren().add(title);
-
         if (latestGameState != null) {
             var grid = latestGameState.powerGrids().stream().filter(g -> body.id().equals(g.entityId())).findFirst();
             if (grid.isPresent()) {
@@ -497,7 +480,6 @@ public class EmpireView {
             box.getChildren().add(createDetailRow(LocalizationCatalog.text("ui.planet.body.detected_resources_label"),
                     String.join(", ", body.localizedResources())));
         }
-        
         return box;
     }
 
@@ -523,7 +505,6 @@ public class EmpireView {
                     LocalizationCatalog.format("ui.economy.currency_amount",
                             String.format("%+,.0f", ledger.netBalanceCredits()))));
         } else box.getChildren().add(new Label(LocalizationCatalog.text("ui.planet.body.no_municipal_balance_sheet")));
-        
         return box;
     }
 
@@ -537,7 +518,6 @@ public class EmpireView {
         lbl.setMaxWidth(Double.MAX_VALUE);
         lbl.setWrapText(true);
         lbl.prefWidthProperty().bind(row.widthProperty().multiply(0.38));
-
         Label val = new Label(value);
         val.setMinWidth(0);
         val.setMaxWidth(Double.MAX_VALUE);
@@ -545,7 +525,6 @@ public class EmpireView {
         val.setFont(Font.font("Verdana", FontWeight.BOLD, 11));
         val.setWrapText(true);
         HBox.setHgrow(val, Priority.ALWAYS);
-
         row.getChildren().addAll(lbl, val);
         return row;
     }
@@ -557,17 +536,14 @@ public class EmpireView {
                 "-fx-border-color: #78aaff; -fx-border-width: 2; " +
                 "-fx-border-radius: 10; -fx-background-radius: 10;");
         root.setPrefSize(960, 720);
-
+        com.spaceconquest.frontend.AccessibleUi.apply(root);
         HBox topBar = new HBox(12);
         topBar.setAlignment(Pos.CENTER_LEFT);
-
         Text title = new Text(LocalizationCatalog.text("ui.empire.view.title"));
         title.setFill(Color.WHITE);
         title.setFont(Font.font("Verdana", FontWeight.BOLD, 20));
-
         tabHeaderBar = new HBox(8);
         tabHeaderBar.setAlignment(Pos.CENTER_LEFT);
-
         for (Tab tab : Tab.values()) {
             Button tabBtn = new Button(tab.getDisplayName());
             tabBtn.setFont(Font.font("Verdana", FontWeight.BOLD, 12));
@@ -577,26 +553,19 @@ public class EmpireView {
             tabButtons.put(tab, tabBtn);
             tabHeaderBar.getChildren().add(tabBtn);
         }
-
         updateTabButtonStyles();
-
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
-
         Button closeButton = new Button(LocalizationCatalog.text("ui.empire.view.close"));
         closeButton.setStyle("-fx-background-color: #c0392b; -fx-text-fill: white; -fx-font-weight: bold; -fx-background-radius: 4; -fx-cursor: hand;");
         closeButton.setCursor(javafx.scene.Cursor.HAND);
         closeButton.setOnAction(e -> hide());
-
         topBar.getChildren().addAll(title, tabHeaderBar, spacer, closeButton);
-
         feedbackLabel = new Label(LocalizationCatalog.text("ui.empire.view.ready"));
         feedbackLabel.setTextFill(Color.LIGHTCYAN);
         feedbackLabel.setFont(Font.font("Verdana", 11));
-
         tabContentContainer = new VBox(10);
         VBox.setVgrow(tabContentContainer, Priority.ALWAYS);
-
         root.getChildren().addAll(topBar, feedbackLabel, tabContentContainer);
         root.setVisible(false);
     }
@@ -621,7 +590,6 @@ public class EmpireView {
             String border = isSelected ? "#78aaff" : "rgba(120, 170, 255, 0.4)";
             String textFill = isSelected ? "white" : "#b0c4de";
             double borderWidth = isSelected ? 1.5 : 1.0;
-
             String baseStyle = String.format(
                     "-fx-background-color: %s; -fx-text-fill: %s; -fx-font-family: 'Verdana'; -fx-font-size: 12px; " +
                     "-fx-font-weight: bold; -fx-border-color: %s; -fx-border-width: %.1f; " +
@@ -630,7 +598,6 @@ public class EmpireView {
             );
             btn.setStyle(baseStyle);
             btn.setCursor(javafx.scene.Cursor.HAND);
-
             btn.setOnMouseEntered(e -> {
                 if (entry.getKey() != currentTab) {
                     btn.setStyle(
@@ -750,49 +717,34 @@ public class EmpireView {
     ) {
         solarSystems.clear();
         if (systems != null) solarSystems.addAll(systems);
-
         empires.clear();
         if (newEmpires != null) empires.addAll(newEmpires);
-
         systemGovernors.clear();
         if (governors != null) systemGovernors.addAll(governors);
-
         researchProjects.clear();
         if (research != null) researchProjects.addAll(research);
-
         deposits.clear();
         if (newDeposits != null) deposits.addAll(newDeposits);
-
         powerGrids.clear();
         if (grids != null) powerGrids.addAll(grids);
-
         facilities.clear();
         if (newFacilities != null) facilities.addAll(newFacilities);
-
         expansionProjects.clear();
         if (expansions != null) expansionProjects.addAll(expansions);
-
         terraformingProjects.clear();
         if (terraform != null) terraformingProjects.addAll(terraform);
-
         orbitalStations.clear();
         if (newStations != null) orbitalStations.addAll(newStations);
-
         spaceElevators.clear();
         if (newElevators != null) spaceElevators.addAll(newElevators);
-
         constructionProjects.clear();
         if (newProjects != null) constructionProjects.addAll(newProjects);
-
         corporations.clear();
         if (newCorps != null) corporations.addAll(newCorps);
-
         megastructures.clear();
         if (newMegastructures != null) megastructures.addAll(newMegastructures);
-
         systemEconomies.clear();
         if (newEconomies != null) systemEconomies.addAll(newEconomies);
-
         // Keep selection if it's still valid
         if (selectedBody != null) {
             String currentId = selectedBody.id();
@@ -801,7 +753,6 @@ public class EmpireView {
                     .findFirst()
                     .orElse(null);
         }
-
         if (root != null && root.isVisible()) {
             renderCurrentTab();
         }
@@ -834,8 +785,13 @@ public class EmpireView {
 
     public void renderCurrentTab() {
         if (tabContentContainer == null) return;
+        List<Object> fingerprint = renderFingerprint();
+        if (renderedTab == currentTab && renderedFingerprint.equals(fingerprint)) return;
+        if (renderedTab != null) {
+            scrollMemory.remember(renderedTab, tabContentContainer);
+            controlStateMemory.remember(renderedTab, tabContentContainer);
+        }
         tabContentContainer.getChildren().clear();
-
         switch (currentTab) {
             case ECONOMY -> {
                 VBox content = economyTab.buildEconomyTabContent();
@@ -863,6 +819,34 @@ public class EmpireView {
                 if (content != null) tabContentContainer.getChildren().add(content);
             }
         }
+        renderedTab = currentTab;
+        renderedFingerprint = fingerprint;
+        scrollMemory.restore(currentTab, tabContentContainer);
+        controlStateMemory.restore(currentTab, tabContentContainer);
+    }
+
+    private List<Object> renderFingerprint() {
+        List<Object> values = new ArrayList<>();
+        values.add(currentTab);
+        values.add(currentEconomySubView);
+        values.add(selectedEconomySystemId);
+        values.add(currentFilter);
+        values.add(currentSort);
+        values.add(selectedBody == null ? null : selectedBody.id());
+        values.add(industrySelections.toString());
+        switch (currentTab) {
+            case ECONOMY -> values.addAll(List.of(systemEconomies, industryAccounts, corporateTaxAccounts,
+                    planetaryBalanceSheets, imperialBalanceSheets, corporations, powerGrids));
+            case POLICIES -> values.addAll(List.of(systemGovernors, empires, solarSystems));
+            case CABINET -> values.addAll(List.of(empires, researchProjects, corporations));
+            case PLANETS -> values.addAll(List.of(solarSystems, empires, systemGovernors, deposits, facilities,
+                    industryAccounts, researchProjects, orbitalStations, expansionProjects, terraformingProjects,
+                    planetaryBalanceSheets, powerGrids, constructionProjects));
+            case STATIONS -> values.addAll(List.of(orbitalStations, solarSystems, constructionProjects, facilities));
+            case CORPORATIONS -> values.addAll(List.of(corporations, empires, industryAccounts, facilities));
+            case MEGASTRUCTURES -> values.addAll(List.of(megastructures, solarSystems, empires));
+        }
+        return values;
     }
 
     public Empire getPlayerEmpire() {
@@ -900,11 +884,9 @@ public class EmpireView {
         List<PlanetaryBodyEntry> list = new ArrayList<>();
         Empire playerEmpire = getPlayerEmpire();
         List<String> controlledSystemIds = playerEmpire != null ? playerEmpire.controlledSystemIds() : List.of();
-
         for (SolarSystem system : solarSystems) {
             boolean isSystemControlled = controlledSystemIds.isEmpty() || controlledSystemIds.contains(system.id());
             if (system.planets() == null) continue;
-
             for (Planet p : system.planets()) {
                 boolean playerHasAssets = false;
                 if (facilities != null) {
@@ -915,7 +897,6 @@ public class EmpireView {
                     playerHasAssets = orbitalStations.stream()
                             .anyMatch(s -> s.planetOrbitId() != null && s.planetOrbitId().equals(p.id()) && s.ownerEntityId().equalsIgnoreCase(playerEmpireId));
                 }
-
                 if (isSystemControlled || playerHasAssets) {
                     PlanetaryBodyEntry planetEntry = PlanetaryBodyEntry.fromPlanet(p, system, deposits);
                     if (planetEntry != null) {
@@ -937,7 +918,6 @@ public class EmpireView {
 
     public List<PlanetaryBodyEntry> getFilteredAndSortedPlanetaryBodies() {
         List<PlanetaryBodyEntry> all = getAllPlanetaryBodies();
-
         List<PlanetaryBodyEntry> filtered = all.stream().filter(entry -> switch (currentFilter) {
             case COLONIZED -> entry.isColonized();
             case UNCOLONIZED -> !entry.isColonized();
@@ -946,7 +926,6 @@ public class EmpireView {
             case ONLY_PLANETS -> !entry.isMoon();
             case ONLY_MOONS -> entry.isMoon();
         }).toList();
-
         List<PlanetaryBodyEntry> sorted = new ArrayList<>(filtered);
         Comparator<PlanetaryBodyEntry> comparator = switch (currentSort) {
             case NAME_AZ -> Comparator.comparing(PlanetaryBodyEntry::name, String.CASE_INSENSITIVE_ORDER);
@@ -961,25 +940,21 @@ public class EmpireView {
             case RESOURCES_DESC -> Comparator.comparingInt(PlanetaryBodyEntry::resourceCount).reversed()
                     .thenComparing(PlanetaryBodyEntry::name, String.CASE_INSENSITIVE_ORDER);
         };
-
         sorted.sort(comparator);
         return sorted;
     }
 
     public boolean isTechnologyUnlocked(String techId) {
         if (techId == null || techId.isEmpty()) return true;
-
         Empire playerEmpire = empires.stream()
                 .filter(e -> e.id().equalsIgnoreCase(playerEmpireId))
                 .findFirst()
                 .orElse(null);
-
         if (playerEmpire != null && playerEmpire.unlockedTechIds() != null && !playerEmpire.unlockedTechIds().isEmpty()) {
             if (playerEmpire.unlockedTechIds().contains(techId)) {
                 return true;
             }
         }
-
         for (ResearchProject rp : researchProjects) {
             if (rp.empireId().equalsIgnoreCase(playerEmpireId) &&
                     rp.targetTechOrAppId().equalsIgnoreCase(techId) &&
@@ -987,12 +962,10 @@ public class EmpireView {
                 return true;
             }
         }
-
         if (playerEmpire == null || playerEmpire.unlockedTechIds().isEmpty()) {
             Set<String> defaultStarters = Set.of("electricity", "industrial_production", "rocketry", "geological_prospecting");
             return defaultStarters.contains(techId);
         }
-
         return false;
     }
 

@@ -23,6 +23,8 @@ final class FactoryResearchStatusDisplay {
                     "ui.industry.factory_research.prerequisites", join(status.prerequisiteIds().stream()
                             .map(id -> displayName(id, catalog)).toList(), "ui.industry.factory_research.join_and"));
             case NO_RESEARCH_PATH -> LocalizationCatalog.text("ui.industry.factory_research.no_research_path");
+            case BASELINE_BUNDLE -> LocalizationCatalog.format("ui.industry.factory_research.baseline_bundle",
+                    TechnologyDisplayNames.technology(status.prerequisiteIds().getFirst()));
             case EQUIPMENT_REQUIREMENTS -> equipmentRequirements(status.requirementOptions(), catalog);
             case PENDING_OUTCOME -> LocalizationCatalog.text("ui.industry.factory_research.pending_outcome");
             case PROJECT_EXISTS -> LocalizationCatalog.text("ui.industry.factory_research.project_exists");

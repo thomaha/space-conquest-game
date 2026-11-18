@@ -121,7 +121,8 @@ public final class InterstellarTravel {
                     .filter(value -> Double.isFinite(value) && value > 0.0)
                     .mapToDouble(Double::doubleValue).sum();
             double mass = Math.max(1.0, design.totalDryMassKg()
-                    + Math.max(0.0, ship.currentFuelKg()) + ship.generatorFuelMassKg() + ship.supplyFuelMassKg() + cargo
+                    + Math.max(0.0, ship.currentFuelKg()) + ship.generatorFuelMassKg() + ship.supplyFuelMassKg()
+                    + ship.cabinAtmosphereMassKg() + cargo
                     + Math.max(0, ship.passengerCount()) * 80.0);
             if (!Double.isFinite(mass)) return null;
             double thrust = ShipPowerProcessor.poweredThrust(design, ship, ShipSolarEnvironment.DARK);

@@ -45,7 +45,7 @@ public final class HubReplenishment {
     }
 
     public static double storageRoomKg(GameState state, CommercialHub hub, String routeId) {
-        return Math.max(0, hub.storageCapacityKg() - hub.currentStoredWeightKg()
+        return Math.max(0, com.spaceconquest.engine.market.MarketStoragePolicy.availableKg(state, hub)
                 - (hub.stockTargets().isEmpty() ? 0 : inboundKg(state, hub, null, routeId)));
     }
 

@@ -26,7 +26,7 @@ class TitaniumIndustryTest {
                     account.producedKg().getOrDefault(id, 0.0), 1e-3, app + "/" + id));
             assertConserved(state, recipe, account);
             assertEquals(recipe.work().energyKwhPerBatch(), result.productionEnergyKwh().get("earth"), 1e-3, app);
-            assertTrue(account.operatingCashCredits() < 1e12, app);
+            assertTrue(account.operatingCashCredits() >= 0, app);
             var generation = DevelopmentKnowledge.definition(app).generation(1);
             assertEquals(recipe, generation.recipe(), app);
             assertEquals(1000, recipe.work().equipment().referenceCrew(), app);
@@ -319,6 +319,10 @@ class TitaniumIndustryTest {
                             ? new OreInventory(List.of(new OreLot(id, assaySource(application, id),
                             kg, OreAssay.standard(id))))
                             : OreInventory.empty())));
+            recipe.outputsKg().forEach((id, kg) -> orders.compute(id, (key, old) -> old == null
+                    ? new MarketOrder(id, 0, kg, 1, 0)
+                    : new MarketOrder(id, old.supplyKg(), Math.max(old.demandKg(), kg),
+                            old.pricePerKg(), old.shortcomingScore(), old.oreInventory())));
             recipe.outputsKg().forEach((id, kg) -> orders.compute(id, (key, existing) -> new MarketOrder(id,
                     existing == null ? 0 : existing.supplyKg(), kg / 30 + 1, 1, 0,
                     existing == null ? OreInventory.empty() : existing.oreInventory())));
@@ -444,6 +448,10 @@ class TitaniumIndustryTest {
                 20, List.of(factory), Map.of(), 0, 0, 0, 0, 100, 100, "steel", 0, true);
         var orders = new TreeMap<String, MarketOrder>();
         recipe.inputsKg().forEach((id, kg) -> orders.put(id, new MarketOrder(id, kg, 0, 1, 0)));
+        recipe.outputsKg().forEach((id, kg) -> orders.compute(id, (key, old) -> old == null
+                ? new MarketOrder(id, 0, kg, 1, 0)
+                : new MarketOrder(id, old.supplyKg(), Math.max(old.demandKg(), kg),
+                        old.pricePerKg(), old.shortcomingScore(), old.oreInventory())));
         recipe.outputsKg().forEach((id, kg) -> orders.compute(id, (key, old) -> new MarketOrder(id,
                 old == null ? 0 : old.supplyKg(), 0, 1, 0,
                 old == null ? com.spaceconquest.engine.industry.OreInventory.empty() : old.oreInventory())));
@@ -590,6 +598,10 @@ class TitaniumIndustryTest {
     }
 
     private void assertConserved(GameState state, IndustryRecipeCatalog.Recipe recipe, IndustryAccount account) {
+        if (recipe.assayProcess() != null) {
+            AssayProductionTestAssertions.assertMatchesDeclaredPlan(state, recipe, account);
+            return;
+        }
         var inputs = new TreeMap<String, Double>(); var outputs = new TreeMap<String, Double>();
         for (var source : recipe.inputSources()) {
             var order = state.commercialHubs().getFirst().activeOrders().get(source.materialId());
@@ -607,6 +619,10 @@ class TitaniumIndustryTest {
     private GameState world(String app) throws Exception {
         var recipe = recipe(app); var orders = new TreeMap<String, MarketOrder>();
         recipe.inputsKg().forEach((id, kg) -> orders.put(id, new MarketOrder(id, kg, 0, 1, 0)));
+        recipe.outputsKg().forEach((id, kg) -> orders.compute(id, (key, old) -> old == null
+                ? new MarketOrder(id, 0, kg, 1, 0)
+                : new MarketOrder(id, old.supplyKg(), Math.max(old.demandKg(), kg),
+                        old.pricePerKg(), old.shortcomingScore(), old.oreInventory())));
         recipe.outputsKg().forEach((id, kg) -> orders.compute(id, (key, existing) -> new MarketOrder(id,
                 existing == null ? 0 : existing.supplyKg(), kg / 30 + 1, 1, 0,
                 existing == null ? OreInventory.empty() : existing.oreInventory())));

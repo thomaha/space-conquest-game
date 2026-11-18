@@ -18,6 +18,11 @@ public record SetHubStockTargetCommand(String empireId, String hubId, String mat
         String system = FleetPositioning.systemForHub(state, hub);
         if (system == null || state.empires().stream().noneMatch(empire -> empireId.equals(empire.id())
                 && empire.controlledSystemIds().contains(system))) return false;
+        if (targetStockKg > 0 && "purified_water".equals(materialId)
+                && com.spaceconquest.engine.market.MarketStoragePolicy.surfaceWaterOnDemand(state, hub.entityId()))
+            return false;
+        if (targetStockKg == 0 || !com.spaceconquest.engine.market.MarketStoragePolicy
+                .capacityLimited(state, hub.entityId())) return true;
         double allocated = hub.stockTargets().entrySet().stream().filter(item -> !materialId.equals(item.getKey()))
                 .mapToDouble(item -> item.getValue().targetStockKg()).sum();
         return allocated + targetStockKg <= hub.storageCapacityKg();

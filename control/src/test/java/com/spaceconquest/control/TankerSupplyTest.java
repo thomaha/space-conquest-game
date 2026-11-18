@@ -36,6 +36,31 @@ class TankerSupplyTest {
                 system("b", 1e9 / InterstellarTravel.METERS_PER_LIGHT_YEAR))).fleets(List.of(new Fleet("fleet", "Supply fleet", "owner", "a", "",
                 0, 0, 0, false, "PASSIVE", List.of(donor, receiver)))).build();
     }
+    private GameState cargoState() { return cargoState(1000); }
+    private GameState cargoState(double receiverCapacity) {
+        var initial = state();
+        var supplierDesign = cargoCapacity(initial.shipDesigns().getFirst(), 5000);
+        var receiverDesign = cargoCapacity(initial.shipDesigns().getLast(), receiverCapacity);
+        var fleet = initial.fleets().getFirst();
+        var supplier = fleet.ships().getFirst();
+        var receiver = fleet.ships().getLast();
+        supplier = new ShipInstance(supplier.id(), supplier.designId(), supplier.ownerEntityId(), supplier.currentHullHealth(),
+                supplier.currentShieldHealth(), supplier.currentFuelKg(), Map.of("steel", 500.0))
+                .withPowerState(supplier.powerState()).withSupplyState(supplier.supplyState());
+        receiver = new ShipInstance(receiver.id(), receiver.designId(), receiver.ownerEntityId(), receiver.currentHullHealth(),
+                receiver.currentShieldHealth(), receiver.currentFuelKg(), Map.of())
+                .withPowerState(receiver.powerState()).withSupplyState(receiver.supplyState());
+        return initial.withShipDesigns(List.of(supplierDesign, receiverDesign))
+                .withSolarSystems(List.of(system("a", 0), system("b", 1e7 / InterstellarTravel.METERS_PER_LIGHT_YEAR)))
+                .withFleets(List.of(fleet.withShips(List.of(supplier, receiver))));
+    }
+    private ShipDesign cargoCapacity(ShipDesign design, double capacity) {
+        return new ShipDesign(design.id(), design.name(), design.ownerEntityId(), design.role(), design.hullMaterialId(),
+                design.equippedModuleIds(), design.armorMaterialId(), design.armorThicknessCm(), design.totalDryMassKg(), capacity,
+                design.fuelCapacityKg(), design.powerBalanceKw(), design.calculatedStructuralIntegrity(),
+                design.minLaunchThrustRequiredN(), design.totalThrustN(), design.isValidForLaunch(),
+                design.isProprietaryCorporateDesign(), design.manufacturingProfile(), design.powerProfile());
+    }
     private ShipPowerState power(Map<String, Double> materials) {
         return new ShipPowerState(materials, "rp1", "uranium", 0, false, 1, 1, 0, 0, 0, 0, 0);
     }
@@ -470,6 +495,91 @@ class TankerSupplyTest {
         assertTrue(supplier(current).supplyState().orders().isEmpty());
         assertEquals(preview.electrical().getLast().generatorFuelUsedKg(), 1500 - receiver(current).generatorFuelMassKg(), 1e-5);
         assertEquals(0, supplier(tick(current)).supplyFuelMassKg(), 1e-6);
+    }
+
+    @Test void carriedCargoDeliveryCompletesDuringCoastWithoutChargingTheOwner() {
+        var initial = cargoState();
+        double treasury = initial.empires().getFirst().treasuryCredits();
+        var command = new ScheduleFleetSupplyCommand("supplier", "receiver", "steel", 1, 0,
+                ShipSupplyTransfer.Destination.CARGO_HOLD);
+        assertTrue(command.validate(initial));
+        var scheduled = command.apply(initial);
+        assertEquals(500, supplier(scheduled).storedCargoKg().get("steel"));
+        assertEquals(0, receiver(scheduled).storedCargoKg().size());
+
+        var move = new MoveFleetCommand("fleet", "b");
+        var preview = move.preview(scheduled);
+        assertTrue(preview.ready(), preview.electrical().toString());
+        var current = move.apply(scheduled);
+        int ticks = 0;
+        while (!FleetSupplySimulation.orders(current.fleets().getFirst()).isEmpty() && ticks++ < 60)
+            current = tick(current);
+
+        assertTrue(FleetSupplySimulation.orders(current.fleets().getFirst()).isEmpty());
+        assertEquals(499, supplier(current).storedCargoKg().get("steel"), 1e-6);
+        assertEquals(1, receiver(current).storedCargoKg().get("steel"), 1e-6);
+        assertEquals(500, supplier(current).storedCargoKg().get("steel")
+                + receiver(current).storedCargoKg().get("steel"), 1e-6);
+        assertEquals(treasury, current.empires().getFirst().treasuryCredits(), 1e-6);
+        assertTrue(supplier(current).supplyState().outcome().contains("Delivered"));
+    }
+
+    @Test void scheduledCargoReservesSupplierStockAndReceiverCapacityUntilCancellation() {
+        var initial = cargoState();
+        var first = new ScheduleFleetSupplyCommand("supplier", "receiver", "steel", 300, 0,
+                ShipSupplyTransfer.Destination.CARGO_HOLD);
+        assertTrue(first.validate(initial));
+        var scheduled = first.apply(initial);
+        assertFalse(new ScheduleFleetSupplyCommand("supplier", "receiver", "steel", 201, 1,
+                ShipSupplyTransfer.Destination.CARGO_HOLD).validate(scheduled));
+        var second = new ScheduleFleetSupplyCommand("supplier", "receiver", "steel", 200, 1,
+                ShipSupplyTransfer.Destination.CARGO_HOLD);
+        assertTrue(second.validate(scheduled));
+        scheduled = second.apply(scheduled);
+        assertEquals(2, supplier(scheduled).supplyState().orders().size());
+        assertFalse(new ScheduleFleetSupplyCommand("supplier", "receiver", "steel", 1, 2,
+                ShipSupplyTransfer.Destination.CARGO_HOLD).validate(scheduled));
+
+        var cancelFirst = new CancelFleetSupplyCommand("supplier", supplier(scheduled).supplyState().orders().getFirst());
+        assertTrue(cancelFirst.validate(scheduled));
+        var remaining = cancelFirst.apply(scheduled);
+        assertEquals(1, supplier(remaining).supplyState().orders().size());
+        assertEquals(200, supplier(remaining).supplyState().orders().getFirst().quantityKg());
+        assertEquals(500, supplier(remaining).storedCargoKg().get("steel"), 1e-9);
+
+        var capacityLimited = cargoState(400);
+        assertFalse(new ScheduleFleetSupplyCommand("supplier", "receiver", "steel", 401, 0,
+                ShipSupplyTransfer.Destination.CARGO_HOLD).validate(capacityLimited));
+    }
+
+    @Test void cargoAndFuelDeliveriesShareOneVoyageWithoutConflictingPumpIntervals() {
+        var initial = cargoState();
+        double treasury = initial.empires().getFirst().treasuryCredits();
+        var cargo = new ScheduleFleetSupplyCommand("supplier", "receiver", "steel", 1, 0,
+                ShipSupplyTransfer.Destination.CARGO_HOLD);
+        var scheduled = cargo.apply(initial);
+        assertTrue(cargo.validate(initial));
+        var fuel = new ScheduleFleetSupplyCommand("supplier", "receiver", "rp1", 1, .01,
+                ShipSupplyTransfer.Destination.ELECTRICAL_FUEL);
+        assertTrue(fuel.validate(scheduled));
+        scheduled = fuel.apply(scheduled);
+        var move = new MoveFleetCommand("fleet", "b");
+        var preview = move.preview(scheduled);
+        assertNotNull(preview);
+        assertTrue(preview.ready(), preview.electrical().toString());
+
+        var current = move.apply(scheduled);
+        int ticks = 0;
+        while (!FleetSupplySimulation.orders(current.fleets().getFirst()).isEmpty() && ticks++ < 60)
+            current = tick(current);
+
+        assertTrue(FleetSupplySimulation.orders(current.fleets().getFirst()).isEmpty());
+        assertEquals(499, supplier(current).storedCargoKg().get("steel"), 1e-6);
+        assertEquals(1, receiver(current).storedCargoKg().get("steel"), 1e-6);
+        assertEquals(preview.electrical().getLast().generatorFuelUsedKg(),
+                receiver(initial).generatorFuelMassKg() + 1 - receiver(current).generatorFuelMassKg(), 1e-6);
+        assertEquals(1999, supplier(current).supplyFuelMassKg(), 1e-6);
+        assertEquals(treasury, current.empires().getFirst().treasuryCredits(), 1e-6);
     }
 
     @Test void pumpIntervalsAndTotalReservationsPreventDoubleBookingAndOversubscription() {

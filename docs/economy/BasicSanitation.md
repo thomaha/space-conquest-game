@@ -20,7 +20,9 @@ Opening operating reserves are debited from the existing treasury. This service 
 
 ## Water supplier sizing
 
-The opening district previously replaced the household-sized water supplier while planning only the district's own water inputs. `residentDemandMaterials` now adds selected household demand and nominal demand from retained local facilities when sizing replacement suppliers. Nominal installed capacity is used because opening placement and current market conditions have not settled yet. These external consumers are not charged again to the district's input-reserve bill or given duplicate opening stocks.
+The opening district previously replaced the household-sized water supplier while planning only the district's own water inputs. `residentDemandMaterials` adds selected household demand and demand from retained local facilities when sizing replacement suppliers. The configured 1.25 resident service factor scales household water demand and the full installed input demand of planned local facilities before supplier capacity is calculated. Installed facility recipes use the shared production-work quote so staffing and equipment capacity match the production model. These external consumers are not charged again to the district's input-reserve bill or given duplicate opening stocks.
+
+Grid dispatch includes developed application recipes when it forecasts industrial loads. Loads whose application data says they are protected from ordinary brownout shedding are forecast from their installed staffing capacity even when the previous turn could not pay or power their workers. This lets generators ramp up to start essential services such as water treatment instead of remaining stuck at yesterday's low load.
 
 This corrects the lost household demand. It does not prove that every later technology-dependent process demand or price signal has reached equilibrium. The [follow-up observations](reports/SanitationStartupReport.md) retain the remaining capacity and affordability gaps.
 

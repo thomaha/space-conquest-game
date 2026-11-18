@@ -173,7 +173,6 @@ class ProductionChainAuditTest {
                     work == null ? "industrial_worker" : work.equipment().operatorProfession(), false, 0);
             facility = installFixtureMachinery(facility, recipe);
             var orders = new HashMap<String, MarketOrder>();
-            double refillDays = com.spaceconquest.engine.market.MarketStockpilePolicy.refillHorizonDays();
             var outputIds = new TreeSet<>(recipe.outputsKg().keySet());
             if (recipe.assayProcess() != null) outputIds.add(recipe.assayProcess().residue());
             double inputMass = recipe.inputsKg().values().stream().mapToDouble(Double::doubleValue).sum();
@@ -181,7 +180,7 @@ class ProductionChainAuditTest {
             double outputDemandBudgetKg = inputMass + declaredOutputMass;
             outputIds.forEach(id -> {
                 double initialSupply = recipe.inputsKg().getOrDefault(id, 0.0) * 1000;
-                double demand = (initialSupply + outputDemandBudgetKg) * 2.0 / refillDays;
+                double demand = 1e15; // This audit explicitly provides a buyer for the whole output batch.
                 orders.put(id, new MarketOrder(id, initialSupply, demand, MarketProcessor.basePricePerKg(id), 0));
             });
             recipe.inputsKg().forEach((id, kg) -> {
@@ -252,7 +251,9 @@ class ProductionChainAuditTest {
             double consumed = releasingMatureBatch ? 0 : recipe.inputsKg().getOrDefault(id, 0.0)
                     * output / expectedPerBatch;
             assertEquals(initial - consumed + output,
-                    result.hubs().getFirst().activeOrders().get(id).supplyKg(), 1e-6, recipe.applicationId());
+                    result.hubs().getFirst().activeOrders().get(id).supplyKg(), 1e-6,
+                    recipe.applicationId() + ": " + id + ", initial=" + initial
+                            + ", consumed=" + consumed + ", produced=" + output);
         }
         assertTrue(account.unsoldStockKg().isEmpty(), recipe.applicationId() + ": " + account.unsoldStockKg());
     }

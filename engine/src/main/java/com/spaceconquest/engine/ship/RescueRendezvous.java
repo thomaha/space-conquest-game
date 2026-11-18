@@ -59,7 +59,7 @@ public final class RescueRendezvous {
                     || !Double.isFinite(ship.currentFuelKg()) || ship.currentFuelKg() < 0
                     || ship.currentFuelKg() > design.fuelCapacityKg() || ship.currentHullHealth() <= 0
                     || ship.storedCargoKg().values().stream().anyMatch(value -> !Double.isFinite(value) || value < 0)) return null;
-            double mass = design.totalDryMassKg() + ship.currentFuelKg() + ship.generatorFuelMassKg() + ship.supplyFuelMassKg()
+            double mass = design.totalDryMassKg() + ship.currentFuelKg() + ship.generatorFuelMassKg() + ship.supplyFuelMassKg() + ship.cabinAtmosphereMassKg()
                     + ship.passengerCount() * 80.0 + ship.storedCargoKg().values().stream().mapToDouble(Double::doubleValue).sum();
             if (!Double.isFinite(mass) || design.totalDryMassKg() <= 0 || mass <= available.currentFuelKg()) return null;
             var drive = PropulsionCatalog.mainDrive(design.equippedModuleIds());

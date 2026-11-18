@@ -7,6 +7,7 @@ import com.spaceconquest.engine.Planet;
 import com.spaceconquest.engine.Population;
 import com.spaceconquest.engine.PopulationProcessor;
 import com.spaceconquest.engine.Race;
+import com.spaceconquest.engine.RespirationPolicy;
 import com.spaceconquest.engine.SolarSystem;
 import com.spaceconquest.engine.ship.Fleet;
 import com.spaceconquest.engine.ship.FleetLocation;
@@ -14,8 +15,10 @@ import com.spaceconquest.engine.ship.ShipInstance;
 import com.spaceconquest.engine.DiplomaticRelation;
 import com.spaceconquest.engine.economy.HouseholdAccount;
 import com.spaceconquest.engine.economy.HouseholdEmployment;
+import com.spaceconquest.engine.economy.HouseholdProvisionPolicy;
 import com.spaceconquest.engine.governance.DiplomacyProcessor;
 import com.spaceconquest.engine.ship.ShipDesign;
+import com.spaceconquest.engine.ship.ShipComponentCatalog;
 import com.spaceconquest.engine.ship.ShipCapabilities;
 import com.spaceconquest.engine.ship.ShipRole;
 import com.spaceconquest.engine.macrostructure.OrbitalStation;
@@ -29,11 +32,102 @@ import java.util.Map;
 
 /** Moves only explicitly booked people from a source population through a ship to another body. */
 public final class PassengerTransitProcessor {
+    private record CabinDayResult(Map<String, Double> cargoKg,
+                                  com.spaceconquest.engine.ship.ShipSupplyState supplyState,
+                                  boolean atmosphereDeficit) {}
+
     private PassengerTransitProcessor() {}
 
     public static boolean canBoard(GameState state, String shipId, String raceId,
                                    int count, String destinationBodyId) {
         return canBoard(state, shipId, raceId, count, destinationBodyId, null);
+    }
+
+    public static boolean canAssignCrew(GameState state, String fleetId, String shipId,
+                                        String raceId, int count) {
+        if (state == null || fleetId == null || shipId == null || raceId == null || count <= 0
+                || state.passengerManifests().stream().anyMatch(manifest -> shipId.equals(manifest.shipId()))) return false;
+        Fleet fleet = state.fleets().stream().filter(item -> fleetId.equals(item.id())).findFirst().orElse(null);
+        if (fleet == null || fleet.location().inTransit() || fleet.hasInterstellarOrder()
+                || fleet.location().current().kind() != FleetLocation.Kind.SURFACE
+                && fleet.location().current().kind() != FleetLocation.Kind.DOCKED) return false;
+        ShipInstance ship = fleet.ships().stream().filter(item -> shipId.equals(item.id())).findFirst().orElse(null);
+        ShipDesign design = ship == null ? null : state.shipDesigns().stream()
+                .filter(item -> ship.designId().equals(item.id())).findFirst().orElse(null);
+        double cargoMassKg = ship == null ? 0 : ship.storedCargoKg().values().stream()
+                .mapToDouble(Double::doubleValue).sum();
+        double crewMassKg = design == null ? 0 : crewMassKgPerResident(design) * count;
+        if (ship == null || design == null || ship.passengerCount() > 0
+                || !Double.isFinite(cargoMassKg) || !Double.isFinite(crewMassKg)
+                || crewMassKgPerResident(design) <= 0 || cargoMassKg + crewMassKg > design.maxCargoMassKg()
+                || count > crewStationCapacity(design) || !hasHabitationCapacity(state, ship, raceId, count)
+                || !hasAtmosphereFillCargo(ship, design, raceId, count)) return false;
+        Population available = population(state, fleet.location().current().entityId(), raceId);
+        return adultResidents(available) >= count;
+    }
+
+    public static GameState assignCrew(GameState state, String fleetId, String shipId,
+                                       String raceId, int count) {
+        if (!canAssignCrew(state, fleetId, shipId, raceId, count)) return state;
+        Fleet fleet = state.fleets().stream().filter(item -> fleetId.equals(item.id())).findFirst().orElseThrow();
+        String source = fleet.location().current().entityId();
+        Map<Integer, Long> booked = selectAges(population(state, source, raceId), count);
+        var manifests = new ArrayList<>(state.passengerManifests());
+        manifests.add(new PassengerManifest(shipId, source, source, raceId, booked, false, true));
+        var fleets = state.fleets().stream().map(item -> !item.id().equals(fleet.id()) ? item
+                : item.withShips(item.ships().stream().map(ship -> !ship.id().equals(shipId) ? ship
+                : boardShip(state, ship, raceId, count, ShipInstance.MODE_CONSCIOUS, false))
+                .toList())).toList();
+        return changePopulation(state, source, raceId, booked, -1).toBuilder()
+                .fleets(fleets).passengerManifests(manifests).build();
+    }
+
+    public static boolean canDisembarkCrew(GameState state, String fleetId, String shipId) {
+        if (state == null || fleetId == null || shipId == null) return false;
+        Fleet fleet = state.fleets().stream().filter(item -> fleetId.equals(item.id())).findFirst().orElse(null);
+        PassengerManifest crew = state.passengerManifests().stream().filter(item -> shipId.equals(item.shipId())
+                && item.permanentCrew()).findFirst().orElse(null);
+        ShipInstance ship = fleet == null ? null : fleet.ships().stream()
+                .filter(item -> shipId.equals(item.id())).findFirst().orElse(null);
+        return fleet != null && crew != null && !fleet.location().inTransit() && !fleet.hasInterstellarOrder()
+                && ship != null && fleet.ownerEntityId().equals(ship.ownerEntityId())
+                && ship.passengerCount() == crew.headcount() && ship.passengerRaceId().equals(crew.raceId())
+                && (fleet.location().current().kind() == FleetLocation.Kind.SURFACE
+                || fleet.location().current().kind() == FleetLocation.Kind.DOCKED);
+    }
+
+    public static GameState disembarkCrew(GameState state, String fleetId, String shipId) {
+        if (!canDisembarkCrew(state, fleetId, shipId)) return state;
+        Fleet fleet = state.fleets().stream().filter(item -> fleetId.equals(item.id())).findFirst().orElseThrow();
+        PassengerManifest crew = state.passengerManifests().stream().filter(item -> shipId.equals(item.shipId())
+                && item.permanentCrew()).findFirst().orElseThrow();
+        String destination = fleet.location().current().entityId();
+        var fleets = state.fleets().stream().map(item -> !item.id().equals(fleet.id()) ? item
+                : item.withShips(item.ships().stream().map(ship -> !ship.id().equals(shipId) ? ship
+                : new ShipInstance(ship.id(), ship.designId(), ship.ownerEntityId(), ship.currentHullHealth(),
+                ship.currentShieldHealth(), ship.currentFuelKg(), ship.storedCargoKg(), 0, "",
+                ShipInstance.MODE_CONSCIOUS, ship.powerState(), ship.supplyState(), ship.moduleDamage())
+                .withOreInventory(ship.oreInventory().adjusted(ship.storedCargoKg(), ship.storedCargoKg())))
+                .toList())).toList();
+        var manifests = state.passengerManifests().stream().filter(item -> !shipId.equals(item.shipId())).toList();
+        return changePopulation(state, destination, crew.raceId(), crew.ageGroups(), 1).toBuilder()
+                .fleets(fleets).passengerManifests(manifests).build();
+    }
+
+    private static int crewStationCapacity(ShipDesign design) {
+        return design.equippedModuleIds().stream().map(ShipComponentCatalog::module)
+                .filter(java.util.Objects::nonNull)
+                .filter(module -> module.operationalStats().getOrDefault("crewInterface", 0.0) > 0)
+                .mapToInt(module -> (int) Math.floor(module.operationalStats()
+                        .getOrDefault("crewControlStations", 1.0))).sum();
+    }
+
+    private static double crewMassKgPerResident(ShipDesign design) {
+        return design.equippedModuleIds().stream().map(ShipComponentCatalog::module)
+                .filter(java.util.Objects::nonNull)
+                .filter(module -> module.operationalStats().getOrDefault("crewInterface", 0.0) > 0)
+                .mapToDouble(module -> module.operationalStats().getOrDefault("crewMassKgPerResident", 0.0))
+                .max().orElse(0);
     }
 
     public static boolean canBoard(GameState state, String shipId, String raceId,
@@ -53,7 +147,9 @@ public final class PassengerTransitProcessor {
                     || !isHabitablePopulationSite(state, fleet.location().current())
                     || ship.passengerCount() != 0) continue;
             if (!ShipInstance.MODE_CRYOGENIC_STASIS.equalsIgnoreCase(mode)
-                    && !hasHabitationCapacity(state, ship, raceId, count)) return false;
+                    && (!hasHabitationCapacity(state, ship, raceId, count)
+                    || !hasAtmosphereFillCargo(ship, state.shipDesigns().stream()
+                    .filter(item -> ship.designId().equals(item.id())).findFirst().orElse(null), raceId, count))) return false;
             String source = fleet.location().current().entityId();
             Population population = population(state, source, raceId);
             return !source.equals(destinationBodyId) && population != null
@@ -66,18 +162,52 @@ public final class PassengerTransitProcessor {
         ShipDesign design = state.shipDesigns().stream()
                 .filter(item -> ship.designId().equals(item.id())).findFirst().orElse(null);
         if (design == null) return false;
-        Race race;
-        try {
-            race = DataModelLoader.loadRaces().stream().filter(item -> raceId.equals(item.id()))
-                    .findFirst().orElse(null);
-        } catch (java.io.IOException failure) {
-            throw new java.io.UncheckedIOException(failure);
-        }
+        Race race = race(raceId);
         if (race == null) return false;
         String atmosphereProfile = com.spaceconquest.engine.RespirationPolicy.load().profileIdForRace(race);
         long accommodation = design.habitationCapacityByAtmosphereProfile().getOrDefault(atmosphereProfile, 0L);
         long lifeSupport = design.lifeSupportCapacityByAtmosphereProfile().getOrDefault(atmosphereProfile, 0L);
         return Math.min(accommodation, lifeSupport) >= count;
+    }
+
+    private static Race race(String raceId) {
+        try {
+            return DataModelLoader.loadRaces().stream().filter(item -> raceId.equals(item.id()))
+                    .findFirst().orElse(null);
+        } catch (java.io.IOException failure) {
+            throw new java.io.UncheckedIOException(failure);
+        }
+    }
+
+    private static boolean hasAtmosphereFillCargo(ShipInstance ship, ShipDesign design,
+                                                   String raceId, int count) {
+        Race race = race(raceId);
+        if (ship == null || design == null || race == null) return false;
+        Map<String, Double> target = com.spaceconquest.engine.ship.CabinAtmospherePolicy
+                .targetGasKg(design, race, count);
+        return target.entrySet().stream().allMatch(entry -> ship.storedCargoKg()
+                .getOrDefault(entry.getKey(), 0.0)
+                + ship.supplyState().cabinAtmosphere().gasKg().getOrDefault(entry.getKey(), 0.0)
+                >= entry.getValue() - 1e-8);
+    }
+
+    private static ShipInstance boardShip(GameState state, ShipInstance ship, String raceId,
+                                          int count, String mode, boolean resetPowerOutage) {
+        ShipDesign design = electricalDesign(state, ship);
+        Race race = race(raceId);
+        Map<String, Double> cargo = ship.storedCargoKg();
+        var supplies = ship.supplyState();
+        if (!ShipInstance.MODE_CRYOGENIC_STASIS.equalsIgnoreCase(mode) && design != null && race != null) {
+            var target = com.spaceconquest.engine.ship.CabinAtmospherePolicy.targetGasKg(design, race, count);
+            var fill = supplies.cabinAtmosphere().replenish(target, cargo);
+            cargo = fill.remainingCargoKg();
+            supplies = supplies.withCabinAtmosphere(fill.atmosphere());
+        }
+        var power = resetPowerOutage && ship.powerState() != null
+                ? ship.powerState().resetPassengerOutage() : ship.powerState();
+        return new ShipInstance(ship.id(), ship.designId(), ship.ownerEntityId(), ship.currentHullHealth(),
+                ship.currentShieldHealth(), ship.currentFuelKg(), cargo, count, raceId, mode, power,
+                supplies, ship.moduleDamage()).withOreInventory(ship.oreInventory().adjusted(ship.storedCargoKg(), cargo));
     }
 
     public static GameState board(GameState state, String shipId, String raceId,
@@ -91,10 +221,7 @@ public final class PassengerTransitProcessor {
         manifests.add(new PassengerManifest(shipId, source, destinationBodyId, raceId, booked));
         List<Fleet> fleets = state.fleets().stream().map(item -> !item.id().equals(fleet.id())
                 ? item : item.withShips(item.ships().stream().map(ship ->
-                !shipId.equals(ship.id()) ? ship : new ShipInstance(ship.id(), ship.designId(),
-                        ship.ownerEntityId(), ship.currentHullHealth(), ship.currentShieldHealth(),
-                        ship.currentFuelKg(), ship.storedCargoKg(), count, raceId, transitMode,
-                        ship.powerState() == null ? null : ship.powerState().resetPassengerOutage(), ship.supplyState(), ship.moduleDamage()).withOreInventory(ship.oreInventory().adjusted(ship.storedCargoKg(), ship.storedCargoKg())))
+                !shipId.equals(ship.id()) ? ship : boardShip(state, ship, raceId, count, transitMode, true))
                 .toList())).toList();
         GameState reduced = changePopulation(state, source, raceId, booked, -1);
         return reduced.toBuilder().fleets(fleets).passengerManifests(manifests).build();
@@ -178,6 +305,10 @@ public final class PassengerTransitProcessor {
                 remaining.add(manifest);
                 continue;
             }
+            if (manifest.permanentCrew()) {
+                remaining.add(manifest);
+                continue;
+            }
             if (!arrivedAtDestination(current, arrived, manifest.destinationBodyId())) {
                 remaining.add(manifest);
                 continue;
@@ -200,6 +331,18 @@ public final class PassengerTransitProcessor {
 
     /** Consumes one day of carried supplies before passengers can disembark. */
     public static GameState advanceDay(GameState state, List<Race> races) {
+        return advanceDayWithLifeSupportRecoveryIncludingIndependentShips(state, races);
+    }
+
+    /** Applies daily passenger consumption to fleet members and ships operating independently. */
+    public static GameState advanceDayWithLifeSupportRecoveryIncludingIndependentShips(
+            GameState state, List<Race> races) {
+        GameState projected = com.spaceconquest.engine.ship.IndependentFleetProjection.addProxies(state);
+        GameState advanced = advanceDayWithLifeSupportRecovery(projected, races);
+        return com.spaceconquest.engine.ship.IndependentFleetProjection.restore(advanced);
+    }
+
+    public static GameState advanceDayWithLifeSupportRecovery(GameState state, List<Race> races) {
         PopulationProcessor needs = new PopulationProcessor();
         Map<String, PassengerManifest> updatedManifests = new HashMap<>();
         List<Fleet> updatedFleets = new ArrayList<>();
@@ -222,14 +365,18 @@ public final class PassengerTransitProcessor {
                 PassengerLogisticsResult result = needs.processPassengerLifeSupport(ship, race,
                         ship.storedCargoKg());
                 Map<String, Double> cargo = new HashMap<>(ship.storedCargoKg());
-                result.consumedSupplies().forEach((id, amount) ->
-                        cargo.computeIfPresent(id, (key, available) ->
-                                Math.max(0.0, available - amount)));
+                for (var consumed : result.consumedSupplies().entrySet())
+                    cargo.computeIfPresent(consumed.getKey(), (key, available) ->
+                            Math.max(0.0, available - consumed.getValue()));
+                ShipDesign design = electricalDesign(state, ship);
+                applyLifeSupportRecovery(ship, design, race, ship.passengerCount(),
+                        result.consumedSupplies(), cargo);
+                CabinDayResult cabin = advanceCabinAtmosphere(ship, design, race, ship.passengerCount(), cargo);
+                cargo = new HashMap<>(cabin.cargoKg());
                 Map<Integer, Long> survivors = new HashMap<>(manifest.ageGroups());
-                ShipDesign electricalDesign = state.shipDesigns().stream().filter(item -> ship.designId().equals(item.id()))
-                        .findFirst().orElse(null);
                 int casualties = Math.min(ship.passengerCount(), result.casualtyCount()
-                        + com.spaceconquest.engine.ship.ShipPowerSurvival.casualties(ship, electricalDesign));
+                        + com.spaceconquest.engine.ship.ShipPowerSurvival.casualties(ship, design)
+                        + atmosphereCasualties(ship.passengerCount(), cabin.atmosphereDeficit()));
                 for (int age : manifest.ageGroups().keySet().stream().sorted().toList()) {
                     long lost = Math.min(casualties, survivors.getOrDefault(age, 0L));
                     survivors.computeIfPresent(age, (key, count) -> count - lost);
@@ -239,12 +386,12 @@ public final class PassengerTransitProcessor {
                 survivors.entrySet().removeIf(entry -> entry.getValue() <= 0);
                 PassengerManifest remaining = new PassengerManifest(manifest.shipId(),
                         manifest.sourceBodyId(), manifest.destinationBodyId(), manifest.raceId(), survivors,
-                        manifest.combatDeployment());
+                        manifest.combatDeployment(), manifest.permanentCrew());
                 if (remaining.headcount() > 0) updatedManifests.put(ship.id(), remaining);
                 updatedShips.add(new ShipInstance(ship.id(), ship.designId(), ship.ownerEntityId(),
                         ship.currentHullHealth(), ship.currentShieldHealth(), ship.currentFuelKg(),
                         Map.copyOf(cargo), (int) remaining.headcount(),
-                        remaining.headcount() > 0 ? ship.passengerRaceId() : "", ship.transitMode(), ship.powerState(), ship.supplyState(), ship.moduleDamage()).withOreInventory(ship.oreInventory().adjusted(ship.storedCargoKg(), Map.copyOf(cargo))));
+                        remaining.headcount() > 0 ? ship.passengerRaceId() : "", ship.transitMode(), ship.powerState(), cabin.supplyState(), ship.moduleDamage()).withOreInventory(ship.oreInventory().adjusted(ship.storedCargoKg(), Map.copyOf(cargo))));
             }
             updatedFleets.add(fleet.withShips(updatedShips));
         }
@@ -253,13 +400,123 @@ public final class PassengerTransitProcessor {
         return disembarkArrivals(supplied);
     }
 
+    private static ShipDesign electricalDesign(GameState state, ShipInstance ship) {
+        return state.shipDesigns().stream().filter(item -> ship.designId().equals(item.id()))
+                .findFirst().orElse(null);
+    }
+
+    private static CabinDayResult advanceCabinAtmosphere(ShipInstance ship, ShipDesign design, Race race,
+                                                          int occupants, Map<String, Double> cargo) {
+        Map<String, Double> target = com.spaceconquest.engine.ship.CabinAtmospherePolicy
+                .targetGasKg(design, race, occupants);
+        if (target.isEmpty()) return new CabinDayResult(Map.copyOf(cargo), ship.supplyState(), false);
+        var cabin = ship.supplyState().cabinAtmosphere();
+        if (cabin.gasKg().isEmpty()) {
+            var initialFill = cabin.replenish(target, cargo);
+            cabin = initialFill.atmosphere();
+            cargo = new HashMap<>(initialFill.remainingCargoKg());
+        }
+        var leakage = cabin.leak(com.spaceconquest.engine.ship.CabinAtmospherePolicy
+                .dailyLeakageKg(design, race, occupants));
+        double poweredFraction = com.spaceconquest.engine.ship.CabinAtmospherePolicy
+                .lifeSupportPoweredFraction(ship, design);
+        var replenished = leakage.remainingAtmosphere().replenish(target, cargo, poweredFraction);
+        double minimumFraction = com.spaceconquest.engine.ship.CabinAtmospherePolicy
+                .minimumAtmosphereFraction(design, race);
+        boolean deficit = minimumFraction > 0 && target.entrySet().stream().anyMatch(entry ->
+                replenished.atmosphere().gasKg().getOrDefault(entry.getKey(), 0.0)
+                        + 1e-8 < entry.getValue() * minimumFraction);
+        return new CabinDayResult(replenished.remainingCargoKg(),
+                ship.supplyState().withCabinAtmosphere(replenished.atmosphere()), deficit);
+    }
+
+    private static int atmosphereCasualties(int occupants, boolean deficit) {
+        return deficit && occupants > 0 ? Math.max(1, (int) Math.ceil(occupants * 0.01)) : 0;
+    }
+
+    private static void applyLifeSupportRecovery(ShipInstance ship, ShipDesign design, Race race, int occupants,
+                                                  Map<String, Double> consumed, Map<String, Double> cargo) {
+        if (design == null || occupants <= 0 || consumed.isEmpty()) return;
+        var modules = design.assembly() == null
+                ? design.equippedModuleIds().stream().map(com.spaceconquest.engine.ship.ShipComponentCatalog::module)
+                .filter(java.util.Objects::nonNull).toList()
+                : design.assembly().installations().stream().map(item -> item.hardware()).toList();
+        var lifeSupport = modules.stream().filter(module -> module.lifeSupportCapacityResidents() > 0
+                && module.lifeSupportAtmosphereProfileId().equals(RespirationPolicy.load().profileIdForRace(race))).toList();
+        if (lifeSupport.isEmpty()) return;
+        double poweredFraction = com.spaceconquest.engine.ship.CabinAtmospherePolicy
+                .lifeSupportPoweredFraction(ship, design);
+        double waterFraction = com.spaceconquest.engine.ship.CabinAtmospherePolicy
+                .waterRecoveryFraction(design, ship, race);
+        recoverConsumedWater(lifeSupport, consumed, cargo, waterFraction);
+        double oxygenFraction = lifeSupport.stream().mapToDouble(module ->
+                module.operationalStats().getOrDefault("respirationOxygenRecoveryFraction", 0.0)).max().orElse(0) * poweredFraction;
+        double gasCapacity = lifeSupport.stream().mapToDouble(module ->
+                module.operationalStats().getOrDefault("respirationGasCaptureCapacityKgPerDay", 0.0)).sum() * poweredFraction;
+        recoverRespirationOxygen(lifeSupport, race, occupants, consumed, cargo, oxygenFraction, gasCapacity);
+    }
+
+    private static void recoverConsumedWater(List<com.spaceconquest.engine.ship.ShipModule> lifeSupport,
+                                              Map<String, Double> consumed, Map<String, Double> cargo,
+                                              double recoveryFraction) {
+        String waterId = com.spaceconquest.engine.economy.HouseholdWaterPolicy.load().potableMaterialId();
+        double wastewater = consumed.getOrDefault(waterId, 0.0);
+        double recovery = Math.clamp(recoveryFraction, 0, 1);
+        if (wastewater <= 0 || recovery <= 0) return;
+        String residueId = lifeSupport.stream().flatMap(module -> module.operationalStats().keySet().stream())
+                .filter(key -> key.startsWith("waterRecoveryResidueMaterial."))
+                .map(key -> key.substring("waterRecoveryResidueMaterial.".length())).findFirst().orElse("");
+        if (recovery < 1 && residueId.isBlank()) return;
+        cargo.merge(waterId, wastewater * recovery, Double::sum);
+        double residue = wastewater * (1 - recovery);
+        if (residue > 1e-8) cargo.merge(residueId, residue, Double::sum);
+    }
+
+    private static void recoverRespirationOxygen(List<com.spaceconquest.engine.ship.ShipModule> lifeSupport,
+                                                  Race race, int occupants, Map<String, Double> consumed,
+                                                  Map<String, Double> cargo, double recoveryFraction,
+                                                  double captureCapacityKg) {
+        var profile = RespirationPolicy.load().forRace(race);
+        String oxygenId = profile.requiredKg(occupants).entrySet().stream()
+                .filter(entry -> entry.getKey().contains("oxygen")).map(Map.Entry::getKey).findFirst().orElse("");
+        String carbonDioxideId = profile.exhaustKg(occupants).entrySet().stream()
+                .filter(entry -> entry.getKey().contains("carbon_dioxide")).map(Map.Entry::getKey).findFirst().orElse("");
+        double oxygenConsumed = consumed.getOrDefault(oxygenId, 0.0);
+        double expectedCo2 = profile.exhaustKg(occupants).getOrDefault(carbonDioxideId, 0.0);
+        double co2 = Math.min(expectedCo2 * oxygenConsumed / Math.max(1e-9,
+                profile.requiredKg(occupants).getOrDefault(oxygenId, 0.0)), captureCapacityKg);
+        if (oxygenId.isBlank() || carbonDioxideId.isBlank() || recoveryFraction <= 0 || co2 <= 0) return;
+        cargo.merge(carbonDioxideId, co2, Double::sum);
+        String waterId = com.spaceconquest.engine.economy.HouseholdWaterPolicy.load().potableMaterialId();
+        double oxygenProduced = Math.min(oxygenConsumed * Math.clamp(recoveryFraction, 0, 1),
+                Math.min(co2 / (44.0 / 64.0), cargo.getOrDefault(waterId, 0.0) / (36.0 / 64.0)));
+        if (oxygenProduced <= 1e-8) return;
+        Map<String, Double> byproducts = new HashMap<>();
+        lifeSupport.stream().flatMap(module -> module.operationalStats().entrySet().stream())
+                .filter(entry -> entry.getKey().startsWith("respirationRecoveryByproduct."))
+                .filter(entry -> Double.isFinite(entry.getValue()) && entry.getValue() > 0)
+                .forEach(entry -> byproducts.merge(entry.getKey().substring("respirationRecoveryByproduct.".length()),
+                        entry.getValue(), Math::max));
+        double byproductMassRatio = byproducts.values().stream().mapToDouble(Double::doubleValue).sum();
+        if (byproducts.isEmpty() || Math.abs(byproductMassRatio - 16.0 / 64.0) > 1e-8) return;
+        consume(cargo, carbonDioxideId, oxygenProduced * 44.0 / 64.0);
+        consume(cargo, waterId, oxygenProduced * 36.0 / 64.0);
+        cargo.merge(oxygenId, oxygenProduced, Double::sum);
+        byproducts.forEach((materialId, ratio) -> cargo.merge(materialId, oxygenProduced * ratio, Double::sum));
+    }
+
+    private static void consume(Map<String, Double> cargo, String materialId, double quantity) {
+        double remaining = cargo.getOrDefault(materialId, 0.0) - quantity;
+        if (remaining <= 1e-8) cargo.remove(materialId);
+        else cargo.put(materialId, remaining);
+    }
+
     /** Checks booked passengers against actual scheduled days, without reserving or consuming supplies. */
     public static boolean canSustainJourney(GameState state, Fleet fleet, List<Race> races,
                                             double journeyDays) {
         if (state == null || fleet == null || races == null || !Double.isFinite(journeyDays) || journeyDays < 0)
             return false;
         double days = Math.ceil(journeyDays);
-        PopulationProcessor needs = new PopulationProcessor();
         for (PassengerManifest manifest : state.passengerManifests()) {
             ShipInstance ship = fleet.ships().stream()
                     .filter(item -> item.id().equals(manifest.shipId()))
@@ -275,9 +532,19 @@ public final class PassengerTransitProcessor {
             Race race = races.stream().filter(item -> item.id().equals(manifest.raceId()))
                     .findFirst().orElse(null);
             if (race == null) return false;
-            for (var need : needs.calculateDailyNutrientRequirements(manifest.headcount(), race)
-                    .entrySet()) {
-                double required = need.getValue() * days;
+            var dailyNeeds = new HashMap<>(HouseholdProvisionPolicy.dailyRequirements(manifest.headcount(), race, true));
+            RespirationPolicy.load().forRace(race)
+                    .requiredKg(manifest.headcount()).forEach((material, amount) ->
+                            dailyNeeds.merge(material, amount, Double::sum));
+            var design = state.shipDesigns().stream().filter(item -> item.id().equals(ship.designId()))
+                    .findFirst().orElse(null);
+            double waterRecovery = com.spaceconquest.engine.ship.CabinAtmospherePolicy
+                    .waterRecoveryFraction(design, ship, race);
+            String waterId = com.spaceconquest.engine.economy.HouseholdWaterPolicy.load().potableMaterialId();
+            for (var need : dailyNeeds.entrySet()) {
+                double required = waterId.equals(need.getKey()) && days > 0
+                        ? need.getValue() * (1 + (days - 1) * (1 - waterRecovery))
+                        : need.getValue() * days;
                 double available = ship.storedCargoKg().getOrDefault(need.getKey(), 0.0);
                 if (!Double.isFinite(required) || !Double.isFinite(available) || available < 0
                         || available + 1e-9 < required) return false;

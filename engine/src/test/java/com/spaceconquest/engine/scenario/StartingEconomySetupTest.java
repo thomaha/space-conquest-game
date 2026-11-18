@@ -65,7 +65,11 @@ class StartingEconomySetupTest {
 
     @Test void everyStartingEraHasAUniqueConfiguredLineupAndCorporateOwners() {
         var setup = StartingEconomySetup.load();
-        assertEquals(30, setup.materialReserveDays().get("purified_water"));
+        assertEquals(1, setup.materialReserveDays().get("purified_water"));
+        for (var scenario : GameStartScenario.values()) assertFalse(setup.startingTechnologies(scenario).isEmpty(), scenario.toString());
+        assertTrue(setup.startingTechnologies(GameStartScenario.PRE_SPACE_FLIGHT)
+                .containsAll(Set.of("computers", "electronics", "machinery_manufacturing",
+                        "machine_tool_manufacturing", "electronic_computers")));
         var groups = setup.corporationGroups().stream().map(StartingEconomySetup.CorporationGroup::role)
                 .collect(Collectors.toSet());
         assertEquals(Set.of("transport", "extraction", "agriculture", "manufacturing"), groups);

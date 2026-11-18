@@ -462,6 +462,18 @@ public record StationModule(
                 productionSophistication, productionSize, habitationAtmosphereProfileId, habitationCapacityResidents);
     }
 
+    public StationModule withId(String value) {
+        return new StationModule(value, name, type, slotSize, dryMassKg, powerDrawKw, powerOutputKw,
+                powerStorageCapacityKwh, materialInputs, workforceProfessionId, requiredWorkers, isOnline,
+                paidWorkers, dailyWageCostsCredits, cargoCapacityKg, fuelStorageCapacityKg,
+                habitationSupportCapacity, foodProductionCapacityKgPerDay, cultivationFacilityCapacitySlots,
+                resourceRecovery, combatModule, combatDamage, powerFuelMaterialId, powerFuelKgPerDay,
+                productionApplicationId, powerStorageChargeKw, powerStorageDischargeKw,
+                powerOutputMaterialGradeFamilyId, powerOutputKwByMaterialGrade, installedMaterialGradeMassKg,
+                installedMaterialSourcesKg, constructionApplicationIds, productionSophistication,
+                productionSize, habitationAtmosphereProfileId, habitationCapacityResidents);
+    }
+
     public StationModule withCombatModule(com.spaceconquest.engine.ship.ShipModule module) {
         return new StationModule(id, name, type, slotSize, dryMassKg, powerDrawKw,
                 powerOutputKw, powerStorageCapacityKwh, materialInputs, workforceProfessionId, requiredWorkers,

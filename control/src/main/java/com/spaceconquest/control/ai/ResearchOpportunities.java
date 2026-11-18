@@ -40,6 +40,11 @@ final class ResearchOpportunities {
                 }
             }
             if (!owned) {
+                var baseline = DevelopmentResearch.baselineResearchFor(app.id(), catalog);
+                if (baseline != null) {
+                    collect(baseline.id(), rank, app.id(), empire, catalog, foundationRanks, goals, new HashSet<>());
+                    continue;
+                }
                 collect(technology.id(), rank, app.id(), empire, catalog, foundationRanks, goals, new HashSet<>());
                 for (String prerequisite : app.requiredTechnologies()) collect(prerequisite, rank, app.id(), empire, catalog, foundationRanks, goals, new HashSet<>());
             }
@@ -55,7 +60,8 @@ final class ResearchOpportunities {
                         generation == null ? null : new ResearchGeneration(level, owned)));
         }
         for (var technology : catalog) if (!active.contains(technology.id()) && foundationRanks.containsKey(technology.id())
-                && ApplicationProduction.canResearch(empire, technology.id(), false, catalog))
+                && ApplicationProduction.canResearch(empire, technology.id(), false, catalog)
+                && DevelopmentResearch.baselineRequirementsMet(state, empire, technology.id(), catalog))
             candidates.add(new Candidate(technology.id(), false, foundationRanks.get(technology.id()), false,
                     ResearchPolicy.current().cost(empire, technology.id(), false, catalog), goals.get(technology.id()),
                     "Prerequisite toward " + ResearchFeedback.name(goals.get(technology.id()), catalog) + ".", null));
@@ -99,6 +105,11 @@ final class ResearchOpportunities {
                 return;
             }
             for (var app : technology.applications()) if (app.id().equals(id)) {
+                var baseline = DevelopmentResearch.baselineResearchFor(id, catalog);
+                if (baseline != null) {
+                    collect(baseline.id(), rank, goal, empire, catalog, ranks, goals, seen);
+                    return;
+                }
                 if (rank < ranks.getOrDefault(id, Integer.MAX_VALUE)
                         || rank == ranks.getOrDefault(id, Integer.MAX_VALUE) && goal.compareTo(goals.get(id)) < 0)
                     goals.put(id, goal);

@@ -20,7 +20,7 @@ class FoodImportCostAuditTest {
                                double landed, double retailBreakEven) {}
 
     @Test void finiteImportOffersIncludeReturnCostsCapitalAndAfterTaxMarginAndRaiseOnlyDestinationPrices() throws Exception {
-        var state = world(new Scenario("mod_fission_thruster", "moon"));
+        var state = world(new Scenario("mod_hydrolox_rocket", "moon"));
         var original = state; var fleet = state.fleets().getFirst(); var ship = fleet.ships().getFirst();
         var empire = state.empires().getFirst();
         var taxed = new Empire(empire.id(), empire.name(), empire.raceId(), empire.societyStructure(), empire.treasuryCredits(), .25,
@@ -33,12 +33,18 @@ class FoodImportCostAuditTest {
         state = state.toBuilder().empires(List.of(taxed)).corporations(List.of(company)).fleets(List.of(privateFleet)).tradeRoutes(List.of()).build();
         var source = state.commercialHubs().getFirst(); var destination = state.commercialHubs().getLast();
         var offer = TradeSupplyPricing.quote(state, privateFleet, source, destination, "food_matrix");
-        assertNotNull(offer); assertEquals(.25, offer.profitTaxRate()); assertTrue(offer.retailPricePerKg() > 8);
+        assertNotNull(offer, "atHub=" + FleetPositioning.atHub(state, privateFleet, source)
+                + " quantity=" + HubReplenishment.requestedKg(state, destination, "food_matrix", null)
+                + " readiness=" + TradeLegReadiness.inspect(state, privateFleet, destination));
+        assertEquals(.25, offer.profitTaxRate()); assertTrue(offer.retailPricePerKg() > 8);
         double receipts = offer.retailPricePerKg() * offer.quantityKg() * .8;
         assertEquals(receipts * com.spaceconquest.engine.market.SupplyPricingPolicy.current().targetNetMargin(),
                 receipts - offer.operatingCosts() - .25 * (receipts - offer.operatingCosts()) - offer.capitalReserve(), 1e-6);
         var priced = new MarketProcessor().updateCommercialHubs(state, state.commercialHubs());
-        assertEquals(offer.retailPricePerKg(), priced.getLast().activeOrders().get("food_matrix").pricePerKg(), 1e-6);
+        assertTrue(priced.getLast().activeOrders().get("food_matrix").pricePerKg()
+                > destination.activeOrders().get("food_matrix").pricePerKg());
+        assertTrue(priced.getFirst().activeOrders().get("food_matrix").pricePerKg()
+                <= source.activeOrders().get("food_matrix").pricePerKg());
         assertEquals(0, priced.getLast().activeOrders().get("food_matrix").supplyKg());
         assertEquals(original.fleets().getFirst().ships().getFirst().currentFuelKg(), state.fleets().getFirst().ships().getFirst().currentFuelKg());
         var emptyBuyer = state.toBuilder().marketAccounts(List.of(new MarketAccount("source", 1e7), new MarketAccount("target", 0))).build();
@@ -145,23 +151,32 @@ class FoodImportCostAuditTest {
         });
         before.powerState().generatorMaterialsKg().forEach((id, kg) -> materials.merge(id,
                 Math.max(0, kg - after.powerState().generatorMaterialsKg().getOrDefault(id, 0.0)), Double::sum));
-        return materials.entrySet().stream().mapToDouble(e -> e.getValue() * MarketProcessor.basePricePerKg(e.getKey())).sum();
+        var source = state.commercialHubs().stream().filter(hub -> hub.id().equals("source")).findFirst().orElseThrow();
+        return materials.entrySet().stream().mapToDouble(e -> {
+            var order = source.activeOrders().get(e.getKey());
+            double price = order == null ? MarketProcessor.basePricePerKg(e.getKey())
+                    : com.spaceconquest.engine.market.MarketHubPricing.buyerPrice(source, order.pricePerKg());
+            return e.getValue() * price;
+        }).sum();
     }
 
     GameState world(Scenario scenario) throws Exception {
-        var known = List.of("rocketry", "large_hull_engineering", "spacecraft", "hydrolox_propulsion", "electricity", "solar_power",
+        var known = List.of("rocketry", "large_hull_engineering", "spacecraft", "hydrolox_propulsion", "electronics", "electronic_computers", "electricity", "solar_power",
                 "industrial_production", "nuclear_fission", "superconductors");
         var owner = new Empire("owner", "Carrier", "human", "Individualist", 1e9, 0, List.of("sol"), List.of(), Map.of(), known, List.of());
         var state = GameState.builder().solarSystems(DataModelLoader.loadSolarSystems()).empires(List.of(owner))
+                .developmentKnowledge(new com.spaceconquest.engine.technology.DevelopmentKnowledge(Map.of("owner",
+                        Map.of("electronics", 10, "electronic_computers", 10))))
                 .industrialFacilities(List.of(new IndustrialFacility("yard", "earth", "surface_shipyard", "owner", "PUBLIC_STATE", 3, 0, "engineer", false, 0)))
                 .orbitalStations(List.of(station("source", "earth", 4000), station("target", scenario.body(), 500)))
                 .commercialHubs(List.of(port("source", true), port("target", false)))
-                .marketAccounts(List.of(new MarketAccount("source", 1e7), new MarketAccount("target", 1e7))).build();
+                .marketAccounts(List.of(new MarketAccount("source", 1e7), new MarketAccount("target", 1e12))).build();
         boolean chemical = scenario.drive().equals("mod_hydrolox_rocket");
         var modules = chemical ? ChemicalFreighterCatalog.modules(scenario.drive())
                 : ShipComponentCatalog.workbenchModules(scenario.drive(), false, ShipComponentCatalog.FISSION_REACTOR_ID);
+        state = withComponentRequirements(state, "owner", modules);
         var evaluated = ShipBlueprintFactory.evaluate(state, new ShipDesignSpecification("design", "Food carrier", "owner", ShipRole.CARGO_TRANSPORT,
-                "steel", modules, "steel", 0, modules.stream().map(ShipComponentCatalog::module).mapToInt(ShipModule::slotCost).sum()));
+                "formed_ship_structure", modules, "steel_armor_plate", 0, modules.stream().map(ShipComponentCatalog::module).mapToInt(ShipModule::slotCost).sum()));
         assertTrue(evaluated.valid(), evaluated.errors().toString());
         var design = evaluated.design();
         var power = new ShipPowerState(Map.of(), "rp1", "uranium", design.powerProfile().batteryKwh(), true, 1, 1, 0, 0, 0, 0, 0);
@@ -171,8 +186,26 @@ class FoodImportCostAuditTest {
         return state.withShipDesigns(List.of(design)).withFleets(List.of(fleet)).withTradeRoutes(List.of(route));
     }
 
+    private GameState withComponentRequirements(GameState state, String owner, List<String> moduleIds) {
+        var levels = new HashMap<String, Integer>();
+        levels.put("electronics", 10);
+        levels.put("electronic_computers", 10);
+        for (String moduleId : moduleIds) {
+            String applicationId = ShipApplicationProduction.applicationId(moduleId);
+            var module = ShipApplicationProduction.technologyModule(moduleId);
+            if (applicationId == null) continue;
+            var definition = com.spaceconquest.engine.technology.DevelopmentKnowledge.definition(applicationId);
+            if (definition == null || module == null) continue;
+            var generation = definition.generation(module.manufacturingGrade());
+            if (generation != null) generation.productRequirements().forEach((id, level) -> levels.merge(id, level, Math::max));
+        }
+        return state.toBuilder().developmentKnowledge(new com.spaceconquest.engine.technology.DevelopmentKnowledge(
+                Map.of(owner, Map.copyOf(levels)))).build();
+    }
+
     private OrbitalStation station(String id, String body, double altitude) {
-        return new OrbitalStation(id, id, "sol", body, "owner", "PUBLIC_STATE", 40, List.of(), Map.of(),
+        var storage = ShipyardTechnology.stationModuleTemplate("external_ware_storage").module();
+        return new OrbitalStation(id, id, "sol", body, "owner", "PUBLIC_STATE", 40, List.of(storage), Map.of(),
                 0, 0, 0, 0, 100, 100, "steel", 0, true, List.of(), altitude);
     }
     private CommercialHub port(String id, boolean source) {

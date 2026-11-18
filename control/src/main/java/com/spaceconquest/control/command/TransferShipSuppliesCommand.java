@@ -13,8 +13,7 @@ public record TransferShipSuppliesCommand(String donorShipId, String receiverShi
         return apply(state) != state;
     }
     @Override public GameState apply(GameState state) {
-        if (!CommandLinkCoverage.shipCanReceiveOrders(state, donorShipId)
-                || !CommandLinkCoverage.shipCanReceiveOrders(state, receiverShipId)) return state;
+        if (!CommandLinkCoverage.shipCanReceiveOrders(state, donorShipId)) return state;
         return ShipSupplyTransfer.transfer(state, donorShipId, receiverShipId, source, destination, fuelId, quantityKg);
     }
 }

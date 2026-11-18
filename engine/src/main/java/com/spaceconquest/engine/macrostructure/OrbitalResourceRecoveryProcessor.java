@@ -103,6 +103,8 @@ public final class OrbitalResourceRecoveryProcessor {
 
     private FarmResult processFarmStock(IndustryAccount account, OrbitalResourceRecovery capability,
                                         double capacityKg, double marketSpaceKg) {
+        if (capability.organicInputsKgPerFarmBatch().isEmpty()
+                || capability.recoveredNutrientsKgPerFarmBatch().isEmpty()) return FarmResult.empty(account);
         double inputMassPerBatch = capability.organicInputsKgPerFarmBatch().values()
                 .stream().mapToDouble(Double::doubleValue).sum();
         double outputsPerBatch = capability.recoveredNutrientsKgPerFarmBatch().values()

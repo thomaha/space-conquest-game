@@ -56,7 +56,8 @@ public record OrbitalStation(
         Map<String, Double> storedFuelKg,
         CargoPreservationState fuelPreservation,
         String structuralMaterialId,
-        Map<String, Double> constructionMaterialSourcesKg
+        Map<String, Double> constructionMaterialSourcesKg,
+        Map<String, com.spaceconquest.engine.ship.CabinAtmosphereState> cabinAtmosphereByProfile
 ) {
     public static final String OWNERSHIP_PUBLIC_STATE = "PUBLIC_STATE";
     public static final String OWNERSHIP_PRIVATE_CORPORATE = "PRIVATE_CORPORATE";
@@ -83,10 +84,14 @@ public record OrbitalStation(
         structuralMaterialId = structuralMaterialId == null ? "" : structuralMaterialId.trim();
         constructionMaterialSourcesKg = constructionMaterialSourcesKg == null
                 ? Map.of() : Map.copyOf(constructionMaterialSourcesKg);
+        cabinAtmosphereByProfile = cabinAtmosphereByProfile == null ? Map.of() : Map.copyOf(cabinAtmosphereByProfile);
         if (constructionMaterialSourcesKg.entrySet().stream().anyMatch(entry -> entry.getKey() == null
                 || entry.getKey().isBlank() || entry.getValue() == null
                 || !Double.isFinite(entry.getValue()) || entry.getValue() < 0))
             throw new IllegalArgumentException("Invalid station construction material receipt");
+        if (cabinAtmosphereByProfile.entrySet().stream().anyMatch(entry -> entry.getKey() == null
+                || entry.getKey().isBlank() || entry.getValue() == null))
+            throw new IllegalArgumentException("Invalid station cabin atmosphere inventory");
         if (storedFuelKg.entrySet().stream().anyMatch(entry -> entry.getKey() == null || entry.getKey().isBlank()
                 || entry.getValue() == null || !Double.isFinite(entry.getValue()) || entry.getValue() < 0)
                 || storedFuelMassKg(storedFuelKg) > fuelStorageCapacityKg(modules) + 1e-6)
@@ -94,6 +99,24 @@ public record OrbitalStation(
         for (var lot : storedOreInventory.lots())
             if (lot.massKg() > storedCargoKg.getOrDefault(lot.materialId(), 0.0) + 1e-6)
                 throw new IllegalArgumentException("Assayed station ore exceeds its stored cargo");
+    }
+
+    public OrbitalStation(String id, String name, String systemId, String planetOrbitId,
+                          String ownerEntityId, String ownershipType, int totalSlots,
+                          List<StationModule> modules, Map<String, Double> storedCargoKg,
+                          double currentPowerGenerationKw, double currentPowerDemandKw,
+                          double currentShieldHealth, double maxShieldHealth,
+                          double currentHullHealth, double maxHullHealth,
+                          String armorMaterialId, double armorThicknessCm, boolean isOperational,
+                          List<Population> populations, Double parkingAltitudeKm, Double orbitalPhaseRadians,
+                          OreInventory storedOreInventory, Map<String, Double> storedFuelKg,
+                          CargoPreservationState fuelPreservation, String structuralMaterialId,
+                          Map<String, Double> constructionMaterialSourcesKg) {
+        this(id, name, systemId, planetOrbitId, ownerEntityId, ownershipType, totalSlots, modules, storedCargoKg,
+                currentPowerGenerationKw, currentPowerDemandKw, currentShieldHealth, maxShieldHealth,
+                currentHullHealth, maxHullHealth, armorMaterialId, armorThicknessCm, isOperational, populations,
+                parkingAltitudeKm, orbitalPhaseRadians, storedOreInventory, storedFuelKg, fuelPreservation,
+                structuralMaterialId, constructionMaterialSourcesKg, Map.of());
     }
 
     public OrbitalStation(String id, String name, String systemId, String planetOrbitId,
@@ -221,14 +244,14 @@ public record OrbitalStation(
         return new OrbitalStation(id, name, systemId, planetOrbitId, ownerEntityId, ownershipType, totalSlots,
                 modules, storedCargoKg, currentPowerGenerationKw, currentPowerDemandKw, currentShieldHealth,
                 maxShieldHealth, currentHullHealth, maxHullHealth, armorMaterialId, armorThicknessCm,
-                isOperational, populations, parkingAltitudeKm, phase, storedOreInventory, storedFuelKg, fuelPreservation, structuralMaterialId, constructionMaterialSourcesKg);
+                isOperational, populations, parkingAltitudeKm, phase, storedOreInventory, storedFuelKg, fuelPreservation, structuralMaterialId, constructionMaterialSourcesKg, cabinAtmosphereByProfile);
     }
 
     public OrbitalStation withParkingAltitudeKm(Double altitude) {
         return new OrbitalStation(id, name, systemId, planetOrbitId, ownerEntityId, ownershipType, totalSlots,
                 modules, storedCargoKg, currentPowerGenerationKw, currentPowerDemandKw, currentShieldHealth,
                 maxShieldHealth, currentHullHealth, maxHullHealth, armorMaterialId, armorThicknessCm,
-                isOperational, populations, altitude, orbitalPhaseRadians, storedOreInventory, storedFuelKg, fuelPreservation, structuralMaterialId, constructionMaterialSourcesKg);
+                isOperational, populations, altitude, orbitalPhaseRadians, storedOreInventory, storedFuelKg, fuelPreservation, structuralMaterialId, constructionMaterialSourcesKg, cabinAtmosphereByProfile);
     }
 
     public OrbitalStation withPopulations(List<Population> value) {
@@ -236,7 +259,17 @@ public record OrbitalStation(
                 totalSlots, modules, storedCargoKg, currentPowerGenerationKw, currentPowerDemandKw,
                 currentShieldHealth, maxShieldHealth, currentHullHealth, maxHullHealth,
                 armorMaterialId, armorThicknessCm, isOperational, value, parkingAltitudeKm, orbitalPhaseRadians,
-                storedOreInventory, storedFuelKg, fuelPreservation, structuralMaterialId, constructionMaterialSourcesKg);
+                storedOreInventory, storedFuelKg, fuelPreservation, structuralMaterialId, constructionMaterialSourcesKg, cabinAtmosphereByProfile);
+    }
+
+    public OrbitalStation withCabinAtmosphereByProfile(
+            Map<String, com.spaceconquest.engine.ship.CabinAtmosphereState> value) {
+        return new OrbitalStation(id, name, systemId, planetOrbitId, ownerEntityId, ownershipType, totalSlots,
+                modules, storedCargoKg, currentPowerGenerationKw, currentPowerDemandKw, currentShieldHealth,
+                maxShieldHealth, currentHullHealth, maxHullHealth, armorMaterialId, armorThicknessCm,
+                isOperational, populations, parkingAltitudeKm, orbitalPhaseRadians, storedOreInventory,
+                storedFuelKg, fuelPreservation, structuralMaterialId, constructionMaterialSourcesKg,
+                value);
     }
 
     public OrbitalStation withCombatState(double hullHealth, double shieldHealth, Map<String, Double> cargo,
@@ -247,7 +280,7 @@ public record OrbitalStation(
                 totalSlots, updatedModules, cargo, currentPowerGenerationKw, currentPowerDemandKw,
                 shields, maxShieldHealth, hull, maxHullHealth, armorMaterialId, armorThicknessCm,
                 isOperational && hull > 0, populations, parkingAltitudeKm, orbitalPhaseRadians,
-                storedOreInventory.aligned(cargo), storedFuelKg, fuelPreservation, structuralMaterialId, constructionMaterialSourcesKg);
+                storedOreInventory.aligned(cargo), storedFuelKg, fuelPreservation, structuralMaterialId, constructionMaterialSourcesKg, cabinAtmosphereByProfile);
     }
 
     public double cargoCapacityKg() {
@@ -291,16 +324,19 @@ public record OrbitalStation(
         return new OrbitalStation(id, name, systemId, planetOrbitId, ownerEntityId, ownershipType, totalSlots,
                 modules, cargo, currentPowerGenerationKw, currentPowerDemandKw, currentShieldHealth,
                 maxShieldHealth, currentHullHealth, maxHullHealth, armorMaterialId, armorThicknessCm,
-                isOperational, populations, parkingAltitudeKm, orbitalPhaseRadians, storedOreInventory, storedFuelKg, fuelPreservation, structuralMaterialId, constructionMaterialSourcesKg);
+                isOperational, populations, parkingAltitudeKm, orbitalPhaseRadians,
+                storedOreInventory.adjusted(storedCargoKg, cargo), storedFuelKg, fuelPreservation,
+                structuralMaterialId, constructionMaterialSourcesKg, cabinAtmosphereByProfile);
     }
 
     public OrbitalStation withCargoAndOre(Map<String, Double> cargo, OreInventory incomingOre) {
-        OreInventory ore = storedOreInventory.plus(incomingOre == null ? OreInventory.empty() : incomingOre)
+        OreInventory ore = storedOreInventory.adjusted(storedCargoKg, cargo)
+                .plus(incomingOre == null ? OreInventory.empty() : incomingOre)
                 .aligned(cargo);
         return new OrbitalStation(id, name, systemId, planetOrbitId, ownerEntityId, ownershipType, totalSlots,
                 modules, cargo, currentPowerGenerationKw, currentPowerDemandKw, currentShieldHealth,
                 maxShieldHealth, currentHullHealth, maxHullHealth, armorMaterialId, armorThicknessCm,
-                isOperational, populations, parkingAltitudeKm, orbitalPhaseRadians, ore, storedFuelKg, fuelPreservation, structuralMaterialId, constructionMaterialSourcesKg);
+                isOperational, populations, parkingAltitudeKm, orbitalPhaseRadians, ore, storedFuelKg, fuelPreservation, structuralMaterialId, constructionMaterialSourcesKg, cabinAtmosphereByProfile);
     }
 
     public OrbitalStation addOre(OreInventory incoming) {
@@ -337,14 +373,14 @@ public record OrbitalStation(
         return new OrbitalStation(id, name, systemId, planetOrbitId, ownerEntityId, ownershipType, totalSlots,
                 modules, cargo, currentPowerGenerationKw, currentPowerDemandKw, currentShieldHealth,
                 maxShieldHealth, currentHullHealth, maxHullHealth, armorMaterialId, armorThicknessCm,
-                isOperational, populations, parkingAltitudeKm, orbitalPhaseRadians, ore, storedFuelKg, fuelPreservation, structuralMaterialId, constructionMaterialSourcesKg);
+                isOperational, populations, parkingAltitudeKm, orbitalPhaseRadians, ore, storedFuelKg, fuelPreservation, structuralMaterialId, constructionMaterialSourcesKg, cabinAtmosphereByProfile);
     }
 
     private OrbitalStation withFuelStorage(Map<String, Double> fuel) {
         return new OrbitalStation(id, name, systemId, planetOrbitId, ownerEntityId, ownershipType, totalSlots,
                 modules, storedCargoKg, currentPowerGenerationKw, currentPowerDemandKw, currentShieldHealth,
                 maxShieldHealth, currentHullHealth, maxHullHealth, armorMaterialId, armorThicknessCm,
-                isOperational, populations, parkingAltitudeKm, orbitalPhaseRadians, storedOreInventory, fuel, fuelPreservation, structuralMaterialId, constructionMaterialSourcesKg);
+                isOperational, populations, parkingAltitudeKm, orbitalPhaseRadians, storedOreInventory, fuel, fuelPreservation, structuralMaterialId, constructionMaterialSourcesKg, cabinAtmosphereByProfile);
     }
 
     public OrbitalStation withFuelPreservation(Map<String, Double> fuel, CargoPreservationState preservation) {
@@ -352,7 +388,7 @@ public record OrbitalStation(
                 modules, storedCargoKg, currentPowerGenerationKw, currentPowerDemandKw, currentShieldHealth,
                 maxShieldHealth, currentHullHealth, maxHullHealth, armorMaterialId, armorThicknessCm,
                 isOperational, populations, parkingAltitudeKm, orbitalPhaseRadians, storedOreInventory, fuel,
-                preservation, structuralMaterialId, constructionMaterialSourcesKg);
+                preservation, structuralMaterialId, constructionMaterialSourcesKg, cabinAtmosphereByProfile);
     }
 
     private static double fuelStorageCapacityKg(List<StationModule> modules) {
@@ -388,7 +424,7 @@ public record OrbitalStation(
                 modules, storedCargoKg, currentPowerGenerationKw, currentPowerDemandKw, currentShieldHealth,
                 maxShieldHealth, expandedCurrentHull, expandedMaxHull, armorMaterialId, armorThicknessCm,
                 isOperational, populations, parkingAltitudeKm, orbitalPhaseRadians, storedOreInventory,
-                storedFuelKg, fuelPreservation, structuralMaterialId, sources);
+                storedFuelKg, fuelPreservation, structuralMaterialId, sources, cabinAtmosphereByProfile);
     }
 
     public OrbitalStation withConstructionMaterialSources(Map<String, Double> materialSourcesKg) {
@@ -396,7 +432,7 @@ public record OrbitalStation(
                 modules, storedCargoKg, currentPowerGenerationKw, currentPowerDemandKw, currentShieldHealth,
                 maxShieldHealth, currentHullHealth, maxHullHealth, armorMaterialId, armorThicknessCm,
                 isOperational, populations, parkingAltitudeKm, orbitalPhaseRadians, storedOreInventory,
-                storedFuelKg, fuelPreservation, structuralMaterialId, materialSourcesKg);
+                storedFuelKg, fuelPreservation, structuralMaterialId, materialSourcesKg, cabinAtmosphereByProfile);
     }
 
     public boolean hasModuleType(String type) {

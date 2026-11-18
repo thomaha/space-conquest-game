@@ -25,7 +25,7 @@ public final class PropulsionDamage {
         });
     }
     private static double mass(ShipDesign design, ShipInstance ship) {
-        return design.totalDryMassKg() + ship.currentFuelKg() + ship.generatorFuelMassKg() + ship.supplyFuelMassKg()
+        return design.totalDryMassKg() + ship.currentFuelKg() + ship.generatorFuelMassKg() + ship.supplyFuelMassKg() + ship.cabinAtmosphereMassKg()
                 + ship.passengerCount() * 80.0 + ship.storedCargoKg().values().stream().mapToDouble(Double::doubleValue).sum();
     }
     public static boolean canBurn(ShipDesign design, ShipInstance ship, double impulse, double hours) {

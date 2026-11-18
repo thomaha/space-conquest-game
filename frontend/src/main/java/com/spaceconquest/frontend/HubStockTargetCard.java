@@ -32,7 +32,9 @@ final class HubStockTargetCard {
                     .filter(id -> MaterialDisplayNames.name(id).equals(name)).findFirst().orElse(null); }
         });
         material.getItems().addAll(state.commercialHubs().stream().flatMap(item -> item.activeOrders().keySet().stream())
-                .distinct().sorted().toList());
+                .distinct().filter(id -> !"purified_water".equals(id)
+                        || !com.spaceconquest.engine.market.MarketStoragePolicy.surfaceWaterOnDemand(
+                        state, hub.entityId())).sorted().toList());
         if (material.getItems().isEmpty()) return box;
         TextField threshold = new TextField();
         TextField target = new TextField();

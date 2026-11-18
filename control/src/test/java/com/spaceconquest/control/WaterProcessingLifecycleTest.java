@@ -2,6 +2,7 @@ package com.spaceconquest.control;
 
 import com.spaceconquest.control.command.*;
 import com.spaceconquest.engine.*;
+import com.spaceconquest.engine.economy.HouseholdEconomyProcessor;
 import com.spaceconquest.engine.economy.MarketAccount;
 import com.spaceconquest.engine.industry.*;
 import com.spaceconquest.engine.market.CorporateInvestmentProcessor;
@@ -14,6 +15,38 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class WaterProcessingLifecycleTest {
     @TempDir Path directory;
+
+    @Test void waterTreatmentPlantCapacityAndCrewMatchTheDeclaredScale() {
+        assertWaterLine("surface_water_treatment", 1_000, 0.4, 1);
+        assertWaterLine("industrial_surface_water_treatment", 10_000_000, 4000, 2);
+    }
+
+    private void assertWaterLine(String applicationId, double capacityKg, double energyKwh, int operators) {
+        var recipe = IndustryRecipeCatalog.find(applicationId);
+        var applicationRecipe = DevelopmentKnowledge.definition(applicationId).generation(1).recipe();
+        assertEquals(capacityKg, recipe.outputsKg().get("purified_water"), 1e-8);
+        assertEquals(capacityKg, applicationRecipe.outputsKg().get("purified_water"), 1e-8);
+        assertEquals(operators, recipe.workersPerBatch());
+        assertEquals(operators, applicationRecipe.workersPerBatch());
+        assertEquals(operators, recipe.work().equipment().referenceOperators());
+        assertEquals(operators, applicationRecipe.work().equipment().referenceOperators());
+        assertEquals("technician", recipe.work().equipment().operatorProfession());
+        assertEquals(energyKwh, recipe.work().energyKwhPerBatch(), 1e-8);
+        assertEquals(energyKwh, applicationRecipe.work().energyKwhPerBatch(), 1e-8);
+        assertEquals(0.4, energyKwh / (capacityKg / 1000), 1e-12);
+        assertEquals(capacityKg, recipe.inputSources().getFirst().kgPerBatch(), 1e-8);
+    }
+
+    private GameState constructionDay(GameState state) throws Exception {
+        var payroll = new HouseholdEconomyProcessor().process(state, DataModelLoader.loadRaces());
+        state = state.toBuilder().empires(payroll.empires()).corporations(payroll.corporations())
+                .householdAccounts(payroll.householdAccounts()).commercialHubs(payroll.commercialHubs())
+                .marketAccounts(payroll.marketAccounts()).businessLedger(payroll.businessLedger())
+                .industryAccounts(payroll.industryAccounts().stream().map(account -> account.withPaidWorkers(
+                        payroll.paidWorkersByFacility().getOrDefault(account.facilityId(), 0))).toList()).build();
+        return new IndustryProcessor().processIndustrialProduction(state, payroll.paidWorkersByFacility())
+                .withTurn(state.turn() + 1);
+    }
 
     @Test void fundedDiscoveryBuildsARealWaterPlantAndProducesMarketStockAfterCurrentFormatReload() throws Exception {
         var state = ResearchTestWorld.staffed(GameState.builder().empires(List.of(owner(List.of("industrial_production", "electricity")))).build());
@@ -33,12 +66,15 @@ class WaterProcessingLifecycleTest {
         var facility = state.industrialFacilities().getFirst();
         var bill = state.expansionProjects().getFirst().requiredMaterialsKg();
         var orders = new HashMap<String, MarketOrder>(); bill.forEach((id, kg) -> orders.put(id, new MarketOrder(id, kg, 0, 1, 0)));
+        orders.put("metalworking_tools_l0", new MarketOrder("metalworking_tools_l0",
+                bill.get("metalworking_tools_l0") + 50, 0, 1, 0));
         orders.put("purified_water", new MarketOrder("purified_water", 0, 10000, 1, 0));
+        double storedWeight = orders.values().stream().mapToDouble(MarketOrder::supplyKg).sum();
         state = state.toBuilder().commercialHubs(List.of(new CommercialHub("hub", "research-world", 0, 1e6,
-                        bill.values().stream().mapToDouble(Double::doubleValue).sum(), 10, orders)))
+                        storedWeight, 10, orders)))
                 .marketAccounts(List.of(new MarketAccount("hub", 1e6))).build();
-        for (int day = 0; day < 6 && !state.expansionProjects().isEmpty(); day++) state = new IndustryProcessor().processIndustrialProduction(state);
-        assertTrue(state.expansionProjects().isEmpty());
+        for (int day = 0; day < 80 && !state.expansionProjects().isEmpty(); day++) state = constructionDay(state);
+        assertTrue(state.expansionProjects().isEmpty(), state.expansionProjects() + " teams=" + state.businessLedger().constructionTeams().values());
         var saves = new SaveGameManager(directory); var file = saves.save("water", state, 1, GameClock.START_TIME.toString());
         state = saves.load(file.toFile()).toGameState(state.turn(), state.status());
         var result = new IndustryMarketProcessor().process(state, Map.of(facility.id(), 10), Map.of(), Map.of(facility.id(), 10),

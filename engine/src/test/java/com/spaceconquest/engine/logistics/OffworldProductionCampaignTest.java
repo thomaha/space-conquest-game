@@ -96,7 +96,8 @@ class OffworldProductionCampaignTest {
         assertEquals(100, delivered.commercialHubs().get(1).activeOrders().get("purified_water").supplyKg(), 1e-6);
         var remoteAfter = delivered.commercialHubs().get(1);
         double fuelPurchases = target.activeOrders().entrySet().stream().filter(e -> !e.getKey().equals("purified_water"))
-                .mapToDouble(e -> Math.max(0, e.getValue().supplyKg() - remoteAfter.activeOrders().get(e.getKey()).supplyKg()) * e.getValue().pricePerKg()).sum();
+                .mapToDouble(e -> Math.max(0, e.getValue().supplyKg() - remoteAfter.activeOrders().get(e.getKey()).supplyKg())
+                        * com.spaceconquest.engine.market.MarketHubPricing.buyerPrice(target, e.getValue().pricePerKg())).sum();
         assertEquals(buyerCash - 100 * 8 * IndustryMarketProcessor.WHOLESALE_SHARE + fuelPurchases,
                 delivered.marketAccounts().stream().filter(a -> a.hubId().equals("target")).findFirst().orElseThrow().unsettledSalesCredits(), 1e-6);
         assertEquals(0, delivered.fleets().getFirst().ships().getFirst().storedCargoKg().getOrDefault("purified_water", 0.0));

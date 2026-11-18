@@ -86,8 +86,8 @@ public final class ShipRetirementSalvage {
         if (hub == null) return new Sale("", materials, 0, List.of("A local market is required for recovered materials."),
                 0, null, 0, null, List.of(new BlockerData(BlockerCode.LOCAL_MARKET_REQUIRED, null)));
         double mass = materials.values().stream().mapToDouble(Double::doubleValue).sum();
-        if (!Double.isFinite(mass) || !Double.isFinite(hub.storageCapacityKg()) || !Double.isFinite(hub.currentStoredWeightKg())
-                || mass > hub.storageCapacityKg() - hub.currentStoredWeightKg() + 1e-6) {
+        double storageRoom = com.spaceconquest.engine.market.MarketStoragePolicy.availableKg(state, hub);
+        if (!Double.isFinite(mass) || !Double.isFinite(storageRoom) || mass > storageRoom + 1e-6) {
             blockers.add("Market storage cannot accept all recovered materials."); blockerData.add(new BlockerData(BlockerCode.STORAGE_CAPACITY, null));
         }
         if (!Double.isFinite(hub.transactionTariffRate())) {

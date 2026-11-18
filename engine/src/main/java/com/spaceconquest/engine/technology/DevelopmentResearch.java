@@ -1,13 +1,22 @@
 package com.spaceconquest.engine.technology;
 
 import com.spaceconquest.engine.*;
+import java.util.LinkedHashSet;
 import java.util.List;
 
 /** Shared generation eligibility for commands, funded research allocation and completion. */
 public final class DevelopmentResearch {
     private DevelopmentResearch() {}
+    public static Technology baselineResearchFor(String applicationId, List<Technology> catalog) {
+        return catalog.stream().filter(technology -> technology.baselineApplications().contains(applicationId))
+                .findFirst().orElse(null);
+    }
+
     public static boolean eligible(GameState state, Empire empire, ResearchProject project, List<Technology> catalog) {
         if (!ApplicationProduction.canResearch(empire, project.targetTechOrAppId(), project.isApplication(), catalog)) return false;
+        if (project.isApplication() && !empire.unlockedTechIds().contains(project.targetTechOrAppId())
+                && baselineResearchFor(project.targetTechOrAppId(), catalog) != null) return false;
+        if (!project.isApplication() && !baselineRequirementsMet(state, empire, project.targetTechOrAppId(), catalog)) return false;
         var definition = DevelopmentKnowledge.definition(project.targetTechOrAppId());
         var target = project.generation();
         if (definition == null) return target == null;
@@ -20,6 +29,39 @@ public final class DevelopmentResearch {
         int known = state.developmentKnowledge().level(state, empire.id(), project.targetTechOrAppId());
         return generation != null && requirementsMet(state, empire.id(), generation)
                 && (target.refinement() ? project.isApplication() && known == target.level() : known == target.level() - 1);
+    }
+
+    public static boolean baselineRequirementsMet(GameState state, Empire empire, String target, List<Technology> catalog) {
+        var applications = catalog.stream().filter(technology -> technology.id().equals(target))
+                .findFirst().map(Technology::baselineApplications).orElse(List.of());
+        if (applications.isEmpty()) return true;
+        var pending = new LinkedHashSet<>(applications);
+        var known = new LinkedHashSet<>(empire.unlockedTechIds());
+        pending.removeAll(known);
+        GameState preview = state;
+        Empire candidate = empire;
+        while (!pending.isEmpty()) {
+            var snapshot = preview;
+            var owner = candidate;
+            var ready = pending.stream().filter(id -> canLearnBaseline(snapshot, owner, id, catalog)).toList();
+            if (ready.isEmpty()) return false;
+            pending.removeAll(ready);
+            if (!pending.isEmpty()) {
+                known.addAll(ready);
+                candidate = empire.withUnlockedTechIds(List.copyOf(known));
+                var replacement = candidate;
+                preview = state.withEmpires(state.empires().stream()
+                        .map(current -> empire.id().equals(current.id()) ? replacement : current).toList());
+            }
+        }
+        return true;
+    }
+
+    private static boolean canLearnBaseline(GameState state, Empire empire, String application, List<Technology> catalog) {
+        if (!ApplicationProduction.canResearch(empire, application, true, catalog)) return false;
+        var definition = DevelopmentKnowledge.definition(application);
+        var initial = definition == null ? null : definition.generation(1);
+        return initial == null || requirementsMet(state, empire.id(), initial);
     }
 
     public static boolean requirementsMet(GameState state, String ownerId,

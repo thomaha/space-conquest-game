@@ -46,7 +46,7 @@ public final class SupplyProcurement {
         var open = state.businessLedger().contracts().stream().filter(c -> c.openAt(state.turn())).toList();
         double committed = open.stream().filter(c -> c.facilityId().equals(facilityId) && c.materialId().equals(material))
                 .mapToDouble(SupplyContract::remainingKg).sum();
-        double room = hub.storageCapacityKg() - hub.currentStoredWeightKg() - open.stream()
+        double room = MarketStoragePolicy.availableKg(state, hub) - open.stream()
                 .filter(c -> c.hubId().equals(hubId)).mapToDouble(SupplyContract::remainingKg).sum();
         double cash = state.marketAccounts().stream().filter(a -> a.hubId().equals(hubId))
                 .mapToDouble(MarketAccount::unsettledSalesCredits).findFirst().orElse(0);

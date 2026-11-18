@@ -240,28 +240,22 @@ public final class FleetPropulsionSupply {
                 || !order.fleetId().equals(fleet.id()) || !order.ownerEntityId().equals(fleet.ownerEntityId())
                 || !order.memberShipIds().equals(fleet.ships().stream().map(ShipInstance::id).sorted().toList())) return null;
         var design = FleetSupplySimulation.design(state, receiver);
-        var drive = design == null ? null : PropulsionCatalog.mainDrive(design.equippedModuleIds());
         var materials = FleetSupplySimulation.materials(design, order);
-        if (drive == null || materials == null) return null;
-        ShipInstance supplied;
-        if (order.destination() == ShipSupplyTransfer.Destination.PROPELLANT) {
-            if (receiver.currentFuelKg() + order.quantityKg() > design.fuelCapacityKg() + 1e-6) return null;
-            supplied = withFuel(receiver, receiver.currentFuelKg() + order.quantityKg());
-        } else if (order.destination() == ShipSupplyTransfer.Destination.ELECTRICAL_FUEL) {
-            supplied = ShipSupplyStorage.electricalReceiver(receiver, design, order.fuelId(), order.quantityKg());
-            if (supplied == null) return null;
+        if (materials == null) return null;
+        ShipInstance supplied, depleted;
+        if (order.destination() == ShipSupplyTransfer.Destination.CARGO_HOLD) {
+            var cargo = FleetSupplyCargo.transfer(supplier, receiver, design, order.fuelId(), order.quantityKg());
+            if (cargo == null) return null;
+            supplied = cargo.receiver();
+            depleted = cargo.supplier();
         } else {
-            var saved = fleet.journeyPropulsion().get(receiver.id());
-            if (saved == null || !order.fuelId().equals(saved.reactorFeedId())
-                    || receiver.storedCargoKg().values().stream().mapToDouble(Double::doubleValue).sum() + order.quantityKg() > design.maxCargoMassKg()) return null;
-            var cargo = new HashMap<>(receiver.storedCargoKg());
-            cargo.merge(order.fuelId(), order.quantityKg(), Double::sum);
-            supplied = new ShipInstance(receiver.id(), receiver.designId(), receiver.ownerEntityId(), receiver.currentHullHealth(),
-                    receiver.currentShieldHealth(), receiver.currentFuelKg(), cargo, receiver.passengerCount(), receiver.passengerRaceId(),
-                    receiver.transitMode(), receiver.powerState(), receiver.supplyState(), receiver.moduleDamage()).withOreInventory(receiver.oreInventory().adjusted(receiver.storedCargoKg(), cargo));
+            var drive = design == null ? null : PropulsionCatalog.mainDrive(design.equippedModuleIds());
+            if (drive == null) return null;
+            supplied = deliverFuel(fleet, receiver, design, order);
+            if (supplied == null) return null;
+            depleted = ShipSupplyStorage.withdraw(supplier, FleetSupplySimulation.design(state, supplier), materials);
+            if (depleted == null) return null;
         }
-        var depleted = ShipSupplyStorage.withdraw(supplier, FleetSupplySimulation.design(state, supplier), materials);
-        if (depleted == null) return null;
         depleted = depleted.withSupplyState(depleted.supplyState().withOrders(depleted.supplyState().orders().stream()
                 .filter(item -> !item.equals(order)).toList(), "Delivered " + order.quantityKg() + " kg " + order.destination()
                 + " to " + receiver.id() + " during coasting. Replanned the remaining coast and powered braking."));
@@ -269,6 +263,27 @@ public final class FleetPropulsionSupply {
         var replacement = FleetSupplyReplanning.plan(state, candidate);
         if (replacement == null || validateContinuation && !continuationReady(state, replacement, hour)) return null;
         return replacement;
+    }
+
+    private static ShipInstance deliverFuel(Fleet fleet, ShipInstance receiver, ShipDesign design,
+                                             FleetSupplyOrder order) {
+        if (order.destination() == ShipSupplyTransfer.Destination.PROPELLANT) {
+            if (receiver.currentFuelKg() + order.quantityKg() > design.fuelCapacityKg() + 1e-6) return null;
+            return withFuel(receiver, receiver.currentFuelKg() + order.quantityKg());
+        }
+        if (order.destination() == ShipSupplyTransfer.Destination.ELECTRICAL_FUEL)
+            return ShipSupplyStorage.electricalReceiver(receiver, design, order.fuelId(), order.quantityKg());
+        if (order.destination() == ShipSupplyTransfer.Destination.DRIVE_REACTOR) {
+            var saved = fleet.journeyPropulsion().get(receiver.id());
+            if (saved == null || !order.fuelId().equals(saved.reactorFeedId())
+                    || receiver.storedCargoKg().values().stream().mapToDouble(Double::doubleValue).sum() + order.quantityKg() > design.maxCargoMassKg()) return null;
+            var cargo = new HashMap<>(receiver.storedCargoKg());
+            cargo.merge(order.fuelId(), order.quantityKg(), Double::sum);
+            return new ShipInstance(receiver.id(), receiver.designId(), receiver.ownerEntityId(), receiver.currentHullHealth(),
+                    receiver.currentShieldHealth(), receiver.currentFuelKg(), cargo, receiver.passengerCount(), receiver.passengerRaceId(),
+                    receiver.transitMode(), receiver.powerState(), receiver.supplyState(), receiver.moduleDamage()).withOreInventory(receiver.oreInventory().adjusted(receiver.storedCargoKg(), cargo));
+        }
+        return null;
     }
 
     private static Fleet interrupt(Fleet fleet) {

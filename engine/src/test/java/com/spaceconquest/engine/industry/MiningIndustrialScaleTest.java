@@ -10,8 +10,14 @@ class MiningIndustrialScaleTest {
     @Test void minesScaleToTheMetalChainAndConsumeOnlyFiniteDiscoveredLocalDeposits() throws Exception {
         var owner = new Empire("owner", "Owner", "human", "Individualist", 1e12, 0,
                 List.of("sol"), List.of(), Map.of(), List.of("industrial_production", "mining_outpost", "carbon_mining"), List.of());
-        var hub = new CommercialHub("hub", "earth", 0, 1e12, 1e12, 10,
-                Map.of("metalworking_tools_l0", new MarketOrder("metalworking_tools_l0", 1e12, 0, 1, 0)));
+        var constructionStock = new HashMap<String, MarketOrder>();
+        constructionStock.put("metalworking_tools_l0", new MarketOrder("metalworking_tools_l0", 1e12, 0, 1, 0));
+        for (String app : List.of("mining_outpost", "carbon_mining"))
+            DevelopmentKnowledge.definition(app).generation(1).size(1).materialsKg().forEach((material, kg) ->
+                    constructionStock.put(material, new MarketOrder(material, Math.max(1e12, kg * 20), 0, 1, 0)));
+        double constructionStockKg = constructionStock.values().stream().mapToDouble(MarketOrder::supplyKg).sum();
+        var hub = new CommercialHub("hub", "earth", 0, constructionStockKg * 2,
+                constructionStockKg, 10, constructionStock);
         var state = GameState.builder().empires(List.of(owner)).solarSystems(DataModelLoader.loadSolarSystems())
                 .commercialHubs(List.of(hub)).build();
         for (String app : List.of("mining_outpost", "carbon_mining")) {
@@ -40,6 +46,7 @@ class MiningIndustrialScaleTest {
                 assertEquals(generation.size(1).constructionWork() * scale, quote.work(), 1e-4);
                 var facility = new IndustrialFacility("mine", "earth", app, "owner", IndustrialFacility.PUBLIC_STATE,
                         1, (int) quote.equipment().referenceCrew(), "miner", false, 0, quote.equipment());
+                state = state.withIndustrialFacilities(List.of(facility));
                 var production = ProductionWork.quote(state, facility, facility.allocatedWorkers());
                 assertEquals(dailyOutput * scale, recipe.outputsKg().get(material) * production.batchesPerDay(), 1e-4, production.blocker());
                 assertEquals(energy * scale, production.energyKwh(), 1e-4);

@@ -128,6 +128,7 @@ public class PowerProcessorTest {
                         Map.of("nitrates", new com.spaceconquest.engine.MarketOrder("nitrates", 100, 0, 1, 0),
                                 "phosphates", new com.spaceconquest.engine.MarketOrder("phosphates", 100, 0, 1, 0),
                                 "potash", new com.spaceconquest.engine.MarketOrder("potash", 100, 0, 1, 0),
+                                "field_crop_seed_stock", new com.spaceconquest.engine.MarketOrder("field_crop_seed_stock", 100, 0, 1, 0),
                                 "iron_ore", new com.spaceconquest.engine.MarketOrder("iron_ore", 1000, 0, 1, 0),
                                 "carbon", new com.spaceconquest.engine.MarketOrder("carbon", 200, 0, 1, 0)))))
                 .powerGrids(List.of(new PowerGridState("earth", 99_000.0, 1_000.0, 98_000.0,
@@ -140,5 +141,40 @@ public class PowerProcessorTest {
         assertEquals(12.5, result.productionEnergyKwh().get("farm"), 0.001);
         assertEquals(25.0 / 48, result.grids().getFirst().totalGenerationKw(), 0.001);
         assertTrue(result.grids().getFirst().isDeficitBrownoutActive());
+    }
+
+    @Test
+    void equalPriorityFactoriesShareLimitedPowerProportionally() throws Exception {
+        String application = "fleet_liquid_supply_storage";
+        var recipe = IndustryRecipeCatalog.find(application);
+        var first = com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(new IndustrialFacility("module_a",
+                "earth", application, "empire", IndustrialFacility.PUBLIC_STATE, 1, 200,
+                recipe.work().equipment().operatorProfession(), false, 0));
+        var second = com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(new IndustrialFacility("module_b",
+                "earth", application, "empire", IndustrialFacility.PUBLIC_STATE, 1, 200,
+                recipe.work().equipment().operatorProfession(), false, 0));
+        var empire = new com.spaceconquest.engine.Empire("empire", "Empire", "human", "Individualist", 1e9, 0,
+                List.of("sol"), List.of(), Map.of(), List.of("electricity", "rocketry", "industrial_production",
+                "fleet_supply_systems", application), List.of());
+        var hub = new com.spaceconquest.engine.CommercialHub("hub", "earth", 0, 1e12, 1e12, 10,
+                Map.of("steel", new com.spaceconquest.engine.MarketOrder("steel", 4000, 0, 1, 0),
+                        "refined_aluminum", new com.spaceconquest.engine.MarketOrder("refined_aluminum", 1000, 0, 1, 0),
+                        "mod_bulk_liquid_supply_tank", new com.spaceconquest.engine.MarketOrder("mod_bulk_liquid_supply_tank", 0, 1e12, 1, 0)));
+        var systems = com.spaceconquest.engine.DataModelLoader.loadSolarSystems();
+        var state = GameState.builder().solarSystems(systems).empires(List.of(empire))
+                .industrialFacilities(List.of(first, second)).commercialHubs(List.of(hub)).build();
+        double request = ProductionWork.requestedKw(state, first, first.allocatedWorkers());
+        assertTrue(request > 0);
+        long population = systems.stream().filter(system -> system.id().equals("sol")).flatMap(system -> system.planets().stream())
+                .filter(planet -> planet.id().equals("earth")).flatMap(planet -> planet.populations().stream())
+                .mapToLong(com.spaceconquest.engine.Population::totalCount).sum();
+        double baselineKw = PowerBillingProcessor.householdDemandKwh(empire, population) / PowerProcessor.HOURS_PER_DAY;
+        var result = powerProcessor.balanceDay(state, Map.of("earth", baselineKw + request),
+                Map.of("module_a", first.allocatedWorkers(), "module_b", second.allocatedWorkers()));
+
+        assertEquals(0.5, result.productionEnergyKwh().get("module_a") / (request * 24), 1e-6);
+        assertEquals(0.5, result.productionEnergyKwh().get("module_b") / (request * 24), 1e-6);
+        assertEquals(first.allocatedWorkers() / 2, result.poweredWorkers().get("module_a"));
+        assertEquals(second.allocatedWorkers() / 2, result.poweredWorkers().get("module_b"));
     }
 }

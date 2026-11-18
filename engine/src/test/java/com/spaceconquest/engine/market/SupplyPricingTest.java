@@ -8,6 +8,22 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class SupplyPricingTest {
+    @Test void priceTracksStockCoverageAgainstLocalProductionLeadTime() throws Exception {
+        var state = world();
+        var hub = state.commercialHubs().getFirst();
+        var orders = new HashMap<>(hub.activeOrders());
+        var food = orders.get("food_matrix");
+        orders.put("food_matrix", new MarketOrder("food_matrix", food.demandKg() * 5,
+                food.demandKg(), food.pricePerKg(), food.shortcomingScore()));
+        var stocked = hub.withInventory(0, hub.currentStoredWeightKg() + food.demandKg() * 5, orders);
+        var repriced = new MarketProcessor().updateCommercialHubs(state.withCommercialHubs(List.of(stocked)),
+                List.of(stocked)).getFirst().activeOrders().get("food_matrix");
+        double sameDaySpot = new MarketProcessor().calculateSpotPrice(MarketProcessor.basePricePerKg("food_matrix"),
+                food.demandKg() * 5, food.demandKg());
+        assertTrue(repriced.pricePerKg() > sameDaySpot,
+                "food stock is above one day's demand but below its lead-time replenishment target");
+    }
+
     @Test void incompleteSupplyBasketUsesOnlyTheVolumeWeightedCostOfAttainableOffers() {
         var cheap = new SupplyOffer("cheap", "purified_water", 90, 2, 1, 0, 0, 0);
         var expensive = new SupplyOffer("expensive", "purified_water", 10, 100, 1, 0, 0, 0);
@@ -49,7 +65,7 @@ class SupplyPricingTest {
         double targetPrice = new MarketProcessor().calculateSpotPrice(4, stocked, 100);
         double postedPrice = new MarketProcessor().updateCommercialHubs(filled, filled.commercialHubs())
                 .getFirst().activeOrders().get("food_matrix").pricePerKg();
-        assertTrue(postedPrice < 4.0);
+        assertEquals(4.0, postedPrice, 0.01);
         assertTrue(postedPrice > targetPrice);
     }
 

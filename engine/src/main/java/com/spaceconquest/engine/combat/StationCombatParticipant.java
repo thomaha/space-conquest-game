@@ -69,7 +69,7 @@ final class StationCombatParticipant {
                 station.storedCargoKg(), generationKw, demandKw, station.currentShieldHealth(), station.maxShieldHealth(),
                 station.currentHullHealth(), station.maxHullHealth(), station.armorMaterialId(), station.armorThicknessCm(),
                 station.isOperational(), station.populations(), station.parkingAltitudeKm(), station.orbitalPhaseRadians(),
-                station.storedOreInventory(), station.storedFuelKg(), station.fuelPreservation(), station.structuralMaterialId(), station.constructionMaterialSourcesKg());
+                station.storedOreInventory(), station.storedFuelKg(), station.fuelPreservation(), station.structuralMaterialId(), station.constructionMaterialSourcesKg(), station.cabinAtmosphereByProfile());
         var grids = new ArrayList<>(state.powerGrids());
         boolean suspended = priorGrid != null && priorGrid.combatIndustrySuspended()
                 || station.modules().stream().anyMatch(module -> module.isOnline() && isIndustry(module));
@@ -160,7 +160,7 @@ final class StationCombatParticipant {
                 station.currentShieldHealth(), station.maxShieldHealth(), station.currentHullHealth(),
                 station.maxHullHealth(), station.armorMaterialId(), station.armorThicknessCm(), operational,
                 station.populations(), station.parkingAltitudeKm(), station.orbitalPhaseRadians(),
-                station.storedOreInventory(), station.storedFuelKg(), station.fuelPreservation(), station.structuralMaterialId(), station.constructionMaterialSourcesKg());
+                station.storedOreInventory(), station.storedFuelKg(), station.fuelPreservation(), station.structuralMaterialId(), station.constructionMaterialSourcesKg(), station.cabinAtmosphereByProfile());
     }
 
     static Prepared prepareParticipant(GameState state, String stationId) {

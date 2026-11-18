@@ -4,6 +4,8 @@
   "nutrientKgPerPersonDay": { "ORGANIC": 0.2, "ROCK": 0.0, "GAS": 0.0, "ELECTRICITY": 0.0, "METAL": 0.0 },
   "raceKgPerPersonDay": {},
   "wastewaterFraction": 0.8,
+  "orbitalWastewaterFraction": 1.0,
+  "orbitalWaterKgPerPersonDay": 2.6,
   "backlogBufferDays": 2.0,
   "sanitationWellbeingPenalty": 0.1,
   "sanitationHealthStress": 0.25

@@ -38,7 +38,8 @@ class OrbitalPopulationTransitTest {
                 Map.of(), 0, 10, 0, 0, 100, 100, "steel", 1, true);
         Fleet fleet = new Fleet("fleet", "Passenger ship", "emp", "sol", "",
                 0, 0, 0, false, "PASSIVE", List.of(new ShipInstance("ship", "design", "emp",
-                100, 0, 0, Map.of())), FleetLocation.at(FleetLocation.Site.surface("earth")));
+                100, 0, 0, Map.of("nitrogen_gas", 600.0, "oxygen_gas", 160.0))),
+                FleetLocation.at(FleetLocation.Site.surface("earth")));
         Empire empire = new Empire("emp", "Empire", "human", "Individualist", 1_000,
                 0.1, List.of("sol"), List.of(), Map.of(), List.of(), List.of());
         ShipDesign passengerDesign = new ShipDesign("design", "Passenger ship", "emp",

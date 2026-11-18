@@ -15,7 +15,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class CobaltIndustryTest {
     @TempDir Path tempDir;
     private static final List<String> APPS = List.of("copper_cobalt_mining", "copper_cobalt_concentration",
-            "copper_cobalt_sulfide_mining", "copper_cobalt_sulfide_flotation",
+            "copper_cobalt_sulfide_mining", "copper_cobalt_sulfide_flotation", "copper_cobalt_sulfide_pressure_leaching",
             "sodium_hydrosulfide_production",
             "isopropanol_production", "carbon_disulfide_synthesis", "sodium_isopropyl_xanthate_synthesis",
             "ammonia_synthesis", "ethylamine_synthesis", "sodium_hypochlorite_preparation",
@@ -38,7 +38,8 @@ class CobaltIndustryTest {
                     account.producedKg().getOrDefault(id, 0.0), 1e-3, app + "/" + id));
             assertConserved(state, recipe, result);
             assertEquals(recipe.work().energyKwhPerBatch(), result.productionEnergyKwh().get("earth"), 1e-3, app);
-            assertTrue(account.operatingCashCredits() < 1e12, app);
+            boolean buysInputs = recipe.inputSources().stream().anyMatch(input -> input.source() == ProcessInput.Source.MARKET);
+            assertEquals(buysInputs, account.inputCostsCredits() > 0, app);
             var generation = DevelopmentKnowledge.definition(app).generation(1);
             assertEquals(recipe, generation.recipe(), app);
             assertEquals(recipe.farming() == null ? 1000 : 10,
@@ -184,7 +185,7 @@ class CobaltIndustryTest {
         assertTrue(residue.elementsKg(residueKg).get("Mn") > 0);
     }
 
-    @Test void sulfideOreUsesItsOwnMinedAssayAndFlotationRoute() throws Exception {
+    @Test void sulfideOreKeepsItsAssayThroughFlotationLeachingAndElectrowinning() throws Exception {
         var ore = DataModelLoader.loadMaterials().stream().filter(m -> m.id().equals("copper_cobalt_sulfide_ore"))
                 .findFirst().orElseThrow();
         var depositAssay = ore.depositAssays().getFirst();
@@ -211,10 +212,39 @@ class CobaltIndustryTest {
         var result = execute(flotation, "copper_cobalt_sulfide_flotation", 1);
         var account = result.industryAccounts().getFirst();
         assertConserved(flotation, recipe("copper_cobalt_sulfide_flotation"), result);
-        var concentrate = producedAssay(result, account, "copper_cobalt_sulfide_concentrate",
-                account.producedKg().get("copper_cobalt_sulfide_concentrate"));
+        String concentrateId = "copper_cobalt_sulfide_concentrate";
+        double concentrateKg = account.producedKg().get(concentrateId);
+        var concentrate = producedAssay(result, account, concentrateId, concentrateKg);
         assertTrue(concentrate.fraction("Cu") > depositAssay.fraction("Cu"));
         assertTrue(concentrate.fraction("Co") > depositAssay.fraction("Co"));
+
+        String leachId = "copper_cobalt_sulfide_pressure_leaching";
+        var leach = withAssayedFeed(leachId, concentrateId, concentrateKg, concentrate);
+        var leached = execute(leach, leachId, 1);
+        assertConserved(leach, recipe(leachId), leached);
+        var products = leached.industryAccounts().getFirst();
+        double consumedConcentrate = Math.min(concentrateKg, recipe(leachId).inputsKg().get(concentrateId));
+        assertEquals(consumedConcentrate * concentrate.fraction("Co") * .93,
+                products.producedKg().get("refined_cobalt"), 1e-4);
+
+        String cathodeId = "copper_cobalt_cathode_feed";
+        double cathodeKg = products.producedKg().get(cathodeId);
+        assertEquals(consumedConcentrate * concentrate.fraction("Cu") * .94, cathodeKg, 1e-4);
+        String electrowinningId = "copper_cobalt_electrowinning";
+        var electrowinning = withAssayedFeed(electrowinningId, cathodeId, cathodeKg,
+                producedAssay(leached, products, cathodeId, cathodeKg));
+        var electrowon = execute(electrowinning, electrowinningId, 1);
+        assertConserved(electrowinning, recipe(electrowinningId), electrowon);
+        assertEquals(cathodeKg * 2 / 2.1, electrowon.industryAccounts().getFirst()
+                .producedKg().get("refined_copper"), 1e-4);
+    }
+
+    private GameState withAssayedFeed(String app, String material, double suppliedKg, OreAssay assay) throws Exception {
+        var state = world(app);
+        var orders = orders(state);
+        var lot = new OreLot(material, "sulfide-deposit", suppliedKg, assay);
+        orders.put(material, orders.get(material).withSupply(suppliedKg).withInventory(new OreInventory(List.of(lot))));
+        return withOrders(state, orders);
     }
 
     private void assertConserved(GameState state, IndustryRecipeCatalog.Recipe recipe,
@@ -259,6 +289,10 @@ class CobaltIndustryTest {
     private GameState world(String app) throws Exception {
         var recipe = recipe(app); var orders = new TreeMap<String, MarketOrder>();
         recipe.inputsKg().forEach((id, kg) -> orders.put(id, new MarketOrder(id, kg, 0, 1, 0)));
+        recipe.outputsKg().forEach((id, kg) -> orders.compute(id, (key, old) -> old == null
+                ? new MarketOrder(id, 0, kg, 1, 0)
+                : new MarketOrder(id, old.supplyKg(), Math.max(old.demandKg(), kg),
+                        old.pricePerKg(), old.shortcomingScore(), old.oreInventory())));
         recipe.outputsKg().forEach((id, kg) -> orders.compute(id, (key, existing) -> new MarketOrder(id,
                 existing == null ? 0 : existing.supplyKg(), kg * 2 / 30 + 1, 1, 0,
                 existing == null ? OreInventory.empty() : existing.oreInventory())));

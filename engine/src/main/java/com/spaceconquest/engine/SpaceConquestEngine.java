@@ -495,7 +495,7 @@ public class SpaceConquestEngine implements GameEngine {
     private void updateFleets(com.spaceconquest.engine.market.MarketPurchaseQueue marketPurchases) {
         fogOfWarStates = sensorProcessor.updateSensorCoverage(getGameState(), List.of());
         GameState operation = IndependentFleetProjection.addProxies(getGameState());
-        operation = com.spaceconquest.engine.ship.AutonomousFleetFuelSharingProcessor.advance(operation);
+        operation = com.spaceconquest.engine.ship.AutonomousFleetFuelSharingProcessor.advance(operation, races);
         GameState protection = com.spaceconquest.engine.ship.FleetProtectionProcessor.advance(operation, races);
         GameState interception = com.spaceconquest.engine.ship.FleetInterceptProcessor.advance(protection, marketPurchases);
         GameState mining = com.spaceconquest.engine.ship.ShipMiningProcessor.powerAndAdvance(
@@ -518,7 +518,8 @@ public class SpaceConquestEngine implements GameEngine {
         empires = restored.empires(); corporations = restored.corporations();
         geologicalDeposits = restored.geologicalDeposits(); shipMiningState = restored.shipMiningState();
         GameState arrivals = com.spaceconquest.engine.ship.BaseRepairProcessor.advanceDay(
-                PassengerTransitProcessor.advanceDay(getGameState(), races), marketPurchases);
+                PassengerTransitProcessor.advanceDayWithLifeSupportRecoveryIncludingIndependentShips(
+                        getGameState(), races), marketPurchases);
         GameState engagements = combatSchedule.resolveDaily(arrivals);
         GameState stationSalvage = com.spaceconquest.engine.combat.SpaceDebrisSalvageProcessor
                 .salvageOrbitalStations(engagements);
@@ -688,9 +689,16 @@ public class SpaceConquestEngine implements GameEngine {
         commercialHubs = householdResult.commercialHubs();
         corporations = householdResult.corporations();
         industryAccounts = householdResult.industryAccounts(); businessLedger = householdResult.businessLedger();
+        GameState recoveredStationWater = new com.spaceconquest.engine.macrostructure.OrbitalHouseholdWaterRecoveryProcessor()
+                .process(getGameState());
+        householdAccounts = recoveredStationWater.householdAccounts();
+        orbitalStations = recoveredStationWater.orbitalStations();
         GameState capturedRespirationGas = new com.spaceconquest.engine.macrostructure.OrbitalRespirationGasCaptureProcessor()
                 .process(getGameState(), races);
         orbitalStations = capturedRespirationGas.orbitalStations();
+        GameState recoveredRespirationOxygen = new com.spaceconquest.engine.macrostructure.OrbitalRespirationOxygenRecoveryProcessor()
+                .process(getGameState(), races);
+        orbitalStations = recoveredRespirationOxygen.orbitalStations();
         List<Empire> beforeIndustryPayroll = empires;
         empires = householdResult.empires();
         imperialFinance.recordTreasuryChanges(beforeIndustryPayroll, empires);

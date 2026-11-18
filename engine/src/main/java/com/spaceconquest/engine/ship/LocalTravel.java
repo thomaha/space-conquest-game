@@ -175,7 +175,8 @@ public final class LocalTravel {
         if (dryMass <= 0.0) return null;
         double payload = fleet.ships().stream().mapToDouble(ship ->
                 ship.storedCargoKg().values().stream().mapToDouble(Double::doubleValue).sum()
-                        + ship.currentFuelKg() + ship.generatorFuelMassKg() + ship.supplyFuelMassKg() + ship.passengerCount() * 80.0).sum();
+                        + ship.currentFuelKg() + ship.generatorFuelMassKg() + ship.supplyFuelMassKg()
+                        + ship.cabinAtmosphereMassKg() + ship.passengerCount() * 80.0).sum();
         return LaunchService.choose(state, fleet.location().current().entityId(),
                 fleet.ownerEntityId(), Math.max(1.0, payload),
                 fleet.ships().stream().anyMatch(ship -> ship.passengerCount() > 0),
@@ -188,7 +189,7 @@ public final class LocalTravel {
     }
 
     private static double wetMass(ShipDesign design, ShipInstance ship) {
-        return design.totalDryMassKg() + ship.currentFuelKg() + ship.generatorFuelMassKg() + ship.supplyFuelMassKg()
+        return design.totalDryMassKg() + ship.currentFuelKg() + ship.generatorFuelMassKg() + ship.supplyFuelMassKg() + ship.cabinAtmosphereMassKg()
                 + ship.storedCargoKg().values().stream().mapToDouble(Double::doubleValue).sum()
                 + ship.passengerCount() * 80.0;
     }

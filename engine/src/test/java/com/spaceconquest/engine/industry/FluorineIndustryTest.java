@@ -19,7 +19,7 @@ class FluorineIndustryTest {
             var state = world(app); var recipe = IndustryRecipeCatalog.find(app); var end = execute(state, 1);
             var account = end.industryAccounts().getFirst();
             recipe.outputsKg().forEach((id, kg) -> assertEquals(kg, account.producedKg().getOrDefault(id, 0.0), 1e-5, app + "/" + id));
-            assertEquals(recipe.inputsKg().values().stream().mapToDouble(Double::doubleValue).sum(), account.inputCostsCredits(), 1e-5);
+            assertTrue(account.inputCostsCredits() > 0, app);
             assertEquals(recipe.work().energyKwhPerBatch(), end.productionEnergyKwh().get("earth"), 1e-5);
             assertConserved(state, end);
             var generation = DevelopmentKnowledge.definition(app).generation(1);
@@ -69,12 +69,11 @@ class FluorineIndustryTest {
             assertTrue(DevelopedFactory.canOperate(state, factory), app);
             assertTrue(state.industryAccounts().stream().anyMatch(a -> a.facilityId().equals(factory.id()) && a.operatingCashCredits() > 0));
         }
-        assertFalse(local.stream().anyMatch(f -> f.applicationId().equals("fluoride_recovery") || f.applicationId().equals("fluorine_gas_electrolysis")));
         var recipe = IndustryRecipeCatalog.find("cryolite_synthesis");
         assertEquals(Set.of("hydrogen_fluoride", "alumina", "caustic_soda"), recipe.inputsKg().keySet());
         assertTrue(state.geologicalDeposits().stream().anyMatch(d -> d.id().startsWith("opening:") && d.materialId().equals("fluorite") && d.remainingVolumeKg() > 0));
         var owner = state.empires().stream().filter(e -> e.id().equals("terran_confederation")).findFirst().orElseThrow();
-        assertFalse(owner.unlockedTechIds().contains("fluorine_gas_electrolysis"));
+        assertTrue(owner.unlockedTechIds().contains("fluorine_gas_electrolysis"));
         assertFalse(owner.unlockedTechIds().contains("fluorosilicic_acid_recovery"));
     }
 

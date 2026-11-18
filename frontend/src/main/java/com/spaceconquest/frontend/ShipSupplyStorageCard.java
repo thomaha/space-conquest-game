@@ -134,12 +134,7 @@ final class ShipSupplyStorageCard {
         receiver.valueProperty().addListener((observable, old, selected) -> {
             var target = fleet.ships().stream().filter(item -> item.id().equals(selected)).findFirst().orElse(null);
             var design = target == null ? null : FleetSupplySimulation.design(state, target);
-            List<ShipSupplyTransferCard.Supply> choices = design == null ? List.of() : ShipSupplyTransferCard.supplies(design).stream()
-                    .filter(item -> (item.destination() == ShipSupplyTransfer.Destination.PROPELLANT
-                            ? PropulsionCatalog.drive(item.id()).propellantMaterials(1)
-                            : item.destination() == ShipSupplyTransfer.Destination.DRIVE_REACTOR ? java.util.Map.of(item.id(), 1.0)
-                            : design.powerProfile().fuels().get(item.id()).materials(1)).keySet().stream()
-                            .allMatch(id -> ship.supplyState().materialsKg().getOrDefault(id, 0.0) > 0)).toList();
+            List<ShipSupplyTransferCard.Supply> choices = scheduledChoices(design, ship);
             fuel.getItems().setAll(choices);
             fuel.setValue(choices.isEmpty() ? null : choices.getFirst());
         });
@@ -160,6 +155,22 @@ final class ShipSupplyStorageCard {
                 new Label(LocalizationCatalog.text("ui.ship_supply_storage.multiple_deliveries")));
         if (!receiver.getItems().isEmpty()) receiver.setValue(receiver.getItems().getFirst());
         return box;
+    }
+
+    private static List<ShipSupplyTransferCard.Supply> scheduledChoices(com.spaceconquest.engine.ship.ShipDesign design,
+                                                                         ShipInstance supplier) {
+        if (design == null) return List.of();
+        var choices = new java.util.ArrayList<>(ShipSupplyTransferCard.supplies(design).stream()
+                .filter(item -> (item.destination() == ShipSupplyTransfer.Destination.PROPELLANT
+                        ? PropulsionCatalog.drive(item.id()).propellantMaterials(1)
+                        : item.destination() == ShipSupplyTransfer.Destination.DRIVE_REACTOR ? java.util.Map.of(item.id(), 1.0)
+                        : design.powerProfile().fuels().get(item.id()).materials(1)).keySet().stream()
+                        .allMatch(id -> supplier.supplyState().materialsKg().getOrDefault(id, 0.0) > 0)).toList());
+        supplier.storedCargoKg().entrySet().stream().filter(entry -> entry.getValue() > 1e-9)
+                .sorted(java.util.Map.Entry.comparingByKey()).forEach(entry -> choices.add(new ShipSupplyTransferCard.Supply(
+                        ShipSupplyTransfer.Destination.CARGO_HOLD, entry.getKey(),
+                        LocalizationCatalog.format("ui.ship_supply.cargo_hold", MaterialDisplayNames.name(entry.getKey())))));
+        return List.copyOf(choices);
     }
     private static void stage(GameCommand command, VBox box, HumanController controller, Label feedback) {
         box.setDisable(true);

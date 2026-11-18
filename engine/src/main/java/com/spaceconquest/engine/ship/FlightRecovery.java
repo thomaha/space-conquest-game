@@ -34,7 +34,7 @@ public final class FlightRecovery {
             if (!Double.isFinite(design.totalDryMassKg()) || design.totalDryMassKg() <= 0
                     || !Double.isFinite(ship.currentFuelKg()) || ship.currentFuelKg() > design.fuelCapacityKg() + .000001
                     || ship.storedCargoKg().values().stream().anyMatch(value -> !Double.isFinite(value) || value < 0)) return null;
-            double mass = design.totalDryMassKg() + ship.currentFuelKg() + ship.generatorFuelMassKg() + ship.supplyFuelMassKg()
+            double mass = design.totalDryMassKg() + ship.currentFuelKg() + ship.generatorFuelMassKg() + ship.supplyFuelMassKg() + ship.cabinAtmosphereMassKg()
                     + ship.storedCargoKg().values().stream().mapToDouble(Double::doubleValue).sum()
                     + ship.passengerCount() * 80.0;
             if (!Double.isFinite(mass) || mass <= ship.currentFuelKg() || ship.currentFuelKg() < 0) return null;

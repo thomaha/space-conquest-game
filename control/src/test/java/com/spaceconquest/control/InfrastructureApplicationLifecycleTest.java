@@ -89,10 +89,10 @@ class InfrastructureApplicationLifecycleTest {
     }
 
     @Test void yardConstructionRequiresOwningApplicationAndUnknownFacilitiesHaveNoInventedBill() throws Exception {
-        var state = world("space_stations");
+        var state = world("launch_facilities");
         var build = new BuildFacilityCommand("owner", "research-world", "surface_shipyard", "industrial_worker", 1);
         assertFalse(build.validate(state));
-        state = research(state, "space_stations");
+        state = research(state, "launch_facilities");
         assertTrue(build.validate(state));
         var capability = com.spaceconquest.engine.ship.ShipyardTechnology.yard("surface_shipyard");
         assertEquals(ApplicationProduction.constructionWorkHours(state, "owner", "surface_shipyard", capability.constructionWork()),

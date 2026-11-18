@@ -114,7 +114,8 @@ public record SpaceDebrisField(String id, String ownerEntityId, String sourceDes
                 .applicationsProducingMaterials(hullAndArmorMaterials));
         applications = new java.util.ArrayList<>(applications.stream().distinct().toList());
         double storedMass = ship.storedCargoKg().values().stream().mapToDouble(Double::doubleValue).sum()
-                + ship.supplyState().massKg() + ship.generatorFuelMassKg() + ship.currentFuelKg();
+                + ship.supplyState().massKg() + ship.cabinAtmosphereMassKg()
+                + ship.generatorFuelMassKg() + ship.currentFuelKg();
         double mass = design.totalDryMassKg() + storedMass;
         double billMass = materials.values().stream().mapToDouble(Double::doubleValue).sum();
         return new SpaceDebrisField("wreck:" + ship.id(), ship.ownerEntityId(), design.id(), systemId,

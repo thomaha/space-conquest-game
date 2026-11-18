@@ -96,7 +96,8 @@ public class DataModelLoader {
             JsonNode entries = definition.path("applications");
             if (entries.isArray()) for (JsonNode entry : entries) flattenApplication(entry, applications);
             return new Technology(technology.id(), technology.name(), technology.description(), technology.complexity(),
-                    technology.requiredTechnologies(), applications, technology.researchPoints(), technology.development());
+                    technology.requiredTechnologies(), applications, technology.researchPoints(), technology.development(),
+                    technology.baselineApplications());
         } catch (IOException exception) {
             throw new java.io.UncheckedIOException("Cannot load technology application tree", exception);
         }

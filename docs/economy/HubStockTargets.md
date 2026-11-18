@@ -1,5 +1,7 @@
 # Commercial hub stock targets
 
+Physical market storage is a constraint at orbital stations, asteroid-belt hubs and surface colonies whose residents require artificial-atmosphere housing. Naturally compatible planetary and lunar settlements do not use hub warehouse capacity as a market-wide cap. Natural liquid-water worlds treat purified water as daily flow rather than a warehousing target; see [household water](HouseholdWater.md).
+
 Supplier priority measures net public fuel added after protected return-fuel purchases, including withdrawals of scarce ingredients outside the freight manifest. A profitable full load that consumes scarce destination stock is compared with three smaller protected alternatives. Mixed and partial shipments remain valid. With price-aware working refills, the measured steady run serves 11,650 of 12,000 kg requested goods and records no customer return waits. Upstream depot shortages remain; thresholds do not certify sustained supplier throughput.
 
 ## Configuration

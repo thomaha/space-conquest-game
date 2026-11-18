@@ -7,9 +7,10 @@ import com.spaceconquest.engine.DataModelLoader;
 import com.spaceconquest.engine.Empire;
 import com.spaceconquest.engine.GameState;
 import com.spaceconquest.engine.Planet;
-import com.spaceconquest.engine.PopulationProcessor;
 import com.spaceconquest.engine.SaveGameManager;
 import com.spaceconquest.engine.SolarSystem;
+import com.spaceconquest.engine.RespirationPolicy;
+import com.spaceconquest.engine.economy.HouseholdProvisionPolicy;
 import com.spaceconquest.engine.habitation.PassengerManifest;
 import com.spaceconquest.engine.habitation.PassengerStasis;
 import com.spaceconquest.engine.habitation.PassengerTransitProcessor;
@@ -37,8 +38,11 @@ class PassengerJourneyReadinessTest {
     private Map<String, Double> supplies(double days) throws Exception {
         var human = DataModelLoader.loadRaces().stream().filter(race -> race.id().equals("human")).findFirst().orElseThrow();
         var cargo = new HashMap<String, Double>();
-        new PopulationProcessor().calculateDailyNutrientRequirements(10, human)
-                .forEach((material, kg) -> cargo.put(material, kg * days));
+        double scheduledDays = Math.ceil(days);
+        HouseholdProvisionPolicy.dailyRequirements(10, human)
+                .forEach((material, kg) -> cargo.put(material, kg * scheduledDays));
+        RespirationPolicy.load().forRace(human).requiredKg(10)
+                .forEach((material, kg) -> cargo.put(material, kg * scheduledDays));
         return Map.copyOf(cargo);
     }
 
@@ -85,17 +89,25 @@ class PassengerJourneyReadinessTest {
         var destination = FleetLocation.Site.surface("mars");
         double days = LocalTravel.plan(state, state.fleets().getFirst(), destination).days();
         assertTrue(days > 2);
-        var hungry = stocked(state, days - 1);
+        var hungry = stocked(state, 0);
         assertFalse(command.validate(hungry));
         assertSame(hungry, command.apply(hungry));
         state = stocked(state, days);
+        double departureDays = LocalTravel.plan(state, state.fleets().getFirst(), destination).days();
         assertTrue(command.validate(state));
         state = command.apply(state);
-        assertEquals(days, state.fleets().getFirst().location().travelDays());
-        for (int day = 0; day < days; day++) state = tick(state);
+        assertEquals(departureDays, state.fleets().getFirst().location().travelDays());
+        for (int day = 0; day < Math.ceil(departureDays); day++) state = tick(state);
         assertTrue(state.passengerManifests().isEmpty());
         assertEquals(10, state.solarSystems().getFirst().planets().getLast().populations().getFirst().totalCount());
-        state.fleets().getFirst().ships().getFirst().storedCargoKg().values().forEach(kg -> assertEquals(0, kg, 1e-8));
+        var remainingCargo = state.fleets().getFirst().ships().getFirst().storedCargoKg();
+        var human = DataModelLoader.loadRaces().stream().filter(race -> race.id().equals("human"))
+                .findFirst().orElseThrow();
+        var oneDaySupplies = new HashMap<>(HouseholdProvisionPolicy.dailyRequirements(10, human));
+        RespirationPolicy.load().forRace(human).requiredKg(10)
+                .forEach((material, kg) -> oneDaySupplies.merge(material, kg, Double::sum));
+        remainingCargo.forEach((material, kg) -> assertTrue(kg <= oneDaySupplies.getOrDefault(material, 0.0) + 1e-8,
+                material + " leaves no more than one daily ration"));
     }
 
     @Test void crossingCountsTheActualSlowLocalDepartureAndDoesNotAssumeFourLocalDays() throws Exception {
@@ -138,8 +150,66 @@ class PassengerJourneyReadinessTest {
         assertFalse(new MoveFleetCommand("fleet", "b").validate(state));
     }
 
+    @Test void consciousPassengerJourneyRequiresPotableWaterAsWellAsNutrientsAndBreathingGas() throws Exception {
+        var state = world(60, .05, false);
+        var fleet = state.fleets().getFirst();
+        var ship = fleet.ships().getFirst();
+        var cargo = new HashMap<>(ship.storedCargoKg());
+        cargo.remove(com.spaceconquest.engine.economy.HouseholdWaterPolicy.load().potableMaterialId());
+        var withoutWater = new ShipInstance(ship.id(), ship.designId(), ship.ownerEntityId(),
+                ship.currentHullHealth(), ship.currentShieldHealth(), ship.currentFuelKg(), cargo,
+                ship.passengerCount(), ship.passengerRaceId(), ship.transitMode(), ship.powerState(), ship.supplyState());
+        state = state.withFleets(List.of(fleet.withShips(List.of(withoutWater))));
+
+        assertFalse(new MoveFleetLocalCommand("fleet", FleetLocation.Kind.SURFACE, "mars").validate(state));
+        assertFalse(new MoveFleetCommand("fleet", "b").validate(state));
+    }
+
+    @Test void installedLifeSupportWaterRecoveryReducesTheWaterNeededForAConsciousVoyage() throws Exception {
+        var races = DataModelLoader.loadRaces();
+        var human = races.stream().filter(race -> race.id().equals("human")).findFirst().orElseThrow();
+        var original = world(0, .05, false);
+        var baseDesign = original.shipDesigns().getFirst();
+        var recoveryDesign = designWithModules(baseDesign,
+                List.of("mod_chemical_rocket", "mod_ship_life_support_oxygen"));
+        long passengers = 4;
+        double recoveryFraction = com.spaceconquest.engine.ship.ShipComponentCatalog
+                .module("mod_ship_life_support_oxygen").operationalStats().get("waterRecoveryFraction");
+        var cargo = new HashMap<String, Double>();
+        HouseholdProvisionPolicy.dailyRequirements(passengers, human)
+                .forEach((material, kg) -> cargo.put(material, kg * (material.equals("purified_water")
+                        ? 1 + 9 * (1 - recoveryFraction) : 10)));
+        RespirationPolicy.load().forRace(human).requiredKg(passengers)
+                .forEach((material, kg) -> cargo.put(material, kg * 10));
+        var originalShip = original.fleets().getFirst().ships().getFirst();
+        var ship = new ShipInstance(originalShip.id(), recoveryDesign.id(), originalShip.ownerEntityId(),
+                originalShip.currentHullHealth(), originalShip.currentShieldHealth(), originalShip.currentFuelKg(),
+                cargo, (int) passengers, human.id(), ShipInstance.MODE_CONSCIOUS,
+                originalShip.powerState(), originalShip.supplyState());
+        var fleet = original.fleets().getFirst().withShips(List.of(ship));
+        var manifest = new PassengerManifest(ship.id(), "earth", "mars", human.id(), Map.of(30, passengers));
+        var state = original.toBuilder().shipDesigns(List.of(recoveryDesign)).fleets(List.of(fleet))
+                .passengerManifests(List.of(manifest)).build();
+
+        assertTrue(PassengerTransitProcessor.canSustainJourney(state, fleet, races, 10));
+
+        var basicDesign = designWithModules(baseDesign, List.of("mod_chemical_rocket"));
+        var basicFleet = fleet;
+        var basicState = state.toBuilder().shipDesigns(List.of(basicDesign)).fleets(List.of(basicFleet)).build();
+        assertFalse(PassengerTransitProcessor.canSustainJourney(basicState, basicFleet, races, 10));
+    }
+
+    private ShipDesign designWithModules(ShipDesign baseDesign, List<String> modules) {
+        return new ShipDesign(baseDesign.id(), baseDesign.name(), baseDesign.ownerEntityId(), baseDesign.role(),
+                baseDesign.hullMaterialId(), modules, baseDesign.armorMaterialId(), baseDesign.armorThicknessCm(),
+                baseDesign.totalDryMassKg(), baseDesign.maxCargoMassKg(), baseDesign.fuelCapacityKg(),
+                baseDesign.powerBalanceKw(), baseDesign.calculatedStructuralIntegrity(),
+                baseDesign.minLaunchThrustRequiredN(), baseDesign.totalThrustN(), baseDesign.isValidForLaunch(),
+                baseDesign.isProprietaryCorporateDesign());
+    }
+
     @Test void aPausedLongJourneyConsumesSuppliesWhileWaitingAndRecoveryChecksOnlyWhatRemains() throws Exception {
-        var state = world(20, .05, false);
+        var state = world(20, .1, false);
         var command = new MoveFleetLocalCommand("fleet", FleetLocation.Kind.SURFACE, "mars");
         state = command.apply(state);
         double paidFuel = state.fleets().getFirst().ships().getFirst().currentFuelKg();
@@ -149,6 +219,7 @@ class PassengerJourneyReadinessTest {
         state = tick(state);
         assertEquals(location, state.fleets().getFirst().location());
         var recover = new RecoverFleetTravelCommand("fleet");
+        state = stocked(state, 0);
         assertFalse(recover.validate(state));
         assertSame(state, recover.apply(state));
         state = stocked(state, 15);

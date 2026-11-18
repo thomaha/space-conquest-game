@@ -78,10 +78,11 @@ public final class PlanetaryTransferComparison {
         if (drive == null) throw new IllegalArgumentException("A recognized drive is required");
         positive(design.totalDryMassKg());
         nonnegative(ship.currentFuelKg()); nonnegative(ship.generatorFuelMassKg()); nonnegative(ship.supplyFuelMassKg());
+        nonnegative(ship.cabinAtmosphereMassKg());
         if (ship.currentFuelKg() > design.fuelCapacityKg() || ship.passengerCount() < 0)
             throw new IllegalArgumentException("Invalid ship load");
         ship.storedCargoKg().values().forEach(PlanetaryTransferComparison::nonnegative);
-        double mass = design.totalDryMassKg() + ship.currentFuelKg() + ship.generatorFuelMassKg() + ship.supplyFuelMassKg()
+        double mass = design.totalDryMassKg() + ship.currentFuelKg() + ship.generatorFuelMassKg() + ship.supplyFuelMassKg() + ship.cabinAtmosphereMassKg()
                 + ship.passengerCount() * 80.0 + ship.storedCargoKg().values().stream().mapToDouble(Double::doubleValue).sum();
         positive(mass);
         double reserve = fleet.fuelPolicy().reserveKg(state, fleet, ship);

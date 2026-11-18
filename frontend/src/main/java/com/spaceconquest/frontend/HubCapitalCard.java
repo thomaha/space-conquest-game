@@ -63,7 +63,11 @@ final class HubCapitalCard {
         double inboundKg = inboundByMaterial.values().stream().mapToDouble(Double::doubleValue).sum();
         for (var order : hub.activeOrders().values()) {
             if (!Double.isFinite(order.pricePerKg()) || order.pricePerKg() < 0) continue;
-            double target = HubReplenishment.targetStockKg(hub, order.resourceId());
+            boolean surfaceWater = "purified_water".equals(order.resourceId())
+                    && com.spaceconquest.engine.market.MarketStoragePolicy.surfaceWaterOnDemand(
+                    state, hub.entityId());
+            double target = surfaceWater ? order.demandKg()
+                    : HubReplenishment.targetStockKg(hub, order.resourceId());
             double inbound = inboundByMaterial.getOrDefault(order.resourceId(), 0.0);
             double missing = Math.max(0, target - order.supplyKg() - inbound);
             double lineValue = missing * MarketHubPricing.buyerPrice(hub, order.pricePerKg());
@@ -73,7 +77,8 @@ final class HubCapitalCard {
                 missingKg += missing;
             }
         }
-        double freeStorage = Math.max(0, hub.storageCapacityKg() - hub.currentStoredWeightKg() - inboundKg);
+        double freeStorage = Math.max(0,
+                com.spaceconquest.engine.market.MarketStoragePolicy.availableKg(state, hub) - inboundKg);
         return missingKg <= 0 ? 0 : value * Math.min(1, freeStorage / missingKg);
     }
 

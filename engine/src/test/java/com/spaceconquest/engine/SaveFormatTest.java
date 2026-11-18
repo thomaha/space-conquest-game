@@ -28,6 +28,29 @@ class SaveFormatTest {
         assertEquals(java.util.List.of(policy), save.toGameState(state.turn(), state.status()).empirePolicySettings());
         assertEquals(GameClock.START_TIME, save.resolvedCampaignStartTime());
     }
+
+    @Test void shipCabinAtmosphereSurvivesSaveAndLoad() throws Exception {
+        var cabin = new com.spaceconquest.engine.ship.CabinAtmosphereState(
+                java.util.Map.of("nitrogen_gas", 120.0, "oxygen_gas", 30.0));
+        var ship = new com.spaceconquest.engine.ship.ShipInstance("ship", "design", "owner",
+                100, 0, 0, java.util.Map.of()).withSupplyState(
+                com.spaceconquest.engine.ship.ShipSupplyState.empty().withCabinAtmosphere(cabin));
+        var fleet = new com.spaceconquest.engine.ship.Fleet("fleet", "Fleet", "owner", "sol", "",
+                0, 0, 0, false, "PASSIVE", java.util.List.of(ship));
+        var station = new com.spaceconquest.engine.macrostructure.OrbitalStation("station", "Station",
+                "sol", "earth", "owner", com.spaceconquest.engine.macrostructure.OrbitalStation.OWNERSHIP_PUBLIC_STATE,
+                4, java.util.List.of(), java.util.Map.of(), 0, 0, 0, 0, 100, 100, "steel", 0, true,
+                java.util.List.of()).withCabinAtmosphereByProfile(java.util.Map.of("oxygen", cabin));
+        var state = GameState.builder().fleets(java.util.List.of(fleet)).orbitalStations(java.util.List.of(station)).build();
+        var manager = new SaveGameManager(directory);
+
+        var save = manager.load(manager.save("cabin-atmosphere", state, 1, GameClock.START_TIME.toString()).toFile());
+
+        assertEquals(cabin, save.toGameState(state.turn(), state.status()).fleets()
+                .getFirst().ships().getFirst().supplyState().cabinAtmosphere());
+        assertEquals(cabin, save.toGameState(state.turn(), state.status()).orbitalStations()
+                .getFirst().cabinAtmosphereByProfile().get("oxygen"));
+    }
     @Test void onlyAnExplicitIntegralCurrentVersionIsAcceptedBeforePayloadDeserialization() throws Exception {
         var manager = new SaveGameManager(directory); var file = directory.resolve("unsupported.scsave");
         for (String version : new String[]{"-1", "0", "2", "9", "22", "64", "71", "2147483648", "1.5", "1.0", "\"1\"", "null"}) {

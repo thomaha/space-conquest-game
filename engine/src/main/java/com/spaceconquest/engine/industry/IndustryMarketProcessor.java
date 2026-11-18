@@ -29,6 +29,7 @@ import java.util.Set;
 public class IndustryMarketProcessor {
     public static final double WHOLESALE_SHARE = com.spaceconquest.engine.market.MarketCreditPolicy.WHOLESALE_SHARE;
     private static final double INVENTORY_EPSILON_KG = 1e-12;
+    private static final double PURCHASE_SETTLEMENT_EPSILON_KG = 1e-6;
     private record LaunchSettlement(double fees, double powerCosts) {
         private LaunchSettlement plus(LaunchSettlement other) {
             return new LaunchSettlement(fees + other.fees(), powerCosts + other.powerCosts());
@@ -198,7 +199,11 @@ public class IndustryMarketProcessor {
                 if (refining != null) refinery = refining.complete(batches, ledger.state.turn());
             }
         }
-        double sales = sellStock(facility, hub, stock, sold, captured, ledger);
+        if (recipe != null && recipe.farming() != null && farming.mature(ledger.state.turn(), recipe.farming())) {
+            produce(recipe, farming.cultivatedBatches(), facility, ledger, stock, produced);
+            farming = farming.harvested();
+        }
+        double sales = sellStock(facility, hub, recipe, stock, sold, captured, ledger);
         double maintenance = OperatingReservePolicy.maintenance(facility);
         maintenance = Math.min(maintenance, ledger.ownerBalance(facility));
         if (maintenance > 0.0) ledger.changeOwnerBalance(facility, -maintenance);
@@ -287,8 +292,12 @@ public class IndustryMarketProcessor {
         double cost = 0.0;
         for (var receipt : receipts) {
             double requested = requestedByRequestId.getOrDefault(receipt.requestId(), 0.0);
-            if (receipt.purchasedKg() + 1e-7 < requested)
-                throw new IllegalStateException("Market purchase queue no longer covers the production plan");
+            if (!purchaseSettlementCoversRequest(requested, receipt.purchasedKg()))
+                throw new IllegalStateException("Market purchase queue no longer covers the production plan: facility="
+                        + facility.id() + ", resource=" + receipt.resourceId() + ", requestedKg=" + requested
+                        + ", purchasedKg=" + receipt.purchasedKg() + ", paymentCredits=" + receipt.paymentCredits()
+                        + ", remainingBuyerCredits=" + ledger.purchases.availableBuyerCredits(receipt.buyerId())
+                        + ", remainingHubStockKg=" + ledger.purchases.availableStockKg(receipt.hubId(), receipt.resourceId()));
             cost += receipt.paymentCredits();
             hubProceeds += receipt.hubProceedsCredits();
             ledger.creditTariff(receipt.tariffRecipientId(), receipt.tariffCredits());
@@ -302,6 +311,11 @@ public class IndustryMarketProcessor {
         ledger.changeOwnerBalance(facility, -cost);
         ledger.changeHubCash(initialHub.id(), hubProceeds);
         return cost;
+    }
+
+    static boolean purchaseSettlementCoversRequest(double requestedKg, double purchasedKg) {
+        double toleranceKg = Math.max(PURCHASE_SETTLEMENT_EPSILON_KG, Math.abs(requestedKg) * 1e-10);
+        return purchasedKg + toleranceKg >= requestedKg;
     }
 
     private MaterialGradePolicy.InputPlan planMarketInputs(GameState state, IndustrialFacility facility,
@@ -358,6 +372,7 @@ public class IndustryMarketProcessor {
     }
 
     private double sellStock(IndustrialFacility facility, CommercialHub initialHub,
+                               IndustryRecipeCatalog.Recipe recipe,
                                Map<String, Double> stock, Map<String, Double> sold,
                                Map<String, Double> captured, Ledger ledger) {
         if (initialHub == null) return 0.0;
@@ -381,9 +396,13 @@ public class IndustryMarketProcessor {
             var inventory = ledger.ore.getOrDefault(facility.id(), OreInventory.empty());
             double price = com.spaceconquest.engine.market.OrePricing.bidPrice(hub, resource,
                     inventory.assay(resource, stock.get(resource))) * WHOLESALE_SHARE;
-            double freeSpace = Math.max(0.0, hub.storageCapacityKg() - hub.currentStoredWeightKg());
-            double wantedKg = hive || orbitalGasCapture ? freeSpace
-                    : Math.max(0.0, order.demandKg() * MarketStockpilePolicy.refillHorizonDays() - order.supplyKg());
+            double freeSpace = marketIntakeCapacityKg(ledger.state, hub, order);
+            boolean surfaceWater = "purified_water".equals(resource)
+                    && com.spaceconquest.engine.market.MarketStoragePolicy.surfaceWaterOnDemand(
+                    ledger.state, hub.entityId());
+            double wantedKg = surfaceWater ? Math.max(0.0, order.demandKg() - order.supplyKg())
+                    : hive || orbitalGasCapture ? freeSpace
+                    : Math.max(0.0, FactoryStaffing.replenishmentTargetKg(hub, recipe, resource) - order.supplyKg());
             double amount = Math.min(availableKg, Math.min(freeSpace, wantedKg));
             double cashAllowance = Double.MAX_VALUE;
             if (!hive && !orbitalGasCapture && price > 0) {
@@ -417,10 +436,23 @@ public class IndustryMarketProcessor {
             ledger.recordGasCapture(facility, resource, amount);
             stock.put(resource, Math.max(0.0, stock.get(resource) - amount));
             if (soldAmount > 0) sold.merge(resource, soldAmount, Double::sum);
-            gross += payment;
+            if (!hive) gross += payment;
         }
         stock.entrySet().removeIf(entry -> entry.getValue() <= INVENTORY_EPSILON_KG);
         return gross;
+    }
+
+    static double marketIntakeCapacityKg(CommercialHub hub, MarketOrder order) {
+        double physicalSpace = Math.max(0.0, hub.storageCapacityKg() - hub.currentStoredWeightKg());
+        if (order == null) return physicalSpace;
+        double crossDockSpace = Math.max(0.0, order.demandKg() - order.supplyKg());
+        return physicalSpace + crossDockSpace;
+    }
+
+    static double marketIntakeCapacityKg(GameState state, CommercialHub hub, MarketOrder order) {
+        double physicalSpace = com.spaceconquest.engine.market.MarketStoragePolicy.availableKg(state, hub);
+        if (order == null) return physicalSpace;
+        return physicalSpace + Math.max(0.0, order.demandKg() - order.supplyKg());
     }
 
     private double sellContractedStock(IndustrialFacility facility, CommercialHub initialHub, Map<String, Double> stock,
@@ -434,7 +466,7 @@ public class IndustryMarketProcessor {
             double captureable = ledger.gasCaptureAvailableKg(facility, contract.materialId(),
                     stock.getOrDefault(contract.materialId(), 0.0));
             double quantity = Math.min(contract.remainingKg(), Math.min(captureable,
-                    Math.max(0, hub.storageCapacityKg() - hub.currentStoredWeightKg())));
+                    com.spaceconquest.engine.market.MarketStoragePolicy.availableKg(ledger.state, hub)));
             if (quantity <= 0) continue;
             double payment = quantity * contract.pricePerKg();
             var inventory = ledger.ore.getOrDefault(facility.id(), OreInventory.empty());

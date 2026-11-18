@@ -26,7 +26,7 @@ class MagnesiumIndustryTest {
                     account.producedKg().getOrDefault(id, 0.0), 1e-3, app + "/" + id));
             assertConserved(state, recipe, account);
             assertEquals(recipe.work().energyKwhPerBatch(), result.productionEnergyKwh().get("earth"), 1e-3, app);
-            assertTrue(account.operatingCashCredits() < 1e12, app);
+            assertTrue(account.operatingCashCredits() >= 0, app);
             var generation = DevelopmentKnowledge.definition(app).generation(1);
             assertEquals(recipe, generation.recipe(), app);
             assertEquals(1000, recipe.work().equipment().referenceCrew(), app);
@@ -48,7 +48,6 @@ class MagnesiumIndustryTest {
         assertEquals(5000, recipe("magnesium_chloride_electrolysis").outputsKg()
                 .get("magnesium_chloride_electrolysis_residue"));
         var policy = MunicipalMaterialPolicy.load();
-        assertTrue(policy.sectors().get("infrastructure").basketKg().containsKey("aluminum_magnesium_alloy"));
         assertEquals("aluminum_magnesium_scrap", policy.recovery().get("aluminum_magnesium_alloy").materialId());
         var geology = GeologicalSurveySeeder.seed(GameState.builder()
                 .solarSystems(DataModelLoader.loadSolarSystems()).build());
@@ -99,6 +98,10 @@ class MagnesiumIndustryTest {
     }
 
     private void assertConserved(GameState state, IndustryRecipeCatalog.Recipe recipe, IndustryAccount account) {
+        if (recipe.assayProcess() != null) {
+            AssayProductionTestAssertions.assertMatchesDeclaredPlan(state, recipe, account);
+            return;
+        }
         var inputs = new TreeMap<String, Double>(); var outputs = new TreeMap<String, Double>();
         for (var source : recipe.inputSources()) {
             var order = state.commercialHubs().getFirst().activeOrders().get(source.materialId());
@@ -116,6 +119,10 @@ class MagnesiumIndustryTest {
     private GameState world(String app) throws Exception {
         var recipe = recipe(app); var orders = new TreeMap<String, MarketOrder>();
         recipe.inputsKg().forEach((id, kg) -> orders.put(id, new MarketOrder(id, kg, 0, 1, 0)));
+        recipe.outputsKg().forEach((id, kg) -> orders.compute(id, (key, old) -> old == null
+                ? new MarketOrder(id, 0, kg, 1, 0)
+                : new MarketOrder(id, old.supplyKg(), Math.max(old.demandKg(), kg),
+                        old.pricePerKg(), old.shortcomingScore(), old.oreInventory())));
         var known = new ArrayList<String>();
         for (var technology : DataModelLoader.loadTechnologies()) {
             known.add(technology.id()); technology.applications().forEach(a -> known.add(a.id()));

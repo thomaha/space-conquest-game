@@ -2,6 +2,8 @@ package com.spaceconquest.engine.ship;
 
 import com.spaceconquest.engine.GameState;
 import com.spaceconquest.engine.GameClock;
+import com.spaceconquest.engine.DataModelLoader;
+import com.spaceconquest.engine.PopulationProcessor;
 import com.spaceconquest.engine.SaveGameManager;
 import com.spaceconquest.engine.SolarSystem;
 import com.spaceconquest.engine.SpaceConquestEngine;
@@ -23,6 +25,143 @@ class AutonomousFleetFuelSharingProcessorTest {
             "steel", List.of("mod_chemical_rocket", "mod_uncrewed_control_module"), "steel", 0,
             1_000, 0, FUEL_CAPACITY, 100, 1, 0, 2_000, false, false,
             new ShipManufacturingProfile(1, 1, 1), power);
+
+    @Test void disconnectedShipsAtTheSameSiteShareOnlyToTheReceiverReserve() {
+        GameState initial = localCoLocatedState(0, 800);
+        Fleet receiver = find(initial, "receiver");
+        assertTrue(com.spaceconquest.engine.galaxy.CommandLinkCoverage.requiresRemoteCommandLink(initial, receiver));
+        assertFalse(com.spaceconquest.engine.galaxy.CommandLinkCoverage.canReceiveOrders(initial, receiver));
+
+        GameState next = AutonomousFleetFuelSharingProcessor.advance(initial);
+
+        assertEquals(50, find(next, "receiver").ships().getFirst().currentFuelKg(), 1e-3);
+        assertEquals(750, find(next, "donor").ships().getFirst().currentFuelKg(), 1e-3);
+    }
+
+    @Test void shipsCanTransferCargoAtAnAsteroidBeltSite() {
+        ShipDesign freightDesign = new ShipDesign("belt-design", "Belt freighter", "owner", ShipRole.EXPLORER,
+                "steel", List.of("mod_chemical_rocket"), "steel", 0, 1_000, 2_000, FUEL_CAPACITY,
+                100, 1, 0, 2_000, false, false, new ShipManufacturingProfile(1, 1, 1), power);
+        ShipInstance donor = new ShipInstance("belt-donor", freightDesign.id(), "owner", 100, 0, 800,
+                Map.of("refined_uranium", 20.0));
+        ShipInstance receiver = new ShipInstance("belt-receiver", freightDesign.id(), "owner", 100, 0, 800, Map.of());
+        Fleet donorFleet = localFleet("belt-donor-fleet", donor);
+        Fleet receiverFleet = localFleet("belt-receiver-fleet", receiver);
+        var belt = new com.spaceconquest.engine.AsteroidBelt("asteroid-belt", "Asteroid belt", "",
+                List.of("iron_ore"), List.of());
+        var system = new SolarSystem("a", "a", "", 0, 0, 0, 1, 1, "yellow", List.of(), List.of(belt));
+        var site = FleetLocation.at(FleetLocation.Site.deepSpace(belt.id()));
+        donorFleet = donorFleet.withLocation(site);
+        receiverFleet = receiverFleet.withLocation(site);
+        GameState initial = GameState.builder().shipDesigns(List.of(freightDesign)).solarSystems(List.of(system))
+                .fleets(List.of(donorFleet, receiverFleet)).build();
+
+        GameState transferred = ShipSupplyTransfer.transfer(initial, donor.id(), receiver.id(),
+                ShipSupplyTransfer.Source.CARGO, ShipSupplyTransfer.Destination.CARGO_HOLD,
+                "refined_uranium", 5);
+
+        assertEquals(15, find(transferred, donorFleet.id()).ships().getFirst().storedCargoKg().get("refined_uranium"), 1e-6);
+        assertEquals(5, find(transferred, receiverFleet.id()).ships().getFirst().storedCargoKg().get("refined_uranium"), 1e-6);
+    }
+
+    @Test void disconnectedShipsShareSelectedGeneratorFuelWithoutBreakingDonorReadiness() {
+        GameState initial = localCoLocatedState(800, 800);
+        Fleet receiver = find(initial, "receiver");
+        ShipInstance unpowered = receiver.ships().getFirst().withPowerState(ShipPowerState.empty());
+        initial = initial.withFleets(List.of(receiver.withShips(List.of(unpowered)), find(initial, "donor")));
+        double donorFuel = find(initial, "donor").ships().getFirst().generatorFuelMassKg();
+
+        GameState next = AutonomousFleetFuelSharingProcessor.advance(initial);
+
+        assertTrue(find(next, "receiver").ships().getFirst().generatorFuelMassKg() > 0);
+        assertTrue(find(next, "donor").ships().getFirst().generatorFuelMassKg() < donorFuel);
+    }
+
+    @Test void disconnectedShipsShareCompatibleDriveReactorFeedFromCargo() {
+        GameState initial = localCoLocatedState(800, 800);
+        Fleet receiver = find(initial, "receiver");
+        Fleet donor = find(initial, "donor");
+        ShipDesign fission = new ShipDesign("fission-design", "Autonomous fission ship", "owner",
+                ShipRole.EXPLORER, "steel", List.of("mod_fission_thruster", "mod_uncrewed_control_module"),
+                "steel", 0, 1_000, 2_000, FUEL_CAPACITY, 100, 1, 0, 2_000, false, false,
+                new ShipManufacturingProfile(1, 1, 1), power);
+        ShipInstance fissionReceiver = receiver.ships().getFirst();
+        fissionReceiver = new ShipInstance(fissionReceiver.id(), fission.id(), "owner", 100, 0,
+                800, Map.of(), 0, "", ShipInstance.MODE_CONSCIOUS, fissionReceiver.powerState());
+        ShipInstance stockedDonor = donor.ships().getFirst().withCargo(Map.of("refined_uranium", 2.0));
+        initial = initial.withShipDesigns(List.of(design, fission)).withFleets(List.of(
+                receiver.withShips(List.of(fissionReceiver)), donor.withShips(List.of(stockedDonor))));
+
+        GameState next = AutonomousFleetFuelSharingProcessor.advance(initial);
+
+        assertTrue(find(next, "receiver").ships().getFirst().storedCargoKg().getOrDefault("refined_uranium", 0.0) > 0);
+        assertTrue(find(next, "donor").ships().getFirst().storedCargoKg().get("refined_uranium") < 2.0);
+    }
+
+    @Test void disconnectedShipsShareOnlySurplusRepairMaterialsNeededForCurrentWork() {
+        ShipPowerProfile workshopPower = new ShipPowerProfile(0, 100, 0, 0, 0, 0, 15_000, 0,
+                30, 20, 0, .65, power.fuels());
+        ShipDesign repairDesign = new ShipDesign("repair-design", "Autonomous repair ship", "owner",
+                ShipRole.EXPLORER, "steel", List.of("mod_chemical_rocket", "mod_uncrewed_control_module",
+                ShipRepairModuleCatalog.WORKSHOP), "steel", 0, 1_000, 2_000, FUEL_CAPACITY, 100, 1, 0, 2_000,
+                false, false, new ShipManufacturingProfile(1, 1, 1), workshopPower);
+        ShipPowerState powered = new ShipPowerState(Map.of("rp1_kerosene", 1_388.9, "liquid_oxygen", 3_571.4),
+                "rp1", "uranium", 0, true, 1, 1, 0, 0, 0, 0, 0);
+        ShipInstance repairer = new ShipInstance("receiver-ship", repairDesign.id(), "owner", 990, 0,
+                800, Map.of(), 0, "", ShipInstance.MODE_CONSCIOUS, powered);
+        ShipInstance supplier = new ShipInstance("donor-ship", repairDesign.id(), "owner", 990, 0,
+                800, Map.of("steel", 25.0), 0, "", ShipInstance.MODE_CONSCIOUS, powered);
+        Fleet receiver = localFleet("receiver", repairer);
+        Fleet donor = localFleet("donor", supplier);
+        GameState initial = GameState.builder().shipDesigns(List.of(repairDesign)).solarSystems(List.of(system("a")))
+                .fleets(List.of(receiver, donor)).build();
+        assertTrue(com.spaceconquest.engine.galaxy.CommandLinkCoverage.requiresRemoteCommandLink(initial, receiver));
+        assertFalse(com.spaceconquest.engine.galaxy.CommandLinkCoverage.canReceiveOrders(initial, receiver));
+        assertFalse(FleetRepairStatus.inspect(initial, receiver).providers().getFirst().firstRecipeShortages().isEmpty());
+
+        GameState supplied = AutonomousFleetFuelSharingProcessor.advance(initial);
+        assertEquals(10, find(supplied, "receiver").ships().getFirst().storedCargoKg().get("steel"), 1e-6);
+        assertEquals(15, find(supplied, "donor").ships().getFirst().storedCargoKg().get("steel"), 1e-6);
+        GameState repaired = supplied.withFleets(ShipRepairProcessor.advanceDay(supplied, supplied.fleets()));
+        assertEquals(1_000, find(repaired, "receiver").ships().getFirst().currentHullHealth(), 1e-6);
+        assertEquals(1_000, find(repaired, "donor").ships().getFirst().currentHullHealth(), 1e-6);
+    }
+
+    @Test void disconnectedShipsShareNextDayPassengerLifeSupportWithoutUsingDonorReserve() throws Exception {
+        var races = DataModelLoader.loadRaces();
+        var race = races.getFirst();
+        var required = new PopulationProcessor().calculateDailyMarketRequirements(10, race, "none");
+        assertFalse(required.isEmpty());
+        var modules = List.of("mod_chemical_rocket", "mod_uncrewed_control_module");
+        ShipDesign freightDesign = new ShipDesign("crew-freighter", "Crew freighter", "owner", ShipRole.EXPLORER,
+                "steel", modules, "steel", 0, 1_000, 20_000, FUEL_CAPACITY, 100, 1, 0, 2_000,
+                false, false, new ShipManufacturingProfile(1, 1, 1), power);
+        var reserves = new ShipPowerState(Map.of("rp1_kerosene", 1_388.9, "liquid_oxygen", 3_571.4),
+                "rp1", "uranium", 0, true, 1, 1, 0, 0, 0, 0, 0);
+        var donorStock = new java.util.HashMap<String, Double>();
+        required.forEach((id, kg) -> donorStock.put(id, 2 * kg));
+        var donor = new ShipInstance("life-donor", freightDesign.id(), "owner", 100, 0, 800, donorStock,
+                10, race.id(), ShipInstance.MODE_CONSCIOUS, reserves);
+        var receiver = new ShipInstance("life-receiver", freightDesign.id(), "owner", 100, 0, 800, Map.of(),
+                10, race.id(), ShipInstance.MODE_CONSCIOUS, reserves);
+        Fleet donorFleet = localFleet("life-donor-fleet", donor);
+        Fleet receiverFleet = localFleet("life-receiver-fleet", receiver);
+        var manifests = List.of(new com.spaceconquest.engine.habitation.PassengerManifest(donor.id(), "origin", "away",
+                        race.id(), Map.of(20, 10L)),
+                new com.spaceconquest.engine.habitation.PassengerManifest(receiver.id(), "origin", "away",
+                        race.id(), Map.of(20, 10L)));
+        GameState initial = GameState.builder().shipDesigns(List.of(freightDesign)).solarSystems(List.of(system("a")))
+                .fleets(List.of(donorFleet, receiverFleet)).passengerManifests(manifests).build();
+
+        GameState supplied = AutonomousFleetFuelSharingProcessor.advance(initial, races);
+
+        assertEquals(required, find(supplied, donorFleet.id()).ships().getFirst().storedCargoKg());
+        assertEquals(required, find(supplied, receiverFleet.id()).ships().getFirst().storedCargoKg());
+        GameState consumed = com.spaceconquest.engine.habitation.PassengerTransitProcessor
+                .advanceDayWithLifeSupportRecovery(supplied, races);
+        assertEquals(10, find(consumed, receiverFleet.id()).ships().getFirst().passengerCount());
+        assertEquals(10, find(consumed, donorFleet.id()).ships().getFirst().passengerCount());
+    }
 
     @Test void sharesOnlyEnoughFuelToResumeTheInterruptedDestinationAndProtectsTheDonor() {
         GameState initial = state(800, 0);
@@ -77,6 +216,24 @@ class AutonomousFleetFuelSharingProcessorTest {
         GameState restored = IndependentFleetProjection.restore(progressed);
 
         assertEquals(Fleet.MODE_RECOVERY, restored.independentShips().getFirst().navigation().interstellarMode());
+        assertTrue(restored.fleets().stream().noneMatch(fleet -> fleet.id().startsWith(IndependentShip.FLEET_PROXY_PREFIX)));
+    }
+
+    @Test void independentShipReceivesAutonomousLocalFuelAfterProjection() {
+        GameState initial = localCoLocatedState(0, 800);
+        Fleet receiver = find(initial, "receiver");
+        Fleet donor = find(initial, "donor");
+        var independent = new IndependentShip(receiver.ships().getFirst(), receiver.currentSystemId(),
+                receiver.coordinateX(), receiver.coordinateY(), receiver.location(), "ALL", receiver.fuelPolicy(),
+                IndependentShipNavigation.fromFleet(receiver));
+        initial = initial.withFleets(List.of(donor)).withIndependentShips(List.of(independent));
+
+        GameState projected = IndependentFleetProjection.addProxies(initial);
+        GameState advanced = AutonomousFleetFuelSharingProcessor.advance(projected);
+        GameState restored = IndependentFleetProjection.restore(advanced);
+
+        assertEquals(50, restored.independentShips().getFirst().ship().currentFuelKg(), 1e-3);
+        assertEquals(750, find(restored, "donor").ships().getFirst().currentFuelKg(), 1e-3);
         assertTrue(restored.fleets().stream().noneMatch(fleet -> fleet.id().startsWith(IndependentShip.FLEET_PROXY_PREFIX)));
     }
 
@@ -255,6 +412,26 @@ class AutonomousFleetFuelSharingProcessorTest {
         return GameState.builder().shipDesigns(List.of(design)).solarSystems(List.of(system("a"), system("b")))
                 .fleets(List.of(fleet("receiver", "receiver-ship", receiverFuel),
                         fleet("donor", "donor-ship", donorFuel))).build();
+    }
+
+    private GameState localCoLocatedState(double receiverFuel, double donorFuel) {
+        var reserves = new ShipPowerState(Map.of("rp1_kerosene", 1_388.9, "liquid_oxygen", 3_571.4),
+                "rp1", "uranium", 0, true, 1, 1, 0, 0, 0, 0, 0);
+        Fleet receiver = localFleet("receiver", "receiver-ship", receiverFuel, reserves);
+        Fleet donor = localFleet("donor", "donor-ship", donorFuel, reserves);
+        return GameState.builder().shipDesigns(List.of(design)).solarSystems(List.of(system("a")))
+                .fleets(List.of(receiver, donor)).build();
+    }
+
+    private Fleet localFleet(String id, String shipId, double fuel, ShipPowerState reserves) {
+        var ship = new ShipInstance(shipId, design.id(), "owner", 100, 0, fuel, Map.of(),
+                0, "", ShipInstance.MODE_CONSCIOUS, reserves);
+        return localFleet(id, ship);
+    }
+
+    private Fleet localFleet(String id, ShipInstance ship) {
+        return new Fleet(id, id, "owner", "a", "", 0, 0, 0, false, "PASSIVE", List.of(ship),
+                FleetLocation.at(FleetLocation.Site.deepSpace()));
     }
 
     private Fleet fleet(String fleetId, String shipId, double fuelKg) {

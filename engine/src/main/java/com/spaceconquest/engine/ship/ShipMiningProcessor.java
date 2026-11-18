@@ -333,7 +333,7 @@ public final class ShipMiningProcessor {
     }
 
     private static String hubSaleBlocker(GameState state, CommercialHub hub, ShipInstance ship) {
-        if (hub.storageCapacityKg() - hub.currentStoredWeightKg() <= 1e-6)
+        if (com.spaceconquest.engine.market.MarketStoragePolicy.availableKg(state, hub) <= 1e-6)
             return "Waiting: nearest commercial hub storage is full";
         var account = state.marketAccounts().stream().filter(item -> hub.id().equals(item.hubId()))
                 .findFirst().orElse(null);
@@ -365,7 +365,7 @@ public final class ShipMiningProcessor {
         state.marketAccounts().stream().filter(item -> hub.id().equals(item.hubId()))
                 .forEach(item -> accounts.put(item.hubId(), item));
         var sale = com.spaceconquest.engine.economy.LocalMaterialSales.sell(
-                state.turn(), hub.entityId(), ship.oreInventory(), hubs, accounts);
+                state, state.turn(), hub.entityId(), ship.oreInventory(), hubs, accounts);
         double beforeKg = ship.oreInventory().lots().stream().mapToDouble(OreLot::massKg).sum();
         double afterKg = sale.remaining().lots().stream().mapToDouble(OreLot::massKg).sum();
         return sale.credits() > 0 && afterKg < beforeKg - 1e-6;
@@ -743,7 +743,7 @@ public final class ShipMiningProcessor {
         state.marketAccounts().stream().filter(item -> service.hub().id().equals(item.hubId()))
                 .forEach(item -> accounts.put(item.hubId(), item));
         var sale = com.spaceconquest.engine.economy.LocalMaterialSales.sell(
-                state.turn(), service.hub().entityId(), forecast, hubs, accounts);
+                state, state.turn(), service.hub().entityId(), forecast, hubs, accounts);
         double net = sale.credits() - deliveryCost;
         return new ShipMiningDecision(lot.id(), material, service.hub().id(), sale.credits(),
                 deliveryCost, 0, net, net > 1e-6,

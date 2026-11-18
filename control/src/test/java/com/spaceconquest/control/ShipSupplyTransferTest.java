@@ -4,6 +4,7 @@ import com.spaceconquest.control.command.CommandQueue;
 import com.spaceconquest.control.command.RecoverFleetTravelCommand;
 import com.spaceconquest.control.command.TransferShipSuppliesCommand;
 import com.spaceconquest.engine.GameState;
+import com.spaceconquest.engine.galaxy.CommandLinkCoverage;
 import com.spaceconquest.engine.Planet;
 import com.spaceconquest.engine.SaveGameManager;
 import com.spaceconquest.engine.SolarSystem;
@@ -180,6 +181,43 @@ class ShipSupplyTransferTest {
         assertEquals(10, ship(next, "receiver").storedCargoKg().get("refined_uranium"));
         assertSame(next, command(CARGO, DRIVE_REACTOR, "refined_uranium", 1).apply(next));
         assertSame(ready, command(TANK, DRIVE_REACTOR, "refined_uranium", 1).apply(ready));
+    }
+
+    @Test void cargoHoldTransferMovesPhysicalGasStockAndRequiresCargoSourceAndCapacity() {
+        var initial = state();
+        var moved = command(CARGO, CARGO_HOLD, "liquid_oxygen", 500).apply(initial);
+        assertEquals(6700, ship(moved, "donor").storedCargoKg().get("liquid_oxygen"), 1e-9);
+        assertEquals(500, ship(moved, "receiver").storedCargoKg().get("liquid_oxygen"), 1e-9);
+
+        var noCargoSource = command(TANK, CARGO_HOLD, "liquid_oxygen", 1).apply(initial);
+        assertSame(initial, noCargoSource);
+
+        var nearlyFull = ShipPowerResupply.replace(initial, ship(initial, "receiver")
+                .withCargo(Map.of("water", 19_800.0)));
+        var overCapacity = command(CARGO, CARGO_HOLD, "liquid_oxygen", 500).apply(nearlyFull);
+        assertSame(nearlyFull, overCapacity);
+    }
+
+    @Test void controlledDonorCanPhysicallySupplyDisconnectedAutonomousReceiver() {
+        var initial = state();
+        var base = initial.shipDesigns().getFirst();
+        var autonomous = new ShipDesign("autonomous", "Autonomous ship", "owner", base.role(), "steel",
+                List.of("mod_uncrewed_control_module"), "steel", 0, 1000, 20000, 1000, 100, 1, 0, 2000,
+                false, false, base.manufacturingProfile(), base.powerProfile());
+        var receiver = ship(initial, "receiver");
+        var disconnectedReceiver = new ShipInstance(receiver.id(), autonomous.id(), receiver.ownerEntityId(),
+                receiver.currentHullHealth(), receiver.currentShieldHealth(), receiver.currentFuelKg(),
+                receiver.storedCargoKg()).withPowerState(receiver.powerState());
+        var fleets = List.of(initial.fleets().getFirst(), initial.fleets().getLast()
+                .withShips(List.of(disconnectedReceiver)));
+        var disconnected = initial.withShipDesigns(List.of(base, autonomous)).withFleets(fleets);
+
+        assertFalse(CommandLinkCoverage.shipCanReceiveOrders(disconnected, "receiver"));
+        var command = command(CARGO, CARGO_HOLD, "liquid_oxygen", 500);
+        assertTrue(command.validate(disconnected));
+        var supplied = command.apply(disconnected);
+        assertEquals(500, ship(supplied, "receiver").storedCargoKg().get("liquid_oxygen"));
+        assertEquals(6700, ship(supplied, "donor").storedCargoKg().get("liquid_oxygen"), 1e-9);
     }
 
     @Test void queueRevalidatesStockAndRejectsASecondOversubscribedTransfer() {

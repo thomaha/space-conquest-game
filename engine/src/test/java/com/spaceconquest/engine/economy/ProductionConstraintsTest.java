@@ -13,6 +13,17 @@ class ProductionConstraintsTest {
     @TempDir Path directory;
     @Test void simultaneousMeasuredConstraintsAreImmutableAndPersistWithTheOperatingDecision() throws Exception {
         var state = BusinessTestWorld.create("hydroponic_growth_arrays"); var hub = state.commercialHubs().getFirst();
+        var originalSystem = state.solarSystems().getFirst(); var originalPlanet = originalSystem.planets().getFirst();
+        var housedPlanet = new com.spaceconquest.engine.Planet(originalPlanet.id(), originalPlanet.name(),
+                originalPlanet.description(), originalPlanet.mass(), originalPlanet.gravity(), originalPlanet.distance(),
+                originalPlanet.inclination(), originalPlanet.diameter(), originalPlanet.type(), "none",
+                originalPlanet.hasLiquidWater(), originalPlanet.waterLevel(), originalPlanet.resources(),
+                originalPlanet.moons(), originalPlanet.populations());
+        var housedSystem = new com.spaceconquest.engine.SolarSystem(originalSystem.id(), originalSystem.name(),
+                originalSystem.description(), originalSystem.x(), originalSystem.y(), originalSystem.z(),
+                originalSystem.sunMass(), originalSystem.sunDiameter(), originalSystem.sunColor(),
+                List.of(housedPlanet), originalSystem.asteroidBelts());
+        state = state.toBuilder().solarSystems(List.of(housedSystem)).build();
         var orders = new HashMap<>(hub.activeOrders()); var carbon = orders.get("carbon_dioxide_gas");
         orders.put(carbon.resourceId(), new MarketOrder(carbon.resourceId(), 0, carbon.demandKg(), carbon.pricePerKg(), 0));
         var firm = state.corporations().getFirst();
@@ -41,10 +52,23 @@ class ProductionConstraintsTest {
         var state = BusinessTestWorld.create("hydroponic_growth_arrays");
         var facilities = List.of(facility("ore", "mining_outpost"), facility("carbon", "carbon_mining"),
                 facility("metal", "pyro_iron_smelting"), facility("steel", "alloy_steel"));
-        state = state.withIndustrialFacilities(facilities);
+        String hubId = state.commercialHubs().getFirst().id();
+        var producer = state.corporations().stream().filter(corporation -> corporation.id().equals("producer-owner"))
+                .findFirst().orElseThrow();
+        var expandedProducer = new Corporation(producer.id(), producer.name(), producer.empireId(),
+                producer.headquartersEntityId(), producer.marketOrientation(), producer.liquidCapitalReserves(),
+                facilities.stream().map(IndustrialFacility::id).toList(), producer.ownedShipIds(),
+                producer.claimedVeinIds());
+        state = state.toBuilder().industrialFacilities(facilities).facilityMarketHubIds(facilities.stream()
+                .collect(java.util.stream.Collectors.toMap(IndustrialFacility::id, ignored -> hubId)))
+                .corporations(state.corporations().stream().map(corporation ->
+                        corporation.id().equals(producer.id()) ? expandedProducer : corporation).toList()).build();
         var times = SupplyLeadTimes.local(state, state.commercialHubs().getFirst());
-        assertEquals(1, times.get("iron_ore")); assertEquals(2, times.get("refined_iron")); assertEquals(3, times.get("steel"));
-        assertEquals(2, times.get("carbon_dioxide_gas"));
+        assertEquals(1, times.get("iron_ore"));
+        assertEquals(2, times.get("pig_iron"));
+        assertEquals(3, times.get("crude_steel"));
+        assertEquals(2, times.get("carbon_dioxide_gas"),
+                "The smelting stage produces carbon dioxide as a coproduct");
         assertTrue(state.geologicalDeposits().isEmpty());
         assertTrue(FacilitySupplyPricing.offers(state, state.commercialHubs().getFirst(), .02).isEmpty());
         var owner = state.empires().getFirst();

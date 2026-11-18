@@ -7,7 +7,7 @@ Launch services now read capabilities from researchable applications in technolo
 | Cargo terminal | cargo_terminal under rocketry | Construction bill and work, profession, payload capacity, supported traffic, launch vehicle mass, propulsion reference and fuel inventory target |
 | Mass driver | mass_driver_launch_tracks | Construction bill and work, profession, payload capacity, supported traffic, electricity requirement and service fee coefficients |
 | Space elevator | space_elevators | Construction bill and work rate, maximum commissioned capacity, electricity per payload, service fee and captured lift discount |
-| Surface shipyard | space_stations | Construction bill and work, surface capability, ship construction capability, workforce, throughput and manufacturing complexity |
+| Surface shipyard | launch_facilities | Construction bill and work, surface capability, ship construction capability, workforce, throughput and manufacturing complexity |
 | Orbital yards | Their existing yard applications | Ship construction capability, workforce, throughput, physical installation costs and manufacturing complexity |
 
 Facility type keys are data values. Launch selection no longer branches on cargo-terminal or mass-driver names. Yard consumers discover surface facilities from the surface capability. Orbital construction work uses the declared ship construction capability rather than a list of named yard modules. The remaining public surface-yard constant identifies legacy scenario/test data and does not select runtime behavior.

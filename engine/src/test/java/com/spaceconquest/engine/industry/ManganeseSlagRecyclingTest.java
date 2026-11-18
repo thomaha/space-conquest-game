@@ -66,6 +66,10 @@ class ManganeseSlagRecyclingTest {
         var recipe = IndustryRecipeCatalog.find(applicationId);
         var orders = new TreeMap<String, MarketOrder>();
         recipe.inputsKg().forEach((id, kg) -> orders.put(id, new MarketOrder(id, kg, 0, 1, 0)));
+        recipe.outputsKg().forEach((id, kg) -> orders.compute(id, (key, old) -> old == null
+                ? new MarketOrder(id, 0, kg, 1, 0)
+                : new MarketOrder(id, old.supplyKg(), Math.max(old.demandKg(), kg),
+                        old.pricePerKg(), old.shortcomingScore(), old.oreInventory())));
         if (manganeseAssay != null) {
             var ore = orders.get("manganese_ore");
             orders.put("manganese_ore", ore.withInventory(new OreInventory(List.of(
@@ -119,6 +123,10 @@ class ManganeseSlagRecyclingTest {
     }
 
     private void assertConserved(GameState state, IndustryRecipeCatalog.Recipe recipe, IndustryAccount account) {
+        if (recipe.assayProcess() != null) {
+            AssayProductionTestAssertions.assertMatchesDeclaredPlan(state, recipe, account);
+            return;
+        }
         var inputs = new TreeMap<String, Double>();
         var outputs = new TreeMap<String, Double>();
         for (var source : recipe.inputSources()) {

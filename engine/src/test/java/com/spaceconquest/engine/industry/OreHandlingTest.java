@@ -24,9 +24,11 @@ class OreHandlingTest {
         assertEquals(25, OrePricing.gradeFactor("copper_ore", rich, hub), 1e-9);
         var priced = new MarketProcessor().updateHub(hub);
         double baseOrePrice = MarketProcessor.basePricePerKg("copper_ore");
-        assertEquals(new MarketProcessor().calculateSpotPrice(baseOrePrice * 25, 1000, 1000),
+        assertEquals(SupplyPricingPolicy.current().adjustMarketPrice(2,
+                        new MarketProcessor().calculateSpotPrice(baseOrePrice * 25, 1000, 1000)),
                 priced.activeOrders().get("copper_ore").pricePerKg(), 1e-9);
-        assertEquals(baseOrePrice, OrePricing.bidPrice(priced, "copper_ore", assay(1)), 1e-9);
+        double lowGradeBid = OrePricing.bidPrice(priced, "copper_ore", assay(1));
+        assertTrue(lowGradeBid > 0 && lowGradeBid < priced.activeOrders().get("copper_ore").pricePerKg());
         var uraniumRich = new OreAssay(Map.of("U", 90.0, "O", 10.0));
         assertTrue(OrePricing.gradeFactor("uranium_ore", uraniumRich, hub)
                 > OrePricing.gradeFactor("uranium_ore", OreAssay.standard("uranium_ore"), hub));
@@ -109,9 +111,10 @@ class OreHandlingTest {
         assertTrue(actualCopper > referenceCopperPerBatch * (ore / flotationRecipe.inputsKg().get("copper_ore")) * 20,
                 "25% ore should yield much more concentrate copper than the 1% reference assay");
         var dry = state.toBuilder().marketAccounts(List.of(new MarketAccount("hub", 0))).industrialFacilities(List.of(mining)).build();
-        var retained = new IndustryMarketProcessor().process(dry, workers, Map.of(), workers, budgets).industryAccounts().getFirst();
-        assertEquals(ore, retained.unsoldStockKg().get("copper_ore"), 1e-6);
-        assertEquals(.25, retained.oreInventory().assay("copper_ore", ore).fraction("Cu"), 1e-10);
+        var retained = new IndustryMarketProcessor().process(dry, workers, Map.of(), workers, budgets);
+        var marketStock = retained.hubs().getFirst().activeOrders().get("copper_ore");
+        assertEquals(ore, marketStock.supplyKg(), 1e-6);
+        assertEquals(.25, marketStock.oreInventory().assay("copper_ore", ore).fraction("Cu"), 1e-10);
     }
 
     private IndustrialFacility facility(String id, String app) {

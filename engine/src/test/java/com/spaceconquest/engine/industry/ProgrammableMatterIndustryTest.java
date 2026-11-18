@@ -26,7 +26,7 @@ class ProgrammableMatterIndustryTest {
 
         TechnicalApplication scanners = technologies.stream().flatMap(t -> t.applications().stream())
                 .filter(app -> app.id().equals("scanners")).findFirst().orElseThrow();
-        assertEquals(5.0, scanners.shipComponentMaterialsKg().get("mod_advanced_sensors").get("programmable_matter"));
+        assertEquals(3.5, scanners.productionRecipe().inputsKg().get("programmable_matter"));
     }
 
     @Test
@@ -44,6 +44,10 @@ class ProgrammableMatterIndustryTest {
                 new MarketOrder(id, 0, 1e8, MarketProcessor.basePricePerKg(id), 0)));
         recipe.inputsKg().forEach((id, kg) -> orders.put(id,
                 new MarketOrder(id, kg * 1000, 1e8, MarketProcessor.basePricePerKg(id), 0)));
+        recipe.outputsKg().forEach((id, kg) -> orders.compute(id, (key, old) -> old == null
+                ? new MarketOrder(id, 0, kg, 1, 0)
+                : new MarketOrder(id, old.supplyKg(), Math.max(old.demandKg(), kg),
+                        old.pricePerKg(), old.shortcomingScore(), old.oreInventory())));
         double stored = orders.values().stream().mapToDouble(MarketOrder::supplyKg).sum();
         var state = GameState.builder().solarSystems(systems)
                 .empires(List.of(new Empire("empire", "Empire", "human", "Individualist", 0, 0,

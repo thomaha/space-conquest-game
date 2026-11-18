@@ -158,7 +158,8 @@ public final class SupplyMarketPricing {
         double buffer = order.demandKg() * (MarketStockpilePolicy.refillHorizonDays()
                 + Math.max(leadDays, leadTimes.getOrDefault(order.resourceId(), 0.0)));
         double wanted = Math.max(0, buffer - order.supplyKg());
-        double price = base.calculateSpotPrice(MarketProcessor.basePricePerKg(order.resourceId()), order.supplyKg(), order.demandKg());
+        double price = base.calculateSpotPrice(MarketProcessor.basePricePerKg(order.resourceId()),
+                order.supplyKg(), buffer);
         if (wanted > buffer * 1e-9)
             price = Math.max(price, replacementFloor(offers, Math.min(order.demandKg(), wanted)));
         price *= OrePricing.stockFactor(order, hub);

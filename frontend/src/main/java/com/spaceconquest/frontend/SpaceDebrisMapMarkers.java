@@ -47,7 +47,7 @@ final class SpaceDebrisMapMarkers {
         signature = "";
     }
 
-    private List<SpaceDebrisField> visibleFields(GameState state, String playerEmpireId) {
+    static List<SpaceDebrisField> visibleFields(GameState state, String playerEmpireId) {
         if (state == null || playerEmpireId == null) return List.of();
         return state.fleetEngagements().stream().flatMap(record -> record.debrisFields().stream())
                 .filter(field -> knownToPlayer(state, field, playerEmpireId))
@@ -56,7 +56,7 @@ final class SpaceDebrisMapMarkers {
                         .thenComparing(SpaceDebrisField::id)).toList();
     }
 
-    private boolean knownToPlayer(GameState state, SpaceDebrisField field, String playerEmpireId) {
+    private static boolean knownToPlayer(GameState state, SpaceDebrisField field, String playerEmpireId) {
         if (playerEmpireId.equals(field.ownerEntityId()) || state.corporations().stream()
                 .anyMatch(corporation -> corporation.id().equals(field.ownerEntityId())
                         && playerEmpireId.equals(corporation.empireId()))) return true;
@@ -69,7 +69,7 @@ final class SpaceDebrisMapMarkers {
         return site != null && SensorCoverage.covers(state, playerEmpireId, field.systemId(), FleetLocation.at(site));
     }
 
-    private FleetLocation.Site site(SpaceDebrisField field) {
+    private static FleetLocation.Site site(SpaceDebrisField field) {
         try {
             return switch (FleetLocation.Kind.valueOf(field.siteKind())) {
                 case SURFACE -> FleetLocation.Site.surface(field.siteEntityId());
@@ -105,11 +105,12 @@ final class SpaceDebrisMapMarkers {
             double radius = 8 + 3 * Math.sqrt(index);
             point = point.add(Math.cos(angle) * radius, Math.sin(angle) * radius);
         }
-        Circle shape = new Circle(5, Color.web("#d35400"));
+        Circle shape = new Circle(5, 5, 5, Color.web("#d35400"));
         shape.setStroke(Color.web("#ffeaa7"));
         shape.setStrokeWidth(1.5);
-        Entity marker = entityBuilder().at(point.getX() - 5, point.getY() - 5)
-                .viewWithBBox(shape).with(new TypeComponent("SPACE_DEBRIS")).buildAndAttach();
+        Entity marker = entityBuilder().at(point.getX() - 5, point.getY() - 5).viewWithBBox(shape)
+                .scaleOrigin(new javafx.geometry.Point2D(5, 5)).buildAndAttach();
+        marker.getComponent(TypeComponent.class).setValue("SPACE_DEBRIS");
         String name = LocalizationCatalog.format("ui.map.debris.name", number);
         String owner = ownerName(state, field.ownerEntityId());
         String location = FleetDisplayNames.site(state, site);

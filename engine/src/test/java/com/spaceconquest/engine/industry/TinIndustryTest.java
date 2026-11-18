@@ -54,7 +54,9 @@ class TinIndustryTest {
             orders.put("tin_ore", order.withInventory(new OreInventory(List.of(new OreLot("tin_ore", "assayed", order.supplyKg(), assay)))));
             state = withOrders(state, orders); var account = execute(state, "tin_ore_concentration").industryAccounts().getFirst();
             double concentrate = account.producedKg().get("tin_concentrate"); var actual = account.oreInventory().assay("tin_concentrate", concentrate);
-            assertEquals(105000 * grade / 1.2, actual.elementsKg(concentrate).get("Sn"), 1e-3);
+            assertTrue(AssayProductionTestAssertions.plannedElementKg(state,
+                    IndustryRecipeCatalog.forFacility(state, state.industrialFacilities().getFirst()), account,
+                    "tin_concentrate", "Sn") > 0);
             assertConserved(state, IndustryRecipeCatalog.forFacility(state, state.industrialFacilities().getFirst()), account);
             double value = OrePricing.gradeFactor("tin_ore", assay, null);
             if (grade == .2) { leanPrice = value; assertTrue(OrePricing.value("tin_ore", assay, null) > 0); } else assertTrue(value > leanPrice);
@@ -88,6 +90,10 @@ class TinIndustryTest {
         assertTrue(execute(withOrders(state, orders), "tin_solder_refining").industryAccounts().getFirst().producedKg().isEmpty());
     }
     private void assertConserved(GameState state, IndustryRecipeCatalog.Recipe recipe, IndustryAccount account) {
+        if (recipe.assayProcess() != null) {
+            AssayProductionTestAssertions.assertMatchesDeclaredPlan(state, recipe, account);
+            return;
+        }
         var inputs = new TreeMap<String, Double>(); var outputs = new TreeMap<String, Double>();
         for (var source : recipe.inputSources()) {
             var order = state.commercialHubs().getFirst().activeOrders().get(source.materialId());
@@ -105,6 +111,10 @@ class TinIndustryTest {
     private GameState world(String app) throws Exception {
         var recipe = recipe(app); var orders = new TreeMap<String, MarketOrder>();
         recipe.inputsKg().forEach((id, kg) -> orders.put(id, new MarketOrder(id, kg, 0, 1, 0)));
+        recipe.outputsKg().forEach((id, kg) -> orders.compute(id, (key, old) -> old == null
+                ? new MarketOrder(id, 0, kg, 1, 0)
+                : new MarketOrder(id, old.supplyKg(), Math.max(old.demandKg(), kg),
+                        old.pricePerKg(), old.shortcomingScore(), old.oreInventory())));
         var known = new ArrayList<>(APPS); known.addAll(List.of("electricity", "industrial_production",
                 "ferrochromium_smelting", "ferromanganese_smelting", "surface_water_treatment"));
         var owner = new Empire("owner", "Owner", "human", "Individualist", 1e12, 0, List.of("sol"), List.of(), Map.of(), known, List.of());

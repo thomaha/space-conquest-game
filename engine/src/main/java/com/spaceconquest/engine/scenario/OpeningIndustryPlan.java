@@ -45,6 +45,25 @@ final class OpeningIndustryPlan {
             int extra = (int) Math.ceil(kg * definition.residentServiceCapacityFactor() / input) - units.getOrDefault(app, 0);
             if (extra > 0) add(app, extra, new HashSet<>());
         });
+        accountPlannedResidentDemandAtInstalledCapacity();
+    }
+
+    private void accountPlannedResidentDemandAtInstalledCapacity() {
+        for (var entry : units.entrySet()) {
+            var generation = DevelopmentKnowledge.definition(entry.getKey()).generation(1);
+            var recipe = generation.recipe();
+            if (recipe == null) continue;
+            double installedCapacity = baseBatches(entry.getKey()) * entry.getValue();
+            double alreadyPlanned = plannedBatchesPerDay.getOrDefault(entry.getKey(), 0.0);
+            double unplannedCapacity = Math.max(0.0, installedCapacity - alreadyPlanned);
+            if (unplannedCapacity <= 0.0) continue;
+            recipe.inputsKg().forEach((material, kgPerBatch) -> {
+                if (definition.residentDemandMaterials().contains(material))
+                    retainedDemand.merge(material, kgPerBatch * unplannedCapacity
+                            * definition.residentServiceCapacityFactor(), Double::sum);
+            });
+        }
+        definition.residentDemandMaterials().forEach(material -> require(material, 0, new HashSet<>()));
     }
 
     private void residentNeeds() {
@@ -54,7 +73,8 @@ final class OpeningIndustryPlan {
             for (var population : body.populations()) {
                 var race = races.get(population.raceId()); if (race == null) continue;
                 processor.calculateDailyMarketRequirements(population.totalCount(), race, body.atmosphere()).forEach((id, kg) -> {
-                    if (definition.residentDemandMaterials().contains(id)) retainedDemand.merge(id, kg, Double::sum);
+                    if (definition.residentDemandMaterials().contains(id))
+                        retainedDemand.merge(id, kg * definition.residentServiceCapacityFactor(), Double::sum);
                 });
                 residentSources.merge(water.wastewaterMaterialId(), water.requiredKg(population.totalCount(), race) * water.wastewaterFraction(), Double::sum);
             }
@@ -62,8 +82,8 @@ final class OpeningIndustryPlan {
         for (var facility : state.industrialFacilities()) {
             if (!body.id().equals(facility.planetId()) || definition.replaceApplications().contains(facility.applicationId())) continue;
             var recipe = IndustryRecipeCatalog.forFacility(state, facility); if (recipe == null) continue;
-            // Opening placement and markets are not settled yet; use installed nominal capacity.
-            double batches = ProductionWork.nominalKw(facility, facility.allocatedWorkers()) * 24 / recipe.work().energyKwhPerBatch();
+            // Count installed capacity before opening research and markets have settled.
+            double batches = ProductionWork.nominalBatches(state, facility, recipe);
             recipe.inputsKg().forEach((id, kg) -> { if (definition.residentDemandMaterials().contains(id)) retainedDemand.merge(id, kg * batches, Double::sum); });
         }
     }

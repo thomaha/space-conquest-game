@@ -192,6 +192,38 @@ class PowerGenerationProcessorTest {
         assertEquals(10, idle.hubs().getFirst().activeOrders().get("refined_uranium").supplyKg());
     }
 
+    @Test void protectedIndustrialLoadCanBootstrapDemandDrivenGeneration() {
+        GameState base = state(List.of("electricity", "nuclear_fission",
+                "surface_water_treatment", "industrial_surface_water_treatment"), 10.0, 500.0);
+        IndustrialFacility water = com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(
+                new IndustrialFacility("water", "earth", "industrial_surface_water_treatment", "empire",
+                        IndustrialFacility.PUBLIC_STATE, 1, 2, "technician", false, 0.0));
+        GameState withWater = base.toBuilder().industrialFacilities(List.of(base.industrialFacilities().getFirst(), water))
+                .industryAccounts(List.of(IndustryAccount.empty("reactor").withOperatingCash(500.0),
+                        IndustryAccount.empty("water")))
+                .facilityMarketHubIds(Map.of("reactor", "hub", "water", "hub"))
+                .powerGrids(List.of(new PowerGridState("earth", 0.0, 0.0, 0.0, 0.0, 0.0, false)))
+                .solarSystems(List.of(new SolarSystem("sol", "Sol", "", 0.0, 0.0, 0.0,
+                        1.989e30, 1.0, "Yellow", List.of(new Planet("earth", "Earth", "", 1.0, 1.0,
+                        149_600_000.0, 0.0, 12_742.0, "terrestrial", "nitrogen_oxygen", true, 0.7,
+                        List.of(), List.of(), List.of())), List.of())))
+                .build();
+        assertTrue(FacilityManufacturingCapacity.canOperate(withWater, water),
+                "commissioned water utility should be operable: " + DevelopedFactory.installation(water));
+        var probe = new PowerProcessor().balanceDay(withWater, Map.of("earth", 10_000.0),
+                Map.of("reactor", 100, "water", 2));
+        assertTrue(probe.grids().getFirst().totalDemandKw() > 0.0,
+                "fixture must represent the powered water load: " + probe);
+
+        var result = generator.process(withWater, Map.of("reactor", 100), Map.of());
+
+        assertTrue(result.generationKw().get("earth") > 0.0,
+                "the protected water load must be forecast even before it has paid, powered workers: "
+                        + result.generationKw() + " / " + result.accounts());
+        assertTrue(result.accounts().getFirst().generatedKwh() > 0.0);
+        assertTrue(result.accounts().getFirst().inputCostsCredits() > 0.0);
+    }
+
     @Test void anUnfueledPlantDoesNotCurtailAnotherPlantsAvailableOutput() {
         var state = state(List.of("electricity", "nuclear_fission", "combustion_power"), 0, 500);
         var burner = plant("burner", "combustion_power");

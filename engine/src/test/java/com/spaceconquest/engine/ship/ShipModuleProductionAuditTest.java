@@ -74,7 +74,7 @@ class ShipModuleProductionAuditTest {
                 Map.entry(ShipComponentCatalog.REACTOR_TANK_ID, "ship_reactor_fuel_tank"),
                 Map.entry(ChemicalFreighterCatalog.MAIN_TANK, "long_range_rocket_propellant_tank"),
                 Map.entry(ShipRepairModuleCatalog.WORKSHOP, "ship_repair_workshop"),
-                Map.entry("mod_debris_salvage", "space_debris_salvage"));
+                Map.entry("mod_debris_salvage", "space_debris_salvage_systems"));
         var applications = DataModelLoader.loadTechnologies().stream()
                 .flatMap(technology -> technology.applications().stream())
                 .collect(java.util.stream.Collectors.toMap(TechnicalApplication::id, application -> application));

@@ -23,6 +23,7 @@ public final class DevelopmentCatalogValidation {
             }
         }
         com.spaceconquest.engine.industry.EquipmentRecoveryCatalog.validate(technologies, materials);
+        validateBaselineBundles(technologies);
         var manufacturedProducts = new HashSet<String>();
         for (var technology : technologies) for (var app : technology.applications()) {
             if (app.shipModule() != null) manufacturedProducts.add(app.shipModule().id());
@@ -67,6 +68,16 @@ public final class DevelopmentCatalogValidation {
                     throw new IllegalArgumentException("Undefined process material or invalid generation quantity: " + id);
             }
         });
+    }
+
+    private static void validateBaselineBundles(List<Technology> technologies) {
+        var applications = new HashSet<String>();
+        technologies.forEach(tech -> tech.applications().forEach(app -> applications.add(app.id())));
+        var bundled = new HashSet<String>();
+        for (var technology : technologies) for (String application : technology.baselineApplications()) {
+            if (!applications.contains(application) || !bundled.add(application))
+                throw new IllegalArgumentException("Unknown or multiply bundled application: " + application);
+        }
     }
 
     private static void validateInputOptions(com.spaceconquest.engine.industry.IndustryRecipeCatalog.Recipe recipe,

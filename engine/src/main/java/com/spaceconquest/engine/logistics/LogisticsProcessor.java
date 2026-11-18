@@ -454,7 +454,7 @@ public class LogisticsProcessor {
                     || !Double.isFinite(buyer.pricePerKg()) || buyer.pricePerKg() <= 0
                     || mass > Math.max(0, seller.supplyKg() - route.minSourceInventoryThresholdKg()) + 1e-6
                     || mass > HubReplenishment.requestedKg(state, destination, item.getKey(), route.id()) + 1e-6
-                    || mass > room(destination, route.withMarketChoice(item.getKey(), destination.id())) + 1e-6) return null;
+                    || mass > room(state, destination, route.withMarketChoice(item.getKey(), destination.id())) + 1e-6) return null;
             openingStock.put(new MarketPurchaseQueue.StockKey(origin.id(), item.getKey()), seller.supplyKg());
             expectedSale += mass * com.spaceconquest.engine.market.OrePricing.incomingBid(destination, seller) * IndustryMarketProcessor.WHOLESALE_SHARE;
         }
@@ -582,7 +582,7 @@ public class LogisticsProcessor {
                 : order == null ? 0.0 : order.supplyKg();
         double available = Math.max(0.0, availableStock - route.minSourceInventoryThresholdKg());
         double quantity = Math.min(Math.min(maximumKg, route.transferAmountPerTurnKg()),
-                Math.min(available, Math.min(room(destination, route),
+                Math.min(available, Math.min(room(state, destination, route),
                         carrier.design().maxCargoMassKg() - cargo
                                 - carrier.ship().passengerCount() * 80.0)));
         var sourceOre = miningBasePickup && availableStock > 0
@@ -812,13 +812,13 @@ public class LogisticsProcessor {
                 .findFirst().orElse(null);
     }
 
-    private double room(CommercialHub hub, TradeRoute route) {
+    private double room(GameState state, CommercialHub hub, TradeRoute route) {
         MarketOrder order = hub.activeOrders().get(route.materialId());
         double materialStock = order == null ? 0.0 : order.supplyKg();
         double reserveRoom = Math.max(0.0,
                 HubReplenishment.targetStockKg(hub, route.materialId()) - materialStock);
         return Math.max(0.0, Math.min(route.maxDestinationCapacityKg() - materialStock,
-                Math.min(hub.storageCapacityKg() - hub.currentStoredWeightKg(), reserveRoom)));
+                Math.min(com.spaceconquest.engine.market.MarketStoragePolicy.availableKg(state, hub), reserveRoom)));
     }
 
     private GameState changeHubStock(GameState state, String hubId, String materialId,

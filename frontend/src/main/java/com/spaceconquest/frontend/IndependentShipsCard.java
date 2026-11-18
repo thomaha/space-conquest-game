@@ -7,6 +7,7 @@ import com.spaceconquest.engine.GameState;
 import com.spaceconquest.engine.combat.TacticalCombatProcessor;
 import com.spaceconquest.engine.ship.Fleet;
 import com.spaceconquest.engine.ship.IndependentShip;
+import com.spaceconquest.engine.ship.FleetSupplySimulation;
 import com.spaceconquest.engine.ship.ShipDesign;
 import javafx.geometry.Insets;
 import javafx.scene.control.Button;
@@ -44,14 +45,18 @@ final class IndependentShipsCard {
             var localOrders = IndependentShipLocalOrdersCard.create(state, ship, controller, feedback);
             var interstellarOrders = IndependentShipInterstellarOrdersCard.create(state, ship, controller, feedback);
             var salvageOrders = ShipSalvageOrderCard.create(state, ship.ship(), ship.systemId(), ship.location(), controller, feedback);
-            var cargoOrders = ShipCargoDeliveryCard.create(state, ship.ship(), ship.location(), controller, feedback);
+            var cargoOrders = ShipCargoDeliveryCard.unload(state, ship.ship(), ship.location(), controller, feedback);
+            var cargoPickup = ShipCargoDeliveryCard.pickup(state, ship.ship(), ship.location(), controller, feedback);
             var miningOrders = miningControls(state, owner, ship, current, controller, feedback);
+            var transferControls = ShipSupplyTransferCard.create(state, ship.asFleetProxy(), ship.ship(),
+                    FleetSupplySimulation.design(state, ship.ship()), controller, feedback);
             CommandLinkStatus.gateIndependentShip(state, ship,
-                    List.of(shipRow, powerControls, localOrders, interstellarOrders, salvageOrders, cargoOrders, miningOrders));
+                    List.of(shipRow, powerControls, localOrders, interstellarOrders, salvageOrders,
+                            cargoOrders, cargoPickup, miningOrders, transferControls));
             card.getChildren().add(shipRow);
             if (commandLink != null) card.getChildren().add(commandLink);
             card.getChildren().addAll(powerControls, localOrders, interstellarOrders, salvageOrders, cargoOrders,
-                    miningOrders);
+                    cargoPickup, miningOrders, transferControls);
         });
         return card;
     }

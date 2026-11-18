@@ -26,7 +26,7 @@ public final class FleetSupplyReplanning {
                     || !Double.isFinite(d.totalDryMassKg()) || d.totalDryMassKg() <= 0
                     || ship.storedCargoKg().values().stream().anyMatch(value -> !Double.isFinite(value) || value < 0)
                     || !ship.ownerEntityId().equals(fleet.ownerEntityId())) return null;
-            double mass = d.totalDryMassKg() + ship.currentFuelKg() + ship.generatorFuelMassKg() + ship.supplyFuelMassKg()
+            double mass = d.totalDryMassKg() + ship.currentFuelKg() + ship.generatorFuelMassKg() + ship.supplyFuelMassKg() + ship.cabinAtmosphereMassKg()
                     + ship.passengerCount() * 80 + ship.storedCargoKg().values().stream().mapToDouble(Double::doubleValue).sum();
             if (!Double.isFinite(mass) || mass <= ship.currentFuelKg()) return null;
             masses.put(ship.id(), mass);

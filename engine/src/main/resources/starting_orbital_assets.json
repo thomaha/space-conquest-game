@@ -1,0 +1,18 @@
+{
+  "stations": {
+    "PRE_SPACE_FLIGHT": {
+      "idSuffix": "research_orbital",
+      "name": "ISS-class research orbital",
+      "blueprintId": "standard_orbital_station",
+      "orbit": "HOME_PLANET",
+      "parkingAltitudeKm": 400,
+      "crewCount": 6,
+      "provisionsDays": 60,
+      "moduleTemplateIds": [
+        "orbital_solar_array",
+        "starter_research_laboratory",
+        "compact_provisions_storage"
+      ]
+    }
+  }
+}

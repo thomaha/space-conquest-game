@@ -69,7 +69,7 @@ public final class WeaponImpactResolver {
     /** Accuracy uses actual surviving thrust and carried mass, rather than a hull-role bonus. */
     public static double acceleration(ShipDesign design, ShipInstance ship) {
         if (design == null) return 0;
-        double mass = design.totalDryMassKg() + ship.currentFuelKg() + ship.generatorFuelMassKg() + ship.supplyFuelMassKg() + ship.passengerCount() * 80.0
+        double mass = design.totalDryMassKg() + ship.currentFuelKg() + ship.generatorFuelMassKg() + ship.supplyFuelMassKg() + ship.cabinAtmosphereMassKg() + ship.passengerCount() * 80.0
                 + ship.storedCargoKg().values().stream().mapToDouble(Double::doubleValue).sum();
         return PropulsionDamage.thrust(design, ship) / Math.max(1, mass);
     }

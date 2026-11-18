@@ -231,6 +231,12 @@ public class OrbitalStationView {
                     battery.setFill(Color.LIGHTCYAN);
                     sBox.getChildren().add(battery);
                 }
+                var atmosphereSupply = OrbitalAtmosphereSupplyCard.create(station);
+                if (atmosphereSupply != null) sBox.getChildren().add(atmosphereSupply);
+                var householdSupply = OrbitalHouseholdSupplyCard.create(station,
+                        gameState == null ? List.of() : gameState.householdAccounts());
+                if (householdSupply != null) sBox.getChildren().add(householdSupply);
+                sBox.getChildren().add(OrbitalCargoStockCard.create(station));
                 var miningCargoCard = AsteroidMiningStationCargoCard.create(gameState, station, playerEmpireId,
                         menubar == null ? null : menubar.getHumanController());
                 if (miningCargoCard != null) sBox.getChildren().add(miningCargoCard);

@@ -39,4 +39,9 @@ public record Empire(
         unlockedTechIds = unlockedTechIds == null ? List.of() : List.copyOf(unlockedTechIds);
         activeShipDesignIds = activeShipDesignIds == null ? List.of() : List.copyOf(activeShipDesignIds);
     }
+
+    public Empire withUnlockedTechIds(List<String> technologies) {
+        return new Empire(id, name, raceId, societyStructure, treasuryCredits, corporateTaxRate,
+                controlledSystemIds, ministries, systemGovernorAssignments, technologies, activeShipDesignIds);
+    }
 }

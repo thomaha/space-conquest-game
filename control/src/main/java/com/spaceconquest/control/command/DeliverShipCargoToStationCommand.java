@@ -15,7 +15,6 @@ public record DeliverShipCargoToStationCommand(String shipId, String stationId) 
     @Override public boolean validate(GameState state) {
         Transfer transfer = transfer(state);
         return transfer != null && !transfer.ship().storedCargoKg().isEmpty()
-                && com.spaceconquest.engine.galaxy.CommandLinkCoverage.shipCanReceiveOrders(state, shipId)
                 && transfer.station().remainingCargoCapacityKg() > 1e-6;
     }
 

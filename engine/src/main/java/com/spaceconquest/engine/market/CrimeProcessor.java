@@ -39,12 +39,19 @@ public class CrimeProcessor {
             double governorCrimeBonus,
             double systemLawAndOrderLevel
     ) {
+        return calculateCrimeMetric(hub, isHiveMind, policeEfficiency, governorCrimeBonus,
+                systemLawAndOrderLevel, true);
+    }
+
+    private double calculateCrimeMetric(CommercialHub hub, boolean isHiveMind, double policeEfficiency,
+            double governorCrimeBonus, double systemLawAndOrderLevel, boolean storageLimited) {
         if (isHiveMind) {
             return 0.0;
         }
 
         double commercialDensity = hub.activeOrders().size() * 0.10;
-        double storedVolumeFactor = (hub.currentStoredWeightKg() / Math.max(1.0, hub.storageCapacityKg())) * 0.20;
+        double storedVolumeFactor = storageLimited
+                ? (hub.currentStoredWeightKg() / Math.max(1.0, hub.storageCapacityKg())) * 0.20 : 0.0;
         double rawCrime = commercialDensity + storedVolumeFactor;
 
         double lawFundingBonus = Math.max(0.0, (systemLawAndOrderLevel - 1.0) * 0.15);
@@ -148,7 +155,8 @@ public class CrimeProcessor {
             systemLawLevel *= com.spaceconquest.engine.economy.PublicServiceDelivery.factor(state, empire.id(), hub.entityId(), "law");
 
             double policeEfficiency = 0.10; // baseline police
-            double crimeMetric = calculateCrimeMetric(hub, isHiveMind, policeEfficiency, governorBonus, systemLawLevel);
+            double crimeMetric = calculateCrimeMetric(hub, isHiveMind, policeEfficiency, governorBonus,
+                    systemLawLevel, MarketStoragePolicy.capacityLimited(state, hub.entityId()));
 
             double grossValue = dailyTradingByBody.getOrDefault(hub.entityId(), 0.0)
                     / hubsByBody.getOrDefault(hub.entityId(), 1);

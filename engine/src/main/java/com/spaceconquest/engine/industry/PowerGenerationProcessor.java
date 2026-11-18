@@ -134,7 +134,8 @@ public class PowerGenerationProcessor {
         var storedGridsByBody = firstGridByBody(state);
         var stationCapacityByBody = stationStorageByBody(state);
         var facilityIndexByBody = facilitiesByBody(state);
-        for (var grid : new PowerProcessor().balanceDay(state, capacity, paidWorkers).grids()) {
+        Map<String, Integer> projectedWorkers = projectedProtectedWorkers(state, paidWorkers);
+        for (var grid : new PowerProcessor().balanceDay(state, capacity, projectedWorkers).grids()) {
             var storage = storedGridsByBody.get(grid.entityId());
             double batteryCapacity = Math.max(storage == null ? 0 : storage.batteryCapacityKwh(),
                     stationCapacityByBody.getOrDefault(grid.entityId(), 0.0));
@@ -145,6 +146,17 @@ public class PowerGenerationProcessor {
                 result.put(facility.id(), fraction * availability.getOrDefault(facility.id(), 0.0));
         }
         return Map.copyOf(result);
+    }
+
+    private Map<String, Integer> projectedProtectedWorkers(GameState state, Map<String, Integer> paidWorkers) {
+        var projected = new HashMap<>(paidWorkers);
+        for (var facility : state.industrialFacilities()) {
+            var definition = PowerProcessor.factoryDefinition(facility);
+            if (definition == null || definition.shedDuringBrownout()
+                    || !FacilityManufacturingCapacity.canOperate(state, facility)) continue;
+            projected.merge(facility.id(), Math.max(0, facility.allocatedWorkers()), Math::max);
+        }
+        return projected;
     }
 
     private Map<String, PowerGridState> firstGridByBody(GameState state) {

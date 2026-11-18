@@ -229,9 +229,9 @@ public final class IndustryRecipeCatalog {
             if (refining != null) recipe = refining.recipe();
         }
         var hub = FacilityMarketAccess.hub(state, facility);
+        recipe = selectAvailableInputOption(recipe, hub);
         var assayed = AssayProcess.plan(recipe, hub);
         if (assayed != null) recipe = assayed.recipe();
-        else recipe = selectAvailableInputOption(recipe, hub);
         return new FacilityPlan(recipe, refining);
     }
 

@@ -129,7 +129,8 @@ public record FacilityOperatingReadiness(String facilityId, Status status, int p
         });
         double hubCash = state.marketAccounts().stream().filter(accountValue -> hub.id().equals(accountValue.hubId()))
                 .mapToDouble(accountValue -> accountValue.unsettledSalesCredits()).findFirst().orElse(0);
-        if (!wanted || hub.storageCapacityKg() - hub.currentStoredWeightKg() + required.values().stream().mapToDouble(Double::doubleValue).sum() <= 0
+        if (!wanted || com.spaceconquest.engine.market.MarketStoragePolicy.availableKg(state, hub)
+                + required.values().stream().mapToDouble(Double::doubleValue).sum() <= 0
                 || hubCash + input.cost() <= 0) return new Operation(Status.NO_DEMAND, 0);
         return new Operation(null, input.cost() + kw * 24 * tariff);
     }

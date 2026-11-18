@@ -137,10 +137,15 @@ public class PopulationProcessor {
 
     /** Excludes a species' free ambient breathing gases from surface household demand. */
     public Map<String, Double> calculateDailyMarketRequirements(long headcount, Race race, String atmosphere) {
+        return calculateDailyMarketRequirements(headcount, race, atmosphere, false);
+    }
+
+    public Map<String, Double> calculateDailyMarketRequirements(long headcount, Race race, String atmosphere,
+                                                                 boolean orbitalWaterDemand) {
         if (race == null || headcount <= 0) return Map.of();
         Map<String, Double> required = new java.util.HashMap<>(calculateDailyNutrientRequirements(headcount, race));
         var water = com.spaceconquest.engine.economy.HouseholdWaterPolicy.load();
-        double kg = water.requiredKg(headcount, race);
+        double kg = orbitalWaterDemand ? water.requiredOrbitalKg(headcount, race) : water.requiredKg(headcount, race);
         if (kg > 0) required.merge(water.potableMaterialId(), kg, Double::sum);
         var respiration = RespirationPolicy.load().forRace(race);
         if (respiration.suppliedBy(atmosphere)) respiration.requiredKg(headcount).forEach((id, supplied) ->
@@ -290,7 +295,7 @@ public class PopulationProcessor {
         // A ship is a sealed habitat: even species that breathe ambient air on a world
         // need their full nutrient and atmosphere requirements while aboard.
         Map<String, Double> supplies = shipInventory != null ? shipInventory : ship.storedCargoKg();
-        Map<String, Double> required = calculateDailyNutrientRequirements(ship.passengerCount(), race);
+        Map<String, Double> required = calculateDailyMarketRequirements(ship.passengerCount(), race, "none", true);
         boolean deficit = false;
         Map<String, Double> consumed = new HashMap<>();
         for (Map.Entry<String, Double> need : required.entrySet()) {

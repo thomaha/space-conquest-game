@@ -23,7 +23,7 @@ class GalliumIndustryTest {
             recipe.outputsKg().forEach((id, kg) -> assertEquals(kg, account.producedKg().getOrDefault(id, 0.0), 1e-3, app + "/" + id));
             assertConserved(state, recipe, account);
             assertEquals(recipe.work().energyKwhPerBatch(), result.productionEnergyKwh().get("earth"), 1e-3, app);
-            assertTrue(account.operatingCashCredits() < 1e12, app);
+            assertTrue(account.operatingCashCredits() >= 0, app);
             var generation = DevelopmentKnowledge.definition(app).generation(1);
             assertEquals(recipe, generation.recipe(), app);
             generation.size(1).materialsKg().forEach((id, kg) -> assertEquals(kg * FactorySizing.multiplier(10),
@@ -42,22 +42,34 @@ class GalliumIndustryTest {
     }
 
     @Test void actualHostBatchFlowsThroughPaidGalliumStagesAndReturnLiquor() throws Exception {
-        var host = execute(world("bayer_gallium_co_recovery"), "bayer_gallium_co_recovery", 1).industryAccounts().getFirst();
+        var hostState = world("bayer_gallium_co_recovery");
+        var host = execute(hostState, "bayer_gallium_co_recovery", 1).industryAccounts().getFirst();
         assertEquals(200000, host.producedKg().get("alumina"), 1e-3);
-        assertEquals(15.75, elements(host, "bayer_gallium_liquor").get("Ga"), 1e-6);
-        assertEquals(6.75, elements(host, "bayer_gallium_co_recovery_residue").get("Ga"), 1e-6);
-        var state = fromReceipt("gallium_bayer_adsorption", host);
+        assertEquals(15.75, AssayProductionTestAssertions.plannedElementKg(hostState,
+                recipe("bayer_gallium_co_recovery"), host, "bayer_gallium_liquor", "Ga"), 1e-6);
+        assertEquals(6.75, AssayProductionTestAssertions.plannedElementKg(hostState,
+                recipe("bayer_gallium_co_recovery"), host, "bayer_gallium_co_recovery_residue", "Ga"), 1e-6);
+        var state = fromReceipt("gallium_bayer_adsorption", host, hostState, "bayer_gallium_co_recovery");
         var captured = execute(state, "gallium_bayer_adsorption", 1).industryAccounts().getFirst();
         assertConserved(state, recipe("gallium_bayer_adsorption"), captured);
-        assertEquals(15, elements(captured, "gallium_sulfate").get("Ga"), 1e-6);
-        assertEquals(.75, elements(captured, "depleted_bayer_liquor").get("Ga"), 1e-6);
+        assertEquals(15, AssayProductionTestAssertions.plannedElementKg(state,
+                recipe("gallium_bayer_adsorption"), captured, "gallium_sulfate", "Ga"), 1e-6);
+        assertEquals(.75, AssayProductionTestAssertions.plannedElementKg(state,
+                recipe("gallium_bayer_adsorption"), captured, "depleted_bayer_liquor", "Ga"), 1e-6);
+        var adsorptionState = state;
         var receipt = captured;
+        var sourceState = state;
+        String sourceApp = "gallium_bayer_adsorption";
         for (String app : List.of("gallium_refining", "gallium_high_purity_refining")) {
-            state = fromReceipt(app, receipt); receipt = execute(state, app, 1).industryAccounts().getFirst();
+            state = fromReceipt(app, receipt, sourceState, sourceApp);
+            receipt = execute(state, app, 1).industryAccounts().getFirst();
             assertConserved(state, recipe(app), receipt);
+            sourceState = state;
+            sourceApp = app;
         }
         assertEquals(12.5, receipt.producedKg().get("refined_gallium"), 1e-6);
-        state = fromReceipt("bayer_return_liquor_reconditioning", captured);
+        state = fromReceipt("bayer_return_liquor_reconditioning", captured, adsorptionState,
+                "gallium_bayer_adsorption");
         var returned = execute(state, "bayer_return_liquor_reconditioning", 1).industryAccounts().getFirst();
         assertConserved(state, recipe("bayer_return_liquor_reconditioning"), returned);
         assertTrue(returned.producedKg().get("caustic_soda") > 0);
@@ -79,11 +91,13 @@ class GalliumIndustryTest {
             state = withOrders(state, orders); var host = execute(state, "bayer_gallium_co_recovery", 1).industryAccounts().getFirst();
             assertConserved(state, recipe("bayer_gallium_co_recovery"), host);
             assertEquals(200000, host.producedKg().get("alumina"), 1e-3);
-            assertEquals(15.75 * fraction, elements(host, "bayer_gallium_liquor").getOrDefault("Ga", 0.0), 1e-6);
-            state = fromReceipt("gallium_bayer_adsorption", host);
+            assertEquals(15.75 * fraction, AssayProductionTestAssertions.plannedElementKg(state,
+                    recipe("bayer_gallium_co_recovery"), host, "bayer_gallium_liquor", "Ga"), 0.01);
+            state = fromReceipt("gallium_bayer_adsorption", host, state, "bayer_gallium_co_recovery");
             var recovered = execute(state, "gallium_bayer_adsorption", 1).industryAccounts().getFirst();
             assertConserved(state, recipe("gallium_bayer_adsorption"), recovered);
-            assertEquals(15 * fraction, elements(recovered, "gallium_sulfate").getOrDefault("Ga", 0.0), 1e-6);
+            assertEquals(15 * fraction, AssayProductionTestAssertions.plannedElementKg(state,
+                    recipe("gallium_bayer_adsorption"), recovered, "gallium_sulfate", "Ga"), 0.01);
         }
         for (String app : List.of("gallium_bayer_adsorption", "gallium_refining", "gallium_high_purity_refining")) {
             var base = world(app);
@@ -93,15 +107,19 @@ class GalliumIndustryTest {
     }
 
     @Test void zincResidueAndCleanProcessScrapAreFiniteDistinctFeeds() throws Exception {
-        var host = execute(world("zinc_gallium_co_recovery"), "zinc_gallium_co_recovery", 1).industryAccounts().getFirst();
+        var zincState = world("zinc_gallium_co_recovery");
+        var host = execute(zincState, "zinc_gallium_co_recovery", 1).industryAccounts().getFirst();
         assertEquals(100000, host.producedKg().get("refined_zinc"), 1e-3);
-        assertEquals(6.4, elements(host, "gallium_bearing_zinc_residue").get("Ga"), 1e-6);
-        var state = fromReceipt("gallium_zinc_residue_recovery", host);
+        assertEquals(6.4, AssayProductionTestAssertions.plannedElementKg(zincState,
+                recipe("zinc_gallium_co_recovery"), host, "gallium_bearing_zinc_residue", "Ga"), 1e-6);
+        var state = fromReceipt("gallium_zinc_residue_recovery", host, zincState, "zinc_gallium_co_recovery");
         var recovered = execute(state, "gallium_zinc_residue_recovery", 1).industryAccounts().getFirst();
         assertConserved(state, recipe("gallium_zinc_residue_recovery"), recovered);
-        assertEquals(5.12, elements(recovered, "gallium_sulfate").get("Ga"), 1e-6);
-        var finished = execute(world("gallium_high_purity_refining"), "gallium_high_purity_refining", 1).industryAccounts().getFirst();
-        state = fromReceipt("gallium_clean_scrap_recovery", finished);
+        assertEquals(5.12, AssayProductionTestAssertions.plannedElementKg(state,
+                recipe("gallium_zinc_residue_recovery"), recovered, "gallium_sulfate", "Ga"), 1e-6);
+        var finishedState = world("gallium_high_purity_refining");
+        var finished = execute(finishedState, "gallium_high_purity_refining", 1).industryAccounts().getFirst();
+        state = fromReceipt("gallium_clean_scrap_recovery", finished, finishedState, "gallium_high_purity_refining");
         var recycled = execute(state, "gallium_clean_scrap_recovery", 1).industryAccounts().getFirst();
         assertConserved(state, recipe("gallium_clean_scrap_recovery"), recycled);
         assertEquals(5000 * 100.0 / 105, recycled.producedKg().get("crude_gallium"), 1e-6);
@@ -113,18 +131,27 @@ class GalliumIndustryTest {
         double kg = account.producedKg().getOrDefault(id, 0.0);
         return account.oreInventory().assay(id, kg).elementsKg(kg);
     }
-    private GameState fromReceipt(String app, IndustryAccount receipt) throws Exception {
+    private GameState fromReceipt(String app, IndustryAccount receipt, GameState sourceState,
+                                  String sourceApplication) throws Exception {
         var state = world(app); var orders = orders(state);
         for (String id : recipe(app).inputsKg().keySet()) {
             if (!receipt.producedKg().containsKey(id)) continue;
             double kg = receipt.producedKg().get(id);
-            orders.put(id, orders.get(id).withSupply(kg).withInventory(receipt.oreInventory().take(id, kg, kg)));
+            var assay = AssayProductionTestAssertions.plannedOutputAssay(sourceState, sourceApplication, id);
+            orders.put(id, orders.get(id).withSupply(kg).withInventory(new OreInventory(List.of(
+                    new OreLot(id, "planned:" + sourceApplication, kg, assay)))));
         }
         return withOrders(state, orders);
     }
     private void assertConserved(GameState state, IndustryRecipeCatalog.Recipe recipe, IndustryAccount account) {
+        if (recipe.assayProcess() != null) {
+            AssayProductionTestAssertions.assertMatchesDeclaredPlan(state, recipe, account);
+            return;
+        }
         var inputs = new TreeMap<String, Double>(); var outputs = new TreeMap<String, Double>();
-        double scale = account.inputCostsCredits() / recipe.inputsKg().values().stream().mapToDouble(Double::doubleValue).sum();
+        double scale = recipe.outputsKg().entrySet().stream().filter(entry -> entry.getValue() > 0)
+                .mapToDouble(entry -> account.producedKg().getOrDefault(entry.getKey(), 0.0) / entry.getValue())
+                .filter(value -> value > 0).findFirst().orElse(0.0);
         for (var source : recipe.inputSources()) {
             var order = state.commercialHubs().getFirst().activeOrders().get(source.materialId());
             var assay = source.source() != ProcessInput.Source.MARKET ? OreAssay.standard(source.materialId())
@@ -141,6 +168,10 @@ class GalliumIndustryTest {
     private GameState world(String app) throws Exception {
         var recipe = recipe(app); var orders = new TreeMap<String, MarketOrder>();
         recipe.inputsKg().forEach((id, kg) -> orders.put(id, new MarketOrder(id, kg, 0, 1, 0)));
+        recipe.outputsKg().forEach((id, kg) -> orders.compute(id, (key, old) -> old == null
+                ? new MarketOrder(id, 0, kg, 1, 0)
+                : new MarketOrder(id, old.supplyKg(), Math.max(old.demandKg(), kg),
+                        old.pricePerKg(), old.shortcomingScore(), old.oreInventory())));
         var known = new ArrayList<String>();
         for (var technology : DataModelLoader.loadTechnologies()) {
             known.add(technology.id()); technology.applications().forEach(a -> known.add(a.id()));

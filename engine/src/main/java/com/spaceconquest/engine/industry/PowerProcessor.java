@@ -83,7 +83,7 @@ public class PowerProcessor {
         Map<String, List<LaunchServiceActivity>> launchesByBody = new HashMap<>();
         state.launchActivities().forEach(activity -> launchesByBody
                 .computeIfAbsent(activity.bodyId(), ignored -> new ArrayList<>()).add(activity));
-        Map<String, List<IndustrialFacility>> consumersByBody = consumersByBody(state.industrialFacilities());
+        Map<String, List<IndustrialFacility>> consumersByBody = consumersByBody(state);
         Map<String, Double> baselineDemandByBody = baselineDemandByBody(state);
         Map<String, Double> stationStorageByBody = stationStorageByBody(state);
         Set<String> bodies = new HashSet<>(generationKw.keySet());
@@ -103,24 +103,15 @@ public class PowerProcessor {
                     stationStorageByBody.getOrDefault(bodyId, 0.0));
             double availableKw = Math.max(0.0, generated + battery / HOURS_PER_DAY - baseKw);
             double demandKw = baseKw;
-            for (IndustrialFacility facility : consumersByBody.getOrDefault(bodyId, List.of())) {
-                int workers = IndustrialFacility.HIVE_GRID.equals(facility.ownershipType())
-                        ? Math.max(0, facility.allocatedWorkers())
-                        : paidWorkers.getOrDefault(facility.id(), 0);
-                boolean workBased = ProductionWork.definition(facility.applicationId()) != null;
-                var facilityPlan = workBased ? IndustryRecipeCatalog.planForFacility(state, facility) : null;
-                IndustryRecipeCatalog.Recipe recipe = facilityPlan == null
-                        ? IndustryRecipeCatalog.find(facility.applicationId()) : facilityPlan.recipe();
-                if (recipe == null || workers <= 0 && (!workBased
-                        || facility.productionEquipment() == null
-                        || facility.productionEquipment().autonomousFraction() <= 0)) continue;
-                double requested = workBased ? ProductionWork.requestedKw(state, facility, workers, facilityPlan)
-                        : requestedIndustryKw(facility, workers);
-                demandKw += requested;
-                double fraction = requested <= 0.0 ? 1.0 : Math.clamp(availableKw / requested, 0.0, 1.0);
-                if (workBased) workEnergy.put(facility.id(), requested * fraction * HOURS_PER_DAY);
-                powered.put(facility.id(), workBased && requested <= 0 ? 0 : (int) Math.floor(workers * fraction));
-                availableKw = Math.max(0.0, availableKw - requested * fraction);
+            List<IndustrialFacility> consumers = consumersByBody.getOrDefault(bodyId, List.of());
+            int first = 0;
+            while (first < consumers.size()) {
+                int end = priorityGroupEnd(consumers, first);
+                var allocation = allocatePowerPriorityGroup(state, consumers, first, end, paidWorkers,
+                        powered, workEnergy, availableKw);
+                availableKw = allocation.remainingKw();
+                demandKw += allocation.requestedKw();
+                first = end;
             }
             PowerGridState grid = balanceGrid(bodyId, generated, demandKw, battery, capacity);
             grids.add(prior == null ? grid : grid.withLastCombatBatteryDrawKwh(prior.lastCombatBatteryDrawKwh()));
@@ -128,16 +119,64 @@ public class PowerProcessor {
         return new DayResult(grids, powered, workEnergy);
     }
 
-    private Map<String, List<IndustrialFacility>> consumersByBody(List<IndustrialFacility> facilities) {
+    private Map<String, List<IndustrialFacility>> consumersByBody(GameState state) {
         Map<String, List<IndustrialFacility>> indexed = new HashMap<>();
-        for (IndustrialFacility facility : facilities) {
-            if (IndustryRecipeCatalog.find(facility.applicationId()) == null) continue;
+        for (IndustrialFacility facility : state.industrialFacilities()) {
+            if (IndustryRecipeCatalog.find(facility.applicationId()) == null
+                    && !workBasedDemand(state, facility)) continue;
             indexed.computeIfAbsent(facility.planetId(), ignored -> new ArrayList<>()).add(facility);
         }
         indexed.replaceAll((body, consumers) -> consumers.stream()
                 .sorted(Comparator.comparingInt(this::powerPriority)).toList());
         return indexed;
     }
+
+    private boolean workBasedDemand(GameState state, IndustrialFacility facility) {
+        return IndustryRecipeCatalog.find(facility.applicationId()) == null
+                ? ProductionWork.definition(state, facility) != null
+                : ProductionWork.definition(facility.applicationId()) != null;
+    }
+
+    private int priorityGroupEnd(List<IndustrialFacility> consumers, int first) {
+        int priority = powerPriority(consumers.get(first));
+        int end = first + 1;
+        while (end < consumers.size() && powerPriority(consumers.get(end)) == priority) end++;
+        return end;
+    }
+
+    private GroupPowerAllocation allocatePowerPriorityGroup(GameState state, List<IndustrialFacility> consumers,
+            int first, int end, Map<String, Integer> paidWorkers, Map<String, Integer> powered,
+            Map<String, Double> workEnergy, double availableKw) {
+        var requests = new ArrayList<FacilityPowerRequest>();
+        double totalRequestedKw = 0;
+        for (int index = first; index < end; index++) {
+            var facility = consumers.get(index);
+            int workers = IndustrialFacility.HIVE_GRID.equals(facility.ownershipType())
+                    ? Math.max(0, facility.allocatedWorkers()) : paidWorkers.getOrDefault(facility.id(), 0);
+            boolean workBased = workBasedDemand(state, facility);
+            var plan = workBased ? IndustryRecipeCatalog.planForFacility(state, facility) : null;
+            IndustryRecipeCatalog.Recipe recipe = plan == null
+                    ? IndustryRecipeCatalog.find(facility.applicationId()) : plan.recipe();
+            if (recipe == null || workers <= 0 && (!workBased || facility.productionEquipment() == null
+                    || facility.productionEquipment().autonomousFraction() <= 0)) continue;
+            double requested = workBased ? ProductionWork.requestedKw(state, facility, workers, plan)
+                    : requestedIndustryKw(facility, workers);
+            requests.add(new FacilityPowerRequest(facility, workers, workBased, requested));
+            totalRequestedKw += requested;
+        }
+        double fraction = totalRequestedKw <= availableKw || totalRequestedKw <= 0
+                ? 1.0 : Math.clamp(availableKw / totalRequestedKw, 0.0, 1.0);
+        for (var request : requests) {
+            if (request.workBased()) workEnergy.put(request.facility().id(), request.requestedKw() * fraction * HOURS_PER_DAY);
+            powered.put(request.facility().id(), request.workBased() && request.requestedKw() <= 0
+                    ? 0 : (int) Math.floor(request.workers() * fraction));
+        }
+        return new GroupPowerAllocation(Math.max(0, availableKw - totalRequestedKw * fraction), totalRequestedKw);
+    }
+
+    private record GroupPowerAllocation(double remainingKw, double requestedKw) {}
+    private record FacilityPowerRequest(IndustrialFacility facility, int workers, boolean workBased,
+                                        double requestedKw) {}
 
     private Map<String, Double> baselineDemandByBody(GameState state) {
         Map<String, Empire> owners = new HashMap<>();
@@ -171,8 +210,20 @@ public class PowerProcessor {
     }
 
     private int powerPriority(IndustrialFacility facility) {
-        var infrastructure = FactoryDefinition.find(facility.applicationId());
+        var infrastructure = factoryDefinition(facility);
         return infrastructure != null && !infrastructure.shedDuringBrownout() ? 0 : 1;
+    }
+
+    static FactoryDefinition factoryDefinition(IndustrialFacility facility) {
+        FactoryDefinition catalogDefinition = FactoryDefinition.find(facility.applicationId());
+        if (catalogDefinition != null) return catalogDefinition;
+        IndustryRecipeCatalog.Recipe recipe = DevelopedFactory.recipe(facility);
+        if (recipe != null && recipe.infrastructure() != null) return recipe.infrastructure();
+        var development = com.spaceconquest.engine.technology.DevelopmentKnowledge
+                .definition(facility.applicationId());
+        var generation = development == null ? null : development.generation(1);
+        return generation == null || generation.recipe() == null
+                ? FactoryDefinition.find(facility.applicationId()) : generation.recipe().infrastructure();
     }
 
     public static double requestedIndustryKw(IndustrialFacility facility, int workers) {

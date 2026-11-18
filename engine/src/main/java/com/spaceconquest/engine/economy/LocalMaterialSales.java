@@ -12,10 +12,18 @@ public final class LocalMaterialSales {
     private LocalMaterialSales() {}
     public static Sale sell(long turn, String body, OreInventory stock, Map<String, CommercialHub> hubs,
                      Map<String, MarketAccount> accounts) {
-        return sell(turn, body, stock, hubs, accounts, false);
+        return sell(null, turn, body, stock, hubs, accounts, false);
+    }
+    public static Sale sell(GameState state, long turn, String body, OreInventory stock,
+                            Map<String, CommercialHub> hubs, Map<String, MarketAccount> accounts) {
+        return sell(state, turn, body, stock, hubs, accounts, false);
     }
     static Sale sell(long turn, String body, OreInventory stock, Map<String, CommercialHub> hubs,
                      Map<String, MarketAccount> accounts, boolean requireDemand) {
+        return sell(null, turn, body, stock, hubs, accounts, requireDemand);
+    }
+    static Sale sell(GameState state, long turn, String body, OreInventory stock,
+                     Map<String, CommercialHub> hubs, Map<String, MarketAccount> accounts, boolean requireDemand) {
         double credits = 0;
         var materials = new TreeSet<String>(); stock.lots().forEach(l -> materials.add(l.materialId()));
         for (String material : materials) for (String id : List.copyOf(hubs.keySet())) {
@@ -30,7 +38,9 @@ public final class LocalMaterialSales {
             double price = OrePricing.bidPrice(hub, material, stock.assay(material, stock.massKg(material))) * IndustryMarketProcessor.WHOLESALE_SHARE;
             if (!Double.isFinite(price) || price < 0) continue;
             double supplierCredit = MarketCreditPolicy.availableSupplierCredit(hub, account, material, price);
-            kg = Math.min(kg, Math.min(Math.max(0, hub.storageCapacityKg() - hub.currentStoredWeightKg()),
+            double room = state == null ? Math.max(0, hub.storageCapacityKg() - hub.currentStoredWeightKg())
+                    : com.spaceconquest.engine.market.MarketStoragePolicy.availableKg(state, hub);
+            kg = Math.min(kg, Math.min(room,
                     price == 0 ? Double.MAX_VALUE : (account.unsettledSalesCredits() + supplierCredit) / price));
             if (kg <= 0) continue;
             var incoming = stock.take(material, kg, stock.massKg(material));

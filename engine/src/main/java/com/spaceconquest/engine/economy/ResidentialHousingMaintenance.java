@@ -41,7 +41,7 @@ public final class ResidentialHousingMaintenance {
         var accounts = new TreeMap<String, MarketAccount>();
         current.marketAccounts().forEach(account -> accounts.put(account.hubId(), account));
         var recoveredStock = housing.recoveredMaterials().plus(retired.recovered());
-        var sale = LocalMaterialSales.sell(current.turn(), bodyId, recoveredStock, hubs, accounts);
+        var sale = LocalMaterialSales.sell(current, current.turn(), bodyId, recoveredStock, hubs, accounts);
         GameState sold = current.toBuilder().commercialHubs(List.copyOf(hubs.values()))
                 .marketAccounts(List.copyOf(accounts.values())).build();
         var updated = housing.withMaintainedMaterials(retired.installed(), sale.remaining(), retired.wasteElementsKg());

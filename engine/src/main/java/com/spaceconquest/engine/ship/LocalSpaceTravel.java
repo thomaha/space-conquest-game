@@ -176,7 +176,7 @@ public final class LocalSpaceTravel {
                 || ship.storedCargoKg().values().stream().anyMatch(kg -> !Double.isFinite(kg) || kg < 0)) return null;
         var drive = PropulsionCatalog.mainDrive(design.equippedModuleIds());
         if (drive == null) return null;
-        double mass = design.totalDryMassKg() + ship.currentFuelKg() + ship.generatorFuelMassKg() + ship.supplyFuelMassKg()
+        double mass = design.totalDryMassKg() + ship.currentFuelKg() + ship.generatorFuelMassKg() + ship.supplyFuelMassKg() + ship.cabinAtmosphereMassKg()
                 + ship.passengerCount() * 80.0 + ship.storedCargoKg().values().stream().mapToDouble(Double::doubleValue).sum();
         double thrust = ShipPowerProcessor.poweredThrust(design, ship, ShipSolarEnvironment.journey(state, fleet, destination));
         if (!Double.isFinite(mass) || mass <= ship.currentFuelKg() || !Double.isFinite(thrust) || thrust <= 0) return null;

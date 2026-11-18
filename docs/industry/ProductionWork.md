@@ -26,9 +26,11 @@ Captured equipment includes an installed parallel line count. Total rated work, 
 
 Market demand, corporate investment estimates, public operating-readiness inspection and real production use this work model. Power allocation uses the same capacity quote, additionally bounded by currently stocked inputs or deposits. Nominal power previews without a world snapshot use the captured equipment and baseline process requirements.
 
+For a recipe with a declared primary output and coproducts, unmet coproduct demand alone does not trigger production. The marketable coproducts may drive production only when their combined saleable value per kg at the hub's wholesale bid exceeds the primary output's value per kg. Coproducts still enter stock and can be sold when primary demand drives the process. Applications declare coproduct IDs in their factory data.
+
 The grid reserves a finite daily energy budget. Actual production then rechecks remaining stock and the owner's combined material and electricity affordability. Multiple factories cannot spend the same stock or exceed their allocated electricity. Unused reservations do not create output, debit process electricity or pay a generator. Capacity released by an input or funding shortfall is not reassigned to another factory in the same day.
 
-Monetary production pays generators for the generated share of actual process electricity at the existing tariff. Stored battery electricity retains the existing unpriced-storage policy. Generator proceeds reach actual owner accounts and the ordinary generation receipts. Final grid consumption and storage are recomputed from actual usage. Hive facilities use allocated operators and real stock and power without monetary charges.
+Monetary production pays generators for the generated share of actual process electricity at the existing tariff. Stored battery electricity retains the existing unpriced-storage policy. Generator proceeds reach actual owner accounts and the ordinary generation receipts. Final grid consumption and storage are recomputed from actual usage. Hive facilities use allocated operators and real stock and power without monetary charges; delivery into hive stock is an internal transfer and creates no sales receipts.
 
 The older processor overloads accept already settled powered-worker counts as their supplied-power contract. The coordinated engine tick uses explicit finite energy budgets and actual payment. Use that full entry point when verifying physical power and cash conservation.
 
@@ -81,3 +83,14 @@ ProductionWorkLifecycleTest starts with actual funded scientist capacity, resear
 The existing audit continues to probe every industrial recipe's physical output and market transfer with supplied inputs. Its cost table now reads explicit per-batch energy for work-unit recipes. Broader regression includes research optimization, power investment, public operating accounts, industry commands, engine ticks, saves and frontend empire rendering. This is a scoped correctness check rather than the deferred full campaign audit.
 
 The initial work-unit scope passed 153 tests across 25 engine, control and frontend suites with no failures, errors or skipped tests. Subsequent refinery verification adds elemental conservation, research, retained-lot reprocessing, market settlement, saves and snapshot UI checks as described in [RefineryRecovery.md](RefineryRecovery.md). The full Maven suite and campaign balance audit were not run.
+# Partial operation
+
+Industrial production scales to the work that can actually be performed. Paid operators, installed equipment capacity, available grid energy and available recipe inputs each limit the attainable batch fraction. Outputs, byproducts, consumed inputs and process power scale by that same fraction. A shortage should reduce throughput instead of cancelling a valid process solely because full-batch resources are unavailable.
+
+When available generation cannot meet all demand at the same brownout priority, facilities at that priority share the remaining power in proportion to their requested load. Higher-priority services are allocated first. Application-defined brownout priority remains authoritative, including for factories introduced through developed applications.
+
+State-owned industry using the assigned-capacity policy keeps its ordered staffing when the operating forecast temporarily predicts no available electricity. The tick's actual power budget then limits production. Forecast power must not prevent a public utility from hiring the workers needed to resume when supply becomes available.
+
+Environment, research, equipment compatibility and minimum facility tier remain hard eligibility gates. They are not throughput limits and cannot be offset by having extra workers or power.
+
+Farms plan market inventory against at least one growing season of demand, unless the hub owner has set an explicit stock target. A farm may count up to one day's expected sales toward its operating forecast while market coverage is below the crop's growing time. This lets privately funded crops be planted before the current stockpile is exhausted. Demand-backed supplier credit still applies only to presently unmet demand when the harvested goods are actually delivered.

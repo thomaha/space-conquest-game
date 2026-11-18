@@ -8,6 +8,60 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class OpeningSteelIndustryTest {
+    @Test void contemporaryStartKnowsAndProducesItsDeclaredIndustrialEnablers() throws Exception {
+        var state = new GalaxyGenerator().generateGameState(2, 0, GameStartScenario.PRE_SPACE_FLIGHT);
+        var definition = OpeningIndustryDefinition.load().getFirst();
+        var owner = state.empires().stream().filter(empire -> empire.id().equals(definition.empireId()))
+                .findFirst().orElseThrow();
+        var required = List.of("computers", "electronics", "robotics", "artificial_intelligence",
+                "batteries", "civilian_sensor_arrays", "machinery_manufacturing",
+                "machine_tool_manufacturing", "electronic_computers", "rocket_structural_materials",
+                "manganese_metallurgy", "spacecraft_control_systems", "launch_facilities", "uncrewed_control_module_production",
+                "crewed_command_capsule_production", "rocket_engines", "rocket_propellant_tanks");
+        for (String technology : required) {
+            assertTrue(owner.unlockedTechIds().contains(technology), technology + " should start researched");
+            assertEquals(StartingEconomySetup.load().scenarioStartingGenerations().getOrDefault(GameStartScenario.PRE_SPACE_FLIGHT, Map.of())
+                    .getOrDefault(technology, 1), state.developmentKnowledge().level(state, owner.id(), technology), technology);
+        }
+        assertFalse(owner.unlockedTechIds().contains("energy_weapons"),
+                "Weapon-grade laser technology is not available as contemporary baseline knowledge");
+        assertFalse(owner.unlockedTechIds().contains("laser_weapons"));
+        assertEquals("launch_facilities", com.spaceconquest.engine.ship.ShipyardTechnology.application("surface_shipyard"));
+        assertTrue(com.spaceconquest.engine.ship.ShipyardTechnology.yard("surface_shipyard").surface());
+        assertEquals("space_stations", com.spaceconquest.engine.ship.ShipyardTechnology.application("SHIPYARD_GRID"));
+        var factories = state.industrialFacilities().stream()
+                .filter(facility -> facility.id().startsWith("opening:" + owner.id() + ":"))
+                .collect(java.util.stream.Collectors.toMap(IndustrialFacility::applicationId, facility -> facility));
+        for (String application : List.of("electronics", "machinery_manufacturing",
+                "machine_tool_manufacturing", "electronic_computers", "batteries", "ship_structure_forming",
+                "civilian_sensor_arrays", "uncrewed_control_module_production",
+                "crewed_command_capsule_production", "rocket_engines", "rocket_propellant_tanks")) {
+            var factory = factories.get(application);
+            assertNotNull(factory, application + " factory should be operating at game start");
+            assertTrue(ProductionWork.quote(state, factory, factory.allocatedWorkers()).batchesPerDay() > 0,
+                    application + " should have a production-capable workforce and equipment");
+        }
+        var batteryFactory = factories.get("lead_acid_battery_manufacturing");
+        assertNotNull(batteryFactory, "The contemporary baseline should produce established lead-acid batteries");
+        assertTrue(ProductionWork.quote(state, batteryFactory, batteryFactory.allocatedWorkers()).batchesPerDay() > 0);
+        var laser = DevelopmentKnowledge.definition("laser_weapons").generation(1);
+        assertEquals(Map.of("electronics", 1), laser.researchRequirements());
+        assertEquals(Map.of("electronics", 1), laser.productRequirements());
+        assertFalse(laser.constructionRequirements().containsKey("electronic_computers"),
+                "A level-one laser module needs matching electronics, not a separate computer grade");
+        assertEquals(Map.of("electronics", 1, "electronic_computers", 1),
+                DevelopmentKnowledge.definition("civilian_sensor_arrays").generation(1).productRequirements());
+        var catalog = DataModelLoader.loadTechnologies();
+        var laserTechnology = catalog.stream().filter(technology -> technology.id().equals("energy_weapons"))
+                .findFirst().orElseThrow();
+        var laserApplication = laserTechnology.applications().stream()
+                .filter(application -> application.id().equals("laser_weapons")).findFirst().orElseThrow();
+        assertFalse(laserTechnology.requiredTechnologies().contains("energy_fields"));
+        assertFalse(laserApplication.requiredTechnologies().contains("energy_fields"));
+        assertEquals(Map.of("industrial_production", 1, "computers", 1, "electronics", 1),
+                DevelopmentKnowledge.definition("robotics").generation(1).researchRequirements());
+    }
+
     @Test void contemporaryPanelProductionFundsLocalSolarPlantConstruction() throws Exception {
         var state = new GalaxyGenerator().generateGameState(2, 0, GameStartScenario.PRE_SPACE_FLIGHT);
         var factory = state.industrialFacilities().stream()
@@ -99,6 +153,20 @@ class OpeningSteelIndustryTest {
         }
         assertTrue(outputs.getOrDefault("photovoltaic_panel_stock", 0.0) > 0,
                 "The opening factory should supply panel stock for local solar stations");
+        assertTrue(outputs.getOrDefault("ship_battery_pack_equipment_l1", 0.0) > 0,
+                "The opening industry should produce level-one lithium-ion battery packs");
+        assertTrue(outputs.getOrDefault("formed_ship_structure", 0.0) > 0,
+                "The contemporary opening district should produce ship structural stock");
+        assertTrue(outputs.getOrDefault("civilian_sensor_equipment_l1", 0.0) > 0,
+                "The contemporary opening district should produce level-one civilian sensor arrays");
+        assertTrue(outputs.getOrDefault("mod_uncrewed_control_module", 0.0) > 0,
+                "The contemporary opening district should produce uncrewed control modules");
+        assertTrue(outputs.getOrDefault("mod_crewed_command_capsule", 0.0) > 0,
+                "The contemporary opening district should produce Apollo-style crewed capsules");
+        assertTrue(outputs.getOrDefault("mod_chemical_rocket", 0.0) > 0,
+                "The contemporary opening district should produce level-one chemical rocket engines");
+        assertTrue(outputs.getOrDefault("rp1_lox_tank_equipment_l1", 0.0) > 0,
+                "The contemporary opening district should produce kerolox tank modules");
         for (var need : needs.entrySet()) {
             if (definition.residentWasteServices().containsValue(need.getKey())) {
                 assertEquals(0, hub.activeOrders().get(need.getKey()).supplyKg(), 1e-9, "No fabricated opening household waste");
@@ -125,8 +193,8 @@ class OpeningSteelIndustryTest {
         assertFalse(owner.unlockedTechIds().contains("thorium_fuel_preparation"));
         assertFalse(owner.unlockedTechIds().contains("thorium_power_app"));
         assertFalse(owner.unlockedTechIds().contains("ship_thorium_fuel_systems"));
-        assertFalse(owner.unlockedTechIds().contains("household_wastewater_treatment"));
-        assertFalse(owner.unlockedTechIds().contains("household_water_polishing"));
+        assertTrue(owner.unlockedTechIds().contains("household_wastewater_treatment"));
+        assertTrue(owner.unlockedTechIds().contains("household_water_polishing"));
         assertTrue(owner.unlockedTechIds().contains("household_sewage_containment"));
         var waterPolicy = com.spaceconquest.engine.economy.HouseholdWaterPolicy.load();
         var races = DataModelLoader.loadRaces().stream().collect(java.util.stream.Collectors.toMap(Race::id, r -> r));
@@ -139,7 +207,7 @@ class OpeningSteelIndustryTest {
                 * sanitation.productionEquipment().effectiveLines() >= domesticWater * waterPolicy.wastewaterFraction());
         assertFalse(state.industrialFacilities().stream().anyMatch(f -> f.applicationId().equals("household_wastewater_treatment")
                 || f.applicationId().equals("household_water_polishing")));
-        assertFalse(hub.activeOrders().containsKey("refined_thorium"));
+        assertFalse(byApp.containsKey("thorium_refining"), "A market listing is not a thorium production capability");
         assertTrue(state.marketAccounts().stream().anyMatch(a -> a.hubId().equals(hub.id()) && a.unsettledSalesCredits() > 0));
         assertSame(state, OpeningIndustrySeeder.apply(state, GameStartScenario.PRE_SPACE_FLIGHT), "Opening assets must not replay");
         assertSame(state, OpeningIndustrySeeder.apply(state, GameStartScenario.ADVANCED_ROCKETRY));
@@ -199,3 +267,4 @@ class OpeningSteelIndustryTest {
                 + state.marketAccounts().stream().mapToDouble(com.spaceconquest.engine.economy.MarketAccount::unsettledSalesCredits).sum();
     }
 }
+

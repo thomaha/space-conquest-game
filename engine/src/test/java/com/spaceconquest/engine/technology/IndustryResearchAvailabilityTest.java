@@ -7,6 +7,132 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class IndustryResearchAvailabilityTest {
+    @Test void contemporaryOpeningHasBundledApplicationsAndDeclaredMatureGenerations() throws Exception {
+        var scenario = GameStartScenario.PRE_SPACE_FLIGHT;
+        var state = new GalaxyGenerator().generateGameState(1, scenario);
+        var empire = state.empires().getFirst();
+        var catalog = DataModelLoader.loadTechnologies();
+        for (var bundle : catalog.stream().filter(tech -> !tech.baselineApplications().isEmpty()).toList()) {
+            assertTrue(empire.unlockedTechIds().contains(bundle.id()), bundle.id());
+            for (String id : bundle.baselineApplications()) {
+                assertTrue(ApplicationProduction.isAvailable(empire, id), id);
+                var definition = DevelopmentKnowledge.definition(id);
+                var baseline = definition == null ? null : definition.generation(1);
+                if (baseline != null) assertTrue(DevelopmentResearch.requirementsMet(state, empire.id(), baseline), id);
+            }
+        }
+        for (String id : List.of("electronics", "electronic_computers", "machinery_manufacturing",
+                "machine_tool_manufacturing", "combustion_power", "nuclear_power_app"))
+            assertEquals(2, state.developmentKnowledge().level(state, empire.id(), id), id);
+        for (String id : List.of("methalox_rocket_engines", "hydrolox_rocket_engines")) {
+            assertTrue(ApplicationProduction.isAvailable(empire, id), id);
+            assertEquals(1, state.developmentKnowledge().level(state, empire.id(), id), id);
+        }
+        for (String id : List.of("hydropower", "wind_power", "wood_chip_biomass_power",
+                "photovoltaic_panel_recycling", "methalox_propellant_tanks", "hydrolox_propellant_tanks",
+                "rp1_refining", "oxygen_liquefaction", "ship_structure_forming"))
+            assertTrue(ApplicationProduction.isAvailable(empire, id), id);
+        assertFalse(empire.unlockedTechIds().contains("nuclear_fusion"));
+    }
+
+    @Test void contemporaryUtilitiesAndManufacturingHaveReachableBaselineKnowledge() throws Exception {
+        var scenario = GameStartScenario.PRE_SPACE_FLIGHT;
+        var empire = owner(scenario.startingTechnologies());
+        var state = GameState.builder().empires(List.of(empire)).build();
+        for (String id : List.of("industrial_soil_cultivation", "hydroponic_growth_arrays", "food_processing",
+                "fine_food_preparation", "exclusive_food_preparation", "surface_water_treatment",
+                "industrial_surface_water_treatment", "household_wastewater_treatment", "household_water_polishing",
+                "consumer_goods_refurbishment", "luxury_goods_refurbishment", "petrochemical_steam_cracking",
+                "polyethylene_polymerization", "polypropylene_recycling", "pig_iron_refining",
+                "alloy_steel", "electric_arc_steelmaking", "steel_casting_rolling", "bayer_alumina_refining",
+                "aluminum_refining", "copper_flotation", "copper_smelting", "copper_refining", "polysilicon_refining",
+                "nickel_refining", "austenitic_stainless_steelmaking", "hot_dip_galvanizing",
+                "lead_acid_battery_manufacturing", "secondary_lead_smelting", "tin_copper_solder_manufacturing")) {
+            assertTrue(ApplicationProduction.isAvailable(empire, id), id);
+            assertEquals(1, state.developmentKnowledge().level(state, empire.id(), id), id);
+            assertTrue(DevelopmentResearch.requirementsMet(state, empire.id(),
+                    DevelopmentKnowledge.definition(id).generation(1)), id);
+        }
+        assertFalse(empire.unlockedTechIds().contains("automated_biosphere_macro_farms"));
+        assertFalse(empire.unlockedTechIds().contains("orbital_electric_arc_steelmaking"));
+    }
+
+    @Test void laterStartsHaveHigherIndustrialAndPropulsionGenerations() throws Exception {
+        var generator = new GalaxyGenerator();
+        var advanced = generator.generateGameState(1, GameStartScenario.ADVANCED_ROCKETRY);
+        var warp = generator.generateGameState(1, GameStartScenario.BASIC_WARP);
+        for (String id : List.of("electronics", "electronic_computers", "machine_tool_manufacturing",
+                "machinery_manufacturing", "nuclear_power_app", "combustion_power", "solar_power", "solar_panel_manufacturing",
+                "rocket_engines", "methalox_rocket_engines", "hydrolox_rocket_engines")) {
+            assertEquals(3, advanced.developmentKnowledge().level(advanced, advanced.empires().getFirst().id(), id), id);
+            assertEquals(4, warp.developmentKnowledge().level(warp, warp.empires().getFirst().id(), id), id);
+        }
+        assertEquals(0, advanced.developmentKnowledge().level(advanced, advanced.empires().getFirst().id(), "fusion_power_app"));
+        assertEquals(2, warp.developmentKnowledge().level(warp, warp.empires().getFirst().id(), "fusion_power_app"));
+        for (var state : List.of(advanced, warp)) {
+            var empire = state.empires().getFirst();
+            assertTrue(ApplicationProduction.isAvailable(empire, "ship_solar_array_assembly"));
+            assertEquals(1, state.developmentKnowledge().level(state, empire.id(), "ship_solar_array_assembly"));
+        }
+    }
+
+    @Test void machineryMachineToolsElectronicsAndComputersHaveSeparateDiscoveries() throws Exception {
+        var catalog = DataModelLoader.loadTechnologies();
+        var industry = owner(List.of("industrial_production", "electricity"));
+        var computing = owner(List.of("industrial_production", "electricity", "computers", "electronics"));
+        for (var id : List.of("machinery_manufacturing", "machine_tool_manufacturing", "electronics", "electronic_computers")) {
+            var empire = id.equals("electronic_computers") ? computing : industry;
+            var state = GameState.builder().empires(List.of(empire)).build();
+            var project = new ResearchProject("discovery", empire.id(), id, true, 0, 500, 1, 1);
+            assertTrue(DevelopmentResearch.eligible(state, empire, project, catalog), id);
+        }
+    }
+
+    @Test void eitherCopperCobaltLeachRouteUnlocksElectrowinningResearch() throws Exception {
+        var catalog = DataModelLoader.loadTechnologies();
+        for (var prerequisites : List.of(List.of("industrial_production", "electricity"),
+                List.of("industrial_production", "electricity", "copper_cobalt_leaching"),
+                List.of("industrial_production", "electricity", "copper_cobalt_sulfide_pressure_leaching"))) {
+            var empire = owner(prerequisites);
+            var state = GameState.builder().empires(List.of(empire)).build();
+            var project = new ResearchProject("discovery", empire.id(), "copper_cobalt_electrowinning", true, 0, 500, 1, 1);
+            assertEquals(prerequisites.size() == 3, DevelopmentResearch.eligible(state, empire, project, catalog),
+                    prerequisites.toString());
+        }
+    }
+
+    @Test void baselineBundlesUnlockTheirFacilitiesAtGenerationOne() throws Exception {
+        var catalog = DataModelLoader.loadTechnologies();
+        for (var bundle : catalog.stream().filter(tech -> !tech.baselineApplications().isEmpty()).toList()) {
+            var prerequisites = new LinkedHashSet<>(bundle.requiredTechnologies());
+            for (var supporting : catalog) if (prerequisites.contains(supporting.id()))
+                prerequisites.addAll(supporting.baselineApplications());
+            var empire = owner(List.copyOf(prerequisites));
+            double cost = ResearchPolicy.current().cost(empire, bundle.id(), false, catalog);
+            double memberCosts = bundle.baselineApplications().stream()
+                    .mapToDouble(id -> ResearchPolicy.current().cost(empire, id, true, catalog)).sum();
+            assertEquals(memberCosts, cost, bundle.id());
+            var project = new ResearchProject("bundle", empire.id(), bundle.id(), false, cost, cost, 1, 1);
+            var state = GameState.builder().empires(List.of(empire)).researchProjects(List.of(project)).build();
+            assertTrue(DevelopmentResearch.eligible(state, empire, project, catalog), bundle.id());
+            var unprepared = owner(List.of());
+            assertFalse(DevelopmentResearch.eligible(state.withEmpires(List.of(unprepared)), unprepared, project, catalog),
+                    bundle.id());
+            for (String id : bundle.baselineApplications()) {
+                var standalone = new ResearchProject("standalone", empire.id(), id, true, 0, 500, 1, 1);
+                assertFalse(DevelopmentResearch.eligible(state, empire, standalone, catalog), id);
+            }
+            var result = new ResearchTickProcessor().process(state, List.of(), new ResearchProcessor());
+            var completed = result.empires().getFirst();
+            var finished = state.toBuilder().empires(result.empires()).build();
+            assertTrue(completed.unlockedTechIds().contains(bundle.id()));
+            for (String id : bundle.baselineApplications()) {
+                assertTrue(ApplicationProduction.isAvailable(completed, id), id);
+                assertEquals(1, result.knowledge().level(finished, completed.id(), id));
+            }
+        }
+    }
+
     @Test void everyCatalogApplicationAndEngineeringGenerationHasAReachablePath() throws Exception {
         var catalog = DataModelLoader.loadTechnologies();
         DevelopmentCatalogValidation.validate(catalog, DataModelLoader.loadMaterials());

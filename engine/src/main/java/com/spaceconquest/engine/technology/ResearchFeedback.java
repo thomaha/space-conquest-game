@@ -8,7 +8,7 @@ public final class ResearchFeedback {
     public record Estimate(double fundedScientists, double pointsPerDay, Long daysRemaining, double exchangeBonus, String reason) {}
     public enum DevelopmentStatusCode { SELECT_GENERATION, NO_EMPIRE, NO_GENERATION_RESEARCH, UNDEFINED_GENERATION,
         ALREADY_RESEARCHED, PREVIOUS_GENERATION_REQUIRED, RESEARCH_PREREQUISITES, NO_RESEARCH_PATH,
-        EQUIPMENT_REQUIREMENTS, PENDING_OUTCOME, PROJECT_EXISTS, NO_FUNDED_SCIENTISTS, SCIENTISTS_RESERVED, AVAILABLE }
+        EQUIPMENT_REQUIREMENTS, BASELINE_BUNDLE, PENDING_OUTCOME, PROJECT_EXISTS, NO_FUNDED_SCIENTISTS, SCIENTISTS_RESERVED, AVAILABLE }
     public record DevelopmentStatus(DevelopmentStatusCode code, int level, int relatedLevel,
                                    List<String> prerequisiteIds, List<Map<String, Integer>> requirementOptions) {
         public DevelopmentStatus {
@@ -40,8 +40,17 @@ public final class ResearchFeedback {
     public static String availability(GameState state, Empire empire, String target, boolean application, List<Technology> catalog) {
         String blocked = prerequisites(empire, target, application, catalog);
         if (!blocked.isEmpty()) return blocked;
+        if (!application && !DevelopmentResearch.baselineRequirementsMet(state, empire, target, catalog))
+            return "Requires the baseline application prerequisites.";
         if (!application && empire.unlockedTechIds().contains(target)) return "Already researched.";
         if (!empire.unlockedTechIds().contains(target)) {
+            if (application) {
+                var baseline = DevelopmentResearch.baselineResearchFor(target, catalog);
+                if (baseline != null) return "Baseline discovery is included in " + baseline.name() + ".";
+            } else if (catalog.stream().anyMatch(tech -> target.equals(tech.id()) && !tech.baselineApplications().isEmpty()
+                    && empire.unlockedTechIds().containsAll(tech.baselineApplications()))) {
+                return "All baseline applications are already known.";
+            }
             var initial = initialGeneration(target, application, catalog);
             if (initial != null && !DevelopmentResearch.requirementsMet(state, empire.id(), initial)) {
                 var options = DevelopmentResearch.missingResearchRequirementOptions(state, empire.id(), initial);
@@ -105,6 +114,8 @@ public final class ResearchFeedback {
         int known = state.developmentKnowledge().level(state, ownerId, target);
         if (known >= level) return status(DevelopmentStatusCode.ALREADY_RESEARCHED, level);
         if (level != known + 1) return status(DevelopmentStatusCode.PREVIOUS_GENERATION_REQUIRED, level, known + 1);
+        var baseline = baselineBundleAtFirstLevel(level, target, catalog);
+        if (baseline != null) return status(DevelopmentStatusCode.BASELINE_BUNDLE, level, 0, List.of(baseline.id()));
         if (!catalog.isEmpty()) {
             var prerequisiteIds = applicationPrerequisites(empire, target, catalog);
             if (!prerequisiteIds.isEmpty()) return status(DevelopmentStatusCode.RESEARCH_PREREQUISITES, level, 0, prerequisiteIds);
@@ -126,6 +137,10 @@ public final class ResearchFeedback {
                 .mapToLong(project -> project.requestedScientists(ResearchWorkforce.capacity(state, empire))).sum();
         if (reserved >= capacity) return status(DevelopmentStatusCode.SCIENTISTS_RESERVED, level);
         return status(DevelopmentStatusCode.AVAILABLE, level);
+    }
+
+    private static Technology baselineBundleAtFirstLevel(int level, String target, List<Technology> catalog) {
+        return level == 1 ? DevelopmentResearch.baselineResearchFor(target, catalog) : null;
     }
 
     private static List<String> applicationPrerequisites(Empire empire, String target, List<Technology> catalog) {
@@ -158,6 +173,7 @@ public final class ResearchFeedback {
             case RESEARCH_PREREQUISITES -> "Requires research: " + String.join(", ", status.prerequisiteIds().stream()
                     .map(id -> name(id, catalog)).toList()) + ".";
             case NO_RESEARCH_PATH -> "No available research path satisfies this generation's requirements.";
+            case BASELINE_BUNDLE -> "Baseline discovery is included in " + name(status.prerequisiteIds().getFirst(), catalog) + ".";
             case EQUIPMENT_REQUIREMENTS -> requirementOptionsText(status.requirementOptions(), catalog);
             case PENDING_OUTCOME -> "Resolve the completed outcome before further research.";
             case PROJECT_EXISTS -> "Project exists. Update its assignment or resume it above.";

@@ -63,4 +63,22 @@ class HubStockTargetCommandTest {
         assertEquals(0, configured.activeOrders().get("liquid_hydrogen").supplyKg());
         assertEquals(new HubStockTarget(200, 600), configured.stockTargets().get("liquid_hydrogen"));
     }
+
+    @Test void naturalSurfaceMarketsHaveNoHubWarehouseLimitAndDoNotStockpilePurifiedWater() {
+        var original = world();
+        var hub = new CommercialHub("surface-hub", "earth", 0, 1000, 900, 10,
+                Map.of("steel", new MarketOrder("steel", 0, 0, 2, 0),
+                        "purified_water", new MarketOrder("purified_water", 0, 0, 1, 0)));
+        var planet = new Planet("earth", "Earth", "", 1, 1, 1, 0, 1, "terrestrial",
+                "nitrogen_oxygen", true, .5, List.of(), List.of(),
+                List.of(new Population("human", Map.of(25, 100L))));
+        var system = new SolarSystem("sol", "Sol", "", 0, 0, 0, 1, 1, "yellow", List.of(planet), List.of());
+        var surfaceState = original.toBuilder().orbitalStations(List.of()).solarSystems(List.of(system))
+                .commercialHubs(List.of(hub)).build();
+
+        assertTrue(new SetHubStockTargetCommand("owner", "surface-hub", "steel", 0, 5_000)
+                .validate(surfaceState));
+        assertFalse(new SetHubStockTargetCommand("owner", "surface-hub", "purified_water", 0, 5_000)
+                .validate(surfaceState));
+    }
 }

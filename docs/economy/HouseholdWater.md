@@ -6,13 +6,17 @@
 
 Organic households now purchase a distinct potable-water grade from their own body's hubs. The same species policy drives household shopping, market forecasts and opening reserves. Starting water staffing includes household demand alongside farm and industrial inputs. Households never draw stock from another body or substitute untreated or reclaimed water.
 
-`household_water_policy.json` defines an initial organic requirement of 0.2 kg per person per day. This is an abstract game coefficient, not a physiological estimate. Rock, metal, gas and electricity nutrient types default to zero; explicit race overrides are supported. Carbon-based biology follows the existing organic-first classification. Unknown races retain the existing food-only fallback. Hive communal allocation and in-transit drinking-water integration remain separate work.
+`household_water_policy.json` defines an initial planetary organic requirement of 0.2 kg per person per day. This is an abstract game coefficient, not a physiological estimate. Orbital stations and ships use a separate 2.6 kg per person per day water allowance for consumption and hygiene, based on NASA's 2.6 L per crewmember per mission day minimum. Water is approximately 1 kg/L. Rock, metal, gas and electricity nutrient types default to zero; explicit race overrides are supported. Carbon-based biology follows the existing organic-first classification. Unknown races retain the existing food-only fallback. Hive communal allocation remains separate.
+
+Orbital wastewater capture applies to the complete consumed water stream. A 98% life-support recovery rate means that 98% of captured wastewater becomes potable water again and 2% remains lost or as process residue. It does not mean only the 2% loss enters treatment. The planetary 0.2 kg coefficient remains separate from the orbital allowance.
+
+On planets and moons with natural liquid water, purified water is treated as a daily throughput good. The market requests and accepts the current daily shortfall instead of accumulating a multi-day warehouse reserve; the opening market carries a one-day buffer. Water fetched from ice, orbital or other off-world sources remains subject to the site's physical storage.
 
 Water now belongs to the separate [subsistence group](HouseholdNeeds.md). Available purchases use income and savings before means-tested support. Missing water remains unmet physical demand rather than a cash entitlement. Overall material coverage cannot exceed potable-water fulfillment, so plentiful food cannot hide complete water deprivation. Severe sustained deprivation now uses saved daily mortality exposure instead of duplicating that effect in annual shortage stress.
 
 ## Finite custody and collection
 
-Actual purchased assayed lots become 80% household wastewater and 20% recorded released elements. Unmet demand creates neither wastewater nor recoverable material. Released elements remain a cumulative loss ledger rather than a free environmental resource deposit. Wastewater is an abstract water-only stream; food-derived organics, pathogens and nutrient recovery are not modeled.
+On planets, actual purchased assayed lots become the configured 80% household wastewater and 20% recorded released elements. Unmet demand creates neither wastewater nor recoverable material. Released elements remain a cumulative loss ledger rather than a free environmental resource deposit. Wastewater is an abstract water-only stream; food-derived organics, pathogens and nutrient recovery are not modeled. Orbital households use a separate configured capture fraction of 100% because their water remains in the closed station life-support system; the installed module's recovery fraction determines how much returns as potable water and how much remains as residue.
 
 Collection is automatic but requires an existing local demand order, available hub cash and storage. It purchases no more than unmet demand and transfers actual lots and credits. Receipts return to household savings. Unsold wastewater remains in saved private custody. A market purchase represents safe collection into hub storage; further treatment still requires physical inputs and energy. Collected hub stock does not count as exposed household backlog.
 
@@ -33,7 +37,7 @@ Residue compositions balance input elements against recovered water. Fixed-refer
 
 ## Sanitation and wellbeing
 
-Exposure aggregates unsold household wastewater across the same body, including estates. The first two days of expected wastewater fit the configured buffer. Coverage then falls linearly to zero at four days of backlog. Different bodies have independent exposure. Populations with no drinking-water requirement receive no sanitation penalty from this policy.
+Exposure aggregates unsold household wastewater across the same body, including estates. The first two days of expected wastewater fit the configured buffer. Coverage then falls linearly to zero at four days of backlog. Planetary buffers use the planetary capture fraction; orbital station buffers use the full closed-loop capture fraction. Different bodies have independent exposure. Populations with no drinking-water requirement receive no sanitation penalty from this policy.
 
 At zero sanitation coverage the daily wellbeing target loses 0.1 and accumulated annual shortage stress gains 0.25 days. Water shortages also add stress through basic coverage. Existing electricity settlement and annual demographic processing consume these values; this adds no separate disease or medical treatment model.
 

@@ -79,6 +79,32 @@ public final class ProductionWork {
         return plan(state, facility, paidOperators, facilityPlan).quote();
     }
 
+    /** Installed process capacity before market, research and power eligibility gates are settled. */
+    public static double nominalBatches(GameState state, IndustrialFacility facility,
+                                        IndustryRecipeCatalog.Recipe recipe) {
+        if (facility == null || recipe == null || facility.tier() <= 0) return 0;
+        Definition definition = recipe.work();
+        if (definition == null && recipe.refineryProcess() != null
+                && !recipe.refineryProcess().profiles().isEmpty())
+            definition = recipe.refineryProcess().profiles().getFirst().work();
+        var equipment = facility.productionEquipment();
+        double scale = facility.getEffectiveThroughputMultiplier();
+        if (definition == null || equipment == null)
+            return Math.max(0, facility.allocatedWorkers()) * scale / recipe.workersPerBatch();
+        if (!definition.processType().equals(equipment.processType())) return 0;
+        double effect = ApplicationProduction.modifiersForFacility(state, facility).effectMultiplier()
+                * recipe.technologyMultiplier(owner(state, facility.ownerEntityId()));
+        double requiredWork = definition.workPerBatch() / Math.max(0.000001, effect);
+        double workPerDay = equipment.ratedWorkPerDay() * scale
+                * equipment.staffedFraction(Math.max(0, facility.allocatedWorkers()));
+        double batches = workPerDay / requiredWork;
+        if (definition.minimumProcessingDays() > 0)
+            batches = Math.min(batches, scale * equipment.effectiveLines() / definition.minimumProcessingDays());
+        if (recipe.farming() != null)
+            batches = Math.min(batches, scale * equipment.effectiveLines() / recipe.farming().growingDays());
+        return Math.max(0, batches);
+    }
+
     private static WorkPlan plan(GameState state, IndustrialFacility facility, int paidOperators) {
         return plan(state, facility, paidOperators, IndustryRecipeCatalog.planForFacility(state, facility));
     }

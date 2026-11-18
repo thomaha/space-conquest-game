@@ -30,7 +30,7 @@ import java.util.Set;
 
 /** Refreshes local desired demand from current residents and staffed production capacity. */
 public class MarketDemandProcessor {
-    private record Residents(List<Population> populations, String atmosphere, boolean hive) {}
+    private record Residents(List<Population> populations, String atmosphere, boolean hive, boolean orbital) {}
     private record MarketWorldIndex(Map<String, String> systemsByBody, Map<String, Set<String>> bodiesBySystem,
                                     Map<String, FleetLocation.Site> hubSitesByEntity,
                                     Map<String, Residents> residentsByBody) {}
@@ -87,7 +87,7 @@ public class MarketDemandProcessor {
                     Map<String, Double> basics = race == null
                             ? Map.of("food_matrix", population.totalCount() * 0.1)
                             : populationProcessor.calculateDailyMarketRequirements(
-                                    population.totalCount(), race, local.atmosphere());
+                                    population.totalCount(), race, local.atmosphere(), local.orbital());
                     basics.forEach((resource, kg) -> householdDemand.merge(resource, kg, Double::sum));
                 }
                 com.spaceconquest.engine.economy.HouseholdDemandPolicy.load()
@@ -244,6 +244,8 @@ public class MarketDemandProcessor {
 
     private void addStockpileDemand(GameState state, CommercialHub hub, Map<String, Double> demand) {
         MarketStockpilePolicy.baseTargetsKg().forEach((resource, target) -> {
+            if ("purified_water".equals(resource)
+                    && MarketStoragePolicy.surfaceWaterOnDemand(state, hub.entityId())) return;
             if (hub.stockTargets().containsKey(resource)) return;
             MarketOrder order = hub.activeOrders().get(resource);
             double currentSupply = order == null ? 0.0 : order.supplyKg();
@@ -254,6 +256,8 @@ public class MarketDemandProcessor {
             if (replenishment > 0.0) demand.merge(resource, replenishment, Double::sum);
         });
         hub.stockTargets().forEach((resource, target) -> {
+            if ("purified_water".equals(resource)
+                    && MarketStoragePolicy.surfaceWaterOnDemand(state, hub.entityId())) return;
             double requested = com.spaceconquest.engine.logistics.HubReplenishment.requestedKg(state, hub, resource, null);
             if (requested > 0) demand.merge(resource, requested / MarketStockpilePolicy.refillHorizonDays(), Double::sum);
         });
@@ -476,18 +480,18 @@ public class MarketDemandProcessor {
                 systems.putIfAbsent(planet.id(), system.id());
                 bodyIds.add(planet.id());
                 surfaceSites.putIfAbsent(planet.id(), FleetLocation.Site.surface(planet.id()));
-                residents.put(planet.id(), new Residents(planet.populations(), planet.atmosphere(), hive));
+                residents.put(planet.id(), new Residents(planet.populations(), planet.atmosphere(), hive, false));
                 for (var moon : planet.moons()) {
                     systems.putIfAbsent(moon.id(), system.id());
                     bodyIds.add(moon.id());
                     surfaceSites.putIfAbsent(moon.id(), FleetLocation.Site.surface(moon.id()));
-                    residents.put(moon.id(), new Residents(moon.populations(), moon.atmosphere(), hive));
+                    residents.put(moon.id(), new Residents(moon.populations(), moon.atmosphere(), hive, false));
                 }
             }
             for (var belt : system.asteroidBelts())
-                residents.put(belt.id(), new Residents(belt.populations(), "none", hive));
+                residents.put(belt.id(), new Residents(belt.populations(), "none", hive, false));
             for (var station : stationsBySystem.getOrDefault(system.id(), List.of()))
-                residents.put(station.id(), new Residents(station.populations(), "none", hive));
+                residents.put(station.id(), new Residents(station.populations(), "none", hive, true));
             bodiesBySystem.putIfAbsent(system.id(), Set.copyOf(bodyIds));
         }
         beltSites.forEach(sites::put);

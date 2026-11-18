@@ -64,7 +64,10 @@ public final class ResearchTickProcessor {
             if (project.isApplication()) optimizations = ApplicationRefinement.completed(optimizations, project, outcome);
             if (project.generation() != null && !project.generation().refinement())
                 knowledge = knowledge.learn(empire.id(), project.targetTechOrAppId(), project.generation().level());
-            unlocks.computeIfAbsent(empire.id(), ignored -> new ArrayList<>()).add(project.targetTechOrAppId());
+            var discovered = unlocks.computeIfAbsent(empire.id(), ignored -> new ArrayList<>());
+            discovered.add(project.targetTechOrAppId());
+            if (!project.isApplication()) catalog.stream().filter(tech -> tech.id().equals(project.targetTechOrAppId()))
+                    .findFirst().ifPresent(tech -> discovered.addAll(tech.baselineApplications()));
             logger.info("Research complete for empire {} on {}: outcome {}", empire.id(),
                     project.targetTechOrAppId(), outcome.outcomeType());
         }
@@ -76,8 +79,6 @@ public final class ResearchTickProcessor {
         if (targets == null || targets.isEmpty()) return empire;
         List<String> combined = new ArrayList<>(empire.unlockedTechIds());
         for (String target : targets) if (!combined.contains(target)) combined.add(target);
-        return new Empire(empire.id(), empire.name(), empire.raceId(), empire.societyStructure(),
-                empire.treasuryCredits(), empire.corporateTaxRate(), empire.controlledSystemIds(),
-                empire.ministries(), empire.systemGovernorAssignments(), combined, empire.activeShipDesignIds());
+        return empire.withUnlockedTechIds(combined);
     }
 }

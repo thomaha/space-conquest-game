@@ -54,8 +54,12 @@ class MetalApplicationDataTest {
             } else if (recipe.assayProcess() != null) {
                 var orders = new TreeMap<String, MarketOrder>();
                 recipe.inputsKg().forEach((id, kg) -> orders.put(id, new MarketOrder(id, kg, 0, 1, 0)));
+                recipe.outputsKg().forEach((id, kg) -> orders.compute(id, (key, old) -> old == null
+                        ? new MarketOrder(id, 0, kg, 1, 0)
+                        : new MarketOrder(id, old.supplyKg(), Math.max(old.demandKg(), kg),
+                                old.pricePerKg(), old.shortcomingScore(), old.oreInventory())));
                 var hub = new CommercialHub("hub", "body", 0, 1e12,
-                        recipe.inputsKg().values().stream().mapToDouble(Double::doubleValue).sum(), 10, orders);
+                        1e12, 10, orders);
                 var plan = AssayProcess.plan(recipe, hub);
                 for (var source : plan.recipe().inputSources()) elements(input, source.materialId(), source.kgPerBatch());
                 plan.outputsPerBatch().lots().forEach(lot -> lot.assay().elementsKg(lot.massKg())

@@ -69,9 +69,13 @@ public class TechnologyView {
     private String researchSearch = "";
     private String researchCategory = "all";
     private String researchSubject = "all";
+    private int researchPage;
     private final java.util.Map<String, Boolean> expandedResearchSections = new java.util.HashMap<>();
     private long totalScientists = 0;
     private long unassignedScientists = 0;
+    private List<com.spaceconquest.engine.Race> races;
+    private String renderedResearchStructure = "";
+    private final ControlStateMemory controlStateMemory = new ControlStateMemory();
 
     public TechnologyView(Menubar menubar) {
         this.menubar = menubar;
@@ -100,6 +104,7 @@ public class TechnologyView {
                 "-fx-border-color: #78aaff; -fx-border-width: 2; " +
                 "-fx-border-radius: 10; -fx-background-radius: 10;");
         root.setPrefSize(880, 680);
+        AccessibleUi.apply(root);
 
         Text title = new Text(LocalizationCatalog.text("ui.technology.title"));
         title.setFill(Color.WHITE);
@@ -180,17 +185,32 @@ public class TechnologyView {
     }
 
     private void loadData() {
+        double previousScroll = scrollPane.getVvalue();
         var focusedSearch = root.getScene() != null
                 && root.getScene().getFocusOwner() instanceof TextField field
                 && "research-choice-search".equals(field.getId())
                 && field == content.lookup("#research-choice-search") ? field : null;
+        if (technologies.isEmpty()) {
+            try { technologies = DataModelLoader.loadTechnologies(); }
+            catch (IOException failure) { logger.error("Failed to load technology catalog", failure); technologies = List.of(); }
+        }
+        if (races == null) {
+            try { races = DataModelLoader.loadRaces(); }
+            catch (IOException failure) { logger.error("Failed to load race catalog for research preview", failure); races = List.of(); }
+        }
+        funding = playerEmpire == null ? null : com.spaceconquest.engine.technology.ResearchFunding.quote(
+                snapshot, playerEmpire, races, technologies, new com.spaceconquest.engine.technology.ResearchProcessor());
+        totalScientists = funding == null ? 0 : funding.capacity();
+        String structure = ResearchViewRefresh.structure(playerEmpire, playerEmpireId, totalScientists,
+                activeResearchProjects, snapshot, exchangeRoutes);
+        if (structure.equals(renderedResearchStructure) && !content.getChildren().isEmpty()) {
+            ResearchViewRefresh.update(content, playerEmpireId, totalScientists,
+                    Math.min(100.0, committedEffort()), funding, activeResearchProjects, this::researchEstimateMessage);
+            return;
+        }
+        renderedResearchStructure = structure;
+        controlStateMemory.remember("research", content);
         content.getChildren().clear();
-        try { technologies = DataModelLoader.loadTechnologies(); }
-        catch (IOException failure) { logger.error("Failed to load technology catalog", failure); technologies = List.of(); }
-        try {
-            funding = playerEmpire == null ? null : com.spaceconquest.engine.technology.ResearchFunding.quote(
-                    snapshot, playerEmpire, DataModelLoader.loadRaces(), technologies, new com.spaceconquest.engine.technology.ResearchProcessor());
-        } catch (IOException failure) { logger.error("Failed to load research preview data", failure); funding = null; }
 
         // 0. Summary Section (Scientists headcount)
         content.getChildren().add(createScientistSummarySection());
@@ -199,9 +219,7 @@ public class TechnologyView {
         content.getChildren().add(createActiveResearchSection());
 
         // 4. Foundational Tech Tree Section
-        try {
-            technologies = DataModelLoader.loadTechnologies();
-            addPendingResearchDecisions();
+        addPendingResearchDecisions();
             Text techTreeHeader = new Text(LocalizationCatalog.text("ui.technology.tree_header"));
             techTreeHeader.setFill(Color.LIGHTBLUE);
             techTreeHeader.setFont(Font.font("Verdana", FontWeight.BOLD, 16));
@@ -212,36 +230,37 @@ public class TechnologyView {
             for (Technology tech : canStaffNewProject ? technologies : List.<Technology>of()) {
                 if (researchAvailability(tech.id(), false).isEmpty()) {
                     choices.add(new ResearchChoiceBrowser.Choice(TechnologyDisplayNames.technology(tech.id()),
-                            LocalizationCatalog.text("technology." + tech.id() + ".description"), createTechBox(tech), false, ResearchChoiceBrowser.group(tech.id(), tech.id())));
+                            LocalizationCatalog.text("technology." + tech.id() + ".description") + " "
+                                    + ResearchChoiceBrowser.baselineApplicationNames(tech),
+                            () -> createTechBox(tech), !tech.baselineApplications().isEmpty(), ResearchChoiceBrowser.group(tech.id(), tech.id())));
 
                 }
                 for (TechnicalApplication app : tech.applications()) {
                     if (researchAvailability(app.id(), true).isEmpty()) {
                         choices.add(new ResearchChoiceBrowser.Choice(TechnologyDisplayNames.application(app.id()),
-                                LocalizationCatalog.text("application." + app.id() + ".description"), createAppBox(app), true, ResearchChoiceBrowser.group(tech.id(), app.id())));
+                                LocalizationCatalog.text("application." + app.id() + ".description"), () -> createAppBox(app),
+                                true, ResearchChoiceBrowser.group(tech.id(), app.id()), playerEmpire.unlockedTechIds().contains(app.id())));
     
                     }
                 }
             }
             var chooser = ResearchChoiceBrowser.create(choices, researchSearch, value -> researchSearch = value,
                     researchCategory, value -> researchCategory = value,
-                    researchSubject, value -> researchSubject = value);
+                    researchSubject, value -> researchSubject = value, researchPage, value -> researchPage = value);
             content.getChildren().add(chooser);
             if (focusedSearch != null && chooser.lookup("#research-choice-search") instanceof TextField search) {
                 search.requestFocus();
                 search.selectRange(focusedSearch.getAnchor(), focusedSearch.getCaretPosition());
             }
-        } catch (IOException e) {
-            logger.error("Failed to load technologies for visualization", e);
-            Text errorText = new Text(LocalizationCatalog.text("ui.technology.load_error"));
-            errorText.setFill(Color.RED);
-            content.getChildren().add(errorText);
-        }
         content.getChildren().addAll(
                 researchSection("insights", "ui.technology.banked_insight", createBankedInsightSection()),
                 researchSection("history", "ui.research_history.title", researchHistoryCard.create(snapshot, playerEmpireId, technologies)),
                 researchSection("exchanges", "ui.technology.exchange_title", createExchangeAccordsSection()),
                 researchSection("salvage", "ui.technology.reverse_engineering.title", createReverseEngineeringSection()));
+        javafx.application.Platform.runLater(() -> {
+            if (root.isVisible()) scrollPane.setVvalue(previousScroll);
+        });
+        controlStateMemory.restore("research", content);
     }
 
     private void addPendingResearchDecisions() {
@@ -354,10 +373,12 @@ public class TechnologyView {
                 header.getChildren().addAll(name, scientists, speedMod);
 
                 ProgressBar bar = new ProgressBar(project.accumulatedPoints() / Math.max(1.0, project.requiredPoints()));
+                bar.setId("research-progress-" + project.id());
                 bar.setMaxWidth(Double.MAX_VALUE);
 
                 Text progressText = new Text(LocalizationCatalog.format("ui.technology.project_progress",
                         project.accumulatedPoints(), project.requiredPoints(), project.getProgressPercentage()));
+                progressText.setId("research-progress-text-" + project.id());
                 progressText.setFill(Color.WHITE);
                 progressText.setFont(Font.font("Verdana", 11));
 
@@ -380,6 +401,13 @@ public class TechnologyView {
     }
 
     private Text createProjectEstimate(ResearchProject project) {
+        Text text = new Text(researchEstimateMessage(project));
+        text.setId("research-estimate-" + project.id());
+        text.setFill(Color.LIGHTSKYBLUE); text.setFont(Font.font("Verdana", 11)); wrapResearchText(text);
+        return text;
+    }
+
+    private String researchEstimateMessage(ResearchProject project) {
         String message = LocalizationCatalog.text("ui.technology.estimate_unavailable");
         if (funding != null) {
             var estimate = com.spaceconquest.engine.technology.ResearchFeedback.estimate(playerEmpire, project, technologies, funding);
@@ -390,9 +418,7 @@ public class TechnologyView {
             if (!estimate.reason().isEmpty()) message += "\n" + researchMessage(estimate.reason());
             message += "\n" + LocalizationCatalog.text("ui.technology.estimate_assumption");
         }
-        Text text = new Text(message); text.setId("research-estimate-" + project.id());
-        text.setFill(Color.LIGHTSKYBLUE); text.setFont(Font.font("Verdana", 11)); wrapResearchText(text);
-        return text;
+        return message;
     }
 
     private String researchAvailability(String target, boolean application) {
@@ -729,6 +755,12 @@ public class TechnologyView {
         var details = new VBox(6, techDesc);
         techDesc.wrappingWidthProperty().bind(javafx.beans.binding.Bindings.max(100, details.widthProperty().subtract(20)));
         techBox.getChildren().addAll(titleRow, bonusText);
+        if (!tech.baselineApplications().isEmpty()) {
+            var unlocks = new Label(LocalizationCatalog.format("ui.technology.baseline_unlocks",
+                    ResearchChoiceBrowser.baselineApplicationNames(tech)));
+            unlocks.setWrapText(true);
+            techBox.getChildren().add(unlocks);
+        }
         techBox.getChildren().add(researchStatus(tech.id(), false));
 
         if (!tech.requiredTechnologies().isEmpty()) {
@@ -814,7 +846,7 @@ public class TechnologyView {
 
         var modifiers = ApplicationProduction.modifiers(snapshot, playerEmpireId, app.id());
         Text appName = new Text(LocalizationCatalog.format("ui.technology.application_header",
-                TechnologyDisplayNames.application(app.id(), app.name()), app.calculateOptimizedUnitCost(modifiers),
+                TechnologyDisplayNames.application(app.id(), app.name()),
                 app.calculateOptimizedComplexity(modifiers)));
         appName.wrappingWidthProperty().bind(javafx.beans.binding.Bindings.max(100, scrollPane.widthProperty().subtract(100)));
         appName.setFill(Color.LIGHTGREEN);

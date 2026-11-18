@@ -20,7 +20,7 @@ public final class MiningMarketSettlement {
         hubs.put(hub.id(), hub);
         var accounts = new HashMap<String, MarketAccount>();
         state.marketAccounts().forEach(item -> accounts.put(item.hubId(), item));
-        var sale = LocalMaterialSales.sell(state.turn(), hub.entityId(), ship.oreInventory(), hubs, accounts);
+        var sale = LocalMaterialSales.sell(state, state.turn(), hub.entityId(), ship.oreInventory(), hubs, accounts);
         OreInventory removed = subtract(ship.oreInventory(), sale.remaining());
         if (removed.lots().stream().mapToDouble(com.spaceconquest.engine.industry.OreLot::massKg).sum() <= 1e-9
                 || sale.credits() <= 0) return state;

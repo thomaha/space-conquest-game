@@ -3,6 +3,7 @@ package com.spaceconquest.control;
 import com.spaceconquest.control.command.*;
 import com.spaceconquest.engine.*;
 import com.spaceconquest.engine.economy.MarketAccount;
+import com.spaceconquest.engine.economy.HouseholdEconomyProcessor;
 import com.spaceconquest.engine.industry.*;
 import com.spaceconquest.engine.market.*;
 import com.spaceconquest.engine.technology.*;
@@ -17,12 +18,12 @@ class WaterDevelopmentLifecycleTest {
     @TempDir Path directory;
 
     @Test void allSizesScaleCapacityEnergyAndCompleteConstructionBillsTogether() {
-        var state = world();
+        var state = stock(world(), "metalworking_tools_l0", 10_000_000);
         for (String app : APPLICATIONS) {
             var generation = DevelopmentKnowledge.definition(app).generation(1); var recipe = generation.recipe();
             for (int size = 1; size <= FactorySizing.MAX_SIZE; size++) {
                 double scale = FactorySizing.multiplier(size); var quote = build(app, size, null).quote(state);
-                assertTrue(quote.valid(), quote.blocker());
+                assertTrue(quote.valid(), app + " size " + size + ": " + quote.blocker());
                 assertEquals(generation.equipment().getFirst().quantityKg() * scale, quote.materialsKg().get("metalworking_tools_l0"), 1e-8);
                 generation.size(1).materialsKg().forEach((id, kg) -> assertEquals(kg * scale, quote.materialsKg().get(id), 1e-8));
                 assertEquals(500 * scale, quote.work(), 1e-8);
@@ -52,17 +53,20 @@ class WaterDevelopmentLifecycleTest {
         for (String app : APPLICATIONS) {
             var state = complete(build(app, 1, null).apply(world()));
             var factory = state.industrialFacilities().getFirst(); double tools = DevelopedFactory.installation(factory).machinery().getFirst().kg();
-            assertEquals(10000 - tools, stock(state, "metalworking_tools_l0"));
+            double expansionFraction = FactorySizing.multiplier(2) - FactorySizing.multiplier(1);
+            double constructionTools = state.businessLedger().constructionTeams().values().stream()
+                    .mapToDouble(team -> team.equipmentKg().getOrDefault("metalworking_tools_l0", 0.0)).sum();
+            assertEquals(10000 - tools - constructionTools, stock(state, "metalworking_tools_l0"));
             var expand = build(app, 2, factory.id()); var quote = expand.quote(state);
-            assertTrue(quote.valid(), quote.blocker()); assertEquals(tools / 2, quote.materialsKg().get("metalworking_tools_l0"));
-            assertEquals(100, quote.work()); assertEquals(250.0, quote.materialsKg().get("refined_iron"));
+            assertTrue(quote.valid(), quote.blocker()); assertEquals(tools * expansionFraction, quote.materialsKg().get("metalworking_tools_l0"), 1e-8);
+            assertEquals(200 * expansionFraction, quote.work(), 1e-8); assertEquals(500 * expansionFraction, quote.materialsKg().get("refined_iron"), 1e-8);
             state = new IndustryProcessor().processIndustrialProduction(stock(expand.apply(state), "metalworking_tools_l0", 0));
             assertFalse(state.expansionProjects().isEmpty());
             assertEquals(1, DevelopedFactory.installation(state.industrialFacilities().getFirst()).size());
             var loaded = reload(state); assertEquals(state.expansionProjects(), loaded.expansionProjects());
-            state = complete(stock(loaded, "metalworking_tools_l0", tools / 2)); factory = state.industrialFacilities().getFirst();
+            state = complete(stock(loaded, "metalworking_tools_l0", tools * expansionFraction)); factory = state.industrialFacilities().getFirst();
             assertEquals(2, DevelopedFactory.installation(factory).size()); assertEquals(0, stock(state, "metalworking_tools_l0"));
-            assertEquals(tools * 1.5, DevelopedFactory.installation(factory).machinery().stream().mapToDouble(FactoryInstallation.Machine::kg).sum());
+            assertEquals(tools * FactorySizing.multiplier(2), DevelopedFactory.installation(factory).machinery().stream().mapToDouble(FactoryInstallation.Machine::kg).sum());
             assertEquals(state.industrialFacilities(), reload(state).industrialFacilities());
         }
     }
@@ -76,7 +80,8 @@ class WaterDevelopmentLifecycleTest {
             var receipt = result.industryAccounts().getFirst();
             recipe.outputsKg().forEach((id, kg) -> assertEquals(kg / 2, receipt.producedKg().get(id), 1e-8));
             assertEquals(energy / 2, result.productionEnergyKwh().get("world"), 1e-8);
-            assertEquals(500, receipt.inputCostsCredits(), 1e-8);
+            double inputPrice = result.hubs().getFirst().activeOrders().get(input).pricePerKg();
+            assertEquals(500 * inputPrice * 1.05, receipt.inputCostsCredits(), 1e-8);
             var limited = produce(stock(state, input, 2000), factory, energy / 4);
             recipe.outputsKg().forEach((id, kg) -> assertEquals(kg / 4, limited.industryAccounts().getFirst().producedKg().get(id), 1e-8));
             assertEquals(energy / 4, limited.productionEnergyKwh().get("world"), 1e-8);
@@ -181,9 +186,18 @@ class WaterDevelopmentLifecycleTest {
         return state.withCommercialHubs(List.of(hub.withInventory(0, orders.values().stream().mapToDouble(MarketOrder::supplyKg).sum(), orders)));
     }
     private BuildDevelopedFactoryCommand build(String app, int size, String facility) { return new BuildDevelopedFactoryCommand("corp", "world", app, 1, size, facility); }
-    private GameState complete(GameState state) {
-        for (int day = 0; day < 20 && !state.expansionProjects().isEmpty(); day++) state = new IndustryProcessor().processIndustrialProduction(state);
-        assertTrue(state.expansionProjects().isEmpty()); return state;
+    private GameState complete(GameState state) throws Exception {
+        for (int day = 0; day < 60 && !state.expansionProjects().isEmpty(); day++) {
+            var payroll = new HouseholdEconomyProcessor().process(state, DataModelLoader.loadRaces());
+            state = state.toBuilder().empires(payroll.empires()).corporations(payroll.corporations())
+                    .householdAccounts(payroll.householdAccounts()).commercialHubs(payroll.commercialHubs())
+                    .marketAccounts(payroll.marketAccounts()).businessLedger(payroll.businessLedger())
+                    .industryAccounts(payroll.industryAccounts().stream().map(account -> account.withPaidWorkers(
+                            payroll.paidWorkersByFacility().getOrDefault(account.facilityId(), 0))).toList()).build();
+            state = new IndustryProcessor().processIndustrialProduction(state, payroll.paidWorkersByFacility())
+                    .withTurn(state.turn() + 1);
+        }
+        assertTrue(state.expansionProjects().isEmpty(), state.expansionProjects() + " teams=" + state.businessLedger().constructionTeams().values()); return state;
     }
     private IndustryMarketProcessor.TurnResult produce(GameState state, IndustrialFacility factory, double energy) {
         var crew = Map.of(factory.id(), factory.allocatedWorkers());

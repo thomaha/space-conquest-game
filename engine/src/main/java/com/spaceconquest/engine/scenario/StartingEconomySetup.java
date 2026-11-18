@@ -11,6 +11,8 @@ import java.util.Map;
 /** Data-owned starting facility lineups and corporate groups. */
 public record StartingEconomySetup(List<Facility> facilities,
                                    Map<GameStartScenario, List<Facility>> scenarioFacilities,
+                                   Map<GameStartScenario, List<String>> scenarioStartingTechnologies,
+                                   Map<GameStartScenario, Map<String, Integer>> scenarioStartingGenerations,
                                    List<CorporationGroup> corporationGroups,
                                    List<HouseholdAssembly> householdAssemblies,
                                    Map<String, String> workforceOutputMaterials,
@@ -39,6 +41,11 @@ public record StartingEconomySetup(List<Facility> facilities,
         facilities = List.copyOf(facilities);
         scenarioFacilities = scenarioFacilities.entrySet().stream()
                 .collect(java.util.stream.Collectors.toUnmodifiableMap(Map.Entry::getKey, e -> List.copyOf(e.getValue())));
+        scenarioStartingTechnologies = scenarioStartingTechnologies.entrySet().stream()
+                .collect(java.util.stream.Collectors.toUnmodifiableMap(Map.Entry::getKey, e -> List.copyOf(e.getValue())));
+        scenarioStartingGenerations = scenarioStartingGenerations == null ? Map.of()
+                : scenarioStartingGenerations.entrySet().stream().collect(java.util.stream.Collectors.toUnmodifiableMap(
+                        Map.Entry::getKey, entry -> Map.copyOf(entry.getValue())));
         corporationGroups = List.copyOf(corporationGroups);
         householdAssemblies = List.copyOf(householdAssemblies);
         workforceOutputMaterials = Map.copyOf(workforceOutputMaterials);
@@ -58,6 +65,9 @@ public record StartingEconomySetup(List<Facility> facilities,
         hiveExcludedApplications = List.copyOf(hiveExcludedApplications);
         if (!Double.isFinite(tierThroughputMultiplier) || tierThroughputMultiplier <= 0
                 || !Double.isFinite(workforceSafetyMargin) || workforceSafetyMargin < 1
+                || !scenarioStartingTechnologies.keySet().containsAll(java.util.Arrays.asList(GameStartScenario.values()))
+                || scenarioStartingTechnologies.values().stream().flatMap(List::stream)
+                .anyMatch(technology -> technology == null || technology.isBlank())
                 || !scenarioTiers.keySet().containsAll(java.util.Arrays.asList(GameStartScenario.values()))
                 || scenarioTiers.values().stream().anyMatch(tier -> tier < 1)
                 || householdCreditsPerPerson < 0 || corporateCreditsPerPerson < 0 || minimumCorporateCapital < 0
@@ -104,6 +114,10 @@ public record StartingEconomySetup(List<Facility> facilities,
 
     public List<Facility> facilitiesFor(GameStartScenario scenario) {
         return java.util.stream.Stream.concat(facilities.stream(), scenarioFacilities.getOrDefault(scenario, List.of()).stream()).toList();
+    }
+
+    public List<String> startingTechnologies(GameStartScenario scenario) {
+        return StartingResearchKnowledge.expandDiscoveries(scenarioStartingTechnologies.getOrDefault(scenario, List.of()));
     }
 
     public double throughput(GameStartScenario scenario, int tier) {

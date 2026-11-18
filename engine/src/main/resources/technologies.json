@@ -1,5 +1,485 @@
 [
   {
+    "id": "nickel_laterite_cobalt_recovery",
+    "name": "Cobalt from nickel laterites",
+    "description": "Develop cobalt recovery from nickel laterites through both standard and cobalt-rich mixed hydroxide intermediates.",
+    "complexity": 4,
+    "researchPoints": 1500,
+    "requiredTechnologies": ["industrial_production", "electricity", "nickel_hpal_leaching", "nickel_sulfate_refining"],
+    "baselineApplications": ["cobalt_hpal_leaching", "cobalt_mhp_separation", "nickel_mhp_cobalt_separation"],
+    "applications": []
+  },
+  {
+    "id": "lithium_cobalt_oxide_battery_recycling",
+    "name": "Lithium cobalt oxide battery recycling",
+    "description": "Develop battery dismantling, electrode shredding and recovery of cobalt and lithium from black mass.",
+    "complexity": 4,
+    "researchPoints": 1650,
+    "requiredTechnologies": ["industrial_production", "electricity", "batteries", "lco_electrode_assembly"],
+    "baselineApplications": ["lco_battery_pack_recycling", "lco_electrode_shredding", "lco_black_mass_leaching"],
+    "applications": []
+  },
+  {
+    "id": "copper_cobalt_ore_processing",
+    "name": "Copper and cobalt from oxide ore",
+    "description": "Develop oxide ore concentration and leaching to recover cobalt and produce feed for copper electrowinning.",
+    "complexity": 4,
+    "researchPoints": 1000,
+    "requiredTechnologies": ["industrial_production", "electricity", "copper_cobalt_mining", "sulfuric_acid_production"],
+    "baselineApplications": ["copper_cobalt_concentration", "copper_cobalt_leaching"],
+    "applications": []
+  },
+  {
+    "id": "copper_cobalt_sulfide_processing",
+    "name": "Copper and cobalt from sulfide ore",
+    "description": "Develop sulfide ore flotation and oxidative pressure leaching to recover cobalt and produce feed for copper electrowinning.",
+    "complexity": 4,
+    "researchPoints": 1000,
+    "requiredTechnologies": ["industrial_production", "electricity", "copper_cobalt_sulfide_mining", "sulfuric_acid_production"],
+    "baselineApplications": ["copper_cobalt_sulfide_flotation", "copper_cobalt_sulfide_pressure_leaching"],
+    "applications": []
+  },
+  {
+    "id": "titanium_feedstock_processing",
+    "name": "Titanium ores and feedstocks",
+    "description": "Develop titanium ore extraction, concentration and conversion into purified titanium chloride.",
+    "complexity": 4,
+    "researchPoints": 2000,
+    "requiredTechnologies": ["industrial_production", "electricity"],
+    "baselineApplications": ["titanium_ore_mining", "titanium_ore_beneficiation", "titanium_chlorination", "titanium_chloride_distillation"],
+    "applications": []
+  },
+  {
+    "id": "titanium_metal_production",
+    "name": "Titanium metal production",
+    "description": "Develop titanium sponge production and melting to make usable titanium metal.",
+    "complexity": 4,
+    "researchPoints": 1000,
+    "requiredTechnologies": ["industrial_production", "electricity", "titanium_chloride_distillation"],
+    "baselineApplications": ["titanium_refining", "titanium_sponge_melting"],
+    "applications": []
+  },
+  {
+    "id": "titanium_pigment_production",
+    "name": "Titanium dioxide pigments",
+    "description": "Develop titanium dioxide pigment production and its use in polymer compounds.",
+    "complexity": 4,
+    "researchPoints": 1000,
+    "requiredTechnologies": ["industrial_production", "electricity", "titanium_chloride_distillation", "polypropylene_polymerization"],
+    "baselineApplications": ["titanium_dioxide_oxidation", "titanium_pigment_compounding"],
+    "applications": []
+  },
+  {
+    "id": "titanium_scrap_recycling",
+    "name": "Titanium scrap recycling",
+    "description": "Develop preparation and remelting of titanium scrap.",
+    "complexity": 3,
+    "researchPoints": 1000,
+    "requiredTechnologies": ["industrial_production", "electricity"],
+    "baselineApplications": ["titanium_scrap_preparation", "titanium_scrap_remelting"],
+    "applications": []
+  },
+  {
+    "id": "magnesium_from_dolomite",
+    "name": "Magnesium from dolomite",
+    "description": "Develop dolomite calcination and thermal reduction to make magnesium metal.",
+    "complexity": 4,
+    "researchPoints": 1000,
+    "requiredTechnologies": ["industrial_production", "electricity", "dolomite_quarrying", "ferrosilicon_75_blending", "fluorite_extraction"],
+    "baselineApplications": ["magnesium_dolomite_calcination", "magnesium_refining"],
+    "applications": []
+  },
+  {
+    "id": "magnesium_from_brine",
+    "name": "Magnesium from brine",
+    "description": "Develop brine extraction and preparation of magnesium chloride for electrolytic metal production.",
+    "complexity": 4,
+    "researchPoints": 2000,
+    "requiredTechnologies": ["industrial_production", "electricity", "magnesium_lime_calcination", "hydrogen_chloride_synthesis"],
+    "baselineApplications": ["magnesium_brine_extraction", "magnesium_brine_precipitation", "magnesium_chloride_preparation", "magnesium_chloride_electrolysis"],
+    "applications": []
+  },
+  {
+    "id": "hard_rock_lithium_production",
+    "name": "Lithium from hard rock",
+    "description": "Develop spodumene mining and processing to produce lithium carbonate.",
+    "complexity": 4,
+    "researchPoints": 2500,
+    "requiredTechnologies": ["industrial_production", "electricity", "sulfuric_acid_production", "soda_ash_refining"],
+    "baselineApplications": ["lithium_ore_mining", "spodumene_beneficiation", "spodumene_activation", "spodumene_acid_leaching", "lithium_refining"],
+    "applications": []
+  },
+  {
+    "id": "brine_lithium_production",
+    "name": "Lithium from brine",
+    "description": "Develop brine extraction, concentration and processing to produce lithium carbonate.",
+    "complexity": 4,
+    "researchPoints": 2000,
+    "requiredTechnologies": ["industrial_production", "electricity", "lime_hydration", "soda_ash_refining"],
+    "baselineApplications": ["lithium_brine_extraction", "lithium_brine_evaporation", "lithium_brine_cleanup", "lithium_brine_carbonation"],
+    "applications": []
+  },
+  {
+    "id": "industrial_lime_processing",
+    "name": "Quicklime and hydrated lime",
+    "description": "Develop industrial production of quicklime from limestone and hydrated lime from quicklime.",
+    "complexity": 3,
+    "researchPoints": 1000,
+    "requiredTechnologies": ["industrial_production", "electricity", "limestone_quarrying"],
+    "baselineApplications": ["magnesium_lime_calcination", "lime_hydration"],
+    "applications": []
+  },
+  {
+    "id": "lithium_cobalt_oxide_electrodes",
+    "name": "Lithium cobalt oxide electrodes",
+    "description": "Develop lithium cobalt oxide cathode production and battery electrode assembly.",
+    "complexity": 4,
+    "researchPoints": 1000,
+    "requiredTechnologies": ["industrial_production", "electricity", "lithium_carbonate_purification"],
+    "baselineApplications": ["lco_cathode_manufacturing", "lco_electrode_assembly"],
+    "applications": []
+  },
+  {
+    "id": "photovoltaic_panels_and_spacecraft_arrays",
+    "name": "Solar panels and spacecraft arrays",
+    "description": "Develop photovoltaic panel manufacture and assembly of spacecraft arrays from panel stock.",
+    "complexity": 4,
+    "researchPoints": 1200,
+    "requiredTechnologies": ["electricity", "industrial_production", "electronics"],
+    "baselineApplications": ["solar_panel_manufacturing", "ship_solar_array_assembly"],
+    "applications": []
+  },
+  {
+    "id": "glass_manufacturing_and_recycling",
+    "name": "Glass manufacturing and recycling",
+    "description": "Develop glass sand and soda ash preparation, glass manufacture and cullet remelting.",
+    "complexity": 3,
+    "researchPoints": 2000,
+    "requiredTechnologies": ["industrial_production", "electricity"],
+    "baselineApplications": ["glass_sand_preparation", "soda_ash_refining", "industrial_glass_manufacturing", "glass_cullet_remelting"],
+    "applications": []
+  },
+  {
+    "id": "surface_sulfur_industry",
+    "name": "Sulfur and sulfuric acid production",
+    "description": "Develop surface sulfur extraction and sulfuric acid production for local industry.",
+    "complexity": 3,
+    "researchPoints": 1000,
+    "requiredTechnologies": ["industrial_production", "electricity"],
+    "baselineApplications": ["native_sulfur_extraction", "sulfuric_acid_production"],
+    "applications": []
+  },
+  {
+    "id": "forestry_and_timber",
+    "name": "Forestry and timber production",
+    "description": "Develop managed forestry and sawmilling to supply timber and wood products.",
+    "complexity": 3,
+    "researchPoints": 1000,
+    "requiredTechnologies": ["industrial_production"],
+    "baselineApplications": ["managed_forestry", "sawmilling"],
+    "applications": []
+  },
+  {
+    "id": "fertilizer_mineral_extraction",
+    "name": "Fertilizer mineral extraction",
+    "description": "Develop extraction of nitrate, phosphate rock and potash for agricultural supply chains.",
+    "complexity": 3,
+    "researchPoints": 2000,
+    "requiredTechnologies": ["industrial_production", "electricity"],
+    "baselineApplications": ["nitrates_mining", "phosphates_mining", "phosphate_rock_mining", "potash_mining"],
+    "applications": []
+  },
+  {
+    "id": "wet_phosphate_fertilizer_production",
+    "name": "Phosphate fertilizer production",
+    "description": "Develop the wet phosphoric acid route, process water recovery and fertilizer granulation.",
+    "complexity": 4,
+    "researchPoints": 2000,
+    "requiredTechnologies": ["industrial_production", "electricity", "fertilizer_mineral_extraction", "surface_sulfur_industry", "magnesium_lime_calcination"],
+    "baselineApplications": ["wet_phosphoric_acid_production", "phosphate_process_water_recovery", "phosphoric_acid_purification", "phosphate_fertilizer_granulation"],
+    "applications": []
+  },
+  {
+    "id": "lithium_ion_cell_materials",
+    "name": "Lithium-ion separator and electrolyte",
+    "description": "Develop production of microporous separator film and liquid electrolyte for lithium-ion cells.",
+    "complexity": 4,
+    "researchPoints": 800,
+    "requiredTechnologies": ["industrial_production", "electricity", "batteries"],
+    "baselineApplications": ["battery_separator_film_manufacturing", "battery_electrolyte_manufacturing"],
+    "applications": []
+  },
+  {
+    "id": "coal_and_coke_industry",
+    "name": "Coal and coke industry",
+    "description": "Develop industrial coal extraction and coke production for power generation and steelmaking.",
+    "complexity": 3,
+    "researchPoints": 1500,
+    "requiredTechnologies": ["industrial_production"],
+    "baselineApplications": ["thermal_coal_mining", "metallurgical_coal_mining", "coke_production"],
+    "applications": []
+  },
+  {
+    "id": "copper_and_nickel_ore_mining",
+    "name": "Copper and nickel ore mining",
+    "description": "Develop extraction methods for copper ores, nickel ores and deposits containing copper and cobalt.",
+    "complexity": 4,
+    "researchPoints": 2500,
+    "requiredTechnologies": ["industrial_production", "electricity"],
+    "baselineApplications": ["copper_ore_mining", "nickel_ore_mining", "nickel_limonite_mining", "copper_cobalt_mining", "copper_cobalt_sulfide_mining"],
+    "applications": []
+  },
+  {
+    "id": "construction_material_quarrying",
+    "name": "Construction material quarrying",
+    "description": "Develop surface extraction of bulk construction minerals.",
+    "complexity": 3,
+    "researchPoints": 2500,
+    "requiredTechnologies": ["industrial_production", "electricity"],
+    "baselineApplications": ["limestone_quarrying", "dolomite_quarrying", "cement_clay_quarrying", "gypsum_quarrying", "construction_aggregate_quarrying"],
+    "applications": []
+  },
+  {
+    "id": "steel_alloy_ore_mining",
+    "name": "Steel alloy ore mining",
+    "description": "Develop extraction of ores used to supply common steel alloying metals.",
+    "complexity": 4,
+    "researchPoints": 2000,
+    "requiredTechnologies": ["industrial_production", "electricity"],
+    "baselineApplications": ["chromium_ore_mining", "chromite_ore_mining", "manganese_ore_mining", "molybdenum_ore_mining"],
+    "applications": []
+  },
+  {
+    "id": "nonferrous_scrap_recovery",
+    "name": "Common nonferrous metal recycling",
+    "description": "Develop refining and remelting routes for common sorted metal scrap.",
+    "complexity": 4,
+    "researchPoints": 3000,
+    "requiredTechnologies": ["industrial_production", "electricity"],
+    "baselineApplications": ["copper_scrap_refining", "aluminum_scrap_refining", "nickel_scrap_refining", "lead_scrap_remelting", "tin_scrap_remelting", "cobalt_scrap_remelting"],
+    "applications": []
+  },
+  {
+    "id": "cement_concrete_and_plaster",
+    "name": "Cement, concrete and plaster",
+    "description": "Develop building materials from clinker, cement and gypsum.",
+    "complexity": 4,
+    "researchPoints": 2500,
+    "requiredTechnologies": ["industrial_production", "electricity"],
+    "baselineApplications": ["cement_clinker_production", "cement_grinding", "precast_concrete_manufacturing", "gypsum_calcination", "gypsum_casting"],
+    "applications": []
+  },
+  {
+    "id": "industrial_salt_chemistry",
+    "name": "Industrial salt chemistry",
+    "description": "Develop salt extraction and the chloralkali route to common industrial chemicals.",
+    "complexity": 4,
+    "researchPoints": 2500,
+    "requiredTechnologies": ["industrial_production", "electricity"],
+    "baselineApplications": ["rock_salt_mining", "caustic_soda_production", "hydrogen_chloride_synthesis", "sodium_hypochlorite_preparation", "calcium_chloride_preparation"],
+    "applications": []
+  },
+  {
+    "id": "aluminum_production",
+    "name": "Aluminum production",
+    "description": "Develops the industrial route from bauxite to primary aluminum.",
+    "complexity": 4,
+    "researchPoints": 1500,
+    "requiredTechnologies": ["industrial_production","electricity"],
+    "baselineApplications": ["aluminum_ore_mining","bayer_alumina_refining","aluminum_refining"],
+    "applications": []
+  },
+  {
+    "id": "copper_production",
+    "name": "Copper production",
+    "description": "Develops copper concentration, smelting and refining, with process water recovery.",
+    "complexity": 4,
+    "researchPoints": 2000,
+    "requiredTechnologies": ["industrial_production","electricity"],
+    "baselineApplications": ["copper_flotation","copper_smelting","copper_refining","copper_water_recovery"],
+    "applications": []
+  },
+  {
+    "id": "industrial_silicon_production",
+    "name": "Silicon production",
+    "description": "Develops the route from silica feedstock to silicon and high-purity polysilicon.",
+    "complexity": 4,
+    "researchPoints": 1500,
+    "requiredTechnologies": ["industrial_production","electricity"],
+    "baselineApplications": ["silicates_mining","silicon_refining","polysilicon_refining"],
+    "applications": []
+  },
+  {
+    "id": "nickel_production",
+    "name": "Nickel production",
+    "description": "Develops conventional nickel leaching, refining and ferronickel smelting.",
+    "complexity": 4,
+    "researchPoints": 2500,
+    "requiredTechnologies": ["industrial_production","electricity","copper_and_nickel_ore_mining"],
+    "baselineApplications": ["nickel_process_steam_generation","nickel_hpal_leaching","nickel_sulfate_refining","nickel_refining","ferronickel_rkef_smelting"],
+    "applications": []
+  },
+  {
+    "id": "alloy_and_stainless_steel",
+    "name": "Alloy and stainless steel",
+    "description": "Develops steel alloying metals, conventional stainless grades and scrap remelting.",
+    "complexity": 4,
+    "researchPoints": 4000,
+    "requiredTechnologies": ["industrial_production","electricity","manganese_metallurgy","steel_alloy_ore_mining","nickel_production"],
+    "baselineApplications": ["ferromanganese_smelting","ferrochromium_smelting","manganese_refining","manganese_steel_alloying","ferritic_stainless_steelmaking","austenitic_stainless_steelmaking","stainless_steel_remelting","manganese_steel_remelting"],
+    "applications": []
+  },
+  {
+    "id": "zinc_and_galvanizing",
+    "name": "Zinc and galvanizing",
+    "description": "Develops zinc production and protective zinc coatings for steel.",
+    "complexity": 4,
+    "researchPoints": 3000,
+    "requiredTechnologies": ["industrial_production","electricity"],
+    "baselineApplications": ["zinc_ore_extraction","zinc_ore_roasting","zinc_refining","zinc_oxide_production","galvanizing_flux_synthesis","hot_dip_galvanizing"],
+    "applications": []
+  },
+  {
+    "id": "lead_production",
+    "name": "Lead production",
+    "description": "Develops the industrial route from lead ore to refined metal.",
+    "complexity": 4,
+    "researchPoints": 2500,
+    "requiredTechnologies": ["industrial_production","electricity"],
+    "baselineApplications": ["lead_ore_extraction","lead_ore_flotation","lead_concentrate_roasting","lead_bullion_smelting","lead_refining"],
+    "applications": []
+  },
+  {
+    "id": "lead_acid_batteries",
+    "name": "Lead-acid batteries",
+    "description": "Develops lead-acid battery production and recovery of lead from end-of-life batteries.",
+    "complexity": 4,
+    "researchPoints": 2000,
+    "requiredTechnologies": ["industrial_production","electricity","lead_production"],
+    "baselineApplications": ["lead_dioxide_manufacturing","lead_acid_battery_manufacturing","lead_battery_dismantling","secondary_lead_smelting"],
+    "applications": []
+  },
+  {
+    "id": "tin_and_solder",
+    "name": "Tin and solder",
+    "description": "Develops tin extraction and refining, with tin-copper solder production and remelting.",
+    "complexity": 4,
+    "researchPoints": 3000,
+    "requiredTechnologies": ["industrial_production","electricity"],
+    "baselineApplications": ["tin_ore_extraction","tin_ore_concentration","tin_concentrate_smelting","tin_refining","tin_copper_solder_manufacturing","tin_copper_solder_remelting"],
+    "applications": []
+  },
+  {
+    "id": "crop_cultivation",
+    "name": "Crop cultivation",
+    "description": "Develops field cultivation for food and fiber alongside controlled hydroponic growing.",
+    "complexity": 3,
+    "researchPoints": 1500,
+    "requiredTechnologies": ["industrial_production","electricity"],
+    "baselineApplications": ["industrial_soil_cultivation","industrial_biomass_cultivation","hydroponic_growth_arrays"],
+    "applications": []
+  },
+  {
+    "id": "food_preparation_industry",
+    "name": "Food processing and preparation",
+    "description": "Develops processing and preparation of staple and higher-quality foods.",
+    "complexity": 3,
+    "researchPoints": 1500,
+    "requiredTechnologies": ["industrial_production"],
+    "baselineApplications": ["food_processing","fine_food_preparation","exclusive_food_preparation"],
+    "applications": []
+  },
+  {
+    "id": "water_and_sanitation",
+    "name": "Water treatment and sanitation",
+    "description": "Develops potable water treatment and recovery of usable water from domestic wastewater.",
+    "complexity": 3,
+    "researchPoints": 2000,
+    "requiredTechnologies": ["industrial_production","electricity"],
+    "baselineApplications": ["surface_water_treatment","industrial_surface_water_treatment","household_wastewater_treatment","household_water_polishing"],
+    "applications": []
+  },
+  {
+    "id": "household_goods_industry",
+    "name": "Household goods and refurbishment",
+    "description": "Develops production, inspection and refurbishment of ordinary and premium household goods.",
+    "complexity": 3,
+    "researchPoints": 2000,
+    "requiredTechnologies": ["industrial_production","electricity"],
+    "baselineApplications": ["consumer_goods_mfg","luxury_goods_mfg","consumer_goods_refurbishment","luxury_goods_refurbishment"],
+    "applications": []
+  },
+  {
+    "id": "commodity_plastics_industry",
+    "name": "Commodity plastics",
+    "description": "Develops feedstock preparation, polymer production and recycling for polyethylene and polypropylene.",
+    "complexity": 4,
+    "researchPoints": 3000,
+    "requiredTechnologies": ["industrial_production","electricity"],
+    "baselineApplications": ["petrochemical_naphtha_preparation","petrochemical_steam_cracking","polyethylene_polymerization","polypropylene_polymerization","polyethylene_recycling","polypropylene_recycling"],
+    "applications": []
+  },
+  {
+    "id": "conventional_iron_and_steel",
+    "name": "Iron and steel production",
+    "description": "Develops blast furnace, direct reduction and electric arc routes alongside steel casting and rolling.",
+    "complexity": 4,
+    "researchPoints": 3000,
+    "requiredTechnologies": ["industrial_production","electricity"],
+    "baselineApplications": ["pyro_iron_smelting","pig_iron_refining","alloy_steel","coal_direct_reduced_iron","electric_arc_steelmaking","steel_casting_rolling"],
+    "applications": []
+  },
+  {
+    "id": "rocket_propellant_production",
+    "name": "Rocket propellant production",
+    "description": "Develops production of refined kerosene and cryogenic propellants for chemical rockets.",
+    "complexity": 4,
+    "researchPoints": 2000,
+    "requiredTechnologies": ["industrial_production","electricity","rocketry","methalox_propulsion","hydrolox_propulsion"],
+    "baselineApplications": ["rp1_refining","oxygen_liquefaction","methane_liquefaction","hydrogen_liquefaction"],
+    "applications": []
+  },
+  {
+    "id": "aluminum_spacecraft_structures",
+    "name": "Aluminum spacecraft structures",
+    "description": "Develops aluminum alloy stock and formed structural sections for spacecraft.",
+    "complexity": 4,
+    "researchPoints": 1400,
+    "requiredTechnologies": ["industrial_production","electricity","rocket_structural_materials"],
+    "baselineApplications": ["aluminum_copper_ship_alloying","ship_structure_forming"],
+    "applications": []
+  },
+  {
+    "id": "reusable_spacecraft_heat_shields",
+    "name": "Reusable spacecraft heat shields",
+    "description": "Develops insulating tiles and the materials used to attach them to a spacecraft hull.",
+    "complexity": 4,
+    "researchPoints": 2100,
+    "requiredTechnologies": ["industrial_production","electricity","rocket_structural_materials","thermal_protection_attachment_materials","aluminum_spacecraft_structures"],
+    "baselineApplications": ["reusable_silica_tps_tile_forming","nomex_sip_felt_fabrication","rtv_silicone_adhesive_fabrication"],
+    "applications": []
+  },
+  {
+    "id": "aluminum_lithium_spaceframe_manufacturing",
+    "name": "Aluminum-lithium spacecraft structures",
+    "description": "Develops alloy production, structural fabrication and recovery of clean manufacturing scrap.",
+    "complexity": 4,
+    "researchPoints": 2800,
+    "requiredTechnologies": ["industrial_production","electricity","rocketry","aluminum_lithium_ship_structures","aluminum_spacecraft_structures"],
+    "baselineApplications": ["aluminum_lithium_2195_alloying","aluminum_lithium_2195_machining","aluminum_lithium_2195_near_net_forming","aluminum_lithium_2195_scrap_remelting"],
+    "applications": []
+  },
+  {
+    "id": "crewed_spacecraft_systems",
+    "name": "Crewed spacecraft systems",
+    "description": "Develops small crew capsules, pressurized compartments and life support for oxygen-breathing crews.",
+    "complexity": 4,
+    "researchPoints": 2500,
+    "requiredTechnologies": ["industrial_production","electricity","electronics","electronic_computers","rocket_structural_materials","spacecraft_control_systems"],
+    "baselineApplications": ["crewed_command_capsule_production","pressurized_accommodation_production","ship_life_support_oxygen_production"],
+    "applications": []
+  },
+  {
     "id": "space_mining",
     "researchPoints": 4000,
     "name": "Small-body resource extraction",
@@ -15245,11 +15725,12 @@
           "refillBelowDays": 1,
           "maximumCashCredits": 50000,
           "treasuryReserveCredits": 10000,
-          "maintenanceCreditsPerTier": 80
+          "maintenanceCreditsPerTier": 80,
+          "infrastructureFundingShare": 0.25
         },
         "powerPlant": {
           "kwPerTier": 10000,
-          "requiredWorkers": 100,
+          "requiredWorkers": 10,
           "requiredTechnology": "nuclear_fission",
           "fuelMaterialId": "refined_uranium",
           "fuelKgPerTierDay": 10,
@@ -15324,7 +15805,7 @@
               },
               "powerPlant": {
                 "kwPerTier": 10000,
-                "requiredWorkers": 100,
+                "requiredWorkers": 10,
                 "requiredTechnology": "nuclear_fission",
                 "fuelMaterialId": "refined_uranium",
                 "fuelKgPerTierDay": 10,
@@ -15426,7 +15907,7 @@
               },
               "powerPlant": {
                 "kwPerTier": 10000,
-                "requiredWorkers": 100,
+                "requiredWorkers": 10,
                 "requiredTechnology": "nuclear_fission",
                 "fuelMaterialId": "refined_uranium",
                 "fuelKgPerTierDay": 9.6,
@@ -15528,7 +16009,7 @@
               },
               "powerPlant": {
                 "kwPerTier": 10000,
-                "requiredWorkers": 100,
+                "requiredWorkers": 10,
                 "requiredTechnology": "nuclear_fission",
                 "fuelMaterialId": "refined_uranium",
                 "fuelKgPerTierDay": 9.2,
@@ -15630,7 +16111,7 @@
               },
               "powerPlant": {
                 "kwPerTier": 10000,
-                "requiredWorkers": 100,
+                "requiredWorkers": 10,
                 "requiredTechnology": "nuclear_fission",
                 "fuelMaterialId": "refined_uranium",
                 "fuelKgPerTierDay": 8.8,
@@ -15732,7 +16213,7 @@
               },
               "powerPlant": {
                 "kwPerTier": 10000,
-                "requiredWorkers": 100,
+                "requiredWorkers": 10,
                 "requiredTechnology": "nuclear_fission",
                 "fuelMaterialId": "refined_uranium",
                 "fuelKgPerTierDay": 8.4,
@@ -15834,7 +16315,7 @@
               },
               "powerPlant": {
                 "kwPerTier": 10000,
-                "requiredWorkers": 100,
+                "requiredWorkers": 10,
                 "requiredTechnology": "nuclear_fission",
                 "fuelMaterialId": "refined_uranium",
                 "fuelKgPerTierDay": 8,
@@ -15936,7 +16417,7 @@
               },
               "powerPlant": {
                 "kwPerTier": 10000,
-                "requiredWorkers": 100,
+                "requiredWorkers": 10,
                 "requiredTechnology": "nuclear_fission",
                 "fuelMaterialId": "refined_uranium",
                 "fuelKgPerTierDay": 7.6,
@@ -16038,7 +16519,7 @@
               },
               "powerPlant": {
                 "kwPerTier": 10000,
-                "requiredWorkers": 100,
+                "requiredWorkers": 10,
                 "requiredTechnology": "nuclear_fission",
                 "fuelMaterialId": "refined_uranium",
                 "fuelKgPerTierDay": 7.2,
@@ -16140,7 +16621,7 @@
               },
               "powerPlant": {
                 "kwPerTier": 10000,
-                "requiredWorkers": 100,
+                "requiredWorkers": 10,
                 "requiredTechnology": "nuclear_fission",
                 "fuelMaterialId": "refined_uranium",
                 "fuelKgPerTierDay": 6.8,
@@ -16242,7 +16723,7 @@
               },
               "powerPlant": {
                 "kwPerTier": 10000,
-                "requiredWorkers": 100,
+                "requiredWorkers": 10,
                 "requiredTechnology": "nuclear_fission",
                 "fuelMaterialId": "refined_uranium",
                 "fuelKgPerTierDay": 6.4,
@@ -29998,7 +30479,7 @@
       {
         "id": "machinery_manufacturing",
         "name": "Machinery manufacturing",
-        "description": "Produces one aggregate good representing reusable machinery. Individual construction machines, transport equipment, powered tools and technical installations are not separate commodities in this application.",
+        "description": "Produces general-purpose machinery for construction, transport and industrial operations.",
         "requiredTechnologies": [],
         "affectedFactors": [
           "industrial_production"
@@ -32267,7 +32748,7 @@
       {
         "id": "machine_tool_manufacturing",
         "name": "Machine-tool manufacturing",
-        "description": "Machine-tool plants with 1,000 workers at size 1 and shared geometric size growth. The research-free bootstrap makes level-0 tools. Researched levels 1 through 10 produce reusable generic metalworking tools; each level beyond the first builds on the previous level. Level 2 also requires electronic computers. Higher levels are placeholder grades using the same industrial production process.",
+        "description": "Produces precision equipment such as lathes, mills and grinders that shape materials into machine parts.",
         "requiredTechnologies": [],
         "affectedFactors": [
           "industrial_production"
@@ -63145,7 +63626,7 @@
           "outputsKg": {
             "purified_water": 1000
           },
-          "workersPerBatch": 10,
+          "workersPerBatch": 1,
           "minTier": 1,
           "powerDrawKw": 0.016666666666666666,
           "extractsDeposit": false,
@@ -63159,7 +63640,7 @@
               "id": "surface_water_treatment_line",
               "processType": "SURFACE_WATER_TREATMENT",
               "workUnitsPerDay": 1000,
-              "referenceOperators": 10,
+              "referenceOperators": 1,
               "operatorProfession": "technician",
               "autonomousFraction": 0,
               "operatorSkill": 1,
@@ -63241,7 +63722,7 @@
                 "outputsKg": {
                   "purified_water": 1000
                 },
-                "workersPerBatch": 10,
+                "workersPerBatch": 1,
                 "minTier": 1,
                 "powerDrawKw": 0.016666666666666666,
                 "extractsDeposit": false,
@@ -63255,7 +63736,7 @@
                     "id": "surface_water_treatment_line",
                     "processType": "SURFACE_WATER_TREATMENT",
                     "workUnitsPerDay": 1000,
-                    "referenceOperators": 10,
+                    "referenceOperators": 1,
                     "operatorProfession": "technician",
                     "autonomousFraction": 0,
                     "operatorSkill": 1,
@@ -71203,13 +71684,13 @@
             "requiredTechnologies": [],
             "improvements": {},
             "inputsKg": {
-              "isopropanol": 38023.6142240303,
-              "carbon_disulfide": 48123.87334400257,
-              "caustic_soda": 25279.408538439588
+              "isopropanol": 37961.31017490423,
+              "carbon_disulfide": 48119.410552778754,
+              "caustic_soda": 25271.8020683934
             },
             "outputsKg": {
               "sodium_isopropyl_xanthate": 100000,
-              "sodium_isopropyl_xanthate_synthesis_water": 11426.8961064724
+              "sodium_isopropyl_xanthate_synthesis_water": 11352.522796076388
             },
             "workersPerBatch": 1000,
             "minTier": 1,
@@ -71263,17 +71744,17 @@
               {
                 "source": "MARKET",
                 "materialId": "isopropanol",
-                "kgPerBatch": 38023.6142240303
+                "kgPerBatch": 37961.31017490423
               },
               {
                 "source": "MARKET",
                 "materialId": "carbon_disulfide",
-                "kgPerBatch": 48123.87334400257
+                "kgPerBatch": 48119.410552778754
               },
               {
                 "source": "MARKET",
                 "materialId": "caustic_soda",
-                "kgPerBatch": 25279.408538439588
+                "kgPerBatch": 25271.8020683934
               }
             ],
             "refineryProcess": null,
@@ -71294,9 +71775,9 @@
               "outputFractions": {
                 "sodium_isopropyl_xanthate": {
                   "C": 1.0,
-                  "H": 0.7777777777777778,
+                  "H": 0.7833641945984092,
                   "Na": 1.0,
-                  "O": 0.5,
+                  "O": 0.49983782598384857,
                   "S": 1.0
                 }
               }
@@ -71346,13 +71827,13 @@
                   "requiredTechnologies": [],
                   "improvements": {},
                   "inputsKg": {
-                    "isopropanol": 38023.6142240303,
-                    "carbon_disulfide": 48123.87334400257,
-                    "caustic_soda": 25279.408538439588
+                    "isopropanol": 37961.31017490423,
+                    "carbon_disulfide": 48119.410552778754,
+                    "caustic_soda": 25271.8020683934
                   },
                   "outputsKg": {
                     "sodium_isopropyl_xanthate": 100000,
-                    "sodium_isopropyl_xanthate_synthesis_water": 11426.8961064724
+                    "sodium_isopropyl_xanthate_synthesis_water": 11352.522796076388
                   },
                   "workersPerBatch": 1000,
                   "minTier": 1,
@@ -71406,17 +71887,17 @@
                     {
                       "source": "MARKET",
                       "materialId": "isopropanol",
-                      "kgPerBatch": 38023.6142240303
+                      "kgPerBatch": 37961.31017490423
                     },
                     {
                       "source": "MARKET",
                       "materialId": "carbon_disulfide",
-                      "kgPerBatch": 48123.87334400257
+                      "kgPerBatch": 48119.410552778754
                     },
                     {
                       "source": "MARKET",
                       "materialId": "caustic_soda",
-                      "kgPerBatch": 25279.408538439588
+                      "kgPerBatch": 25271.8020683934
                     }
                   ],
                   "refineryProcess": null,
@@ -71437,9 +71918,9 @@
                     "outputFractions": {
                       "sodium_isopropyl_xanthate": {
                         "C": 1.0,
-                        "H": 0.7777777777777778,
+                        "H": 0.7833641945984092,
                         "Na": 1.0,
-                        "O": 0.5,
+                        "O": 0.49983782598384857,
                         "S": 1.0
                       }
                     }
@@ -71523,8 +72004,8 @@
             "requiredTechnologies": [],
             "improvements": {},
             "inputsKg": {
-              "acetone": 96645.36741214058,
-              "hydrogen_gas": 3354.6325878594216
+              "acetone": 96666.66666666667,
+              "hydrogen_gas": 3333.3333333333335
             },
             "outputsKg": {
               "isopropanol": 100000.0
@@ -71579,12 +72060,12 @@
               {
                 "source": "MARKET",
                 "materialId": "acetone",
-                "kgPerBatch": 96645.36741214058
+                "kgPerBatch": 96666.66666666667
               },
               {
                 "source": "MARKET",
                 "materialId": "hydrogen_gas",
-                "kgPerBatch": 3354.6325878594216
+                "kgPerBatch": 3333.3333333333335
               }
             ],
             "refineryProcess": null,
@@ -71651,8 +72132,8 @@
                   "requiredTechnologies": [],
                   "improvements": {},
                   "inputsKg": {
-                    "acetone": 96645.36741214058,
-                    "hydrogen_gas": 3354.6325878594216
+                    "acetone": 96666.66666666667,
+                    "hydrogen_gas": 3333.3333333333335
                   },
                   "outputsKg": {
                     "isopropanol": 100000.0
@@ -71707,12 +72188,12 @@
                     {
                       "source": "MARKET",
                       "materialId": "acetone",
-                      "kgPerBatch": 96645.36741214058
+                      "kgPerBatch": 96666.66666666667
                     },
                     {
                       "source": "MARKET",
                       "materialId": "hydrogen_gas",
-                      "kgPerBatch": 3354.6325878594216
+                      "kgPerBatch": 3333.3333333333335
                     }
                   ],
                   "refineryProcess": null,
@@ -102350,7 +102831,7 @@
       },
       {
         "id": "magnesium_lime_calcination",
-        "name": "Magnesium process lime calcination",
+        "name": "Industrial lime production",
         "description": "Application-owned magnesium reference process with paid physical inputs, aggregate electricity, conserved assay routing and retained residue. Thermal partition and economics remain provisional.",
         "researchPoints": 500,
         "refinementResearchPoints": 500,
@@ -107197,15 +107678,399 @@
         }
       },
       {
-        "id": "copper_cobalt_electrowinning",
-        "name": "Copper-cobalt copper electrowinning",
-        "description": "Application-owned cobalt reference process with paid physical inputs, aggregate electricity, conserved assay routing and retained residue. Thermal partition and economics remain provisional.",
+        "id": "copper_cobalt_sulfide_pressure_leaching",
+        "name": "Copper-cobalt sulfide pressure leaching",
+        "description": "Oxidatively leaches copper-cobalt sulfide concentrate, producing refined cobalt and feed for copper electrowinning. The remaining elements stay in tracked residue.",
         "researchPoints": 500,
         "refinementResearchPoints": 500,
         "requiredTechnologies": [
           "industrial_production",
           "electricity",
-          "copper_cobalt_leaching"
+          "copper_cobalt_sulfide_flotation",
+          "sulfuric_acid_production"
+        ],
+        "affectedFactors": [
+          "industrial_production"
+        ],
+        "costToBuildPerUnit": 80,
+        "requiredMaterials": [
+          "steel",
+          "refined_aluminum",
+          "refined_copper",
+          "silicon",
+          "precast_concrete",
+          "industrial_glass",
+          "polypropylene",
+          "industrial_rubber",
+          "polyethylene"
+        ],
+        "complexity": 4,
+        "operatingReserve": {
+          "targetDays": 3,
+          "treasuryReserveCredits": 10000,
+          "maintenanceCreditsPerTier": 80,
+          "refillBelowDays": 1,
+          "maximumCashCredits": 50000
+        },
+        "productionRecipe": {
+          "applicationId": "copper_cobalt_sulfide_pressure_leaching",
+          "requiredTechnologies": [],
+          "improvements": {},
+          "inputsKg": {
+            "copper_cobalt_sulfide_concentrate": 2400000,
+            "oxygen_gas": 600000,
+            "sulfuric_acid": 100000,
+            "purified_water": 1200000
+          },
+          "outputsKg": {
+            "copper_cobalt_cathode_feed": 558485.2612418635,
+            "refined_cobalt": 232483.79497189078,
+            "copper_cobalt_sulfide_pressure_leaching_residue": 3509030.943786246
+          },
+          "workersPerBatch": 1000,
+          "minTier": 1,
+          "powerDrawKw": 16666.666666666668,
+          "extractsDeposit": false,
+          "work": {
+            "applicationId": "copper_cobalt_sulfide_pressure_leaching",
+            "processType": "PROCESSING",
+            "workPerBatch": 1000,
+            "energyKwhPerBatch": 400000,
+            "minimumProcessingDays": 1,
+            "equipment": {
+              "id": "copper_cobalt_sulfide_pressure_leaching_line",
+              "processType": "PROCESSING",
+              "workUnitsPerDay": 1000,
+              "referenceOperators": 1000,
+              "operatorProfession": "industrial_worker",
+              "autonomousFraction": 0,
+              "operatorSkill": 1,
+              "parallelLines": 1
+            }
+          },
+          "factory": {
+            "constructionWorkPerTier": 2000000,
+            "expansionWorkPerTier": 1000000,
+            "investmentCredits": 8000,
+            "constructionWorkPerDay": 10000,
+            "constructionMaterialsKg": {
+              "steel": 10000000,
+              "refined_aluminum": 200000,
+              "refined_copper": 100000,
+              "silicon": 5000,
+              "precast_concrete": 8000000,
+              "industrial_glass": 20000,
+              "polypropylene": 10000,
+              "industrial_rubber": 10000,
+              "polyethylene": 20000
+            },
+            "tierCapacityMultiplier": 1,
+            "expansionCapacityFraction": 0.5,
+            "complexityOffset": 0,
+            "complexityPerTier": 1,
+            "shedDuringBrownout": true,
+            "environment": "GRAVITY_LOCKED",
+            "minimumGravityMs2": 0.01,
+            "maximumGravityMs2": 100,
+            "byproductMaterialIds": [],
+            "marketOrientations": [
+              "METALLURGY"
+            ]
+          },
+          "inputSources": [
+            {
+              "kgPerBatch": 2400000,
+              "source": "MARKET",
+              "materialId": "copper_cobalt_sulfide_concentrate"
+            },
+            {
+              "kgPerBatch": 600000,
+              "source": "MARKET",
+              "materialId": "oxygen_gas"
+            },
+            {
+              "kgPerBatch": 100000,
+              "source": "MARKET",
+              "materialId": "sulfuric_acid"
+            },
+            {
+              "kgPerBatch": 1200000,
+              "source": "MARKET",
+              "materialId": "purified_water"
+            }
+          ],
+          "refineryProcess": null,
+          "assayProcess": {
+            "residue": "copper_cobalt_sulfide_pressure_leaching_residue",
+            "balanced": {
+              "feedstocks": [
+                "copper_cobalt_sulfide_concentrate",
+                "oxygen_gas",
+                "sulfuric_acid",
+                "purified_water"
+              ],
+              "standardProducts": [
+                "copper_cobalt_cathode_feed",
+                "refined_cobalt"
+              ],
+              "scaledInputs": {}
+            },
+            "outputFractions": {
+              "copper_cobalt_cathode_feed": {
+                "Cu": 0.94
+              },
+              "refined_cobalt": {
+                "Co": 0.93
+              }
+            },
+            "feedstock": "copper_cobalt_sulfide_concentrate"
+          }
+        },
+        "development": {
+          "generations": [
+            {
+              "level": 1,
+              "researchPoints": 500,
+              "researchRequirements": {
+                "industrial_production": 1,
+                "electricity": 1,
+                "copper_cobalt_sulfide_flotation": 1,
+                "sulfuric_acid_production": 1
+              },
+              "constructionRequirements": {
+                "industrial_production": 1,
+                "electricity": 1,
+                "copper_cobalt_sulfide_flotation": 1,
+                "sulfuric_acid_production": 1
+              },
+              "productRequirements": {
+                "industrial_production": 1,
+                "electricity": 1,
+                "copper_cobalt_sulfide_flotation": 1,
+                "sulfuric_acid_production": 1
+              },
+              "sizes": {
+                "1": {
+                  "materialsKg": {
+                    "steel": 10000000,
+                    "refined_aluminum": 200000,
+                    "refined_copper": 100000,
+                    "silicon": 5000,
+                    "precast_concrete": 8000000,
+                    "industrial_glass": 20000,
+                    "polypropylene": 10000,
+                    "industrial_rubber": 10000,
+                    "polyethylene": 20000
+                  },
+                  "equipment": [
+                    {
+                      "quantityKg": 30000000,
+                      "minimumLevel": 0,
+                      "type": "metalworking"
+                    }
+                  ],
+                  "constructionWork": 2000000,
+                  "expansionWork": 1000000
+                }
+              },
+              "recipe": {
+                "applicationId": "copper_cobalt_sulfide_pressure_leaching",
+                "requiredTechnologies": [],
+                "improvements": {},
+                "inputsKg": {
+                  "copper_cobalt_sulfide_concentrate": 2400000,
+                  "oxygen_gas": 600000,
+                  "sulfuric_acid": 100000,
+                  "purified_water": 1200000
+                },
+                "outputsKg": {
+                  "copper_cobalt_cathode_feed": 558485.2612418635,
+                  "refined_cobalt": 232483.79497189078,
+                  "copper_cobalt_sulfide_pressure_leaching_residue": 3509030.943786246
+                },
+                "workersPerBatch": 1000,
+                "minTier": 1,
+                "powerDrawKw": 16666.666666666668,
+                "extractsDeposit": false,
+                "work": {
+                  "applicationId": "copper_cobalt_sulfide_pressure_leaching",
+                  "processType": "PROCESSING",
+                  "workPerBatch": 1000,
+                  "energyKwhPerBatch": 400000,
+                  "minimumProcessingDays": 1,
+                  "equipment": {
+                    "id": "copper_cobalt_sulfide_pressure_leaching_line",
+                    "processType": "PROCESSING",
+                    "workUnitsPerDay": 1000,
+                    "referenceOperators": 1000,
+                    "operatorProfession": "industrial_worker",
+                    "autonomousFraction": 0,
+                    "operatorSkill": 1,
+                    "parallelLines": 1
+                  }
+                },
+                "factory": {
+                  "constructionWorkPerTier": 2000000,
+                  "expansionWorkPerTier": 1000000,
+                  "investmentCredits": 8000,
+                  "constructionWorkPerDay": 10000,
+                  "constructionMaterialsKg": {
+                    "steel": 10000000,
+                    "refined_aluminum": 200000,
+                    "refined_copper": 100000,
+                    "silicon": 5000,
+                    "precast_concrete": 8000000,
+                    "industrial_glass": 20000,
+                    "polypropylene": 10000,
+                    "industrial_rubber": 10000,
+                    "polyethylene": 20000
+                  },
+                  "tierCapacityMultiplier": 1,
+                  "expansionCapacityFraction": 0.5,
+                  "complexityOffset": 0,
+                  "complexityPerTier": 1,
+                  "shedDuringBrownout": true,
+                  "environment": "GRAVITY_LOCKED",
+                  "minimumGravityMs2": 0.01,
+                  "maximumGravityMs2": 100,
+                  "byproductMaterialIds": [],
+                  "marketOrientations": [
+                    "METALLURGY"
+                  ]
+                },
+                "inputSources": [
+                  {
+                    "kgPerBatch": 2400000,
+                    "source": "MARKET",
+                    "materialId": "copper_cobalt_sulfide_concentrate"
+                  },
+                  {
+                    "kgPerBatch": 600000,
+                    "source": "MARKET",
+                    "materialId": "oxygen_gas"
+                  },
+                  {
+                    "kgPerBatch": 100000,
+                    "source": "MARKET",
+                    "materialId": "sulfuric_acid"
+                  },
+                  {
+                    "kgPerBatch": 1200000,
+                    "source": "MARKET",
+                    "materialId": "purified_water"
+                  }
+                ],
+                "refineryProcess": null,
+                "assayProcess": {
+                  "residue": "copper_cobalt_sulfide_pressure_leaching_residue",
+                  "balanced": {
+                    "feedstocks": [
+                      "copper_cobalt_sulfide_concentrate",
+                      "oxygen_gas",
+                      "sulfuric_acid",
+                      "purified_water"
+                    ],
+                    "standardProducts": [
+                      "copper_cobalt_cathode_feed",
+                      "refined_cobalt"
+                    ],
+                    "scaledInputs": {}
+                  },
+                  "outputFractions": {
+                    "copper_cobalt_cathode_feed": {
+                      "Cu": 0.94
+                    },
+                    "refined_cobalt": {
+                      "Co": 0.93
+                    }
+                  },
+                  "feedstock": "copper_cobalt_sulfide_concentrate"
+                }
+              },
+              "construction": {
+                "equipmentMaterialsKg": {
+                  "metalworking_tools_l0": 100000
+                },
+                "equipment": {
+                  "id": "surface_construction_equipment",
+                  "operatorSkill": 1,
+                  "workUnitsPerDay": 10000,
+                  "parallelLines": 1,
+                  "processType": "CONSTRUCTION",
+                  "referenceOperators": 1000,
+                  "operatorProfession": "industrial_worker",
+                  "autonomousFraction": 0
+                }
+              },
+              "constructionRecoveryProfiles": {
+                "industrial_glass": {
+                  "outputsKgPerInputKg": {
+                    "glass_cullet": 0.9
+                  },
+                  "residualKgPerInputKg": 0.09999999999999998
+                },
+                "industrial_rubber": {
+                  "outputsKgPerInputKg": {
+                    "rubber_scrap": 0.75
+                  },
+                  "residualKgPerInputKg": 0.25
+                },
+                "polyethylene": {
+                  "outputsKgPerInputKg": {
+                    "polyethylene_scrap": 0.9
+                  },
+                  "residualKgPerInputKg": 0.09999999999999998
+                },
+                "polypropylene": {
+                  "outputsKgPerInputKg": {
+                    "polypropylene_scrap": 0.9
+                  },
+                  "residualKgPerInputKg": 0.09999999999999998
+                },
+                "precast_concrete": {
+                  "outputsKgPerInputKg": {
+                    "precast_concrete": 0.7
+                  },
+                  "residualKgPerInputKg": 0.30000000000000004
+                },
+                "refined_aluminum": {
+                  "outputsKgPerInputKg": {
+                    "aluminum_scrap": 0.95
+                  },
+                  "residualKgPerInputKg": 0.050000000000000044
+                },
+                "refined_copper": {
+                  "outputsKgPerInputKg": {
+                    "copper_scrap": 0.95
+                  },
+                  "residualKgPerInputKg": 0.050000000000000044
+                },
+                "silicon": {
+                  "outputsKgPerInputKg": {
+                    "silicon": 0.7
+                  },
+                  "residualKgPerInputKg": 0.30000000000000004
+                },
+                "steel": {
+                  "outputsKgPerInputKg": {
+                    "steel_scrap": 0.92
+                  },
+                  "residualKgPerInputKg": 0.07999999999999996
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "id": "copper_cobalt_electrowinning",
+        "name": "Copper electrowinning from copper-cobalt ore",
+        "description": "Recovers refined copper from cathode feed produced by either copper-cobalt leach route.",
+        "researchPoints": 500,
+        "refinementResearchPoints": 500,
+        "requiredTechnologies": [
+          "industrial_production",
+          "electricity"
         ],
         "affectedFactors": [
           "industrial_production"
@@ -107325,18 +108190,19 @@
               "researchPoints": 500,
               "researchRequirements": {
                 "industrial_production": 1,
-                "electricity": 1,
-                "copper_cobalt_leaching": 1
+                "electricity": 1
               },
+              "alternativeResearchRequirements": [
+                {"copper_cobalt_leaching": 1},
+                {"copper_cobalt_sulfide_pressure_leaching": 1}
+              ],
               "constructionRequirements": {
                 "industrial_production": 1,
-                "electricity": 1,
-                "copper_cobalt_leaching": 1
+                "electricity": 1
               },
               "productRequirements": {
                 "industrial_production": 1,
-                "electricity": 1,
-                "copper_cobalt_leaching": 1
+                "electricity": 1
               },
               "sizes": {
                 "1": {
@@ -154499,7 +155365,7 @@
         "researchPoints": 500,
         "refinementResearchPoints": 500,
         "name": "Industrial surface water treatment",
-        "description": "A 1,000-worker size-one industrial utility treats 1,000 tonnes local surface liquid water daily using 400 kWh, preserving the existing 0.4 kWh/t reference energy. It requires suitable local liquid water; no dry-body source or environmental transport is granted. Application data declares installed machinery and the full size-scaled construction bill.",
+        "description": "A two-operator size-one industrial utility treats 10,000 tonnes of local surface liquid water daily using 4,000 kWh, preserving the 0.4 kWh/t reference energy. It requires suitable local liquid water; no dry-body source or environmental transport is granted. Application data declares installed machinery and the full size-scaled construction bill.",
         "requiredTechnologies": [
           "electricity"
         ],
@@ -154525,24 +155391,24 @@
           "improvements": {},
           "inputsKg": {},
           "outputsKg": {
-            "purified_water": 1000000
+            "purified_water": 10000000
           },
-          "workersPerBatch": 1000,
+          "workersPerBatch": 2,
           "minTier": 1,
-          "powerDrawKw": 16.666666666666668,
+          "powerDrawKw": 166.66666666666666,
           "extractsDeposit": false,
           "work": {
             "applicationId": "industrial_surface_water_treatment",
             "processType": "EXTRACTION",
             "workPerBatch": 1000,
-            "energyKwhPerBatch": 400,
+            "energyKwhPerBatch": 4000,
             "minimumProcessingDays": 1,
             "equipment": {
               "id": "industrial_surface_water_treatment_line",
               "processType": "EXTRACTION",
               "workUnitsPerDay": 1000,
-              "referenceOperators": 1000,
-              "operatorProfession": "miner",
+              "referenceOperators": 2,
+              "operatorProfession": "technician",
               "autonomousFraction": 0,
               "operatorSkill": 1,
               "parallelLines": 1
@@ -154568,7 +155434,7 @@
             "expansionCapacityFraction": 0.5,
             "complexityOffset": 0,
             "complexityPerTier": 1,
-            "shedDuringBrownout": true,
+            "shedDuringBrownout": false,
             "environment": "GRAVITY_LOCKED",
             "minimumGravityMs2": 0.01,
             "maximumGravityMs2": 100,
@@ -154581,7 +155447,7 @@
             {
               "source": "SURFACE_LIQUID_WATER",
               "materialId": "purified_water",
-              "kgPerBatch": 1000000
+              "kgPerBatch": 10000000
             }
           ],
           "refineryProcess": null,
@@ -154637,24 +155503,24 @@
                 "improvements": {},
                 "inputsKg": {},
                 "outputsKg": {
-                  "purified_water": 1000000
+                  "purified_water": 10000000
                 },
-                "workersPerBatch": 1000,
+                "workersPerBatch": 2,
                 "minTier": 1,
-                "powerDrawKw": 16.666666666666668,
+                "powerDrawKw": 166.66666666666666,
                 "extractsDeposit": false,
                 "work": {
                   "applicationId": "industrial_surface_water_treatment",
                   "processType": "EXTRACTION",
                   "workPerBatch": 1000,
-                  "energyKwhPerBatch": 400,
+                  "energyKwhPerBatch": 4000,
                   "minimumProcessingDays": 1,
                   "equipment": {
                     "id": "industrial_surface_water_treatment_line",
                     "processType": "EXTRACTION",
                     "workUnitsPerDay": 1000,
-                    "referenceOperators": 1000,
-                    "operatorProfession": "miner",
+                    "referenceOperators": 2,
+                    "operatorProfession": "technician",
                     "autonomousFraction": 0,
                     "operatorSkill": 1,
                     "parallelLines": 1
@@ -154680,7 +155546,7 @@
                   "expansionCapacityFraction": 0.5,
                   "complexityOffset": 0,
                   "complexityPerTier": 1,
-                  "shedDuringBrownout": true,
+                  "shedDuringBrownout": false,
                   "environment": "GRAVITY_LOCKED",
                   "minimumGravityMs2": 0.01,
                   "maximumGravityMs2": 100,
@@ -154693,7 +155559,7 @@
                   {
                     "source": "SURFACE_LIQUID_WATER",
                     "materialId": "purified_water",
-                    "kgPerBatch": 1000000
+                    "kgPerBatch": 10000000
                   }
                 ],
                 "refineryProcess": null,
@@ -185715,7 +186581,8 @@
           "treasuryReserveCredits": 10000,
           "maintenanceCreditsPerTier": 80,
           "refillBelowDays": 10,
-          "maximumCashCredits": 1000000
+          "maximumCashCredits": 1000000,
+          "infrastructureFundingShare": 0.25
         }
       },
       {
@@ -192534,7 +193401,34 @@
           "silicates",
           "steel"
         ],
-        "complexity": 4
+        "complexity": 4,
+        "shipyardTechnology": {
+          "workMultiplier": 1,
+          "yards": {
+            "surface_shipyard": {
+              "surface": true,
+              "buildsShips": true,
+              "baseComplexity": 5,
+              "complexityPerTier": 1,
+              "workers": 100,
+              "powerDrawKw": 0,
+              "constructionWork": 200,
+              "expansionMultiplier": 0.5,
+              "materialsKg": {
+                "refined_iron": 500,
+                "refined_aluminum": 150,
+                "refined_copper": 50,
+                "silicon": 10
+              },
+              "professionId": "industrial_worker",
+              "tierMultiplier": 1.5,
+              "workPerDay": 100,
+              "dryMassKg": 1000,
+              "slots": 1
+            }
+          },
+          "workerMultiplier": 1
+        }
       },
       {
         "id": "fission_engines",
@@ -193257,27 +194151,6 @@
               "debrisSalvageCapacityKgPerDay": 10000,
               "debrisMaterialRecoveryFraction": 0.5,
               "debrisTechnologyProgressPointsPerApplication": 25
-            },
-            "surface_shipyard": {
-              "surface": true,
-              "buildsShips": true,
-              "baseComplexity": 5,
-              "complexityPerTier": 1,
-              "workers": 100,
-              "powerDrawKw": 0,
-              "constructionWork": 200,
-              "expansionMultiplier": 0.5,
-              "materialsKg": {
-                "refined_iron": 500,
-                "refined_aluminum": 150,
-                "refined_copper": 50,
-                "silicon": 10
-              },
-              "professionId": "industrial_worker",
-              "tierMultiplier": 1.5,
-              "workPerDay": 100,
-              "dryMassKg": 1000,
-              "slots": 1
             }
           },
           "workerMultiplier": 1,
@@ -193338,7 +194211,7 @@
                   "wastewaterMaterialId": "household_wastewater",
                   "recoveredWaterMaterialId": "purified_water",
                   "wastewaterResidueMaterialId": "household_wastewater_residue",
-                  "wastewaterCapacityKgPerDay": 100,
+                  "wastewaterCapacityKgPerDay": 1560,
                   "waterRecoveryFraction": 0.98,
                   "organicInputsKgPerFarmBatch": {
                     "agricultural_biomass": 300,
@@ -193351,7 +194224,18 @@
                   },
                   "organicResidueMaterialId": "biological_recovery_residue",
                   "organicResidueCapacityKgPerDay": 60,
-                  "respirationGasCaptureCapacityKgPerDay": 600
+                  "respirationGasCaptureCapacityKgPerDay": 600,
+                  "respirationOxygenRecoveryFraction": 0.47,
+                  "respirationMethaneMaterialId": "methane_gas",
+                  "cabinAtmosphereFillKgPerResident": {
+                    "nitrogen_gas": 15,
+                    "oxygen_gas": 4
+                  },
+                  "cabinAtmosphereMinimumFraction": 0.8,
+                  "cabinAtmosphereLeakageKgPerThousandResidentsPerDay": {
+                    "nitrogen_gas": 15.8,
+                    "oxygen_gas": 4.2
+                  }
                 }
               },
               "constructionMaterialsKg": {
@@ -193422,7 +194306,7 @@
                     "wastewaterMaterialId": "household_wastewater",
                     "recoveredWaterMaterialId": "purified_water",
                     "wastewaterResidueMaterialId": "household_wastewater_residue",
-                    "wastewaterCapacityKgPerDay": 100,
+                    "wastewaterCapacityKgPerDay": 1560,
                     "waterRecoveryFraction": 0.98,
                     "organicInputsKgPerFarmBatch": {
                       "agricultural_biomass": 300,
@@ -193435,7 +194319,14 @@
                     },
                     "organicResidueMaterialId": "biological_recovery_residue",
                     "organicResidueCapacityKgPerDay": 60,
-                    "respirationGasCaptureCapacityKgPerDay": 600
+                    "respirationGasCaptureCapacityKgPerDay": 600,
+                    "cabinAtmosphereFillKgPerResident": {
+                      "nitrogen_gas": 19
+                    },
+                    "cabinAtmosphereMinimumFraction": 0.8,
+                    "cabinAtmosphereLeakageKgPerThousandResidentsPerDay": {
+                      "nitrogen_gas": 20
+                    }
                   }
                 },
                 "constructionMaterialsKg": {
@@ -193506,7 +194397,7 @@
                     "wastewaterMaterialId": "household_wastewater",
                     "recoveredWaterMaterialId": "purified_water",
                     "wastewaterResidueMaterialId": "household_wastewater_residue",
-                    "wastewaterCapacityKgPerDay": 100,
+                    "wastewaterCapacityKgPerDay": 1560,
                     "waterRecoveryFraction": 0.98,
                     "organicInputsKgPerFarmBatch": {
                       "agricultural_biomass": 300,
@@ -193603,7 +194494,16 @@
                     },
                     "organicResidueMaterialId": "biological_recovery_residue",
                     "organicResidueCapacityKgPerDay": 6,
-                    "respirationGasCaptureCapacityKgPerDay": 6
+                    "respirationGasCaptureCapacityKgPerDay": 6,
+                    "cabinAtmosphereFillKgPerResident": {
+                      "nitrogen_gas": 15,
+                      "oxygen_gas": 4
+                    },
+                    "cabinAtmosphereMinimumFraction": 0.8,
+                    "cabinAtmosphereLeakageKgPerThousandResidentsPerDay": {
+                      "nitrogen_gas": 15.8,
+                      "oxygen_gas": 4.2
+                    }
                   }
                 },
                 "constructionMaterialsKg": {
@@ -193687,7 +194587,14 @@
                     },
                     "organicResidueMaterialId": "biological_recovery_residue",
                     "organicResidueCapacityKgPerDay": 6,
-                    "respirationGasCaptureCapacityKgPerDay": 6
+                    "respirationGasCaptureCapacityKgPerDay": 6,
+                    "cabinAtmosphereFillKgPerResident": {
+                      "nitrogen_gas": 19
+                    },
+                    "cabinAtmosphereMinimumFraction": 0.8,
+                    "cabinAtmosphereLeakageKgPerThousandResidentsPerDay": {
+                      "nitrogen_gas": 20
+                    }
                   }
                 },
                 "constructionMaterialsKg": {
@@ -194199,6 +195106,61 @@
               },
               "constructionWork": 2,
               "shipRefitWorkPerSlotPerDay": 10
+            },
+            "starter_research_laboratory": {
+              "module": {
+                "id": "starter-research-laboratory-template",
+                "name": "Compact research laboratory",
+                "type": "THEORETICAL_PHYSICS_LAB",
+                "slotSize": 4,
+                "dryMassKg": 9000,
+                "powerDrawKw": 12,
+                "powerOutputKw": 0,
+                "materialInputs": {},
+                "workforceProfessionId": "scientist",
+                "requiredWorkers": 4,
+                "isOnline": true,
+                "paidWorkers": 0,
+                "dailyWageCostsCredits": 0
+              },
+              "constructionMaterialsKg": {
+                "formed_ship_structure": 3000,
+                "refined_aluminum": 2000,
+                "refined_copper": 500,
+                "industrial_glass": 1000,
+                "electronics": 1000,
+                "electronic_computers": 500
+              },
+              "constructionWork": 5,
+              "requiredTechnologies": ["space_stations"]
+            },
+            "compact_provisions_storage": {
+              "module": {
+                "id": "compact-provisions-storage-template",
+                "name": "Compact provisions storage",
+                "type": "STORAGE",
+                "slotSize": 2,
+                "dryMassKg": 1500,
+                "powerDrawKw": 0,
+                "powerOutputKw": 0,
+                "materialInputs": {},
+                "workforceProfessionId": "technician",
+                "requiredWorkers": 0,
+                "isOnline": true,
+                "paidWorkers": 0,
+                "dailyWageCostsCredits": 0,
+                "cargoCapacityKg": 3000,
+                "fuelStorageCapacityKg": 0
+              },
+              "constructionMaterialsKg": {
+                "formed_ship_structure": 600,
+                "steel": 450,
+                "refined_aluminum": 300,
+                "refined_copper": 100,
+                "industrial_glass": 50
+              },
+              "constructionWork": 1,
+              "requiredTechnologies": ["space_stations"]
             },
             "medium_cargo_hangar": {
               "module": {
@@ -195178,12 +196140,35 @@
                   "powerOutputKw": 0,
                   "materialInputs": {},
                   "workforceProfessionId": "technician",
-                  "requiredWorkers": 6,
+                  "requiredWorkers": 0,
                   "isOnline": true,
                   "paidWorkers": 0,
                   "dailyWageCostsCredits": 0,
                   "habitationSupportCapacity": 6,
-                  "habitationAtmosphereProfileId": "oxygen"
+                  "habitationAtmosphereProfileId": "oxygen",
+                  "resourceRecovery": {
+                    "wastewaterMaterialId": "household_wastewater",
+                    "recoveredWaterMaterialId": "purified_water",
+                    "wastewaterResidueMaterialId": "household_wastewater_residue",
+                    "wastewaterCapacityKgPerDay": 100,
+                    "waterRecoveryFraction": 0.98,
+                    "organicInputsKgPerFarmBatch": {},
+                    "recoveredNutrientsKgPerFarmBatch": {},
+                    "organicResidueMaterialId": "",
+                    "organicResidueCapacityKgPerDay": 0,
+                    "respirationGasCaptureCapacityKgPerDay": 6,
+                    "respirationOxygenRecoveryFraction": 0.47,
+                    "respirationMethaneMaterialId": "methane_gas",
+                    "cabinAtmosphereFillKgPerResident": {
+                      "nitrogen_gas": 15,
+                      "oxygen_gas": 4
+                    },
+                    "cabinAtmosphereMinimumFraction": 0.8,
+                    "cabinAtmosphereLeakageKgPerThousandResidentsPerDay": {
+                      "nitrogen_gas": 15.8,
+                      "oxygen_gas": 4.2
+                    }
+                  }
                 }
               ],
               "constructionMaterialsKgPerSlot": {
@@ -210163,7 +211148,8 @@
     "description": "Weapons that emit directed energy including lasers, plasma, and electromagnetic pulses.",
     "complexity": 6,
     "requiredTechnologies": [
-      "energy_fields"
+      "electricity",
+      "industrial_production"
     ],
     "applications": [
       {
@@ -210173,8 +211159,7 @@
   "name": "Pulse lasers",
   "description": "Very short-range rapid laser pulses with high accuracy, no shield bypass and armor absorption applied to each low-damage pulse.",
   "requiredTechnologies": [
-    "electricity",
-    "energy_fields"
+    "electricity"
   ],
   "affectedFactors": [
     "combat_strength",
@@ -210313,8 +211298,7 @@
           "electronics": 1
         },
         "constructionRequirements": {
-          "electronics": 1,
-          "electronic_computers": 1
+          "electronics": 1
         },
         "productRequirements": {
           "electronics": 1
@@ -210428,8 +211412,7 @@
           "electronics": 2
         },
         "constructionRequirements": {
-          "electronics": 2,
-          "electronic_computers": 2
+          "electronics": 2
         },
         "productRequirements": {
           "electronics": 2
@@ -210543,8 +211526,7 @@
           "electronics": 3
         },
         "constructionRequirements": {
-          "electronics": 3,
-          "electronic_computers": 3
+          "electronics": 3
         },
         "productRequirements": {
           "electronics": 3
@@ -210658,8 +211640,7 @@
           "electronics": 4
         },
         "constructionRequirements": {
-          "electronics": 4,
-          "electronic_computers": 4
+          "electronics": 4
         },
         "productRequirements": {
           "electronics": 4
@@ -210773,8 +211754,7 @@
           "electronics": 5
         },
         "constructionRequirements": {
-          "electronics": 5,
-          "electronic_computers": 5
+          "electronics": 5
         },
         "productRequirements": {
           "electronics": 5
@@ -210888,8 +211868,7 @@
           "electronics": 6
         },
         "constructionRequirements": {
-          "electronics": 6,
-          "electronic_computers": 6
+          "electronics": 6
         },
         "productRequirements": {
           "electronics": 6
@@ -211003,8 +211982,7 @@
           "electronics": 7
         },
         "constructionRequirements": {
-          "electronics": 7,
-          "electronic_computers": 7
+          "electronics": 7
         },
         "productRequirements": {
           "electronics": 7
@@ -211118,8 +212096,7 @@
           "electronics": 8
         },
         "constructionRequirements": {
-          "electronics": 8,
-          "electronic_computers": 8
+          "electronics": 8
         },
         "productRequirements": {
           "electronics": 8
@@ -211233,8 +212210,7 @@
           "electronics": 9
         },
         "constructionRequirements": {
-          "electronics": 9,
-          "electronic_computers": 9
+          "electronics": 9
         },
         "productRequirements": {
           "electronics": 9
@@ -211348,8 +212324,7 @@
           "electronics": 10
         },
         "constructionRequirements": {
-          "electronics": 10,
-          "electronic_computers": 10
+          "electronics": 10
         },
         "productRequirements": {
           "electronics": 10
@@ -226534,9 +227509,18 @@
             "autonomousControl": 0,
             "crewInterface": 1,
             "crewControlStations": 2,
+            "crewMassKgPerResident": 80,
             "pressurizedCrewCabin": 1,
             "integratedLifeSupport": 1,
-            "communicationsRangeKm": 2000000
+            "waterRecoveryFraction": 0.98,
+            "waterRecoveryResidueMaterial.household_wastewater_residue": 1,
+            "respirationOxygenRecoveryFraction": 0.47,
+            "respirationGasCaptureCapacityKgPerDay": 6,
+            "respirationRecoveryByproduct.methane_gas": 0.25,
+            "communicationsRangeKm": 2000000,
+            "cabinAtmosphereFillKgPerResident.oxygen_gas": 2.5,
+            "cabinAtmosphereMinimumFraction": 0.8,
+            "cabinAtmosphereLeakageKgPerThousandResidentsPerDay.grade1.oxygen_gas": 0.21
           },
           "habitationAtmosphereProfileId": "oxygen",
           "habitationCapacityResidents": 2,
@@ -228164,7 +229148,10 @@
             "electronics": 50
           },
           "operationalStats": {
-            "pressurizedAccommodationResidents": 4
+            "pressurizedAccommodationResidents": 4,
+            "cabinAtmosphereFillKgPerResident.nitrogen_gas": 15,
+            "cabinAtmosphereFillKgPerResident.oxygen_gas": 4,
+            "cabinAtmosphereMinimumFraction": 0.8
           },
           "habitationAtmosphereProfileId": "oxygen",
           "habitationCapacityResidents": 4,
@@ -228308,7 +229295,9 @@
             "electronics": 50
           },
           "operationalStats": {
-            "pressurizedAccommodationResidents": 4
+            "pressurizedAccommodationResidents": 4,
+            "cabinAtmosphereFillKgPerResident.nitrogen_gas": 19,
+            "cabinAtmosphereMinimumFraction": 0.8
           },
           "habitationAtmosphereProfileId": "nitrogen",
           "habitationCapacityResidents": 4,
@@ -228659,7 +229648,32 @@
       "electronic_computers": 100
     },
     "operationalStats": {
-      "lifeSupportCapacityResidents": 4
+      "lifeSupportCapacityResidents": 4,
+      "waterRecoveryFraction": 0.98,
+      "waterRecoveryResidueMaterial.household_wastewater_residue": 1,
+      "respirationOxygenRecoveryFraction": 0.47,
+      "respirationGasCaptureCapacityKgPerDay": 6,
+      "respirationRecoveryByproduct.methane_gas": 0.25,
+      "cabinAtmosphereLeakageKgPerThousandResidentsPerDay.grade1.nitrogen_gas": 15.8,
+      "cabinAtmosphereLeakageKgPerThousandResidentsPerDay.grade1.oxygen_gas": 4.2,
+      "cabinAtmosphereLeakageKgPerThousandResidentsPerDay.grade2.nitrogen_gas": 11.85,
+      "cabinAtmosphereLeakageKgPerThousandResidentsPerDay.grade2.oxygen_gas": 3.15,
+      "cabinAtmosphereLeakageKgPerThousandResidentsPerDay.grade3.nitrogen_gas": 8.69,
+      "cabinAtmosphereLeakageKgPerThousandResidentsPerDay.grade3.oxygen_gas": 2.31,
+      "cabinAtmosphereLeakageKgPerThousandResidentsPerDay.grade4.nitrogen_gas": 6.32,
+      "cabinAtmosphereLeakageKgPerThousandResidentsPerDay.grade4.oxygen_gas": 1.68,
+      "cabinAtmosphereLeakageKgPerThousandResidentsPerDay.grade5.nitrogen_gas": 4.74,
+      "cabinAtmosphereLeakageKgPerThousandResidentsPerDay.grade5.oxygen_gas": 1.26,
+      "cabinAtmosphereLeakageKgPerThousandResidentsPerDay.grade6.nitrogen_gas": 3.16,
+      "cabinAtmosphereLeakageKgPerThousandResidentsPerDay.grade6.oxygen_gas": 0.84,
+      "cabinAtmosphereLeakageKgPerThousandResidentsPerDay.grade7.nitrogen_gas": 1.58,
+      "cabinAtmosphereLeakageKgPerThousandResidentsPerDay.grade7.oxygen_gas": 0.42,
+      "cabinAtmosphereLeakageKgPerThousandResidentsPerDay.grade8.nitrogen_gas": 0.79,
+      "cabinAtmosphereLeakageKgPerThousandResidentsPerDay.grade8.oxygen_gas": 0.21,
+      "cabinAtmosphereLeakageKgPerThousandResidentsPerDay.grade9.nitrogen_gas": 0.395,
+      "cabinAtmosphereLeakageKgPerThousandResidentsPerDay.grade9.oxygen_gas": 0.105,
+      "cabinAtmosphereLeakageKgPerThousandResidentsPerDay.grade10.nitrogen_gas": 0.158,
+      "cabinAtmosphereLeakageKgPerThousandResidentsPerDay.grade10.oxygen_gas": 0.042
     },
     "habitationAtmosphereProfileId": "",
     "habitationCapacityResidents": 0,
@@ -230080,7 +231094,17 @@
       "electronic_computers": 100
     },
     "operationalStats": {
-      "lifeSupportCapacityResidents": 4
+      "lifeSupportCapacityResidents": 4,
+      "cabinAtmosphereLeakageKgPerThousandResidentsPerDay.grade1.nitrogen_gas": 20,
+      "cabinAtmosphereLeakageKgPerThousandResidentsPerDay.grade2.nitrogen_gas": 15,
+      "cabinAtmosphereLeakageKgPerThousandResidentsPerDay.grade3.nitrogen_gas": 11,
+      "cabinAtmosphereLeakageKgPerThousandResidentsPerDay.grade4.nitrogen_gas": 8,
+      "cabinAtmosphereLeakageKgPerThousandResidentsPerDay.grade5.nitrogen_gas": 6,
+      "cabinAtmosphereLeakageKgPerThousandResidentsPerDay.grade6.nitrogen_gas": 4,
+      "cabinAtmosphereLeakageKgPerThousandResidentsPerDay.grade7.nitrogen_gas": 2,
+      "cabinAtmosphereLeakageKgPerThousandResidentsPerDay.grade8.nitrogen_gas": 1,
+      "cabinAtmosphereLeakageKgPerThousandResidentsPerDay.grade9.nitrogen_gas": 0.5,
+      "cabinAtmosphereLeakageKgPerThousandResidentsPerDay.grade10.nitrogen_gas": 0.2
     },
     "habitationAtmosphereProfileId": "",
     "habitationCapacityResidents": 0,
@@ -232859,7 +233883,10 @@
             "electronics": 3125.0
           },
           "operationalStats": {
-            "pressurizedAccommodationResidents": 250
+            "pressurizedAccommodationResidents": 250,
+            "cabinAtmosphereFillKgPerResident.nitrogen_gas": 15,
+            "cabinAtmosphereFillKgPerResident.oxygen_gas": 4,
+            "cabinAtmosphereMinimumFraction": 0.8
           },
           "habitationAtmosphereProfileId": "oxygen",
           "habitationCapacityResidents": 250,
@@ -233005,7 +234032,9 @@
             "electronic_computers": 6250.0
           },
           "operationalStats": {
-            "lifeSupportCapacityResidents": 250
+            "lifeSupportCapacityResidents": 250,
+            "cabinAtmosphereLeakageKgPerThousandResidentsPerDay.grade1.nitrogen_gas": 15.8,
+            "cabinAtmosphereLeakageKgPerThousandResidentsPerDay.grade1.oxygen_gas": 4.2
           },
           "habitationAtmosphereProfileId": "",
           "habitationCapacityResidents": 0,
@@ -233151,7 +234180,9 @@
             "electronics": 3125.0
           },
           "operationalStats": {
-            "pressurizedAccommodationResidents": 250
+            "pressurizedAccommodationResidents": 250,
+            "cabinAtmosphereFillKgPerResident.nitrogen_gas": 19,
+            "cabinAtmosphereMinimumFraction": 0.8
           },
           "habitationAtmosphereProfileId": "nitrogen",
           "habitationCapacityResidents": 250,
@@ -233297,7 +234328,8 @@
             "electronic_computers": 6250.0
           },
           "operationalStats": {
-            "lifeSupportCapacityResidents": 250
+            "lifeSupportCapacityResidents": 250,
+            "cabinAtmosphereLeakageKgPerThousandResidentsPerDay.grade1.nitrogen_gas": 20
           },
           "habitationAtmosphereProfileId": "",
           "habitationCapacityResidents": 0,

@@ -58,9 +58,27 @@ public class RefinementProcessor {
             double localGravity,
             int facilityTier
     ) {
+        return processRecipeExecution(recipe, availableMaterialsKg, availablePowerKw, 1.0,
+                localGravity, facilityTier);
+    }
+
+    /** Executes the attainable fraction of a batch with the available crew, power and inputs. */
+    public RefinementExecutionResult processRecipeExecution(
+            RefinementRecipe recipe,
+            Map<String, Double> availableMaterialsKg,
+            double availablePowerKw,
+            double workforceFraction,
+            double localGravity,
+            int facilityTier
+    ) {
         if (recipe == null) {
             return new RefinementExecutionResult(false, Map.of(), Map.of(), Map.of(), 0.0, "Recipe is null");
         }
+
+        if (!Double.isFinite(availablePowerKw) || availablePowerKw < 0
+                || !Double.isFinite(workforceFraction) || workforceFraction < 0 || workforceFraction > 1)
+            return new RefinementExecutionResult(false, Map.of(), Map.of(), Map.of(), 0.0,
+                    "Invalid power or workforce allocation");
 
         if (facilityTier < recipe.minFacilityTier()) {
             return new RefinementExecutionResult(false, Map.of(), Map.of(), Map.of(), 0.0,
@@ -79,27 +97,31 @@ public class RefinementProcessor {
                     "Local gravity " + localGravity + " m/s² exceeds microgravity ceiling " + recipe.maxGravity() + " m/s²");
         }
 
-        if (availablePowerKw < recipe.powerDrawKw()) {
-            return new RefinementExecutionResult(false, Map.of(), Map.of(), Map.of(), 0.0, "Insufficient power grid capacity");
-        }
-
-        // Verify inputs
         Map<String, Double> inputs = availableMaterialsKg != null ? availableMaterialsKg : Map.of();
+        double fraction = Math.min(workforceFraction,
+                recipe.powerDrawKw() <= 0 ? 1.0 : Math.clamp(availablePowerKw / recipe.powerDrawKw(), 0.0, 1.0));
         for (Map.Entry<String, Double> req : recipe.inputMaterialsKg().entrySet()) {
-            if (inputs.getOrDefault(req.getKey(), 0.0) < req.getValue()) {
-                return new RefinementExecutionResult(false, Map.of(), Map.of(), Map.of(), 0.0,
-                        "Missing required input: " + req.getKey());
-            }
+            double available = Math.max(0.0, inputs.getOrDefault(req.getKey(), 0.0));
+            fraction = Math.min(fraction, req.getValue() <= 0 ? 1.0 : available / req.getValue());
         }
+        fraction = Math.clamp(fraction, 0.0, 1.0);
+        if (fraction <= 0.0)
+            return new RefinementExecutionResult(false, Map.of(), Map.of(), Map.of(), 0.0,
+                    "No usable workforce, power or process inputs");
 
         return new RefinementExecutionResult(
                 true,
-                recipe.inputMaterialsKg(),
-                recipe.outputMaterialsKg(),
-                recipe.byproductMaterialsKg(),
-                recipe.powerDrawKw(),
+                scale(recipe.inputMaterialsKg(), fraction),
+                scale(recipe.outputMaterialsKg(), fraction),
+                scale(recipe.byproductMaterialsKg(), fraction),
+                recipe.powerDrawKw() * fraction,
                 ""
         );
+    }
+
+    private Map<String, Double> scale(Map<String, Double> quantities, double fraction) {
+        return quantities.entrySet().stream().collect(java.util.stream.Collectors.toUnmodifiableMap(
+                Map.Entry::getKey, entry -> entry.getValue() * fraction));
     }
 
     /**

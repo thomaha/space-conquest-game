@@ -197,7 +197,12 @@ public class GalaxyGenerator {
                 .systemEconomies(allEconomies)
                 .householdAccounts(economySeeder.createOpeningHouseholds(systems, allEmpires))
                 .build();
+        initial = com.spaceconquest.engine.scenario.StartingResearchKnowledge.seedGenerations(initial, activeScenario);
         initial = com.spaceconquest.engine.industry.GeologicalSurveySeeder.seed(initial);
+        initial = new com.spaceconquest.engine.scenario.StartingOrbitalStationSeeder()
+                .seed(initial, activeScenario, races);
+        initial = new com.spaceconquest.engine.scenario.StartingResupplyVesselSeeder()
+                .seed(initial, activeScenario);
         initial = new OpeningMarketSeeder().align(initial, races);
         initial = com.spaceconquest.engine.scenario.OpeningIndustrySeeder.apply(initial, activeScenario);
         if (activeScenario != GameStartScenario.PRE_SPACE_FLIGHT) {
@@ -227,7 +232,13 @@ public class GalaxyGenerator {
                 double capital = Math.clamp(owner.treasuryCredits(), 0.0, 50_000.0
                         * (com.spaceconquest.engine.industry.PowerPlantCatalog.find(facility.applicationId()) == null ? 1
                         : com.spaceconquest.engine.industry.GenerationCapacity.units(facility)));
-                accounts.add(IndustryAccount.empty(facility.id()).withOperatingCash(capital));
+                var reservePolicy = com.spaceconquest.engine.industry.OperatingReservePolicy
+                        .forApplication(facility.applicationId());
+                IndustryAccount account = IndustryAccount.empty(facility.id()).withOperatingCash(capital)
+                        .withPublicSubsidy(reservePolicy != null && reservePolicy.infrastructureFundingShare() > 0);
+                if (com.spaceconquest.engine.logistics.InfrastructureService.find(facility.applicationId()) != null)
+                    account = account.withPaidWorkers(facility.allocatedWorkers());
+                accounts.add(account);
                 empires.set(index, new Empire(owner.id(), owner.name(), owner.raceId(),
                         owner.societyStructure(), owner.treasuryCredits() - capital,
                         owner.corporateTaxRate(), owner.controlledSystemIds(), owner.ministries(),

@@ -6,7 +6,7 @@ import java.util.HashMap;
 final class OrbitalFuelAccounting {
     private OrbitalFuelAccounting() {}
     static ShipInstance pay(ShipInstance ship, ShipDesign design, OrbitalFlight.Burn burn, ShipPowerState allocatedPower) {
-        double mass = design.totalDryMassKg() + ship.currentFuelKg() + allocatedPower.fuelMassKg() + ship.supplyFuelMassKg()
+        double mass = design.totalDryMassKg() + ship.currentFuelKg() + allocatedPower.fuelMassKg() + ship.supplyFuelMassKg() + ship.cabinAtmosphereMassKg()
                 + ship.passengerCount() * 80.0 + ship.storedCargoKg().values().stream().mapToDouble(Double::doubleValue).sum();
         double required = mass * -Math.expm1(-burn.deltaVMps() / burn.exhaustVelocityMps());
         if (!Double.isFinite(required) || required > burn.propellantKg() + 1e-6

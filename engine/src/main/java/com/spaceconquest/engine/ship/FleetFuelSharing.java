@@ -93,6 +93,8 @@ public final class FleetFuelSharing {
         if (!Double.isFinite(request.targetFraction()) || request.targetFraction() <= 0 || request.targetFraction() > 1
                 || !Double.isFinite(request.donorPropellantReserveFraction()) || request.donorPropellantReserveFraction() < 0
                 || request.donorPropellantReserveFraction() > 1) return "Fill and reserve percentages must be within their allowed ranges.";
+        if (request.destination() == ShipSupplyTransfer.Destination.CARGO_HOLD)
+            return "Direct cargo transfers are not part of fuel-sharing policy.";
         if (!validIds(request.donorShipIds()) || !validIds(request.receiverShipIds())) return "Select distinct suppliers and receivers.";
         if (request.donorShipIds().stream().anyMatch(request.receiverShipIds()::contains)) return "A ship cannot supply and receive in the same request.";
         Fleet receiverFleet = state.fleets().stream().filter(fleet -> Objects.equals(fleet.id(), request.receiverFleetId()))
@@ -200,6 +202,7 @@ public final class FleetFuelSharing {
                 var feed = drive == null ? null : PropulsionCatalog.reactorFuel(drive.moduleId(), request.fuelId(), design);
                 yield feed == null ? 0 : design.fuelCapacityKg() * feed.kgPerPropellantKg() * request.targetFraction();
             }
+            case CARGO_HOLD -> 0;
         };
     }
     private static double stored(GameState state, String id, Request request) {
@@ -208,6 +211,7 @@ public final class FleetFuelSharing {
             case PROPELLANT -> ship.currentFuelKg();
             case DRIVE_REACTOR -> ship.storedCargoKg().getOrDefault(request.fuelId(), 0.0);
             case ELECTRICAL_FUEL -> compartmentMass(state, ship, request.fuelId());
+            case CARGO_HOLD -> ship.storedCargoKg().getOrDefault(request.fuelId(), 0.0);
         };
     }
     private static double freeCapacity(GameState state, String id, Request request) {
@@ -236,6 +240,7 @@ public final class FleetFuelSharing {
                 var fuel = design.powerProfile() == null ? null : design.powerProfile().fuels().get(request.fuelId());
                 yield fuel == null ? Map.of() : fuel.materials(1);
             }
+            case CARGO_HOLD -> Map.of(request.fuelId(), 1.0);
         };
     }
     private static double available(GameState state, String donorId, String receiverId, Request request) {

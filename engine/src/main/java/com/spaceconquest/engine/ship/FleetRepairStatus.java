@@ -54,6 +54,21 @@ public record FleetRepairStatus(List<Ship> ships, List<Provider> providers, doub
         return new FleetRepairStatus(ships, providers, funded, priority, base(state, fleet, priority), mission(fleet));
     }
 
+    static Map<String, Double> firstRecipeRequirementKg(GameState state, Fleet fleet, ShipInstance provider) {
+        ShipDesign design = FleetSupplySimulation.design(state, provider);
+        if (design == null) return Map.of();
+        double capacity = ShipRepairProcessor.capacity(state, fleet, provider);
+        if (capacity <= 1e-9) return Map.of();
+        var targets = new ArrayList<ShipInstance>(); targets.add(provider);
+        fleet.ships().stream().filter(ship -> !ship.id().equals(provider.id())).forEach(targets::add);
+        Job job = firstJob(state, fleet, targets, ShipRepairPriority.context(state, fleet));
+        if (job == null) return Map.of();
+        double points = Math.min(capacity, job.points());
+        var requirements = new TreeMap<String, Double>();
+        job.perPoint().forEach((id, kg) -> requirements.put(id, kg * points));
+        return Map.copyOf(requirements);
+    }
+
     private static List<String> providerBlockers(GameState state, Fleet fleet, ShipInstance ship, ShipDesign design, double installed) {
         var result = new ArrayList<String>();
         if (ship.currentHullHealth() <= 0 || !fleet.ownerEntityId().equals(ship.ownerEntityId())) result.add("Ship unavailable");

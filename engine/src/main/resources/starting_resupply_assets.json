@@ -1,0 +1,32 @@
+{
+  "vessels": {
+    "PRE_SPACE_FLIGHT": [
+      {
+        "idSuffix": "orbital_resupply_craft",
+        "name": "Contemporary uncrewed cargo spacecraft",
+        "designId": "contemporary_orbital_resupply_craft",
+        "moduleIds": [
+          "mod_chemical_rocket",
+          "mod_propellant_tank",
+          "mod_cargo_vault",
+          "mod_solar_array",
+          "mod_ship_battery",
+          "mod_uncrewed_control_module"
+        ],
+        "hullMaterialId": "formed_ship_structure",
+        "armorMaterialId": "steel_armor_plate",
+        "armorThicknessCm": 0,
+        "hullCapacity": 30,
+        "missionProfile": "ORBITAL_FREIGHT_SHUTTLE",
+        "returnProtectionMaterialId": "frci_silica_tps_tile_stock",
+        "initialFuelFraction": 0.75,
+        "initialCargoKg": {
+          "food_matrix": 1000,
+          "purified_water": 1000,
+          "oxygen_gas": 500,
+          "nitrogen_gas": 500
+        }
+      }
+    ]
+  }
+}

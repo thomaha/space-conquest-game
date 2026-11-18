@@ -39,7 +39,12 @@ class SteelRouteBenchmarkTest {
             var r = recipe(app); var projected = r.factory().refinement(app, r);
             var noScrap = new HashMap<>(r.inputsKg()); noScrap.remove("steel_scrap");
             assertFalse(new RefinementProcessor().processRecipeExecution(projected, noScrap, r.powerDrawKw(), 9.81, 1).isSuccessful());
-            assertFalse(new RefinementProcessor().processRecipeExecution(projected, r.inputsKg(), r.powerDrawKw() - 1, 9.81, 1).isSuccessful());
+            var partialPower = new RefinementProcessor().processRecipeExecution(projected, projected.inputMaterialsKg(), projected.powerDrawKw() / 2, 9.81, 1);
+            assertTrue(partialPower.isSuccessful());
+            var fullPower = new RefinementProcessor().processRecipeExecution(projected, projected.inputMaterialsKg(), projected.powerDrawKw(), 9.81, 1);
+            String output = partialPower.producedOutputsKg().keySet().iterator().next();
+            assertEquals(0.5, partialPower.producedOutputsKg().get(output)
+                    / fullPower.producedOutputsKg().get(output), 1e-9);
         }
         assertTrue(inventory.get("iron_oxide_dust") > 0);
         execute("steel_casting_rolling", inventory);

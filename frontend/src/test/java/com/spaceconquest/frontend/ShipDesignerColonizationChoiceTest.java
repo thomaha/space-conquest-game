@@ -2,7 +2,10 @@ package com.spaceconquest.frontend;
 
 import com.spaceconquest.engine.Empire;
 import com.spaceconquest.engine.GameState;
+import com.spaceconquest.engine.ship.ShipComponentCatalog;
 import javafx.application.Platform;
+import javafx.scene.control.Button;
+import javafx.scene.control.ComboBox;
 import javafx.scene.layout.HBox;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -13,6 +16,7 @@ import java.util.Map;
 import java.util.concurrent.FutureTask;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ShipDesignerColonizationChoiceTest {
@@ -36,6 +40,25 @@ class ShipDesignerColonizationChoiceTest {
                     "planetary_colonization", "planetary_colonization_module_production"));
             assertTrue(colonizationRow(researched).isVisible());
             assertTrue(colonizationRow(researched).isManaged());
+        });
+    }
+
+    @Test
+    void moduleAppearsInTheInstalledListAfterAddingAndDisappearsAfterRemoval() throws Exception {
+        onFxThread(() -> {
+            String module = ShipComponentCatalog.BATTERY_ID;
+            var editor = ShipModuleSelectionEditor.create(List.of(module), Map.of(), id -> 3, () -> {});
+            assertTrue(editor.installedCounts().isEmpty());
+            var addRow = (HBox) editor.node().getChildren().getLast();
+            @SuppressWarnings("unchecked")
+            var choices = (ComboBox<String>) addRow.getChildren().getFirst();
+            choices.setValue(module);
+            ((Button) addRow.getChildren().getLast()).fire();
+            assertEquals(1, editor.installedCounts().get(module).getValue());
+            var installedRow = (HBox) editor.node().getChildren().getFirst();
+            ((Button) installedRow.getChildren().getLast()).fire();
+            assertTrue(editor.installedCounts().isEmpty());
+            assertTrue(choices.getItems().contains(module));
         });
     }
 

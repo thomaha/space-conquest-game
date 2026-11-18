@@ -149,7 +149,7 @@ public final class MunicipalMaterialProcessor {
                 double price = OrePricing.bidPrice(hub, material, scrap.assay(material, bulk)) * IndustryMarketProcessor.WHOLESALE_SHARE;
                 if (!Double.isFinite(price) || price <= 0) continue;
                 double supplierCredit = MarketCreditPolicy.availableSupplierCredit(hub, account, material, price);
-                double kg = Math.min(bulk, Math.min(Math.max(0, hub.storageCapacityKg() - hub.currentStoredWeightKg()),
+                double kg = Math.min(bulk, Math.min(com.spaceconquest.engine.market.MarketStoragePolicy.availableKg(state, hub),
                         (account.unsettledSalesCredits() + supplierCredit) / price));
                 if (kg <= 0) continue;
                 var incoming = scrap.take(material, kg, bulk); scrap = scrap.remove(material, kg, bulk);

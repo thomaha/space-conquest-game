@@ -50,11 +50,14 @@ public class Main extends GameApplication {
 
     private final GalaxyRegistry registry = new GalaxyRegistry();
     private final SpaceDebrisMapMarkers debrisMarkers = new SpaceDebrisMapMarkers();
+    private final SystemAssetMapMarkers systemAssetMarkers = new SystemAssetMapMarkers();
     private final CameraController camera = new CameraController(registry);
     private final com.spaceconquest.engine.SpaceConquestEngine engine = new com.spaceconquest.engine.SpaceConquestEngine();
     private GameHud hud;
     private GalaxyGenerator generator;
     private List<SolarSystem> currentSolarSystems = List.of();
+    private final List<SolarSystemRenderer> systemRenderers = new ArrayList<>();
+    private double displayedCelestialTurn = Double.NaN;
     private final Map<String, Entity> combatMarkers = new HashMap<>();
     private final Map<String, Entity> combatParticipantMarkers = new HashMap<>();
     private final Map<String, Point2D> combatParticipantPositions = new HashMap<>();
@@ -90,7 +93,15 @@ public class Main extends GameApplication {
 
     public void updateCombatPresentation(GameState state, String playerEmpireId) {
         if (state == null || playerEmpireId == null) return;
+        if (Double.compare(displayedCelestialTurn, state.turn()) != 0) {
+            systemRenderers.forEach(renderer -> renderer.updatePositions(state.turn()));
+            displayedCelestialTurn = state.turn();
+        }
+        systemAssetMarkers.update(state, playerEmpireId, currentSolarSystems, registry,
+                camera.mapUnitsPerScreenPixel(), camera::refreshFocusedEntityPosition);
         debrisMarkers.update(state, playerEmpireId, currentSolarSystems, registry);
+        camera.rescaleMapMarkers();
+        camera.refreshFocusedEntityPosition();
         FleetEngagementRecord focus = combatFocusTracker.resolve(state, playerEmpireId);
         if (focus == null) return;
         String key = combatPresentationStateKey(state, playerEmpireId,
@@ -682,16 +693,23 @@ public class Main extends GameApplication {
 
     private void displayWorld(GameState state, LocalDateTime time, int speed) {
         debrisMarkers.clear();
+        systemAssetMarkers.clear();
         registry.clear();
         combatMarkers.clear();
         clearProjectileAnimations();
         clearCombatParticipantMarkers();
+        systemRenderers.clear();
         getGameWorld().getEntitiesCopy().forEach(Entity::removeFromWorld);
         currentSolarSystems = state.solarSystems();
+        displayedCelestialTurn = state.turn();
         for (SolarSystem system : currentSolarSystems) {
-            new SolarSystemRenderer(system, registry, state.megastructures(), state.turn()).render();
+            SolarSystemRenderer renderer = new SolarSystemRenderer(system, registry, state.megastructures(), state.turn());
+            renderer.render();
+            systemRenderers.add(renderer);
         }
         String playerEmpire = hud == null ? null : hud.getMenubar().getPlayerEmpireId();
+        systemAssetMarkers.update(state, playerEmpire, currentSolarSystems, registry,
+                camera.mapUnitsPerScreenPixel(), camera::refreshFocusedEntityPosition);
         debrisMarkers.update(state, playerEmpire, currentSolarSystems, registry);
         createCombatMarkers();
         FleetEngagementRecord lastPlayerEncounter = latestPlayerEncounter(state, playerEmpire);

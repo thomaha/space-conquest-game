@@ -8,7 +8,13 @@ Hydrogen and oxygen liquefaction now also define generation 1 machinery and shar
 
 ## Implemented scope
 
-Ice mining, surface-water treatment, ice treatment and water electrolysis now use application-defined generation 1 machinery bills and shared sizes 1 to 10. Their existing source bindings, process yields, electricity costs, work, operator professions and improvements remain unchanged. Higher generations remain outside this migration. Water-isotope separation is covered by the subsequent nuclear fuel migration linked above.
+Ice mining, surface-water treatment, ice treatment and water electrolysis use application-defined generation 1 machinery bills and shared sizes 1 to 10. Surface-water treatment capacity and crew have been recalibrated while preserving its source, operator profession and 0.4 kWh-per-ton energy allowance. Higher generations remain outside this migration. Water-isotope separation is covered by the subsequent nuclear fuel migration linked above.
+
+The separate industrial surface-water utility is scaled as a large municipal treatment line: 10,000 tonnes per day with two technician operators and 4,000 kWh per day. That preserves the existing 0.4 kWh per tonne energy allowance while reducing the previous one-thousand-worker staffing assumption. At 2.64 million US gallons per day, the line uses about 0.76 operators per million gallons per day. Tampa's published comparison ranges from 0.23 to 1.10 staff per million gallons per day among surveyed water plants, including 0.73 for its 120-MGD David L. Tippin plant. These are plant staffing comparisons, not a claim that two people provide full 24-hour shift coverage; detailed shift rosters and shared utility staff are not modeled. [City of Tampa water treatment facility master plan](https://www.tampa.gov/sites/default/files/content/files/migrated/dltwtfmasterplanvolume2.pdf)
+
+The standard shared size multiplier also scales capacity, crew and power. At maximum size 10, the line rates about 3.23 million tonnes per day, requires 646 technicians and draws an average of about 53.8 MW. That is roughly 852 million US gallons per day and 0.76 technicians per million gallons per day, consistent with the size-one staffing comparison. This is a large utility plant, not a single small purification factory.
+
+This pass updates rated treatment capacity and the operating crew. The industrial utility's construction bill and installed metalworking equipment quantity remain unchanged and are still provisional cost inputs.
 
 | Application | Input per batch | Output per batch | Electricity per batch | Size-one machinery |
 | --- | --- | --- | --- | --- |

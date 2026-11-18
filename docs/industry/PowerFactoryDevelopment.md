@@ -10,7 +10,7 @@ All ten grid power applications define installations at sizes 1 through 10: sola
 | `combustion_power` | 4,500 kW | 100 kg hydrocarbons | 100 technicians |
 | `coke_oven_gas_power` | 4,500 kW | 20,000 kg coke-oven gas | 100 technicians |
 | `thorium_power_app` | 10,000 kW | 10 kg refined thorium | 100 technicians |
-| `nuclear_power_app` | 10,000 kW | 10 kg refined uranium | 100 technicians |
+| `nuclear_power_app` | 10,000 kW | 10 kg refined uranium | 10 technicians |
 | `hydropower` | 5,000 kW with liquid water | None | 100 technicians |
 | `wind_power` | 3,500 kW with atmosphere | None | 100 technicians |
 | `thermoelectric_power` | 4,500 kW | None | 100 technicians |
@@ -22,6 +22,8 @@ Generation 1 output, fuel and environmental coefficients retain their existing v
 ## Fission and fusion power generations
 
 `nuclear_power_app` and `fusion_power_app` now have ten sequential generations. Their rated output stays at the existing 10 MW and 25 MW per tier respectively; each generation improves the fuel required for that output. Uranium fission falls from 10 kg per day at level 1 to 7.6 kg at level 7 and 6.4 kg at level 10. Fusion pellets fall from 5 kg to 4 kg and 3.1 kg at those same levels. Levels 8–10 extend beyond the level 7 practical-frontier reference point. These are provisional game curves; the fuel masses are application balance values, not directly comparable physical energy densities.
+
+The level 1 fission plant's reference crew is now 10 technicians for 10 MW. This is a coarse game abstraction calibrated against the IAEA's reported staffing of roughly one person per MW for large single-unit plants and about 0.7 per MW at multi-unit sites. Real staffing totals include more than control-room operators and do not scale linearly to a 10 MW installation, so this is a provisional operating-workforce figure rather than a plant staffing design. [IAEA-TECDOC-1193](https://www-pub.iaea.org/MTCD/Publications/PDF/te_1193_prn.pdf)
 
 Level 7 represents the practical best considered attainable today, while level 1 is the contemporary baseline and level 10 is the long-horizon target. For fission, the reference is informed by reported conversion heat rates: the U.S. Energy Information Administration gives 33% efficiency as an example for a 10,500 Btu/kWh heat rate. The game's fuel-rate values do not claim an exact conversion to that figure. Commercial fusion electricity is not yet demonstrated, so the fusion level 7 rate is a forward-looking design assumption rather than an observed plant benchmark. [EIA power plant efficiency and heat rates](https://www.eia.gov/tools/faqs/faq.php?id=107&t=10) and [DOE fusion energy overview](https://www.energy.gov/topics/fusion-energy).
 

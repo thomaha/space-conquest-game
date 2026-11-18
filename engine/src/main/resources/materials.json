@@ -4421,6 +4421,26 @@
     "complexity": 3
 },
 {
+  "id": "copper_cobalt_sulfide_pressure_leaching_residue",
+  "name": "Copper-cobalt sulfide leach residue",
+  "description": "Retained sulfur-bearing residue from oxidative leaching. Its elemental composition follows the actual concentrate and process inputs.",
+  "foundInNature": false,
+  "composition": {
+    "Co": 0.49867842566871917,
+    "Cu": 1.01589287667987,
+    "Fe": 22.47446132438942,
+    "H": 3.819881285569415,
+    "Mo": 0.011379474088298444,
+    "O": 49.39557815864518,
+    "Pb": 0.05689737044149221,
+    "S": 22.698782399296853,
+    "Zn": 0.028448685220746103
+  },
+  "weightPerUnit": 2,
+  "strength": 5,
+  "complexity": 3
+},
+{
     "id": "copper_cobalt_sulfide_tailings",
     "name": "Copper-cobalt sulfide flotation tailings",
     "description": "Retained flotation residue including silicate and carbonate gangue, nonrecovered copper and cobalt and consumed process-reagent mass. Assay follows the actual feed and reagent inputs.",
@@ -4451,9 +4471,9 @@
     "name": "Isopropanol",
     "description": "Industrial-grade propan-2-ol reference used in flotation reagent synthesis.",
     "foundInNature": false,
-    "composition": {"C": 59.9590654952077,
-      "H": 13.4185303514377,
-      "O": 26.6224041533546},
+    "composition": {"C": 60,
+      "H": 13.333333333333334,
+      "O": 26.666666666666668},
     "weightPerUnit": 1.0,
     "strength": 2,
     "complexity": 2
@@ -4474,8 +4494,8 @@
     "name": "Xanthate synthesis water",
     "description": "Water co-product from sodium isopropyl xanthate synthesis.",
     "foundInNature": false,
-    "composition": {"H": 11.1906744379684,
-      "O": 88.8093255620316},
+    "composition": {"H": 10.864310243718142,
+      "O": 89.13568975628186},
     "weightPerUnit": 1.0,
     "strength": 1,
     "complexity": 1
@@ -11823,7 +11843,32 @@
     "gradeFamily": "ship_component_mod_crewed_command_capsule",
     "grade": 1
   },
-  {
+    {
+    "id": "mod_planetary_colonization",
+    "name": "Planetary colonization module",
+    "description": "Integrated planetary deployment package manufactured from formed ship structure, steel, aluminum, copper, electronics and computers.",
+    "foundInNature": false,
+    "composition": {
+      "Al": 81.548,
+      "Cu": 8.57,
+      "Mn": 0.24,
+      "Zr": 0.144,
+      "Ti": 0.048,
+      "Fe": 6.468,
+      "C": 0.132,
+      "Ca": 0.02142857,
+      "Mg": 0.0072,
+      "Na": 0.03116129,
+      "O": 0.13941014,
+      "Si": 2.6508
+    },
+    "weightPerUnit": 2.7,
+    "strength": 15,
+    "complexity": 5,
+    "gradeFamily": "ship_component_mod_planetary_colonization",
+    "grade": 1
+  },
+{
     "id": "mod_pressurized_accommodation",
     "name": "Pressurized accommodation section",
     "description": "A four-resident sealed ship section assembled from formed structure, aluminum, steel, copper and electronics. This is a game-scale production bill; life support and flight-control equipment are separate.",

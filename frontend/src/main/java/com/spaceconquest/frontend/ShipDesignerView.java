@@ -68,8 +68,8 @@ public class ShipDesignerView {
     private String colonizationModuleId;
     private Spinner<Integer> colonizationModuleCount;
     private HBox colonizationModuleRow;
-    private final java.util.Map<String, Spinner<Integer>> combatChoices = new java.util.LinkedHashMap<>();
-    private final java.util.Map<String, Spinner<Integer>> equipmentChoices = new java.util.LinkedHashMap<>();
+    private java.util.Map<String, Spinner<Integer>> combatChoices = new java.util.LinkedHashMap<>();
+    private java.util.Map<String, Spinner<Integer>> equipmentChoices = new java.util.LinkedHashMap<>();
 
     private record PendingDesign(ShipDesign design, CompletableFuture<CommandOutcome> completion,
                                  boolean updating) {}
@@ -102,6 +102,7 @@ public class ShipDesignerView {
                 "-fx-border-color: #00d2d3; -fx-border-width: 2; " +
                 "-fx-border-radius: 10; -fx-background-radius: 10;");
         root.setPrefSize(920, 700);
+        AccessibleUi.apply(root);
 
         Text title = new Text(LocalizationCatalog.text("ui.ship_designer.title"));
         title.setFill(Color.WHITE);
@@ -149,10 +150,11 @@ public class ShipDesignerView {
     }
 
     public void updateDesigns(List<ShipDesign> designs) {
+        List<ShipDesign> refreshed = designs == null ? List.of()
+                : designs.stream().filter(design -> !design.isRealizedEquipmentSnapshot()).toList();
+        if (registeredDesigns.equals(refreshed)) return;
         registeredDesigns.clear();
-        if (designs != null) {
-            registeredDesigns.addAll(designs.stream().filter(design -> !design.isRealizedEquipmentSnapshot()).toList());
-        }
+        registeredDesigns.addAll(refreshed);
         if (root.isVisible()) {
             renderContent();
         }
@@ -160,6 +162,7 @@ public class ShipDesignerView {
 
     public void updateData(GameState state) {
         snapshot = state;
+        boolean submissionResolved = false;
         if (state != null) {
             List<PendingDesign> confirmed = new ArrayList<>();
             List<PendingDesign> rejected = new ArrayList<>();
@@ -171,6 +174,7 @@ public class ShipDesignerView {
             });
             confirmed.forEach(pending -> pendingDesigns.remove(pending.design().id()));
             rejected.forEach(pending -> pendingDesigns.remove(pending.design().id()));
+            submissionResolved = !confirmed.isEmpty() || !rejected.isEmpty();
             if (!confirmed.isEmpty()) {
                 PendingDesign latest = confirmed.getLast();
                 feedbackLabel.setText(latest.updating()
@@ -185,6 +189,7 @@ public class ShipDesignerView {
             }
         }
         updateDesigns(state == null ? List.of() : state.shipDesigns());
+        if (submissionResolved && root.isVisible()) renderContent();
     }
 
     private String failedSubmissionMessage(PendingDesign pending) {
@@ -278,10 +283,21 @@ public class ShipDesignerView {
         colonizationModuleRow = createColonizationModuleChoice(editingDesign);
         var hullRow = createHullCapacityChoice(editingDesign);
         var geometryRow = createHullGeometryChoice(editingDesign, matCombo.getValue());
-        var combatRows = createCombatChoices(editingDesign);
-        var equipmentRows = createEquipmentChoices(editingDesign, engineCombo.getValue() == null
-                ? PropulsionCatalog.FUEL_TANK_MODULE_ID
-                : PropulsionCatalog.tankModuleForDrive(engineCombo.getValue().id(), snapshot, playerEmpireId));
+        Runnable[] refreshStatsCallback = {() -> {}};
+        var combatEditor = ShipModuleSelectionEditor.combat(snapshot, playerEmpireId, editingDesign, unlocked,
+                () -> refreshStatsCallback[0].run());
+        combatChoices = combatEditor.installedCounts();
+        var combatRows = combatEditor.node();
+        String tankModuleId = engineCombo.getValue() == null ? PropulsionCatalog.FUEL_TANK_MODULE_ID
+                : PropulsionCatalog.tankModuleForDrive(engineCombo.getValue().id(), snapshot, playerEmpireId);
+        String cargoModuleId = com.spaceconquest.engine.ship.ShipApplicationProduction.highestResearchedModule(
+                "pressurized_cargo_holds", snapshot, playerEmpireId);
+        if (cargoModuleId == null) cargoModuleId = "mod_cargo_vault";
+        var equipmentEditor = ShipModuleSelectionEditor.equipment(snapshot, playerEmpireId, editingDesign,
+                cargoModuleId, tankModuleId,
+                () -> refreshStatsCallback[0].run());
+        equipmentChoices = equipmentEditor.installedCounts();
+        var equipmentRows = equipmentEditor.node();
         GridPane grid = createWorkbenchForm(nameField, matCombo, armorCombo,
                 armorSpinner, armorRating, engineCombo, powerCombo);
 
@@ -291,6 +307,7 @@ public class ShipDesignerView {
                 matCombo.getValue(), armorCombo.getValue(), armorSpinner, returnProtectionChoice.getValue(),
                 engineCombo.getValue(), powerCombo.getValue(), stasisPod.isSelected(), controlModuleChoice.getValue(),
                 new com.spaceconquest.engine.ship.ShipHullGeometry(hullLengthChoice.getValue(), hullDiameterChoice.getValue(), hullNoseLengthChoice.getValue()));
+        refreshStatsCallback[0] = refreshStats;
         refreshStats.run();
         hullCapacityChoice.valueProperty().addListener((observable, old, selected) -> refreshStats.run());
         hullLengthChoice.valueProperty().addListener((observable, old, selected) -> refreshStats.run());
@@ -758,36 +775,6 @@ public class ShipDesignerView {
         return new HBox(8, new Label(LocalizationCatalog.text("ui.ship_designer.sensors")), sensorChoice);
     }
 
-    private VBox createCombatChoices(ShipDesign editing) {
-        combatChoices.clear(); var rows = new VBox(6);
-        var technologies = snapshot == null ? List.<String>of() : snapshot.empires().stream()
-                .filter(empire -> playerEmpireId.equals(empire.id())).map(com.spaceconquest.engine.Empire::unlockedTechIds)
-                .findFirst().orElse(List.of());
-        var hardwareIds = new ArrayList<>(com.spaceconquest.engine.ship.CombatModuleCatalog.IDS);
-        hardwareIds.add(com.spaceconquest.engine.ship.ShipRepairModuleCatalog.WORKSHOP);
-        hardwareIds.addAll(com.spaceconquest.engine.ship.ShipMiningModuleCatalog.ids());
-        for (String id : hardwareIds) {
-            int installed = editing == null ? 0 : (int) editing.equippedModuleIds().stream().filter(id::equals).count();
-            String applicationId = com.spaceconquest.engine.ship.ShipApplicationProduction.applicationId(id);
-            if (installed == 0 && applicationId != null && !technologies.contains(applicationId)) continue;
-            if (installed == 0 && (!com.spaceconquest.engine.ship.CombatModuleCatalog.researched(List.of(id), technologies)
-                    || !com.spaceconquest.engine.ship.ShipRepairModuleCatalog.researched(List.of(id), technologies)
-                    || !com.spaceconquest.engine.ship.ShipMiningModuleCatalog.researched(List.of(id), technologies))) continue;
-            var module = ShipComponentCatalog.module(id);
-            int capacity = com.spaceconquest.engine.ship.HullTechnology.maximumCapacity(snapshot, playerEmpireId);
-            var count = new Spinner<Integer>(0, Math.max(capacity / module.slotCost(), installed), installed); count.setPrefWidth(90);
-            if (com.spaceconquest.engine.ship.ShipRepairModuleCatalog.WORKSHOP.equals(id))
-                count.setTooltip(new javafx.scene.control.Tooltip(LocalizationCatalog.format(
-                        "ui.ship_designer.repair_workshop_help",
-                        module.operationalStats().getOrDefault("repairPointsPerDay", 0.0))));
-            if (com.spaceconquest.engine.ship.CombatModuleCatalog.application(id) != null)
-                count.setTooltip(new javafx.scene.control.Tooltip(CombatModuleDisplayText.description(
-                        com.spaceconquest.engine.ship.ShipApplicationProduction.optimize(snapshot, playerEmpireId, module))));
-            combatChoices.put(id, count); rows.getChildren().add(new HBox(8, new Label(ShipModuleDisplayNames.name(module) + ":"), count));
-        }
-        return rows;
-    }
-
     private HBox createColonizationModuleChoice(ShipDesign editing) {
         var owner = snapshot == null ? null : snapshot.empires().stream()
                 .filter(empire -> playerEmpireId.equals(empire.id())).findFirst().orElse(null);
@@ -839,36 +826,6 @@ public class ShipDesignerView {
         PropulsionCatalog.availableMainDriveIds().stream().filter(editing.equippedModuleIds()::contains).map(PropulsionCatalog::module).findFirst().ifPresent(engine::setValue);
         power.getItems().stream().filter(option -> option.matches(editing.equippedModuleIds())).findFirst().ifPresent(power::setValue);
         stasis.setSelected(editing.equippedModuleIds().contains(PassengerStasis.MODULE_ID));
-    }
-    private VBox createEquipmentChoices(ShipDesign editing, String tankModuleId) {
-        equipmentChoices.clear(); var rows = new VBox(6);
-        int capacity = com.spaceconquest.engine.ship.HullTechnology.maximumCapacity(snapshot, playerEmpireId);
-        String cargoModuleId = com.spaceconquest.engine.ship.ShipApplicationProduction.highestResearchedModule(
-                "pressurized_cargo_holds", snapshot, playerEmpireId);
-        if (cargoModuleId == null) cargoModuleId = "mod_cargo_vault";
-        if (editing != null) {
-            String existingCargo = editing.equippedModuleIds().stream()
-                    .filter(id -> "pressurized_cargo_holds".equals(
-                            com.spaceconquest.engine.ship.ShipApplicationProduction.applicationId(id)))
-                    .filter(id -> ShipComponentCatalog.module(id) != null).findFirst().orElse(null);
-            if (existingCargo != null) cargoModuleId = existingCargo;
-            var desired = com.spaceconquest.engine.ship.ShipApplicationProduction.tankCapability(tankModuleId);
-            String existingTank = editing.equippedModuleIds().stream()
-                    .filter(id -> com.spaceconquest.engine.ship.ShipApplicationProduction.tankCapability(id) != null)
-                    .filter(id -> desired != null && com.spaceconquest.engine.ship.ShipApplicationProduction
-                            .tankCapability(id).acceptsAll(desired.compatiblePropellantMaterialIds()))
-                    .findFirst().orElse(null);
-            if (existingTank != null) tankModuleId = existingTank;
-        }
-        for (String id : List.of(cargoModuleId, tankModuleId, ShipComponentCatalog.BATTERY_ID)) {
-            var module = ShipComponentCatalog.module(id);
-            int installed = editing == null ? 1 : (int) editing.equippedModuleIds().stream().filter(id::equals).count();
-            if (com.spaceconquest.engine.ship.ShipApplicationProduction.tankCapability(id) != null
-                    && installed == 0) installed = 1;
-            var count = new Spinner<Integer>(0, Math.max(installed, capacity / module.slotCost()), installed); count.setPrefWidth(90);
-            equipmentChoices.put(id, count); rows.getChildren().add(new HBox(8, new Label(ShipModuleDisplayNames.name(module) + ":"), count));
-        }
-        return rows;
     }
     private HBox createHullCapacityChoice(ShipDesign editing) {
         int maximum = Math.max(1, com.spaceconquest.engine.ship.HullTechnology.maximumCapacity(snapshot, playerEmpireId));

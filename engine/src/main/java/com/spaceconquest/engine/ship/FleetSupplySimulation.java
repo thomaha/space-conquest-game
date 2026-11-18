@@ -17,7 +17,10 @@ public final class FleetSupplySimulation {
         return materials(design, order.destination(), order.fuelId(), order.quantityKg());
     }
     private static Map<String, Double> materials(ShipDesign design, ShipSupplyTransfer.Destination destination, String id, double kg) {
-        if (design == null || design.powerProfile() == null) return null;
+        if (design == null || id == null || !Double.isFinite(kg) || kg <= 0) return null;
+        if (destination == ShipSupplyTransfer.Destination.CARGO_HOLD)
+            return design.maxCargoMassKg() > 0 ? Map.of(id, kg) : null;
+        if (design.powerProfile() == null) return null;
         var drive = PropulsionCatalog.mainDrive(design.equippedModuleIds());
         return switch (destination) {
             case PROPELLANT -> drive != null && drive.moduleId().equals(id) && kg <= design.fuelCapacityKg()
@@ -30,6 +33,7 @@ public final class FleetSupplySimulation {
                 yield fuel != null && (fuel.oxidizerId() == null ? p.fissionKw() > 0 && kg <= p.reactorTankKg()
                         : p.chemicalKw() > 0 && kg <= p.generatorTankKg()) ? fuel.materials(kg) : null;
             }
+            case CARGO_HOLD -> throw new IllegalStateException("Cargo hold handled above");
         };
     }
     public static GameState configure(GameState state, String supplierId, String receiverId, String fuelId, double kg, double delay) {
@@ -50,17 +54,30 @@ public final class FleetSupplySimulation {
         var sd = design(state, supplier); var rd = design(state, receiver);
         double rate = ShipSupplyCatalog.transferKgPerHour(sd);
         var requested = materials(rd, destination, fuelId, kg);
-        if (sd == null || sd.powerProfile() == null || rate <= 0 || requested == null) return state;
-        Map<String, Double> reserved = new HashMap<>(requested);
+        if (sd == null || rate <= 0 || requested == null) return state;
+        if (destination == ShipSupplyTransfer.Destination.CARGO_HOLD
+                && receiver.storedCargoKg().values().stream().mapToDouble(Double::doubleValue).sum() + kg > rd.maxCargoMassKg() + 1e-8) return state;
+        Map<String, Double> reserved = new HashMap<>();
+        Map<String, Double> reservedCargo = new HashMap<>();
+        if (destination == ShipSupplyTransfer.Destination.CARGO_HOLD) reservedCargo.put(fuelId, kg);
+        else reserved.putAll(requested);
         for (var existing : supplier.supplyState().orders()) {
             double end = existing.coastDelayHours() + existing.quantityKg() / rate;
             if (delay < end - 1e-9 && existing.coastDelayHours() < delay + kg / rate - 1e-9) return state;
             var target = find(fleet, existing.receiverShipId());
             var stock = target == null ? null : materials(design(state, target), existing);
             if (stock == null) return state;
-            stock.forEach((id, quantity) -> reserved.merge(id, quantity, Double::sum));
+            if (existing.destination() == ShipSupplyTransfer.Destination.CARGO_HOLD)
+                stock.forEach((id, quantity) -> reservedCargo.merge(id, quantity, Double::sum));
+            else stock.forEach((id, quantity) -> reserved.merge(id, quantity, Double::sum));
         }
-        if (ShipSupplyStorage.withdraw(supplier, sd, reserved) == null || state.tradeRoutes().stream().anyMatch(route -> route.isActive()
+        if (destination == ShipSupplyTransfer.Destination.CARGO_HOLD) {
+            double alreadyPromised = orders(fleet).stream().filter(order -> order.destination() == ShipSupplyTransfer.Destination.CARGO_HOLD
+                    && receiverId.equals(order.receiverShipId())).mapToDouble(FleetSupplyOrder::quantityKg).sum();
+            if (receiver.storedCargoKg().values().stream().mapToDouble(Double::doubleValue).sum() + alreadyPromised + kg > rd.maxCargoMassKg() + 1e-8) return state;
+        }
+        if (reservedCargo.entrySet().stream().anyMatch(entry -> supplier.storedCargoKg().getOrDefault(entry.getKey(), 0.0) + 1e-8 < entry.getValue())
+                || ShipSupplyStorage.withdraw(supplier, sd, reserved) == null || state.tradeRoutes().stream().anyMatch(route -> route.isActive()
                 && route.assignedFreighterIds().stream().anyMatch(id -> supplierId.equals(id) || receiverId.equals(id)))) return state;
         var scheduled = new ArrayList<>(supplier.supplyState().orders());
         scheduled.add(new FleetSupplyOrder(fleet.id(), fleet.ownerEntityId(), supplierId, receiverId,

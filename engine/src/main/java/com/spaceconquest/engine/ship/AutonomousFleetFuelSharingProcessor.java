@@ -1,12 +1,13 @@
 package com.spaceconquest.engine.ship;
 
 import com.spaceconquest.engine.GameState;
+import com.spaceconquest.engine.Race;
 import com.spaceconquest.engine.galaxy.CommandLinkCoverage;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Predicate;
 
-/** Lets isolated, uncrewed craft rescue a compatible ship on the same interrupted route. */
+/** Coordinates autonomous fuel, repair and passenger resupply plus interstellar rescue rendezvous. */
 public final class AutonomousFleetFuelSharingProcessor {
     private record RescueSupplyNeed(ShipSupplyTransfer.Source source, ShipSupplyTransfer.Destination destination,
                                     String fuelId, double maximumKg) {}
@@ -14,14 +15,150 @@ public final class AutonomousFleetFuelSharingProcessor {
     private AutonomousFleetFuelSharingProcessor() {}
 
     public static GameState advance(GameState state) {
+        return advance(state, List.of());
+    }
+
+    public static GameState advance(GameState state, List<Race> races) {
         if (state == null || state.fleets().isEmpty()) return state;
         var independentShips = state.independentShips();
         GameState result = independentShips.isEmpty() ? state : state.withIndependentShips(List.of());
+        result = shareAtDisconnectedSites(result, races == null ? List.of() : races);
         List<String> fleetIds = state.fleets().stream().filter(fleet -> !fleet.ships().isEmpty())
                 .map(Fleet::id).toList();
         for (String fleetId : fleetIds) if (needsFuelHelp(result, fleetId)) result = assist(result, fleetId);
         for (String fleetId : fleetIds) if (canResume(result, fleetId)) result = assist(result, fleetId);
         return result == state || result.fleets().equals(state.fleets()) ? state : result.withIndependentShips(independentShips);
+    }
+
+    private static GameState shareAtDisconnectedSites(GameState state, List<Race> races) {
+        List<String> receivers = state.fleets().stream().filter(fleet -> locallyIdle(fleet)
+                        && disconnectedAutonomous(state, fleet))
+                .map(Fleet::id).sorted().toList();
+        GameState result = state;
+        for (String receiverId : receivers) {
+            Fleet receiver = find(result, receiverId);
+            if (receiver == null) continue;
+            List<ShipInstance> candidates = receiver.ships().stream().sorted(java.util.Comparator.comparing(ShipInstance::id)).toList();
+            for (ShipInstance ship : candidates) result = shareFuelToReserve(result, receiverId, ship.id());
+        }
+        result = AutonomousFleetRepairMaterialSharing.advance(result);
+        return AutonomousFleetLifeSupportSharing.advance(result, races);
+    }
+
+    private static GameState shareFuelToReserve(GameState state, String receiverId, String receiverShipId) {
+        GameState supplied = sharePropellantToReserve(state, receiverId, receiverShipId);
+        supplied = shareElectricalFuelToReserve(supplied, receiverId, receiverShipId);
+        return shareReactorFeedToReserve(supplied, receiverId, receiverShipId);
+    }
+
+    private static GameState sharePropellantToReserve(GameState state, String receiverId, String receiverShipId) {
+        Fleet receiver = find(state, receiverId);
+        ShipInstance receiverShip = receiver == null ? null : ship(receiver, receiverShipId);
+        if (receiverShip == null || !disconnectedAutonomous(state, receiver)) return state;
+        ShipDesign receiverDesign = FleetSupplySimulation.design(state, receiverShip);
+        var drive = receiverDesign == null ? null : PropulsionCatalog.mainDrive(receiverDesign.equippedModuleIds());
+        if (drive == null) return state;
+        double targetFraction = receiver.fuelPolicy().fraction(state, receiver);
+        if (receiverShip.currentFuelKg() >= receiverDesign.fuelCapacityKg() * targetFraction - 1e-6) return state;
+        List<String> donors = nearbyDonors(state, receiver, receiverShipId, drive.moduleId());
+        return transferToReserve(state, receiver, receiverShipId, donors, ShipSupplyTransfer.Source.TANK,
+                ShipSupplyTransfer.Destination.PROPELLANT, drive.moduleId(), targetFraction);
+    }
+
+    private static GameState shareElectricalFuelToReserve(GameState state, String receiverId, String shipId) {
+        Fleet receiver = find(state, receiverId);
+        ShipInstance ship = receiver == null ? null : ship(receiver, shipId);
+        ShipDesign design = ship == null ? null : FleetSupplySimulation.design(state, ship);
+        var profile = design == null ? null : design.powerProfile();
+        if (profile == null) return state;
+        double fraction = receiver.fuelPolicy().fraction(state, receiver);
+        GameState result = state;
+        for (String fuelId : selectedElectricalFuels(result, ship(result, receiverId, shipId))) {
+            Fleet liveReceiver = find(result, receiverId);
+            ShipInstance liveShip = ship(liveReceiver, shipId);
+            double capacity = electricalCapacity(profile, fuelId);
+            if (capacity <= 0 || electricalCompartmentMass(profile, liveShip,
+                    profile.fuels().get(fuelId).oxidizerId() == null) >= capacity * fraction - 1e-6) continue;
+            List<String> donors = nearbyDonors(result, liveReceiver, shipId, null);
+            for (ShipSupplyTransfer.Source source : List.of(ShipSupplyTransfer.Source.TANK,
+                    ShipSupplyTransfer.Source.CARGO, ShipSupplyTransfer.Source.SUPPLY_TANK)) {
+                result = transferToReserve(result, liveReceiver, shipId, donors, source,
+                        ShipSupplyTransfer.Destination.ELECTRICAL_FUEL, fuelId, fraction);
+                if (result != state && electricalCompartmentMass(profile, ship(result, receiverId, shipId),
+                        profile.fuels().get(fuelId).oxidizerId() == null) >= capacity * fraction - 1e-6) break;
+            }
+        }
+        return result;
+    }
+
+    private static GameState shareReactorFeedToReserve(GameState state, String receiverId, String shipId) {
+        Fleet receiver = find(state, receiverId);
+        ShipInstance ship = receiver == null ? null : ship(receiver, shipId);
+        ShipDesign design = ship == null ? null : FleetSupplySimulation.design(state, ship);
+        var drive = design == null ? null : PropulsionCatalog.mainDrive(design.equippedModuleIds());
+        var feed = drive == null ? null : PropulsionCatalog.preferredReactorFuel(drive, ship, design);
+        if (feed == null || feed.kgPerPropellantKg() <= 0) return state;
+        double target = design.fuelCapacityKg() * feed.kgPerPropellantKg()
+                * receiver.fuelPolicy().fraction(state, receiver);
+        if (ship.storedCargoKg().getOrDefault(feed.materialId(), 0.0) >= target - 1e-6) return state;
+        List<String> donors = nearbyDonors(state, receiver, shipId, null);
+        GameState result = transferToReserve(state, receiver, shipId, donors, ShipSupplyTransfer.Source.CARGO,
+                ShipSupplyTransfer.Destination.DRIVE_REACTOR, feed.materialId(),
+                receiver.fuelPolicy().fraction(state, receiver));
+        if (result == state) result = transferToReserve(state, receiver, shipId, donors,
+                ShipSupplyTransfer.Source.SUPPLY_TANK, ShipSupplyTransfer.Destination.DRIVE_REACTOR,
+                feed.materialId(), receiver.fuelPolicy().fraction(state, receiver));
+        return result;
+    }
+
+    private static double electricalCapacity(ShipPowerProfile profile, String fuelId) {
+        var fuel = profile.fuels().get(fuelId);
+        if (fuel == null) return 0;
+        return fuel.oxidizerId() == null ? profile.reactorTankKg() : profile.generatorTankKg();
+    }
+
+    private static List<String> nearbyDonors(GameState state, Fleet receiver, String receiverShipId,
+                                             String requiredDriveId) {
+        return state.fleets().stream().filter(fleet -> locallyIdle(fleet) && disconnectedAutonomous(state, fleet)
+                        && fleet.ownerEntityId().equals(receiver.ownerEntityId())
+                        && fleet.currentSystemId().equals(receiver.currentSystemId())
+                        && fleet.location().current().equals(receiver.location().current()))
+                .flatMap(fleet -> fleet.ships().stream()).filter(candidate -> !candidate.id().equals(receiverShipId))
+                .filter(candidate -> requiredDriveId == null || compatibleDrive(state, candidate, requiredDriveId))
+                .map(ShipInstance::id).sorted().toList();
+    }
+
+    private static GameState transferToReserve(GameState state, Fleet receiver, String receiverShipId,
+                                                List<String> donors, ShipSupplyTransfer.Source source,
+                                                ShipSupplyTransfer.Destination destination, String fuelId,
+                                                double targetFraction) {
+        if (donors.isEmpty()) return state;
+        double donorReserve = state.fleets().stream().filter(fleet -> donors.stream()
+                        .anyMatch(id -> fleet.ships().stream().anyMatch(candidate -> candidate.id().equals(id))))
+                .mapToDouble(fleet -> fleet.fuelPolicy().fraction(state, fleet)).max().orElse(0);
+        var request = new FleetFuelSharing.Request(receiver.ownerEntityId(), receiver.id(), donors,
+                List.of(receiverShipId), source, destination, fuelId, targetFraction, donorReserve);
+        var plan = FleetFuelSharing.preview(state, request);
+        if (!plan.available() || plan.balances().stream().filter(balance -> !balance.supplier())
+                .anyMatch(balance -> balance.shortfallKg() > 1e-6)) return state;
+        return FleetFuelSharing.apply(state, request, plan.transfers());
+    }
+
+    private static boolean compatibleDrive(GameState state, ShipInstance ship, String driveId) {
+        ShipDesign design = FleetSupplySimulation.design(state, ship);
+        var drive = design == null ? null : PropulsionCatalog.mainDrive(design.equippedModuleIds());
+        return drive != null && driveId.equals(drive.moduleId());
+    }
+
+    private static boolean disconnectedAutonomous(GameState state, Fleet fleet) {
+        return fleet != null && CommandLinkCoverage.requiresRemoteCommandLink(state, fleet)
+                && !CommandLinkCoverage.canReceiveOrders(state, fleet);
+    }
+
+    private static boolean locallyIdle(Fleet fleet) {
+        return fleet != null && !fleet.ships().isEmpty() && !fleet.hasInterstellarOrder()
+                && !fleet.location().inTransit() && fleet.flightMotion() == null && !fleet.isInWarp()
+                && fleet.interstellarElapsedDays() == 0;
     }
 
     private static boolean needsFuelHelp(GameState state, String fleetId) {

@@ -11,6 +11,7 @@ import com.spaceconquest.engine.ship.ShipPowerProfile;
 import com.spaceconquest.engine.ship.ShipRole;
 import javafx.application.Platform;
 import javafx.scene.control.Button;
+import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
 import javafx.scene.layout.HBox;
 import org.junit.jupiter.api.BeforeAll;
@@ -33,6 +34,8 @@ class ShipSupplyTransferCardTest {
                     Map.of("rp1", new ShipPowerProfile.Fuel("rp1_kerosene", "liquid_oxygen", .28, 1.008)));
             var design = new ShipDesign("design", "Ship", "owner", ShipRole.EXPLORER, "steel", List.of(),
                     "steel", 0, 1000, 1000, 1000, 100, 1, 0, 0, false, false, ShipManufacturingProfile.baseline(), profile);
+            assertTrue(ShipSupplyTransferCard.label(design,
+                    com.spaceconquest.engine.ship.ShipSupplyTransfer.Destination.CARGO_HOLD, "steel").startsWith("Cargo:"));
             var donor = new ShipInstance("donor", "design", "owner", 100, 0, 0,
                     Map.of("rp1_kerosene", 28.0, "liquid_oxygen", 72.0));
             var receiver = new ShipInstance("receiver", "design", "owner", 100, 0, 0, Map.of());
@@ -42,6 +45,11 @@ class ShipSupplyTransferCardTest {
             var controller = new HumanController();
             var feedback = new Label();
             var card = ShipSupplyTransferCard.create(state, fleet, receiver, design, controller, feedback);
+            var supplyChoices = (ComboBox<?>) ((HBox) card.getChildren().get(1)).getChildren().get(1);
+            assertTrue(supplyChoices.getItems().stream().filter(ShipSupplyTransferCard.Supply.class::isInstance)
+                    .map(ShipSupplyTransferCard.Supply.class::cast)
+                    .anyMatch(item -> item.destination() == com.spaceconquest.engine.ship.ShipSupplyTransfer.Destination.CARGO_HOLD
+                            && item.id().equals("liquid_oxygen")));
             var row = (HBox) card.getChildren().getLast();
             var button = (Button) row.getChildren().getLast();
             button.fire();

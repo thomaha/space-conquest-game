@@ -63,7 +63,8 @@ public final class ProductionConstraints {
         if (!IndustrialFacility.HIVE_GRID.equals(facility.ownershipType()))
             add(result, "Working capital", "credits", cost, FacilitySupplyPricing.cash(state, facility));
         double output = recipe.outputsKg().values().stream().mapToDouble(Double::doubleValue).sum() * batches;
-        add(result, "Market storage", "kg", output, Math.max(0, hub.storageCapacityKg() - hub.currentStoredWeightKg()));
+        add(result, "Market storage", "kg", output,
+                com.spaceconquest.engine.market.MarketStoragePolicy.availableKg(state, hub));
         return List.copyOf(result);
     }
     private static void add(List<Constraint> result, String kind, String resource, double required, double available) {

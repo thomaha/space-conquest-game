@@ -27,6 +27,12 @@
 .accessible-ui .tab { -fx-background-color: #243b53 !important; }
 .accessible-ui .tab:selected { -fx-background-color: #245a81 !important; }
 .accessible-ui .tab .tab-label { -fx-text-fill: #f5f7fa !important; -fx-background-color: transparent !important; }
+.accessible-ui .scroll-bar:vertical { -fx-background-color: #101b30; -fx-pref-width: 14px; -fx-padding: 2px; }
+.accessible-ui .scroll-bar:horizontal { -fx-background-color: #101b30; -fx-pref-height: 14px; -fx-padding: 2px; }
+.accessible-ui .scroll-bar .track { -fx-background-color: #243b53; -fx-background-radius: 4px; }
+.accessible-ui .scroll-bar .thumb { -fx-background-color: #9fc5e8; -fx-background-radius: 4px; }
+.accessible-ui .scroll-bar .thumb:hover { -fx-background-color: #d7e9f8; }
+.accessible-ui .scroll-bar .increment-button, .accessible-ui .scroll-bar .decrement-button { -fx-background-color: #243b53; }
 .accessible-ui .titled-pane > .title { -fx-background-color: #243b53 !important; }
 .accessible-ui .titled-pane > .title > .text { -fx-fill: #f5f7fa !important; }
 .accessible-ui .titled-pane > .content { -fx-background-color: #101b30 !important; }

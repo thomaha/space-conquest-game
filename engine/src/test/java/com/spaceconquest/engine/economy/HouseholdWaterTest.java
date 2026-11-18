@@ -30,14 +30,39 @@ class HouseholdWaterTest {
         var processor = new PopulationProcessor();
         assertEquals(20, processor.calculateDailyMarketRequirements(100, race("Organic", "Carbon"), "BREATHABLE").get("purified_water"));
         assertEquals(20, processor.calculateDailyMarketRequirements(100, race("Organic", "Carbon"), "NONE").get("purified_water"));
+        assertEquals(260, processor.calculateDailyMarketRequirements(100, race("Organic", "Carbon"), "NONE", true)
+                .get("purified_water"));
         for (String nutrient : List.of("Rock", "Metal", "Gas", "Electricity"))
             assertFalse(processor.calculateDailyMarketRequirements(100, race(nutrient, "Silicon"), "NONE").containsKey("purified_water"));
         assertFalse(processor.calculateDailyNutrientRequirements(100, race("Organic", "Carbon")).containsKey("purified_water"),
                 "In-transit stores remain a separate future integration");
         var defaults = HouseholdWaterPolicy.load();
         var override = new HouseholdWaterPolicy(defaults.potableMaterialId(), defaults.wastewaterMaterialId(),
-                defaults.nutrientKgPerPersonDay(), Map.of("test", .7), .8, 2, .1, .25);
+                defaults.nutrientKgPerPersonDay(), Map.of("test", .7), .8, 1.0, 2.6, 2, .1, .25);
         assertEquals(70, override.requiredKg(100, race("Metal", "Silicon")));
+    }
+
+    @Test void orbitalWaterPolicyCapturesTheFullClosedLoopInput() {
+        var policy = HouseholdWaterPolicy.load();
+        var orbitWater = HouseholdWater.empty().consumed(1, 10,
+                stock("purified_water", 10), policy.orbitalWastewaterFraction());
+        assertEquals(0.8, policy.wastewaterFraction(), 1e-9);
+        assertEquals(1.0, policy.orbitalWastewaterFraction(), 1e-9);
+        assertEquals(2.6, policy.requiredOrbitalKg(1, race("Organic", "Carbon")), 1e-9);
+        assertEquals(10, orbitWater.wastewater().massKg(policy.wastewaterMaterialId()), 1e-9);
+        assertEquals(0, orbitWater.releasedElementsKg().values().stream().mapToDouble(Double::doubleValue).sum(), 1e-9);
+    }
+
+    @Test void orbitalSanitationBufferUsesOrbitalCaptureRate() {
+        var wastewater = new HouseholdWater(1, stock("household_wastewater", 36), Map.of(), 20, 20, 0, 1);
+        var stationHousehold = account("station", 100).withWater(wastewater);
+        double planetRate = HouseholdWaterService.sanitation(List.of(stationHousehold))
+                .getFirst().water().sanitationCoverage();
+        double orbitalRate = HouseholdWaterService.sanitation(List.of(stationHousehold), Set.of("station"))
+                .getFirst().water().sanitationCoverage();
+
+        assertEquals(0.875, planetRate, 1e-9);
+        assertEquals(1, orbitalRate, 1e-9);
     }
 
     @Test void onlyActualSupplyCreatesWastewaterAndReleasedElementsFollowTheAssay() {
@@ -54,7 +79,7 @@ class HouseholdWaterTest {
         assertEquals(0, dry.fulfillment()); assertFalse(dry.hasCustody());
     }
 
-    @Test void collectionRequiresLocalDemandCashAndStorageAndRetainsUnsoldWater() {
+    @Test void collectionUsesDemandBackedCreditAndStillRequiresLocalDemandAndStorage() {
         var water = HouseholdWater.empty().consumed(1, 100, stock("purified_water", 100));
         var hubs = new LinkedHashMap<String, CommercialHub>();
         hubs.put("local", new CommercialHub("local", "earth", 0, 10, 0, 10,
@@ -64,10 +89,12 @@ class HouseholdWaterTest {
         var cash = new HashMap<String, MarketAccount>();
         cash.put("local", new MarketAccount("local", 1)); cash.put("remote", new MarketAccount("remote", 1e6));
         var sale = HouseholdWaterService.settle(2, "earth", water, 100, OreInventory.empty(), hubs, cash);
-        assertTrue(sale.credits() > 0 && sale.credits() <= 1);
+        assertEquals(4, sale.credits(), 1e-9, "posted demand can finance the resale beyond opening hub cash");
         double sold = hubs.get("local").activeOrders().get("household_wastewater").supplyKg();
-        assertTrue(sold <= 10); assertEquals(80, sold + sale.water().wastewater().massKg("household_wastewater"), 1e-9);
-        assertEquals(1, sale.credits() + cash.get("local").unsettledSalesCredits(), 1e-9);
+        assertEquals(5, sold, 1e-9, "sales are capped by local posted demand");
+        assertEquals(80, sold + sale.water().wastewater().massKg("household_wastewater"), 1e-9);
+        assertEquals(0, cash.get("local").unsettledSalesCredits(), 1e-9);
+        assertEquals(3, cash.get("local").demandBackedCreditDebtCredits(), 1e-9);
         assertEquals(0, hubs.get("remote").activeOrders().get("household_wastewater").supplyKg());
         hubs.put("local", new CommercialHub("local", "earth", 0, 1e6, 0, 10, Map.of()));
         assertEquals(0, HouseholdWaterService.settle(3, "earth", sale.water(), 100, OreInventory.empty(), hubs, cash).credits());
@@ -106,13 +133,15 @@ class HouseholdWaterTest {
     }
 
     @Test void paidConsumptionSavesAndCopiesRetainBothWastewaterAndLosses() throws Exception {
-        var state = world(100);
+        var state = world(100).withMarketAccounts(List.of(new MarketAccount("hub", 0, 10)));
         var result = new HouseholdEconomyProcessor().process(state, List.of(race("Organic", "Carbon")));
         var a = result.householdAccounts().getFirst();
         assertEquals(1, a.water().fulfillment());
         assertEquals(16, result.householdAccounts().stream().mapToDouble(h -> h.water().wastewater().massKg("household_wastewater")).sum(), 1e-9);
         assertEquals(30, result.householdAccounts().stream().mapToDouble(HouseholdAccount::marketSpendingCredits).sum(), 1e-9);
-        assertEquals(30, result.marketAccounts().getFirst().unsettledSalesCredits(), 1e-9);
+        assertEquals(20, result.marketAccounts().getFirst().unsettledSalesCredits(), 1e-9,
+                "household purchases repay demand-backed supplier credit before adding hub cash");
+        assertEquals(0, result.marketAccounts().getFirst().demandBackedCreditDebtCredits(), 1e-9);
         assertEquals(a.water(), a.withDurables(HouseholdDurables.empty()).water());
         assertEquals(a.water(), a.withResetAnnualShortfall().water());
         assertEquals(a.water(), a.withElectricitySettlement(0, 0).water());

@@ -46,11 +46,12 @@ class HouseholdEconomyProcessorTest {
         assertEquals(wages + welfare - taxes - spending, savings, 0.001);
         assertEquals(taxes, result.incomeTaxByBody().get("earth"), 0.001);
         assertEquals(spending, result.marketAccounts().getFirst().unsettledSalesCredits(), 0.001);
-        double stockSoldAtPostedPrices = state.commercialHubs().getFirst().activeOrders()
+        double stockSoldAtBuyerPrices = state.commercialHubs().getFirst().activeOrders()
                 .entrySet().stream().mapToDouble(entry -> (entry.getValue().supplyKg()
                         - result.commercialHubs().getFirst().activeOrders()
-                        .get(entry.getKey()).supplyKg()) * entry.getValue().pricePerKg()).sum();
-        assertEquals(spending, stockSoldAtPostedPrices, 0.001);
+                        .get(entry.getKey()).supplyKg()) * com.spaceconquest.engine.market.MarketHubPricing
+                        .buyerPrice(state.commercialHubs().getFirst(), entry.getValue().pricePerKg())).sum();
+        assertEquals(spending, stockSoldAtBuyerPrices, 0.001);
         assertEquals(state.corporations().getFirst().liquidCapitalReserves()
                         - result.corporations().getFirst().liquidCapitalReserves(),
                 result.wagesByFacility().values().stream().mapToDouble(Double::doubleValue).sum(), 0.001);
@@ -95,6 +96,113 @@ class HouseholdEconomyProcessorTest {
         assertTrue(result.marketAccounts().stream().anyMatch(account ->
                 "station_market".equals(account.hubId())
                         && account.unsettledSalesCredits() > 0.0));
+    }
+
+    @Test
+    void orbitalResidentsConsumeDeliveredCargoWithoutAStationMarket() {
+        GameState initial = state(25);
+        Population residents = new Population("human", Map.of(25, 200L));
+        Map<String, Double> dailyNeeds = new PopulationProcessor()
+                .calculateDailyMarketRequirements(residents.totalCount(), human(), "none", true);
+        Map<String, Double> provisions = new java.util.HashMap<>();
+        dailyNeeds.forEach((material, kg) -> provisions.put(material, kg * 2));
+        StationModule storage = new StationModule("provisions", "Provisions storage",
+                StationModule.TYPE_STORAGE, 2, 1500, 0, 0, Map.of(), "", 0, true,
+                0, 0, 3000, 0, 0, 0, 0, null, null, null);
+        OrbitalStation station = new OrbitalStation("station", "Orbital home", "sol", "earth",
+                "empire", OrbitalStation.OWNERSHIP_PUBLIC_STATE, 40, List.of(storage), provisions,
+                0, 0, 0, 0, 100, 100, "steel", 1, true, List.of(residents));
+        GameState populated = initial.toBuilder().orbitalStations(List.of(station)).build();
+
+        var result = processor.process(populated, List.of(human()));
+        OrbitalStation supplied = result.orbitalStations().getFirst();
+        var account = result.householdAccounts().stream()
+                .filter(item -> station.id().equals(item.bodyId())).findFirst().orElseThrow();
+
+        assertTrue(account.unmetBasicKg().isEmpty());
+        assertEquals(dailyNeeds.values().stream().mapToDouble(Double::doubleValue).sum(),
+                supplied.storedCargoKg().values().stream().mapToDouble(Double::doubleValue).sum(), 1e-6);
+        assertFalse(result.commercialHubs().stream().anyMatch(hub -> station.id().equals(hub.entityId())));
+    }
+
+    @Test
+    void orbitalLifeSupportMaintainsPersistentCabinFromDeliveredGas() {
+        GameState initial = state(25);
+        Population residents = new Population("human", Map.of(25, 600L));
+        Map<String, Double> dailyNeeds = new PopulationProcessor()
+                .calculateDailyMarketRequirements(residents.totalCount(), human(), "none", true);
+        var lifeSupport = com.spaceconquest.engine.ship.ShipyardTechnology
+                .stationModuleTemplate("orbital_life_support").module().withPayroll(6, 0);
+        var habitation = com.spaceconquest.engine.ship.ShipyardTechnology
+                .stationModuleTemplate("orbital_habitation_block").module();
+        Map<String, Double> provisions = new java.util.HashMap<>();
+        dailyNeeds.forEach((material, kg) -> provisions.put(material, kg * 2));
+        provisions.put("nitrogen_gas", 10_000.0);
+        provisions.put("oxygen_gas", 5_000.0);
+        StationModule storage = new StationModule("provisions", "Provisions storage",
+                StationModule.TYPE_STORAGE, 2, 1500, 0, 0, Map.of(), "", 0, true,
+                0, 0, 30000, 0, 0, 0, 0, null, null, null);
+        OrbitalStation station = new OrbitalStation("station", "Orbital home", "sol", "earth",
+                "empire", OrbitalStation.OWNERSHIP_PUBLIC_STATE, 40, List.of(lifeSupport, storage, habitation), provisions,
+                0, 0, 0, 0, 100, 100, "steel", 1, true, List.of(residents));
+        GameState populated = initial.toBuilder().orbitalStations(List.of(station)).build();
+
+        var result = processor.process(populated, List.of(human()));
+        OrbitalStation supplied = result.orbitalStations().getFirst();
+        Map<String, Double> remaining = supplied.storedCargoKg();
+        Map<String, Double> cabin = supplied.cabinAtmosphereByProfile().get("oxygen").gasKg();
+        assertEquals(9000.0, cabin.get("nitrogen_gas"), 1e-6);
+        assertEquals(2400.0, cabin.get("oxygen_gas"), 1e-6);
+        assertEquals(10_000 - 9000 - 15.8 * 600 / 1000.0,
+                remaining.get("nitrogen_gas"), 1e-6);
+        assertEquals(5_000 - 2400 - 4.2 * 600 / 1000.0 - dailyNeeds.get("oxygen_gas"),
+                remaining.get("oxygen_gas"), 1e-6);
+        double stationWaterPurchasedKg = result.householdAccounts().stream()
+                .filter(account -> station.id().equals(account.bodyId()))
+                .mapToDouble(account -> account.water().purchasedKg()).sum();
+        double stationWastewaterKg = result.householdAccounts().stream()
+                .filter(account -> station.id().equals(account.bodyId()))
+                .mapToDouble(account -> account.water().wastewater().massKg("household_wastewater")).sum();
+        assertEquals(com.spaceconquest.engine.economy.HouseholdWaterPolicy.load().requiredOrbitalKg(600, human()),
+                stationWaterPurchasedKg, 1e-6);
+        assertEquals(stationWaterPurchasedKg, stationWastewaterKg, 1e-6,
+                "station life support captures the full consumed water stream");
+
+        GameState readyForRecovery = populated.toBuilder().orbitalStations(result.orbitalStations())
+                .householdAccounts(result.householdAccounts()).build();
+        GameState reclaimed = new com.spaceconquest.engine.macrostructure.OrbitalHouseholdWaterRecoveryProcessor()
+                .process(readyForRecovery);
+        OrbitalStation reclaimedStation = reclaimed.orbitalStations().getFirst();
+        assertEquals(1_528.8, reclaimedStation.storedCargoKg().get("purified_water")
+                - remaining.get("purified_water"), 1e-6);
+        assertEquals(31.2, reclaimedStation.storedCargoKg().get("household_wastewater_residue"), 1e-6);
+        assertEquals(0, reclaimed.householdAccounts().stream()
+                .filter(account -> station.id().equals(account.bodyId()))
+                .mapToDouble(account -> account.water().wastewater().massKg("household_wastewater")).sum(), 1e-6);
+    }
+
+    @Test
+    void orbitalCabinBelowMinimumPressureReportsAtmosphereShortage() {
+        GameState initial = state(25);
+        Population residents = new Population("human", Map.of(25, 200L));
+        var lifeSupport = com.spaceconquest.engine.ship.ShipyardTechnology
+                .stationModuleTemplate("orbital_life_support").module().withPayroll(6, 0);
+        var habitation = com.spaceconquest.engine.ship.ShipyardTechnology
+                .stationModuleTemplate("orbital_habitation_block").module();
+        OrbitalStation station = new OrbitalStation("station", "Orbital home", "sol", "earth",
+                "empire", OrbitalStation.OWNERSHIP_PUBLIC_STATE, 40, List.of(lifeSupport, habitation), Map.of(),
+                0, 0, 0, 0, 100, 100, "steel", 1, true, List.of(residents));
+        var plan = com.spaceconquest.engine.macrostructure.OrbitalAtmospherePolicy
+                .plans(station, List.of(residents), Map.of("human", human())).get("oxygen");
+        assertEquals(800.0, plan.targetGasKg().get("oxygen_gas"), 1e-6);
+
+        var result = processor.process(initial.toBuilder().orbitalStations(List.of(station)).build(), List.of(human()));
+        double unmetOxygen = result.householdAccounts().stream().filter(item -> station.id().equals(item.bodyId()))
+                .mapToDouble(item -> item.unmetBasicKg().getOrDefault("oxygen_gas", 0.0)).sum();
+
+        assertTrue(unmetOxygen > 168.0);
+        assertTrue(result.orbitalStations().getFirst().cabinAtmosphereByProfile().get("oxygen")
+                .gasKg().isEmpty());
     }
 
     @Test
@@ -351,8 +459,9 @@ class HouseholdEconomyProcessorTest {
 
         assertEquals(0.0, result.incomeTaxByBody().get("earth"), 0.001);
         assertTrue(result.householdAccounts().stream().allMatch(account -> account.wageIncomeCredits() == 0.0));
-        assertEquals(300.0, result.welfareByBody().get("earth"), 0.001);
-        assertEquals(300.0, result.householdAccounts().stream()
+        // The configured 5% hub margin makes the 300-credit basic basket cost 315.
+        assertEquals(315.0, result.welfareByBody().get("earth"), 0.001);
+        assertEquals(315.0, result.householdAccounts().stream()
                 .mapToDouble(HouseholdAccount::marketSpendingCredits).sum(), 0.001);
         assertTrue(result.householdAccounts().stream()
                 .allMatch(account -> account.unmetBasicKg().isEmpty()));
@@ -391,8 +500,9 @@ class HouseholdEconomyProcessorTest {
         double healthBudget = state.systemEconomies().getFirst().totalBudgetCredits()
                 * state.systemEconomies().getFirst().healthAndWelfareAllocation();
 
-        assertEquals(2_000.0, households.welfareByBody().get("earth"), 0.001);
-        assertEquals(2_000.0, first.publicWelfareExpenditures(), 0.001);
+        // The expensive 2,000-credit basket includes the same configured hub margin.
+        assertEquals(2_100.0, households.welfareByBody().get("earth"), 0.001);
+        assertEquals(2_100.0, first.publicWelfareExpenditures(), 0.001);
         assertEquals(state.systemEconomies().getFirst().totalBudgetCredits() - healthBudget,
                 first.publicSectorFundingCredits(), 0.001);
         assertTrue(first.outstandingDebtCredits() > 0.0);
@@ -467,7 +577,7 @@ class HouseholdEconomyProcessorTest {
         double savings = result.householdAccounts().stream()
                 .mapToDouble(HouseholdAccount::savingsCredits).sum();
 
-        assertEquals(300.0, welfare, 0.001);
+        assertEquals(315.0, welfare, 0.001);
         assertEquals(0.0, result.incomeTaxByBody().get("earth"), 0.001);
         assertEquals(welfare, spending + savings, 0.001);
         PlanetaryBalanceSheet sheet = new PlanetaryMunicipalProcessor()

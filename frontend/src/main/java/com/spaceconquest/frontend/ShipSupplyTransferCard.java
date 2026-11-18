@@ -25,6 +25,8 @@ final class ShipSupplyTransferCard {
     private ShipSupplyTransferCard() {}
 
     static String label(ShipDesign design, ShipSupplyTransfer.Destination destination, String supplyId) {
+        if (destination == ShipSupplyTransfer.Destination.CARGO_HOLD)
+            return LocalizationCatalog.format("ui.ship_supply.cargo_hold", MaterialDisplayNames.name(supplyId));
         return supplies(design).stream().filter(item -> item.destination() == destination && item.id().equals(supplyId))
                 .map(Supply::label).findFirst().orElse(MaterialDisplayNames.name(supplyId));
     }
@@ -36,19 +38,16 @@ final class ShipSupplyTransferCard {
         ComboBox<String> donor = new ComboBox<>();
         donor.setConverter(new javafx.util.StringConverter<>() {
             @Override public String toString(String id) { return FleetDisplayNames.ship(state, id); }
-            @Override public String fromString(String name) { return state.fleets().stream().flatMap(item -> item.ships().stream())
+            @Override public String fromString(String name) { return donorFleets(state).stream().flatMap(item -> item.ships().stream())
                     .filter(ship -> FleetDisplayNames.ship(state, ship.id()).equals(name)).map(ShipInstance::id).findFirst().orElse(null); }
         });
-        state.fleets().stream().filter(item -> ShipSupplyTransfer.coLocated(item, fleet))
+        donorFleets(state).stream().filter(item -> ShipSupplyTransfer.coLocated(item, fleet))
                 .flatMap(item -> item.ships().stream())
                 .filter(ship -> !ship.id().equals(receiver.id()) && ship.ownerEntityId().equals(receiver.ownerEntityId()))
                 .map(ShipInstance::id).sorted().forEach(donor.getItems()::add);
-        List<Supply> supplies = supplies(design);
-        if (donor.getItems().isEmpty() || supplies.isEmpty()) return box;
+        if (donor.getItems().isEmpty()) return box;
         donor.setValue(donor.getItems().getFirst());
         ComboBox<Supply> supply = new ComboBox<>();
-        supply.getItems().addAll(supplies);
-        supply.setValue(supplies.getFirst());
         ComboBox<ShipSupplyTransfer.Source> source = new ComboBox<>();
         source.setConverter(new javafx.util.StringConverter<>() {
             @Override public String toString(ShipSupplyTransfer.Source value) {
@@ -58,11 +57,18 @@ final class ShipSupplyTransferCard {
         });
         source.getItems().addAll(ShipSupplyTransfer.Source.values());
         source.setValue(ShipSupplyTransfer.Source.CARGO);
+        refreshSupplies(state, design, donor, supply, source);
+        if (supply.getItems().isEmpty()) return box;
         Spinner<Double> quantity = new Spinner<>(.001, 1e9, 1, 1);
         quantity.setEditable(true);
         Button transfer = new Button(LocalizationCatalog.text("ui.ship_supply.transfer"));
+        donor.valueProperty().addListener((observable, old, selected) ->
+                refreshSupplies(state, design, donor, supply, source));
+        source.valueProperty().addListener((observable, old, selected) ->
+                refreshSupplies(state, design, donor, supply, source));
         transfer.setOnAction(event -> {
             Supply selected = supply.getValue();
+            if (selected == null) return;
             var command = new TransferShipSuppliesCommand(donor.getValue(), receiver.id(), source.getValue(),
                     selected.destination(), selected.id(), quantity.getValue());
             if (!command.validate(state)) {
@@ -77,6 +83,29 @@ final class ShipSupplyTransferCard {
         box.getChildren().addAll(new Label(LocalizationCatalog.text("ui.ship_supply.instructions")),
                 new HBox(6, donor, supply), new HBox(6, source, quantity, transfer));
         return box;
+    }
+
+    private static void refreshSupplies(GameState state, ShipDesign design, ComboBox<String> donor,
+                                        ComboBox<Supply> supply, ComboBox<ShipSupplyTransfer.Source> source) {
+        Supply prior = supply.getValue();
+        var donorShip = donorFleets(state).stream().flatMap(item -> item.ships().stream())
+                .filter(ship -> ship.id().equals(donor.getValue())).findFirst().orElse(null);
+        List<Supply> choices = new ArrayList<>(supplies(design));
+        if (source.getValue() == ShipSupplyTransfer.Source.CARGO && donorShip != null)
+            donorShip.storedCargoKg().entrySet().stream().filter(entry -> entry.getValue() > 1e-9)
+                    .sorted(java.util.Map.Entry.comparingByKey()).forEach(entry -> choices.add(new Supply(
+                            ShipSupplyTransfer.Destination.CARGO_HOLD, entry.getKey(),
+                            LocalizationCatalog.format("ui.ship_supply.cargo_hold", MaterialDisplayNames.name(entry.getKey())))));
+        supply.getItems().setAll(choices);
+        supply.setValue(choices.stream().filter(item -> prior != null && item.destination() == prior.destination()
+                && item.id().equals(prior.id())).findFirst().orElse(choices.isEmpty() ? null : choices.getFirst()));
+    }
+
+    private static List<Fleet> donorFleets(GameState state) {
+        var result = new ArrayList<>(state.fleets());
+        state.independentShips().stream().map(com.spaceconquest.engine.ship.IndependentShip::asFleetProxy)
+                .forEach(result::add);
+        return result;
     }
 
     static List<Supply> supplies(ShipDesign design) {
