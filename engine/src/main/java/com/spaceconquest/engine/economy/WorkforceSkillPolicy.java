@@ -15,9 +15,9 @@ public final class WorkforceSkillPolicy {
     private static final double EXPERIENCE_GAIN = rate("dailyExperienceGain");
     private static final double CONTINUING_GAIN = rate("dailyContinuingEducationGain");
     private static final double TEACHERS_PER_RESIDENT = rate("teacher.requiredPerResident");
+    private static final double SCIENTISTS_PER_RESIDENT = rate("scientist.requiredPerResident");
     private static final double TEACHER_EDUCATION_WEIGHT = rate("teacher.educationWeight");
     private static final double MINIMUM_TEACHER_EFFECTIVENESS = rate("teacher.minimumEffectiveness");
-    private static final double REQUIRED_EDUCATION_CREDITS = positive("requiredDailyEducationCreditsPerResident");
     static final double RETRAINING_SOURCE_LIMIT = rate("dailyRetrainingSourceLimit");
 
     private record Jurisdiction(String empireId, String systemId) {}
@@ -62,6 +62,11 @@ public final class WorkforceSkillPolicy {
     }
 
     private WorkforceSkillPolicy() {}
+
+    public static double teacherTargetPerResident() { return TEACHERS_PER_RESIDENT; }
+
+    public static double scientistTargetPerResident() { return SCIENTISTS_PER_RESIDENT; }
+
 
     static HouseholdSkills initial(SystemEconomy economy, String profession) {
         double education = economy == null ? Double.parseDouble(SETTINGS.getProperty("initialEducation"))
@@ -156,16 +161,18 @@ public final class WorkforceSkillPolicy {
 
     public static EducationFunding educationFunding(GameState state, SystemEconomy economy) {
         long residents = SystemEconomyPopulation.count(state, economy.systemId());
-        double allocated = Math.max(0, economy.budgetAtPopulation(residents))
-                * Math.max(0, economy.educationAllocation());
-        return new EducationFunding(allocated, residents * REQUIRED_EDUCATION_CREDITS);
+        double allocated = Math.max(0, economy.sectorBudget(state, "education"));
+        double required = PublicSectorBudgetRequirements.forSystem(state, economy.systemId(), economy.empireId(),
+                residents, economy.householdServiceRequirementShare()).education();
+        return new EducationFunding(allocated, required);
     }
 
     private static HouseholdAccount learn(HouseholdAccount account, double education) {
         var skills = account.skills();
         var employment = account.employment();
         double workingAge = Math.clamp((double) employment.workingAge() / account.headcount(), 0, 1);
-        double paid = Math.clamp(((double) employment.publicWorkers() + employment.industryWorkers()) / account.headcount(), 0, workingAge);
+        double paid = Math.clamp(((double) employment.publicWorkers() + employment.industryWorkers()
+                + employment.serviceWorkers() + employment.artisanWorkers()) / account.headcount(), 0, workingAge);
         double sensitivity = parseRate(account.professionId() + ".continuingEducation",
                 SETTINGS.getProperty("default.continuingEducation"));
         double proficiencyRate = paid * EXPERIENCE_GAIN + workingAge * education * CONTINUING_GAIN * sensitivity;
@@ -180,12 +187,6 @@ public final class WorkforceSkillPolicy {
 
     private static double rate(String key) {
         return parseRate(key, null);
-    }
-
-    private static double positive(String key) {
-        double value = Double.parseDouble(SETTINGS.getProperty(key));
-        if (!Double.isFinite(value) || value <= 0) throw new IllegalArgumentException("Invalid workforce skill setting: " + key);
-        return value;
     }
 
     private static double parseRate(String key, String fallback) {

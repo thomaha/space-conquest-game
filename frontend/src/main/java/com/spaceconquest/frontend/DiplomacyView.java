@@ -6,6 +6,7 @@ import com.spaceconquest.control.command.EndWarCommand;
 import com.spaceconquest.control.command.GameCommand;
 import com.spaceconquest.control.command.ProposeDiplomaticPactCommand;
 import com.spaceconquest.control.command.ResolveDiplomaticProposalCommand;
+import com.spaceconquest.control.command.RevokeConstructionLicenseCommand;
 import com.spaceconquest.control.command.WithdrawDiplomaticProposalCommand;
 import com.spaceconquest.engine.DiplomaticRelation;
 import com.spaceconquest.engine.Empire;
@@ -15,6 +16,7 @@ import com.spaceconquest.engine.governance.DiplomaticPact;
 import com.spaceconquest.engine.governance.DiplomaticParticipant;
 import com.spaceconquest.engine.governance.DiplomaticProposal;
 import com.spaceconquest.engine.governance.DiplomacyProcessor;
+import com.spaceconquest.engine.macrostructure.ConstructionAccessPolicy;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.control.Button;
@@ -177,22 +179,52 @@ public class DiplomacyView {
                 if (proposal.isPendingAtTurn(currentTurn)) {
                     String tier = diplomacyProcessor.getDiplomaticTier(player, otherParty, relations);
                     if (DiplomacyProcessor.TOTAL_WAR.equalsIgnoreCase(tier)) {
-                        proposalText.setText(LocalizationCatalog.format("ui.diplomacy.proposal.unavailable_war",
+                        proposalText.setText(LocalizationCatalog.format("ui.diplomacy.proposal.accept_unavailable_war",
                                 proposalText.getText()));
+                        if (isReceiver) {
+                            Button rejectButton = new Button(LocalizationCatalog.text("ui.diplomacy.proposal.reject"));
+                            rejectButton.setOnAction(e -> stageCommand(ResolveDiplomaticProposalCommand.forReceiver(
+                                    proposal.id(), player, false)));
+                            proposalRow.getChildren().add(rejectButton);
+                        } else {
+                            Button withdrawButton = new Button(LocalizationCatalog.text("ui.diplomacy.proposal.withdraw"));
+                            withdrawButton.setOnAction(e -> stageCommand(new WithdrawDiplomaticProposalCommand(
+                                    proposal.id(), empire.id())));
+                            proposalRow.getChildren().add(withdrawButton);
+                        }
                     } else if (isReceiver) {
-                        Button acceptButton = new Button(LocalizationCatalog.text("ui.diplomacy.proposal.accept"));
-                        acceptButton.setOnAction(e -> stageCommand(ResolveDiplomaticProposalCommand.forReceiver(
-                                proposal.id(), player, true)));
+                        boolean highTrustForMilitary = !DiplomaticPact.MILITARY_CONSTRUCTION_LICENSE
+                                .equalsIgnoreCase(proposal.proposalType())
+                                || com.spaceconquest.engine.macrostructure.ConstructionAccessPolicy
+                                .militaryLicenseTrustSatisfied(snapshot, proposal.sender(), proposal.receiver());
+                        if (highTrustForMilitary) {
+                            Button acceptButton = new Button(LocalizationCatalog.text("ui.diplomacy.proposal.accept"));
+                            acceptButton.setOnAction(e -> stageCommand(ResolveDiplomaticProposalCommand.forReceiver(
+                                    proposal.id(), player, true)));
+                            proposalRow.getChildren().add(acceptButton);
+                        } else {
+                            proposalText.setText(LocalizationCatalog.format(
+                                    "ui.diplomacy.proposal.military_license_trust_required",
+                                    proposalText.getText(), tierName(tier)));
+                        }
                         Button rejectButton = new Button(LocalizationCatalog.text("ui.diplomacy.proposal.reject"));
                         rejectButton.setOnAction(e -> stageCommand(ResolveDiplomaticProposalCommand.forReceiver(
                                 proposal.id(), player, false)));
-                        proposalRow.getChildren().addAll(acceptButton, rejectButton);
+                        proposalRow.getChildren().add(rejectButton);
                     } else {
                         Button withdrawButton = new Button(LocalizationCatalog.text("ui.diplomacy.proposal.withdraw"));
                         withdrawButton.setOnAction(e -> stageCommand(new WithdrawDiplomaticProposalCommand(
                                 proposal.id(), empire.id())));
                         proposalRow.getChildren().add(withdrawButton);
                     }
+                } else if (isConstructionLicense(proposal.proposalType())
+                        && DiplomaticProposal.STATUS_ACCEPTED.equals(proposal.status())) {
+                    String revokeKey = DiplomaticPact.MILITARY_CONSTRUCTION_LICENSE.equalsIgnoreCase(proposal.proposalType())
+                            ? "ui.diplomacy.military_construction_license.revoke"
+                            : "ui.diplomacy.civilian_construction_license.revoke";
+                    Button revoke = new Button(LocalizationCatalog.text(revokeKey));
+                    revoke.setOnAction(event -> stageCommand(new RevokeConstructionLicenseCommand(proposal.id(), player)));
+                    proposalRow.getChildren().add(revoke);
                 }
                 box.getChildren().add(proposalRow);
             }
@@ -215,6 +247,14 @@ public class DiplomacyView {
                 proposeTradeBtn.setStyle("-fx-background-color: #27ae60; -fx-text-fill: white; -fx-font-size: 10px;");
                 proposeTradeBtn.setOnAction(e -> stageCommand(new ProposeDiplomaticPactCommand(
                         menubar.getPlayerEmpireId(), other.id(), DiplomaticPact.MUTUAL_TRADE_AGREEMENT)));
+                Button requestCivilianLicense = new Button(LocalizationCatalog.text(
+                        "ui.diplomacy.civilian_construction_license.request"));
+                requestCivilianLicense.setOnAction(event -> stageCommand(new ProposeDiplomaticPactCommand(
+                        menubar.getPlayerEmpireId(), other.id(), DiplomaticPact.CIVILIAN_CONSTRUCTION_LICENSE)));
+                Button requestMilitaryLicense = new Button(LocalizationCatalog.text(
+                        "ui.diplomacy.military_construction_license.request"));
+                requestMilitaryLicense.setOnAction(event -> stageCommand(new ProposeDiplomaticPactCommand(
+                        menubar.getPlayerEmpireId(), other.id(), DiplomaticPact.MILITARY_CONSTRUCTION_LICENSE)));
 
                 Button declareWarBtn = new Button(LocalizationCatalog.text("ui.diplomacy.declare_war"));
                 declareWarBtn.setStyle("-fx-background-color: #c0392b; -fx-text-fill: white; -fx-font-size: 10px;");
@@ -236,7 +276,7 @@ public class DiplomacyView {
                         pending.setFill(Color.LIGHTGOLDENRODYELLOW);
                         row.getChildren().add(pending);
                     } else {
-                        row.getChildren().addAll(proposeTradeBtn, declareWarBtn);
+                        row.getChildren().addAll(proposeTradeBtn, requestCivilianLicense, requestMilitaryLicense, declareWarBtn);
                     }
                 }
                 box.getChildren().add(row);
@@ -257,6 +297,7 @@ public class DiplomacyView {
         DiplomaticParticipant player = DiplomaticParticipant.empire(playerEmpire.id());
         DiplomaticParticipant corporateParty = DiplomaticParticipant.corporation(corporation.id());
         String tier = diplomacyProcessor.getDiplomaticTier(player, corporateParty, relations);
+        VBox entry = new VBox(4);
         HBox row = new HBox(10);
         row.setAlignment(Pos.CENTER_LEFT);
         Text relation = new Text(LocalizationCatalog.format("ui.diplomacy.independent_relation",
@@ -276,12 +317,49 @@ public class DiplomacyView {
             Button propose = new Button(LocalizationCatalog.text("ui.diplomacy.propose_trade"));
             propose.setOnAction(event -> stageCommand(ProposeDiplomaticPactCommand.forParties(player,
                     corporateParty, DiplomaticPact.MUTUAL_TRADE_AGREEMENT)));
+            Button requestCivilianLicense = new Button(LocalizationCatalog.text(
+                    "ui.diplomacy.civilian_construction_license.request"));
+            requestCivilianLicense.setOnAction(event -> stageCommand(ProposeDiplomaticPactCommand.forParties(
+                    player, corporateParty, DiplomaticPact.CIVILIAN_CONSTRUCTION_LICENSE)));
+            Button requestMilitaryLicense = new Button(LocalizationCatalog.text(
+                    "ui.diplomacy.military_construction_license.request"));
+            requestMilitaryLicense.setOnAction(event -> stageCommand(ProposeDiplomaticPactCommand.forParties(
+                    player, corporateParty, DiplomaticPact.MILITARY_CONSTRUCTION_LICENSE)));
             Button declareWar = new Button(LocalizationCatalog.text("ui.diplomacy.declare_war"));
             declareWar.setOnAction(event -> stageCommand(DeclareWarCommand.forParticipants(player,
                     corporateParty, null)));
-            row.getChildren().addAll(propose, declareWar);
+            row.getChildren().add(propose);
+            if (!hasAcceptedConstructionLicense(player, corporateParty, DiplomaticPact.CIVILIAN_CONSTRUCTION_LICENSE, diplomaticProposals))
+                row.getChildren().add(requestCivilianLicense);
+            if (!hasAcceptedConstructionLicense(player, corporateParty, DiplomaticPact.MILITARY_CONSTRUCTION_LICENSE, diplomaticProposals))
+                row.getChildren().add(requestMilitaryLicense);
+            row.getChildren().add(declareWar);
         }
-        box.getChildren().add(row);
+        Text territory = new Text(LocalizationCatalog.format("ui.diplomacy.independent_territory",
+                territoryNames(corporation)));
+        territory.setFill(Color.GAINSBORO);
+        territory.setFont(Font.font("Verdana", 10));
+        territory.setWrappingWidth(680);
+        entry.getChildren().addAll(row, territory);
+        box.getChildren().add(entry);
+    }
+
+    private String territoryNames(Corporation corporation) {
+        if (corporation.controlledSystemIds().isEmpty()) {
+            return LocalizationCatalog.text("ui.diplomacy.independent_territory.none");
+        }
+        DiplomaticParticipant corporationParty = DiplomaticParticipant.corporation(corporation.id());
+        return corporation.controlledSystemIds().stream()
+                .filter(systemId -> corporationParty.equals(ConstructionAccessPolicy.sovereignForSystem(snapshot, systemId)))
+                .map(this::systemName)
+                .sorted(String.CASE_INSENSITIVE_ORDER).collect(java.util.stream.Collectors.joining(", "));
+    }
+
+    private String systemName(String systemId) {
+        if (snapshot == null) return systemId;
+        return snapshot.solarSystems().stream().filter(system -> system.id().equals(systemId))
+                .map(system -> LocalizationCatalog.textOr("system." + system.id() + ".name", system.name()))
+                .findFirst().orElse(systemId);
     }
 
     private String participantName(DiplomaticParticipant participant, List<Empire> allEmpires) {
@@ -317,6 +395,20 @@ public class DiplomacyView {
                 proposal.isPendingAtTurn(turn)
                         && ((partyA.equals(proposal.sender()) && partyB.equals(proposal.receiver()))
                         || (partyB.equals(proposal.sender()) && partyA.equals(proposal.receiver()))));
+    }
+
+    private boolean hasAcceptedConstructionLicense(DiplomaticParticipant sender, DiplomaticParticipant receiver,
+                                                    String licenseType,
+                                                    List<DiplomaticProposal> diplomaticProposals) {
+        return diplomaticProposals.stream().anyMatch(proposal ->
+                licenseType.equalsIgnoreCase(proposal.proposalType())
+                        && DiplomaticProposal.STATUS_ACCEPTED.equals(proposal.status())
+                        && sender.equals(proposal.sender()) && receiver.equals(proposal.receiver()));
+    }
+
+    private boolean isConstructionLicense(String type) {
+        return DiplomaticPact.CIVILIAN_CONSTRUCTION_LICENSE.equalsIgnoreCase(type)
+                || DiplomaticPact.MILITARY_CONSTRUCTION_LICENSE.equalsIgnoreCase(type);
     }
 
     private void stageCommand(GameCommand command) {

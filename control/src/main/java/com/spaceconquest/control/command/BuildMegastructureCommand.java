@@ -4,6 +4,7 @@ import com.spaceconquest.engine.Empire;
 import com.spaceconquest.engine.GameState;
 import com.spaceconquest.engine.industry.ConstructionMaterialCatalog;
 import com.spaceconquest.engine.megastructure.Megastructure;
+import com.spaceconquest.engine.economy.InvestmentProjectPricing;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -19,20 +20,27 @@ public record BuildMegastructureCommand(
         String systemId,
         String targetCelestialId,
         String customName
-) implements GameCommand {
+) implements InvestmentOrderCommand {
 
     @Override
     public boolean validate(GameState state) {
         if (state == null || empireId == null || megastructureType == null || systemId == null) {
             return false;
         }
+        double constructionCost = InvestmentProjectPricing.current().megastructureConstructionCredits();
         return state.empires().stream()
                 .anyMatch(e -> e.id().equalsIgnoreCase(empireId)
                         && e.controlledSystemIds().contains(systemId)
-                        && e.treasuryCredits() >= 50000.0
+                        && e.treasuryCredits() >= constructionCost
                         && (e.unlockedTechIds() == null || e.unlockedTechIds().isEmpty()
                                 || e.unlockedTechIds().contains("stellar_megastructures")
                                 || e.unlockedTechIds().contains("surface_to_orbit_infrastructure")));
+    }
+
+    @Override
+    public boolean belongsTo(GameState state, String ownerType, String ownerId) {
+        return "EMPIRE".equals(ownerType) && empireId != null && empireId.equals(ownerId)
+                && state != null && state.empires().stream().anyMatch(empire -> empireId.equals(empire.id()));
     }
 
     @Override
@@ -41,7 +49,7 @@ public record BuildMegastructureCommand(
             return state;
         }
 
-        double costCredits = 50000.0;
+        double costCredits = InvestmentProjectPricing.current().megastructureConstructionCredits();
         List<Empire> updatedEmpires = state.empires().stream().map(e -> {
             if (e.id().equalsIgnoreCase(empireId)) {
                 return new Empire(
@@ -49,7 +57,7 @@ public record BuildMegastructureCommand(
                         e.treasuryCredits() - costCredits,
                         e.corporateTaxRate(), e.controlledSystemIds(),
                         e.ministries(), e.systemGovernorAssignments(),
-                        e.unlockedTechIds(), e.activeShipDesignIds()
+                        e.unlockedTechIds(), e.activeShipDesignIds(), e.corporateInterestExpenseDeductibility()
                 );
             }
             return e;
@@ -86,10 +94,13 @@ public record BuildMegastructureCommand(
 
         List<Megastructure> updatedMegastructures = new ArrayList<>(state.megastructures());
         updatedMegastructures.add(mega);
+        var ledger = state.financialDebtLedger().recordInvestmentPayment("EMPIRE", empireId,
+                costCredits, state.turn(), mega.id());
 
         return state.toBuilder()
                 .empires(updatedEmpires)
                 .megastructures(updatedMegastructures)
+                .financialDebtLedger(ledger)
                 .build();
     }
 }

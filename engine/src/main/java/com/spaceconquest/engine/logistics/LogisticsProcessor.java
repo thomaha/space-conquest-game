@@ -10,6 +10,7 @@ import com.spaceconquest.engine.industry.IndustryMarketProcessor;
 import com.spaceconquest.engine.market.MarketProcessor;
 import com.spaceconquest.engine.market.MarketPurchaseQueue;
 import com.spaceconquest.engine.market.MarketHubPricing;
+import com.spaceconquest.engine.market.MarketTariffPolicy;
 import com.spaceconquest.engine.ship.Fleet;
 import com.spaceconquest.engine.ship.FleetLocation;
 import com.spaceconquest.engine.ship.LocalTravel;
@@ -40,6 +41,7 @@ public class LogisticsProcessor {
     public record FreightResult(GameState state, double deliveredKg) {}
 
     private record Carrier(Fleet fleet, ShipInstance ship, ShipDesign design) {}
+    private record PortReadiness(GameState state, Carrier carrier, boolean ready, String explanation) {}
     private record RouteStep(GameState state, TradeRoute route, double deliveredKg, Fleet preparedFleet) {
         private RouteStep(GameState state, TradeRoute route, double deliveredKg) { this(state, route, deliveredKg, null); }
     }
@@ -72,8 +74,17 @@ public class LogisticsProcessor {
         double delivered = 0.0;
         for (TradeRoute previous : state.tradeRoutes()) {
             TradeRoute route = previous.resetDailyResult();
+            if (TradeRoute.LOST.equals(route.phase()) || TradeRoute.RECOVERING.equals(route.phase())
+                    || TradeRoute.RECOVERED.equals(route.phase())) {
+                updated.add(previous);
+                continue;
+            }
             Carrier carrier = findCarrier(current, route);
-            if ((!route.isActive() && TradeRoute.LOADING.equals(route.phase())) || carrier == null
+            if (carrier == null) {
+                updated.add(unavailableCarrier(route));
+                continue;
+            }
+            if ((!route.isActive() && TradeRoute.LOADING.equals(route.phase()))
                     || !usedShips.add(carrier.ship().id())
                     || !usedFleets.add(carrier.fleet().id())) {
                 updated.add(route);
@@ -119,6 +130,13 @@ public class LogisticsProcessor {
         return new FreightResult(current.withTradeRoutes(updated), delivered);
     }
 
+    private TradeRoute unavailableCarrier(TradeRoute route) {
+        if (route.onboardKg() > 1e-9 || !route.cargoManifest().isEmpty()) return route.withLostCarrier();
+        if (route.isActive()) return route.withActive(false).withStatus(
+                "Carrier unavailable before loading; route paused without purchasing freight.");
+        return route;
+    }
+
     private boolean registerCandidatePurchases(GameState before, GameState candidate,
                                               TradeRoute route, MarketPurchaseQueue queue) {
         Map<String, Map<String, Double>> purchased = new java.util.TreeMap<>();
@@ -156,8 +174,10 @@ public class LogisticsProcessor {
             for (var request : hubRequest.getValue().entrySet()) {
                 MarketOrder order = hub.activeOrders().get(request.getKey());
                 queue.reconcileStock(hub.id(), request.getKey(), order.supplyKg());
-                double price = MarketHubPricing.buyerPrice(hub, order.pricePerKg());
-                queue.submit(buyerId, hub.id(), request.getKey(), request.getValue(), price, price);
+                var quote = MarketTariffPolicy.quote(before, hub, route.ownerEntityId(), order.pricePerKg());
+                queue.submit(buyerId, hub.id(), request.getKey(), request.getValue(),
+                        quote.totalPricePerKg(), quote.totalPricePerKg(), quote.hubPricePerKg(),
+                        quote.governmentId());
             }
         }
         if (!queue.canFullySettlePending()) {
@@ -366,8 +386,7 @@ public class LogisticsProcessor {
                     controllingEmpire.societyStructure(), controllingEmpire.treasuryCredits() + tariffAmount,
                     controllingEmpire.corporateTaxRate(), controllingEmpire.controlledSystemIds(),
                     controllingEmpire.ministries(), controllingEmpire.systemGovernorAssignments(),
-                    controllingEmpire.unlockedTechIds(), controllingEmpire.activeShipDesignIds()
-            );
+                    controllingEmpire.unlockedTechIds(), controllingEmpire.activeShipDesignIds(), controllingEmpire.corporateInterestExpenseDeductibility());
             empireMap.put(updatedEmpire.id(), updatedEmpire);
         }
     }
@@ -440,9 +459,17 @@ public class LogisticsProcessor {
                 || origin.id().equals(destination.id()) || !FleetPositioning.atHub(state, carrier.fleet(), origin) && !orbitalPickup
                 || carrier.fleet().hasInterstellarOrder() || carrier.fleet().location().inTransit()) return null;
         double quantity = requested.values().stream().mapToDouble(Double::doubleValue).sum();
-        double occupied = carrier.ship().storedCargoKg().values().stream().mapToDouble(Double::doubleValue).sum();
+        PortReadiness readiness = prepareCarrierForLeg(state, route, carrier, origin, destination, orbitalPickup,
+                requested);
+        if (!readiness.ready()) return null;
+        double preloadCost = Math.max(0.0, balance(state, route.ownerEntityId())
+                - balance(readiness.state(), route.ownerEntityId()));
+        state = readiness.state();
+        carrier = readiness.carrier();
+        origin = hub(state, route.originEntityId());
+        destination = hub(state, route.destinationEntityId());
         if (!Double.isFinite(quantity) || quantity <= 1e-6 || quantity > route.transferAmountPerTurnKg() + 1e-6
-                || occupied + quantity + carrier.ship().passengerCount() * 80 > carrier.design().maxCargoMassKg() + 1e-6
+                || !FreightCapacity.canAdd(carrier.design(), carrier.ship(), quantity)
                 || quantity > HubReplenishment.storageRoomKg(state, destination, route.id()) + 1e-6) return null;
         double expectedSale = 0;
         Map<MarketPurchaseQueue.StockKey, Double> openingStock = new HashMap<>();
@@ -461,22 +488,27 @@ public class LogisticsProcessor {
         if (expectedSale > HubReplenishment.buyerCashAvailable(state, destination, route.id()) + 1e-6) return null;
         var purchases = new MarketPurchaseQueue(openingStock,
                 Map.of(route.ownerEntityId(), Math.max(0.0, balance(state, route.ownerEntityId()))));
+        Map<String, MarketTariffPolicy.Quote> sourceQuotes = new HashMap<>();
         for (var item : requested.entrySet()) {
             var seller = origin.activeOrders().get(item.getKey());
-            double price = com.spaceconquest.engine.market.MarketHubPricing
-                    .buyerPrice(origin, seller.pricePerKg());
-            purchases.submit(route.ownerEntityId(), origin.id(), item.getKey(), item.getValue(), price, price);
+            var quote = MarketTariffPolicy.quote(state, origin, route.ownerEntityId(), seller.pricePerKg());
+            sourceQuotes.put(item.getKey(), quote);
+            purchases.submit(route.ownerEntityId(), origin.id(), item.getKey(), item.getValue(),
+                    quote.totalPricePerKg(), quote.totalPricePerKg(), quote.hubPricePerKg(), quote.governmentId());
         }
         var receipts = purchases.settlePending();
         if (receipts.stream().anyMatch(receipt -> receipt.purchasedKg()
                 + 1e-6 < requested.get(receipt.resourceId()))) return null;
         double purchase = receipts.stream().mapToDouble(MarketPurchaseQueue.Receipt::paymentCredits).sum();
         if (!Double.isFinite(purchase)) return null;
-        GameState current = settleHub(state, route.ownerEntityId(), origin.id(), -purchase);
+        Map<String, Double> tariffs = new HashMap<>();
+        for (var receipt : receipts) if (receipt.tariffRecipientId() != null)
+            tariffs.merge(receipt.tariffRecipientId(), receipt.tariffCredits(), Double::sum);
+        GameState current = settleMarketPurchase(state, route.ownerEntityId(), origin.id(), purchase, tariffs);
         var manifest = new HashMap<String, TradeCargo>();
         for (var item : requested.entrySet()) {
             double price = origin.activeOrders().get(item.getKey()).pricePerKg();
-            double paidPrice = com.spaceconquest.engine.market.MarketHubPricing.buyerPrice(origin, price);
+            double paidPrice = sourceQuotes.get(item.getKey()).totalPricePerKg();
             var incoming = com.spaceconquest.engine.industry.OreTransfers.fromHub(hub(current, origin.id()), Map.of(item.getKey(), item.getValue()));
             current = changeHubStock(current, origin.id(), item.getKey(), -item.getValue(), price);
             current = changeShipCargo(current, carrier.ship().id(), item.getKey(), item.getValue());
@@ -492,8 +524,7 @@ public class LogisticsProcessor {
         }
         double beforeMove = balance(current, route.ownerEntityId());
         Fleet loaded = findCarrier(current, route).fleet();
-        current = TradeLegReadiness.prepare(current, loaded, destination);
-        Fleet prepared = findCarrier(current, route).fleet();
+        Fleet prepared = loaded;
         if (!TradeLegReadiness.inspect(current, prepared, destination).ready()) return null;
         LocalTravel.Plan departurePlan = null;
         if (secureReturn) {
@@ -505,7 +536,7 @@ public class LogisticsProcessor {
         Fleet moved = findCarrier(current, route).fleet();
         if (!moved.hasInterstellarOrder() && !moved.location().inTransit()) return null;
         return new ShipmentPreview(current, route.withLoadedManifest(manifest)
-                .withOperatingCost(Math.max(0, beforeMove - balance(current, route.ownerEntityId()))), prepared);
+                .withOperatingCost(preloadCost + Math.max(0, beforeMove - balance(current, route.ownerEntityId()))), prepared);
     }
 
     private RouteStep roam(GameState state, TradeRoute route, Carrier carrier) {
@@ -544,6 +575,97 @@ public class LogisticsProcessor {
 
     private RouteStep load(GameState state, TradeRoute route, Carrier carrier, boolean chooseMarket, double maximumKg, boolean secureReturn) {
         CommercialHub origin = hub(state, route.originEntityId());
+        CommercialHub destination = hub(state, route.destinationEntityId());
+        boolean orbitalPickup = origin != null && FleetPositioning.hubSite(state, origin) != null
+                && FleetPositioning.hubSite(state, origin).kind() == FleetLocation.Kind.SURFACE
+                && carrier.fleet().location().isAt(FleetLocation.Site.orbit(origin.entityId()));
+        if (origin == null || destination == null)
+            return loadPrepared(state, route, carrier, chooseMarket, maximumKg, secureReturn);
+        if (!FleetPositioning.atHub(state, carrier.fleet(), origin) && !orbitalPickup)
+            return loadPrepared(state, route, carrier, chooseMarket, maximumKg, secureReturn);
+        TradeRoute plannedRoute = route;
+        if (chooseMarket) {
+            MarketChoice choice = bestPricedMarketChoice(state, route, origin, carrier.fleet());
+            if (choice != null) plannedRoute = route.withMarketChoice(choice.materialId(), choice.destinationHubId());
+        }
+        PortReadiness readiness = prepareCarrierForLeg(state, plannedRoute, carrier, origin,
+                hub(state, plannedRoute.destinationEntityId()), orbitalPickup);
+        if (!readiness.ready()) return new RouteStep(state, route.withStatus(readiness.explanation()), 0);
+        double preloadCost = Math.max(0, balance(state, route.ownerEntityId())
+                - balance(readiness.state(), route.ownerEntityId()));
+        double freightLimit = Math.min(maximumKg, FreightCapacity.remainingKg(
+                readiness.carrier().design(), readiness.carrier().ship()));
+        RouteStep loaded = loadPrepared(readiness.state(), plannedRoute, readiness.carrier(),
+                chooseMarket && plannedRoute == route, freightLimit, secureReturn);
+        if (preloadCost <= 1e-9) return loaded;
+        return new RouteStep(loaded.state(), loaded.route().withOperatingCost(preloadCost),
+                loaded.deliveredKg(), loaded.preparedFleet());
+    }
+
+    private PortReadiness prepareCarrierForLeg(GameState state, TradeRoute route, Carrier carrier, CommercialHub origin,
+                                               CommercialHub destination, boolean orbitalPickup) {
+        return prepareCarrierForLeg(state, route, carrier, origin, destination, orbitalPickup, Map.of());
+    }
+
+    private PortReadiness prepareCarrierForLeg(GameState state, TradeRoute route, Carrier carrier, CommercialHub origin,
+                                               CommercialHub destination, boolean orbitalPickup,
+                                               Map<String, Double> reservedFreightKg) {
+        GameState planningState = orbitalPickup ? state
+                : withProjectedFreight(state, carrier.fleet().id(), carrier.ship().id(), reservedFreightKg);
+        Fleet planningFleet = findCarrier(planningState, route).fleet();
+        GameState prepared = orbitalPickup ? state
+                : TradeLegReadiness.prepareForFreight(planningState, planningFleet, destination);
+        Carrier current = findCarrier(prepared, route);
+        if (current == null) return new PortReadiness(state, carrier, false,
+                "Waiting: the freight carrier is unavailable at its loading port.");
+        var report = TradeLegReadiness.inspect(prepared, current.fleet(), destination);
+        if (!report.ready() && Double.isFinite(report.journeyDays())) {
+            var supplies = PassengerPortResupply.prepare(prepared, current.fleet(), origin, report.journeyDays());
+            if (!supplies.ready()) return new PortReadiness(state, carrier, false, "Waiting: " + supplies.explanation());
+            prepared = supplies.state();
+            current = findCarrier(prepared, route);
+            report = TradeLegReadiness.inspect(prepared, current.fleet(), destination);
+        }
+        if (!report.ready()) return new PortReadiness(state, carrier, false, report.explanation());
+        GameState unprojected = orbitalPickup ? prepared
+                : withoutProjectedFreight(prepared, current.fleet().id(), carrier.ship().id(), reservedFreightKg);
+        Carrier actualCarrier = findCarrier(unprojected, route);
+        return actualCarrier == null ? new PortReadiness(state, carrier, false,
+                "Waiting: the freight carrier is unavailable after loading preparation.")
+                : new PortReadiness(unprojected, actualCarrier, true, report.explanation());
+    }
+
+    private GameState withProjectedFreight(GameState state, String fleetId, String shipId,
+                                           Map<String, Double> reservedFreightKg) {
+        if (reservedFreightKg == null || reservedFreightKg.isEmpty()) return state;
+        return state.withFleets(state.fleets().stream().map(fleet -> !fleet.id().equals(fleetId) ? fleet
+                : fleet.withShips(fleet.ships().stream().map(ship -> !ship.id().equals(shipId) ? ship
+                : projectedCargo(ship, reservedFreightKg, 1)).toList())).toList());
+    }
+
+    private GameState withoutProjectedFreight(GameState state, String fleetId, String shipId,
+                                              Map<String, Double> reservedFreightKg) {
+        if (reservedFreightKg == null || reservedFreightKg.isEmpty()) return state;
+        return state.withFleets(state.fleets().stream().map(fleet -> !fleet.id().equals(fleetId) ? fleet
+                : fleet.withShips(fleet.ships().stream().map(ship -> !ship.id().equals(shipId) ? ship
+                : projectedCargo(ship, reservedFreightKg, -1)).toList())).toList());
+    }
+
+    private ShipInstance projectedCargo(ShipInstance ship, Map<String, Double> projection, int direction) {
+        var cargo = new HashMap<>(ship.storedCargoKg());
+        projection.forEach((material, kg) -> {
+            if (material == null || !Double.isFinite(kg) || kg < 0) return;
+            double amount = cargo.getOrDefault(material, 0.0) + direction * kg;
+            if (amount <= 1e-9) cargo.remove(material); else cargo.put(material, amount);
+        });
+        return new ShipInstance(ship.id(), ship.designId(), ship.ownerEntityId(), ship.currentHullHealth(),
+                ship.currentShieldHealth(), ship.currentFuelKg(), cargo, ship.passengerCount(), ship.passengerRaceId(),
+                ship.transitMode(), ship.powerState(), ship.supplyState(), ship.moduleDamage(), ship.oreInventory());
+    }
+
+    private RouteStep loadPrepared(GameState state, TradeRoute route, Carrier carrier, boolean chooseMarket,
+                                   double maximumKg, boolean secureReturn) {
+        CommercialHub origin = hub(state, route.originEntityId());
         if (origin == null || FleetPositioning.hubSite(state, origin) == null)
             return new RouteStep(state, route, 0.0);
         boolean surface = FleetPositioning.hubSite(state, origin).kind()
@@ -571,20 +693,19 @@ public class LogisticsProcessor {
         double postedSourcePrice = order == null ? MarketProcessor.basePricePerKg(route.materialId()) : order.pricePerKg();
         boolean stationOwnerTransfer = stationCargoPickup
                 && route.ownerEntityId().equals(stationSource.ownerEntityId());
+        MarketTariffPolicy.Quote sourceQuote = miningBasePickup || stationOwnerTransfer ? null
+                : MarketTariffPolicy.quote(state, origin, route.ownerEntityId(), postedSourcePrice);
         double sourcePrice = miningBasePickup || stationOwnerTransfer ? 0.0
-                : com.spaceconquest.engine.market.MarketHubPricing.buyerPrice(origin, postedSourcePrice);
+                : sourceQuote.totalPricePerKg();
         if ((!physicalStoragePickup && order == null) || !Double.isFinite(sourcePrice) || sourcePrice < 0.0)
             return new RouteStep(state, route, 0.0);
-        double cargo = carrier.ship().storedCargoKg().values().stream()
-                .mapToDouble(Double::doubleValue).sum();
         double availableStock = miningBasePickup ? baseSource.materialKg(route.materialId())
                 : stationCargoPickup ? stationSource.storedCargoKg().getOrDefault(route.materialId(), 0.0)
                 : order == null ? 0.0 : order.supplyKg();
         double available = Math.max(0.0, availableStock - route.minSourceInventoryThresholdKg());
         double quantity = Math.min(Math.min(maximumKg, route.transferAmountPerTurnKg()),
                 Math.min(available, Math.min(room(state, destination, route),
-                        carrier.design().maxCargoMassKg() - cargo
-                                - carrier.ship().passengerCount() * 80.0)));
+                        FreightCapacity.remainingKg(carrier.design(), carrier.ship()))));
         var sourceOre = miningBasePickup && availableStock > 0
                 ? AsteroidBaseFreight.take(baseSource, route.materialId(), Math.min(available, Math.min(route.transferAmountPerTurnKg(), carrier.design().maxCargoMassKg())))
                 : stationCargoPickup && availableStock > 0
@@ -606,8 +727,7 @@ public class LogisticsProcessor {
             return new RouteStep(state, route, 0.0);
         Shipment affordable = affordableShipment(state, route, origin, carrier.design(),
                 quantity, miningBasePickup ? 0 : sourcePrice, balance(state, route.ownerEntityId()),
-                orbitalPickup, cargo + carrier.ship().currentFuelKg() + carrier.ship().generatorFuelMassKg()
-                        + carrier.ship().passengerCount() * 80.0,
+                orbitalPickup, com.spaceconquest.engine.ship.ShipPayloadCapacity.occupiedKg(carrier.ship()),
                 carrier.ship().passengerCount() > 0);
         if (affordable == null) return new RouteStep(state, route, 0);
         quantity = affordable.massKg();
@@ -615,6 +735,7 @@ public class LogisticsProcessor {
                 route.ownerEntityId());
         if (surface && !orbitalPickup) lift = 0; // Settle the complete carrier launch after loading and refueling.
         double purchase = miningBasePickup || stationOwnerTransfer ? 0 : quantity * sourcePrice;
+        double sourceTariff = 0.0;
         if (!Double.isFinite(lift) || !Double.isFinite(purchase)
                 || quantity <= 0.000001)
             return new RouteStep(state, route, 0.0);
@@ -623,14 +744,17 @@ public class LogisticsProcessor {
                     route.materialId()), availableStock),
                     Map.of(route.ownerEntityId(), Math.max(0.0, balance(state, route.ownerEntityId()))));
             purchases.submit(route.ownerEntityId(), origin.id(), route.materialId(), quantity,
-                    sourcePrice, sourcePrice);
+                    sourceQuote.totalPricePerKg(), sourceQuote.totalPricePerKg(),
+                    sourceQuote.hubPricePerKg(), sourceQuote.governmentId());
             var receipt = purchases.settlePending().getFirst();
             if (receipt.purchasedKg() + 1e-6 < quantity)
                 return new RouteStep(state, route, 0.0);
             purchase = receipt.paymentCredits();
+            sourceTariff = receipt.tariffCredits();
         }
         GameState current = miningBasePickup ? AsteroidBaseFreight.remove(state, baseSource, route.materialId(), quantity)
-                : settleHub(state, route.ownerEntityId(), origin.id(), -purchase);
+                : settleMarketPurchase(state, route.ownerEntityId(), origin.id(), purchase,
+                sourceTariff > 1e-9 ? Map.of(sourceQuote.governmentId(), sourceTariff) : Map.of());
         if (affordable.launch() != null && orbitalPickup)
             current = LaunchService.settle(current, route.ownerEntityId(), affordable.launch());
         if (!miningBasePickup) current = changeHubStock(current, origin.id(), route.materialId(), -quantity, postedSourcePrice);
@@ -644,10 +768,10 @@ public class LogisticsProcessor {
         if (carrier.design().powerProfile() != null || com.spaceconquest.engine.ship.PropulsionCatalog.mainDrive(carrier.design().equippedModuleIds()) != null
                 || !FleetPositioning.systemForHub(current, destination).equals(carrier.fleet().currentSystemId())) {
             Fleet loaded = current.fleets().stream().filter(item -> item.id().equals(carrier.fleet().id())).findFirst().orElseThrow();
-            current = TradeLegReadiness.prepare(current, loaded, destination);
+            if (!orbitalPickup) current = TradeLegReadiness.prepare(current, loaded, destination);
             loaded = current.fleets().stream().filter(item -> item.id().equals(carrier.fleet().id())).findFirst().orElseThrow();
             var readiness = TradeLegReadiness.inspect(current, loaded, destination);
-            if (!readiness.ready()) return new RouteStep(state, route, 0);
+            if (!readiness.ready()) return new RouteStep(state, route.withStatus(readiness.explanation()), 0);
         }
         Fleet prepared = current.fleets().stream().filter(item -> item.id().equals(carrier.fleet().id())).findFirst().orElseThrow();
         LocalTravel.Plan departurePlan = null;
@@ -696,8 +820,10 @@ public class LogisticsProcessor {
                         ? FleetLocation.travelDays(fromSite, FleetPositioning.hubSite(state, candidate))
                         : 8.0;
                 double wholesaleBid = com.spaceconquest.engine.market.OrePricing.incomingBid(candidate, source) * IndustryMarketProcessor.WHOLESALE_SHARE;
-                double transportPenalty = Math.max(0.01, source.pricePerKg() * 0.025) * transitDays;
-                double margin = wholesaleBid - source.pricePerKg() - transportPenalty;
+                double landedSourcePrice = MarketTariffPolicy.quote(state, origin,
+                        route.ownerEntityId(), source.pricePerKg()).totalPricePerKg();
+                double transportPenalty = Math.max(0.01, landedSourcePrice * 0.025) * transitDays;
+                double margin = wholesaleBid - landedSourcePrice - transportPenalty;
                 if (margin <= 0.0) continue;
                 boolean resupply = com.spaceconquest.engine.ship.FleetPortReadiness.inspect(state, fleet, candidate).available();
                 double pricePull = 1.0 + Math.clamp(buyer.demandKg()
@@ -734,6 +860,11 @@ public class LogisticsProcessor {
         }
         CommercialHub origin = hub(current, route.originEntityId());
         double beforeMove = balance(current, route.ownerEntityId());
+        if (beginReturn && TradeRoute.RETURNING.equals(delivered.phase()) && origin != null
+                && carrier.ship().passengerCount() > 0) {
+            return new RouteStep(current, delivered.withStatus(
+                    "At port; securing crew provisions for the return leg."), quantity);
+        }
         if (beginReturn && TradeRoute.RETURNING.equals(delivered.phase()) && origin != null)
             current = moveToward(current, carrier.fleet().id(), origin);
         return new RouteStep(current, delivered.withOperatingCost(Math.max(0, beforeMove - balance(current, route.ownerEntityId()))), quantity);
@@ -780,6 +911,11 @@ public class LogisticsProcessor {
         String controller = controllingEmpire(state, FleetPositioning.systemForHub(state, destination));
         GameState current = settleHub(state, route.ownerEntityId(), destination.id(), sale);
         current = charge(current, route.ownerEntityId(), controller, 0.0, tariff);
+        String ownerType = current.corporations().stream().anyMatch(owner ->
+                owner.id().equals(route.ownerEntityId())) ? "CORPORATION" : "EMPIRE";
+        var financialLedger = current.financialDebtLedger().recordTradeRouteDelivery(ownerType,
+                route.ownerEntityId(), destination.id(), controller, sale, tariff, current.turn(), route.id());
+        current = current.toBuilder().financialDebtLedger(financialLedger).build();
         current = changeHubStock(current, destination.id(), route.materialId(),
                 quantity, postedPrice);
         var incomingOre = liveShip.oreInventory().take(route.materialId(), quantity, carried);
@@ -796,6 +932,23 @@ public class LogisticsProcessor {
         if (origin == null) return new RouteStep(state, route, 0.0);
         if (FleetPositioning.atHub(state, carrier.fleet(), origin))
             return new RouteStep(state, route.withTrip(TradeRoute.LOADING, 0.0, 0.0), 0.0);
+        if (carrier.ship().passengerCount() > 0 && !carrier.fleet().location().inTransit()
+                && !carrier.fleet().hasInterstellarOrder()) {
+            CommercialHub currentPort = state.commercialHubs().stream()
+                    .filter(port -> FleetPositioning.atHub(state, carrier.fleet(), port))
+                    .findFirst().orElse(null);
+            if (currentPort == null)
+                return new RouteStep(state, route.withStatus(
+                        "Waiting: crew provisions must be loaded at an accessible port before returning."), 0.0);
+            double beforeSupply = balance(state, route.ownerEntityId());
+            PortReadiness readiness = prepareCarrierForLeg(state, route, carrier, currentPort, origin, false);
+            if (!readiness.ready()) return new RouteStep(state,
+                    route.withStatus(readiness.explanation()), 0.0);
+            double supplyCost = Math.max(0.0, beforeSupply - balance(readiness.state(), route.ownerEntityId()));
+            RouteStep returning = moveRoute(readiness.state(), route, carrier.fleet().id(), origin);
+            return new RouteStep(returning.state(), returning.route().withOperatingCost(supplyCost),
+                    returning.deliveredKg(), returning.preparedFleet());
+        }
         return moveRoute(state, route, carrier.fleet().id(), origin);
     }
 
@@ -976,7 +1129,7 @@ public class LogisticsProcessor {
                     .filter(item -> ship.designId().equals(item.id())).findFirst().orElse(null);
             if (design == null || PropulsionCatalog.mainDrive(design.equippedModuleIds()) == null)
                 continue;
-            double needed = LocalTravel.requiredPropellantKg(design, ship,
+            double needed = LocalTravel.requiredPropellantKg(current, design, ship,
                     fleet.location().current(), destination);
             if (!Double.isFinite(needed) || needed <= 0.0) continue;
             double room = design.fuelCapacityKg() - ship.currentFuelKg();
@@ -1069,6 +1222,17 @@ public class LogisticsProcessor {
                 LaunchService.payerOperatingCost(ready, launch, updated.ownerEntityId()));
     }
 
+    /** Splits a buyer payment between the source hub and tariff governments. */
+    private GameState settleMarketPurchase(GameState state, String ownerId, String hubId,
+                                           double totalPayment, Map<String, Double> tariffs) {
+        double tariffTotal = tariffs.values().stream().mapToDouble(Double::doubleValue).sum();
+        GameState current = settleHub(state, ownerId, hubId,
+                -Math.max(0.0, totalPayment - tariffTotal));
+        for (var tariff : tariffs.entrySet())
+            current = charge(current, ownerId, tariff.getKey(), 0.0, tariff.getValue());
+        return current;
+    }
+
     /** Positive ownerDelta sells to the hub; negative ownerDelta buys from it. */
     private GameState settleHub(GameState state, String ownerId, String hubId,
                                 double ownerDelta) {
@@ -1082,13 +1246,13 @@ public class LogisticsProcessor {
                 ownerId.equals(item.id()) ? new Corporation(item.id(), item.name(),
                         item.empireId(), item.headquartersEntityId(), item.marketOrientation(),
                         item.liquidCapitalReserves() + ownerDelta, item.ownedFacilityIds(),
-                        item.ownedShipIds(), item.claimedVeinIds()) : item).toList();
+                        item.ownedShipIds(), item.claimedVeinIds(), item.controlledSystemIds()) : item).toList();
         List<Empire> empires = state.empires().stream().map(item ->
                 ownerId.equals(item.id()) ? new Empire(item.id(), item.name(), item.raceId(),
                         item.societyStructure(), item.treasuryCredits() + ownerDelta,
                         item.corporateTaxRate(), item.controlledSystemIds(), item.ministries(),
                         item.systemGovernorAssignments(), item.unlockedTechIds(),
-                        item.activeShipDesignIds()) : item).toList();
+                        item.activeShipDesignIds(), item.corporateInterestExpenseDeductibility()) : item).toList();
         return state.toBuilder().marketAccounts(accounts).corporations(corporations)
                 .empires(empires).build();
     }
@@ -1105,7 +1269,7 @@ public class LogisticsProcessor {
                 ownerId.equals(item.id()) ? new Corporation(item.id(), item.name(),
                         item.empireId(), item.headquartersEntityId(), item.marketOrientation(),
                         item.liquidCapitalReserves() - lift - tariff, item.ownedFacilityIds(),
-                        item.ownedShipIds(), item.claimedVeinIds()) : item).toList();
+                        item.ownedShipIds(), item.claimedVeinIds(), item.controlledSystemIds()) : item).toList();
         List<Empire> empires = state.empires().stream().map(item -> {
             double delta = (recipientId != null && recipientId.equals(item.id()) ? tariff : 0.0)
                     - (ownerId.equals(item.id()) ? lift + tariff : 0.0);
@@ -1113,7 +1277,7 @@ public class LogisticsProcessor {
                     item.societyStructure(), item.treasuryCredits() + delta,
                     item.corporateTaxRate(), item.controlledSystemIds(), item.ministries(),
                     item.systemGovernorAssignments(), item.unlockedTechIds(),
-                    item.activeShipDesignIds());
+                    item.activeShipDesignIds(), item.corporateInterestExpenseDeductibility());
         }).toList();
         return state.toBuilder().corporations(corporations).empires(empires).build();
     }

@@ -24,6 +24,6 @@ public record DetachIndependentShipsCommand(String ownerEntityId, String sourceF
     }
 
     @Override public GameState apply(GameState state) {
-        return FleetOrganization.detachIndependent(state, ownerEntityId, sourceFleetId, shipIds);
+        return validate(state) ? FleetOrganization.detachIndependent(state, ownerEntityId, sourceFleetId, shipIds) : state;
     }
 }

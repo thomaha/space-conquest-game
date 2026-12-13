@@ -34,6 +34,11 @@ class TradeReturnFuelTest {
         assertEquals("trader-owner", reservation.ownerEntityId());
         assertEquals(GOODS.keySet(), shipment.route().cargoManifest().keySet());
         assertEquals(2500, shipment.route().onboardKg());
+        var preparedShip = shipment.preparedFleet().ships().getFirst();
+        var preparedDesign = after.shipDesigns().stream()
+                .filter(design -> design.id().equals(preparedShip.designId())).findFirst().orElseThrow();
+        assertTrue(ShipPayloadCapacity.occupiedKg(preparedShip) <= preparedDesign.maxCargoMassKg() + 1e-6,
+                "Fuel and consumables must be prepared within the hold after reserving the planned freight.");
         assertEquals(hub(state, "moon-market").currentStoredWeightKg(), hub(after, "moon-market").currentStoredWeightKg(), 1e-6);
         assertEquals(totalCash(state), totalCash(after), 1e-5);
         reservation.materialsKg().forEach((id, kg) -> {

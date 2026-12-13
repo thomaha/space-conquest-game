@@ -37,7 +37,7 @@ class ConstructionMineralsTest {
             assertConserved(state, IndustryRecipeCatalog.forFacility(state, state.industrialFacilities().getFirst()), account);
             assertEquals(recipe.work().energyKwhPerBatch(), result.productionEnergyKwh().get("earth"), 1e-4, app);
             var generation = DevelopmentKnowledge.definition(app).generation(1);
-            assertEquals(1000, generation.recipe().work().equipment().referenceCrew());
+            assertEquals(recipe.workersPerBatch(), generation.recipe().work().equipment().referenceCrew(), app);
             generation.size(1).materialsKg().forEach((id, kg) -> assertEquals(kg * FactorySizing.multiplier(10), generation.size(10).materialsKg().get(id), 1e-3));
             assertEquals(generation.size(1).equipment().getFirst().quantityKg() * FactorySizing.multiplier(10),
                     generation.size(10).equipment().getFirst().quantityKg(), 1e-3);
@@ -62,10 +62,17 @@ class ConstructionMineralsTest {
         var limited = execute(withOrders(kiln, orders), "cement_clinker_production");
         assertEquals(250000, limited.industryAccounts().getFirst().producedKg().get("cement_clinker"), 1e-4);
         assertEquals(15000, limited.productionEnergyKwh().get("earth"), 1e-4);
-        assertEquals(recipe("cement_clinker_production").inputsKg().values().stream().mapToDouble(Double::doubleValue).sum() * .25,
-                limited.industryAccounts().getFirst().inputCostsCredits(), 1e-4);
+        double expectedInputBill = recipe("cement_clinker_production").inputsKg().entrySet().stream()
+                .mapToDouble(input -> input.getValue() * .25
+                        * com.spaceconquest.engine.market.MarketHubPricing.buyerPrice(
+                                kiln.commercialHubs().getFirst(), kiln.commercialHubs().getFirst().activeOrders()
+                                        .get(input.getKey()).pricePerKg()))
+                .sum();
+        assertEquals(expectedInputBill, limited.industryAccounts().getFirst().inputCostsCredits(), 1e-4);
         orders = orders(kiln); orders.remove("oxygen_gas");
-        assertTrue(execute(withOrders(kiln, orders), "cement_clinker_production").industryAccounts().getFirst().producedKg().isEmpty());
+        var atmosphericOxygen = execute(withOrders(kiln, orders), "cement_clinker_production").industryAccounts().getFirst();
+        assertEquals(1000000, atmosphericOxygen.producedKg().get("cement_clinker"), 1e-4,
+                "The kiln draws combustion oxygen from the breathable atmosphere, not market stock.");
         orders = orders(kiln); var limestone = orders.get("limestone");
         orders.put("limestone", limestone.withInventory(new OreInventory(List.of(new OreLot("limestone", "impure", limestone.supplyKg(),
                 new OreAssay(Map.of("Ca", 30.0, "C", 9.0, "O", 36.0, "Si", 25.0)))))));
@@ -86,8 +93,9 @@ class ConstructionMineralsTest {
         var inputs = new TreeMap<String, Double>(); var outputs = new TreeMap<String, Double>();
         for (var source : recipe.inputSources()) {
             var order = state.commercialHubs().getFirst().activeOrders().get(source.materialId());
-            var assay = source.source() == ProcessInput.Source.DEPOSIT ? OreAssay.standard(source.materialId())
-                    : order.oreInventory().assay(source.materialId(), order.supplyKg());
+            var assay = source.source() == ProcessInput.Source.MARKET
+                    ? order.oreInventory().assay(source.materialId(), order.supplyKg())
+                    : OreAssay.standard(source.materialId());
             assay.elementsKg(source.kgPerBatch()).forEach((element, kg) -> inputs.merge(element, kg, Double::sum));
         }
         account.producedKg().forEach((id, kg) -> OreAssay.standard(id).elementsKg(kg).forEach((element, amount) -> outputs.merge(element, amount, Double::sum)));
@@ -100,6 +108,9 @@ class ConstructionMineralsTest {
     private GameState world(String app) throws Exception {
         var recipe = recipe(app); var orders = new TreeMap<String, MarketOrder>();
         recipe.inputsKg().forEach((id, kg) -> orders.put(id, new MarketOrder(id, kg, 0, 1, 0)));
+        recipe.inputSources().stream().filter(source -> source.source() == ProcessInput.Source.MARKET)
+                .forEach(source -> orders.putIfAbsent(source.materialId(),
+                        new MarketOrder(source.materialId(), source.kgPerBatch(), 0, 1, 0)));
         recipe.outputsKg().forEach((id, kg) -> orders.compute(id, (key, old) -> old == null
                 ? new MarketOrder(id, 0, kg, 1, 0)
                 : new MarketOrder(id, old.supplyKg(), Math.max(old.demandKg(), kg),
@@ -113,6 +124,9 @@ class ConstructionMineralsTest {
         return GameState.builder().solarSystems(DataModelLoader.loadSolarSystems()).empires(List.of(owner)).industrialFacilities(List.of(facility))
                 .commercialHubs(List.of(new CommercialHub("hub", "earth", 0, 1e14, recipe.inputsKg().values().stream().mapToDouble(Double::doubleValue).sum(), 10, orders)))
                 .industryAccounts(List.of(IndustryAccount.empty("factory").withOperatingCash(1e12))).geologicalDeposits(deposits)
+                .businessLedger(com.spaceconquest.engine.economy.BusinessLedger.empty().withServiceSectorAccount("earth",
+                        com.spaceconquest.engine.economy.ServiceSectorAccount.empty("earth")
+                                .settle(0, 0, 0, 0, 1, 1, 0, 1)))
                 .marketAccounts(List.of(new MarketAccount("hub", 0))).build();
     }
 

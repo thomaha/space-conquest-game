@@ -6,8 +6,10 @@ import com.spaceconquest.engine.MarketOrder;
 import com.spaceconquest.engine.industry.GridSupplyPricing;
 import com.spaceconquest.engine.industry.IndustrialFacility;
 import com.spaceconquest.engine.industry.IndustryAccount;
+import com.spaceconquest.engine.industry.IndustryMarketProcessor;
 import com.spaceconquest.engine.industry.IndustryRecipeCatalog;
 import com.spaceconquest.engine.industry.ProductionWork;
+import com.spaceconquest.engine.market.MarketPurchaseQueue;
 import com.spaceconquest.engine.scenario.ScenarioFactoryAssets;
 import org.junit.jupiter.api.Test;
 
@@ -15,9 +17,19 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class BusinessOperatingPlanTest {
+    @Test
+    void factoryIdleStaffRetentionIsConfiguredByEmpirePolicy() {
+        var policy = com.spaceconquest.engine.governance.EmpirePolicyCatalog.find("factory_idle_staffing");
+        assertTrue(policy != null);
+        assertEquals("retain_short_idle", policy.defaultOptionId());
+        assertEquals(3, policy.options().stream().filter(option -> option.id().equals("retain_short_idle"))
+                .findFirst().orElseThrow().values().get("maximumIdleDays"));
+    }
+
     @Test
     void assignedPublicUtilityKeepsItsWorkforceWhenForecastPowerIsTemporarilyZero() {
         String application = "industrial_surface_water_treatment";
@@ -68,6 +80,147 @@ class BusinessOperatingPlanTest {
         var depleted = state.withCommercialHubs(List.of(hub.withInventory(0, hub.currentStoredWeightKg() - 14_000, orders)));
         var restart = BusinessOperatingPlan.prepare(depleted, forecast);
         assertEquals(10, restart.businessLedger().operatingDecisions().get(processor.id()).requestedWorkers());
+    }
+
+    @Test
+    void publicFoodProcessorDoesNotPayCrewOrRestockWhenMarketStockExceedsTarget() throws Exception {
+        var state = BusinessTestWorld.create("industrial_soil_cultivation");
+        var processor = state.industrialFacilities().stream()
+                .filter(candidate -> candidate.id().equals("processor")).findFirst().orElseThrow();
+        var publicProcessor = new IndustrialFacility(processor.id(), processor.planetId(), processor.applicationId(),
+                "owner", IndustrialFacility.PUBLIC_STATE, processor.tier(), processor.allocatedWorkers(),
+                processor.workerProfessionId(), false, 0, processor.productionEquipment());
+        var hub = state.commercialHubs().getFirst();
+        var orders = new java.util.HashMap<>(hub.activeOrders());
+        orders.put("food_matrix", new MarketOrder("food_matrix", 100_000_000, 14_000, 4, 0));
+        orders.put("harvested_crops", new MarketOrder("harvested_crops", 100_000_000, 0, 2, 0));
+        var stockedHub = hub.withInventory(0, 200_000_000, orders);
+        var fundedAccounts = state.industryAccounts().stream().map(account -> account.facilityId().equals(processor.id())
+                ? account.withOperatingCash(1_000_000).withDailyPayroll(10, 1000) : account).toList();
+        state = state.toBuilder().industrialFacilities(state.industrialFacilities().stream()
+                .map(value -> value.id().equals(processor.id()) ? publicProcessor : value).toList())
+                .commercialHubs(List.of(stockedHub)).industryAccounts(fundedAccounts).build();
+        var forecast = new GridSupplyPricing.Forecast(Map.of("site", .02), Map.of(processor.id(), 1_000_000.0));
+
+        var plan = BusinessOperatingPlan.prepare(state, forecast);
+        var decision = plan.businessLedger().operatingDecisions().get(processor.id());
+
+        assertEquals(0, decision.requestedWorkers());
+        assertFalse(decision.operate());
+        var payroll = new HouseholdEconomyProcessor().process(plan, com.spaceconquest.engine.DataModelLoader.loadRaces());
+        assertEquals(0, payroll.paidWorkersByFacility().getOrDefault(processor.id(), 0));
+        var restocked = new IndustryMarketProcessor().replenishInputs(plan, payroll.paidWorkersByFacility(),
+                MarketPurchaseQueue.openFor(plan));
+        var account = restocked.industryAccounts().stream().filter(value -> value.facilityId().equals(processor.id()))
+                .findFirst().orElseThrow();
+        assertTrue(account.inputStockKg().isEmpty());
+        assertEquals(1_000_000, account.operatingCashCredits(), 1e-8);
+    }
+
+    @Test
+    void publicFoodProcessorRetainsPartOfItsCrewForABriefForecastIdlePeriod() throws Exception {
+        var state = BusinessTestWorld.create("industrial_soil_cultivation");
+        var processor = state.industrialFacilities().stream()
+                .filter(candidate -> candidate.id().equals("processor")).findFirst().orElseThrow();
+        var publicProcessor = new IndustrialFacility(processor.id(), processor.planetId(), processor.applicationId(),
+                "owner", IndustrialFacility.PUBLIC_STATE, processor.tier(), processor.allocatedWorkers(),
+                processor.workerProfessionId(), false, 0, processor.productionEquipment());
+        var hub = state.commercialHubs().getFirst();
+        var orders = new java.util.HashMap<>(hub.activeOrders());
+        var recipe = IndustryRecipeCatalog.find(processor.applicationId());
+        double target = com.spaceconquest.engine.industry.FactoryStaffing.replenishmentTargetKg(hub, recipe, "food_matrix");
+        orders.put("food_matrix", new MarketOrder("food_matrix", target + 50, 100, 4, 0));
+        orders.put("harvested_crops", new MarketOrder("harvested_crops", 0, 0, 2, 0));
+        var stockedHub = hub.withInventory(0, hub.currentStoredWeightKg() + target + 50, orders);
+        var accounts = state.industryAccounts().stream().map(account -> account.facilityId().equals(processor.id())
+                ? account.withOperatingCash(1_000_000).withDailyPayroll(10, 1000) : account).toList();
+        state = state.toBuilder().industrialFacilities(state.industrialFacilities().stream()
+                .map(value -> value.id().equals(processor.id()) ? publicProcessor : value).toList())
+                .commercialHubs(List.of(stockedHub)).industryAccounts(accounts).build();
+        var forecast = new GridSupplyPricing.Forecast(Map.of("site", .02), Map.of(processor.id(), 1_000_000.0));
+
+        var plan = BusinessOperatingPlan.prepare(state, forecast);
+        var decision = plan.businessLedger().operatingDecisions().get(processor.id());
+
+        assertEquals(3, decision.requestedWorkers());
+        assertFalse(decision.operate());
+        var noPower = BusinessOperatingPlan.prepare(state, new GridSupplyPricing.Forecast(
+                Map.of(hub.entityId(), .02), Map.of(processor.id(), 0.0)));
+        assertEquals(0, noPower.businessLedger().operatingDecisions().get(processor.id()).requestedWorkers());
+        var releasePolicy = new com.spaceconquest.engine.governance.EmpirePolicySetting(
+                "owner", "factory_idle_staffing", "release_immediately");
+        var releasedPlan = BusinessOperatingPlan.prepare(state.withEmpirePolicySettings(List.of(releasePolicy)), forecast);
+        assertEquals(0, releasedPlan.businessLedger().operatingDecisions().get(processor.id()).requestedWorkers());
+        var payroll = new HouseholdEconomyProcessor().process(plan, com.spaceconquest.engine.DataModelLoader.loadRaces());
+        assertEquals(3, payroll.paidWorkersByFacility().getOrDefault(processor.id(), 0));
+        var restocked = new IndustryMarketProcessor().replenishInputs(plan, payroll.paidWorkersByFacility(),
+                MarketPurchaseQueue.openFor(plan));
+        var account = restocked.industryAccounts().stream().filter(value -> value.facilityId().equals(processor.id()))
+                .findFirst().orElseThrow();
+        assertTrue(account.inputStockKg().isEmpty());
+    }
+
+    @Test
+    void privateFoodProcessorCanAffordToRetainPartOfItsCrewDuringABriefIdlePeriod() throws Exception {
+        var state = BusinessTestWorld.create("industrial_soil_cultivation");
+        var processor = state.industrialFacilities().stream()
+                .filter(candidate -> candidate.id().equals("processor")).findFirst().orElseThrow();
+        var hub = state.commercialHubs().getFirst();
+        var recipe = IndustryRecipeCatalog.find(processor.applicationId());
+        double target = com.spaceconquest.engine.industry.FactoryStaffing.replenishmentTargetKg(hub, recipe, "food_matrix");
+        var orders = new java.util.HashMap<>(hub.activeOrders());
+        orders.put("food_matrix", new MarketOrder("food_matrix", target + 50, 100, 4, 0));
+        orders.put("harvested_crops", new MarketOrder("harvested_crops", 0, 0, 2, 0));
+        var stockedHub = hub.withInventory(0, target + 50, orders);
+        var accounts = state.industryAccounts().stream().map(account -> account.facilityId().equals(processor.id())
+                ? account.withDailyPayroll(10, 1000) : account).toList();
+        state = state.toBuilder().commercialHubs(List.of(stockedHub)).industryAccounts(accounts).build();
+
+        var plan = BusinessOperatingPlan.prepare(state, new GridSupplyPricing.Forecast(
+                Map.of(hub.entityId(), .02), Map.of(processor.id(), 1_000_000.0)));
+        var decision = plan.businessLedger().operatingDecisions().get(processor.id());
+
+        assertEquals(3, decision.requestedWorkers());
+        assertFalse(decision.operate());
+        var releasePolicy = new com.spaceconquest.engine.governance.EmpirePolicySetting(
+                "owner", "factory_idle_staffing", "release_immediately");
+        var releasedState = state.withEmpirePolicySettings(List.of(releasePolicy));
+        var releasedPlan = BusinessOperatingPlan.prepare(releasedState, new GridSupplyPricing.Forecast(
+                Map.of(hub.entityId(), .02), Map.of(processor.id(), 1_000_000.0)));
+        assertEquals(0, releasedPlan.businessLedger().operatingDecisions().get(processor.id()).requestedWorkers());
+        var payroll = new HouseholdEconomyProcessor().process(plan, com.spaceconquest.engine.DataModelLoader.loadRaces());
+        assertEquals(3, payroll.paidWorkersByFacility().getOrDefault(processor.id(), 0));
+        var restocked = new IndustryMarketProcessor().replenishInputs(plan, payroll.paidWorkersByFacility(),
+                MarketPurchaseQueue.openFor(plan));
+        assertTrue(restocked.industryAccounts().stream().filter(value -> value.facilityId().equals(processor.id()))
+                .findFirst().orElseThrow().inputStockKg().isEmpty());
+    }
+
+    @Test
+    void publicFoodProcessorReleasesCrewWhenInputsNotSurplusOutputCauseThePause() throws Exception {
+        var state = BusinessTestWorld.create("industrial_soil_cultivation");
+        var processor = state.industrialFacilities().stream()
+                .filter(candidate -> candidate.id().equals("processor")).findFirst().orElseThrow();
+        var publicProcessor = new IndustrialFacility(processor.id(), processor.planetId(), processor.applicationId(),
+                "owner", IndustrialFacility.PUBLIC_STATE, processor.tier(), processor.allocatedWorkers(),
+                processor.workerProfessionId(), false, 0, processor.productionEquipment());
+        var hub = state.commercialHubs().getFirst();
+        var orders = new java.util.HashMap<>(hub.activeOrders());
+        orders.put("food_matrix", new MarketOrder("food_matrix", 0, 100, 4, 0));
+        orders.put("harvested_crops", new MarketOrder("harvested_crops", 0, 100, 2, 0));
+        var accounts = state.industryAccounts().stream().map(account -> account.facilityId().equals(processor.id())
+                ? account.withOperatingCash(1_000_000).withDailyPayroll(10, 1000) : account).toList();
+        state = state.toBuilder().industrialFacilities(state.industrialFacilities().stream()
+                .map(value -> value.id().equals(processor.id()) ? publicProcessor : value).toList())
+                .commercialHubs(List.of(hub.withInventory(0, 0, orders))).industryAccounts(accounts).build();
+        var forecast = new GridSupplyPricing.Forecast(Map.of(hub.entityId(), .02),
+                Map.of(processor.id(), 1_000_000.0));
+
+        var plan = BusinessOperatingPlan.prepare(state, forecast);
+        var decision = plan.businessLedger().operatingDecisions().get(processor.id());
+
+        assertEquals(0, decision.requestedWorkers());
+        assertFalse(decision.operate());
     }
 
     @Test

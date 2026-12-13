@@ -39,9 +39,48 @@ final class ResearchChoiceBrowser {
         return GROUPS.getProperty(targetId, GROUPS.getProperty(technologyId, "other"));
     }
 
-    static String baselineApplicationNames(Technology technology) {
-        return technology.baselineApplications().stream().map(TechnologyDisplayNames::application)
+    static String bundlePreview(Technology technology, List<Technology> catalog) {
+        var summaries = new java.util.ArrayList<String>();
+        if (!technology.baselineApplications().isEmpty()) {
+            summaries.add(LocalizationCatalog.format("ui.technology.baseline_unlocks",
+                    applicationNamePreview(technology.baselineApplications())));
+        }
+        var furtherApplications = separatelyResearchedApplications(technology, catalog);
+        if (!furtherApplications.isEmpty()) {
+            summaries.add(LocalizationCatalog.format("ui.technology.additional_applications",
+                    applicationNamePreview(furtherApplications)));
+        }
+        return String.join(" ", summaries);
+    }
+
+    static List<String> separatelyResearchedApplications(Technology technology, List<Technology> catalog) {
+        var baselineIds = new java.util.HashSet<String>();
+        for (Technology candidate : catalog) {
+            baselineIds.addAll(candidate.baselineApplications());
+        }
+        return technology.applications().stream().map(application -> application.id())
+                .filter(id -> !baselineIds.contains(id)).toList();
+    }
+
+    static String bundleSearchText(Technology technology, List<Technology> catalog) {
+        var applicationIds = new java.util.LinkedHashSet<String>(technology.baselineApplications());
+        applicationIds.addAll(separatelyResearchedApplications(technology, catalog));
+        return applicationIds.stream().map(id -> TechnologyDisplayNames.application(id) + " "
+                        + LocalizationCatalog.text("application." + id + ".description"))
+                .collect(java.util.stream.Collectors.joining(" "));
+    }
+
+    static String searchableDescription(Technology technology, List<Technology> catalog) {
+        return LocalizationCatalog.text("technology." + technology.id() + ".description") + " "
+                + bundlePreview(technology, catalog) + " " + bundleSearchText(technology, catalog);
+    }
+
+    static String applicationNamePreview(List<String> applicationIds) {
+        var preview = applicationIds.stream().limit(6).map(TechnologyDisplayNames::application)
                 .collect(java.util.stream.Collectors.joining(", "));
+        int remaining = applicationIds.size() - Math.min(6, applicationIds.size());
+        return remaining > 0 ? preview + LocalizationCatalog.format("ui.technology.application_preview_more", remaining)
+                : preview;
     }
 
     static java.util.Set<String> groupIds() {
@@ -74,6 +113,8 @@ final class ResearchChoiceBrowser {
                         .thenComparing(Choice::group)
                         .thenComparing(Choice::name, collator))
                 .toList();
+        var choicesBySubject = orderedChoices.stream().collect(java.util.stream.Collectors.groupingBy(
+                Choice::group, java.util.stream.Collectors.counting()));
         var category = new ComboBox<String>();
         category.setId("research-choice-category");
         category.getItems().setAll("all", "foundational", "application", "refinement");
@@ -93,7 +134,10 @@ final class ResearchChoiceBrowser {
         subject.setConverter(new javafx.util.StringConverter<>() {
             @Override public String toString(String value) {
                 if (value == null) return "";
-                return "all".equals(value) ? LocalizationCatalog.text("ui.technology.subject_all") : groupName(value);
+                return "all".equals(value)
+                        ? LocalizationCatalog.format("ui.technology.subject_all_count", orderedChoices.size())
+                        : LocalizationCatalog.format("ui.technology.subject_count", groupName(value),
+                                choicesBySubject.getOrDefault(value, 0L));
             }
             @Override public String fromString(String value) { return null; }
         });
@@ -135,7 +179,9 @@ final class ResearchChoiceBrowser {
         pages.previous.setOnAction(event -> { pages.index--; filter.run(); });
         pages.next.setOnAction(event -> { pages.index++; filter.run(); });
         filter.run();
-        var root = new VBox(8, new FlowPane(8, 8, subject, category, reset), search, count, pages.controls, rows);
+        var root = new VBox(8, new FlowPane(8, 8,
+                filterField("ui.technology.subject_label", subject),
+                filterField("ui.technology.category_label", category), reset), search, count, pages.controls, rows);
         root.setMinWidth(0);
         search.setMaxWidth(Double.MAX_VALUE);
         search.prefWidthProperty().bind(javafx.beans.binding.Bindings.max(120, root.widthProperty().subtract(16)));
@@ -143,6 +189,13 @@ final class ResearchChoiceBrowser {
         subject.setMaxWidth(Double.MAX_VALUE);
         AccessibleUi.apply(root);
         return root;
+    }
+
+    private static VBox filterField(String labelField, ComboBox<String> control) {
+        var label = new Label(LocalizationCatalog.text(labelField));
+        label.setLabelFor(control);
+        AccessibleUi.apply(label);
+        return new VBox(3, label, control);
     }
 
     private static List<Node> pageRows(List<Choice> choices, java.util.Map<Choice, Node> cards) {

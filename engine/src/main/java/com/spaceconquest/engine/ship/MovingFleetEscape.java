@@ -93,7 +93,8 @@ public final class MovingFleetEscape {
         if (!supported(fleet)) return false;
         var destination = fleet.location().destination();
         if (destination.kind() == FleetLocation.Kind.DOCKED && state.orbitalStations().stream().noneMatch(station ->
-                destination.entityId().equals(station.id()) && fleet.currentSystemId().equals(station.systemId()) && station.isOperational())) return false;
+                destination.entityId().equals(station.id()) && fleet.currentSystemId().equals(station.systemId())
+                        && station.isOperational() && StationDockingCapacity.hasDockingService(station))) return false;
         var local = fleet.location().localFlight(); var orbital = fleet.location().orbitalFlight();
         double seconds = orbital != null ? orbital.itinerary().waitSeconds() + orbital.itinerary().coastDurationSeconds() - orbital.elapsedSeconds()
                 : local.motion().trajectory().totalSeconds() - local.motion().elapsedSeconds();

@@ -90,7 +90,8 @@ public final class FleetThreatAssessment {
                 var stats = com.spaceconquest.engine.combat.ShipCombatStats.of(design, ship);
                 double stance = com.spaceconquest.engine.combat.ShipCombatStats.stanceModifier(fleet.fleetStance());
                 double funded = ShipCombatPower.fundedFirepower(ship, design,
-                        com.spaceconquest.engine.combat.TacticalCombatProcessor.SECONDS_PER_ROUND / 3600, stance > 0, meters);
+                        com.spaceconquest.engine.combat.TacticalCombatProcessor.SECONDS_PER_ROUND / 3600,
+                        stance > 0, meters, ShipCargoAvailability.ownerCargoKg(state, ship));
                 var battery = state.auxiliaryForces().batteries().stream().filter(b -> b.ownerEntityId().equals(fleet.ownerEntityId())
                         && b.battery().combatEntityId().equals(ship.id()) && fleet.location().isAt(FleetLocation.Site.surface(b.battery().planetId())))
                         .map(com.spaceconquest.engine.combat.AuxiliaryForces.OwnedBattery::battery).findFirst().orElse(null);

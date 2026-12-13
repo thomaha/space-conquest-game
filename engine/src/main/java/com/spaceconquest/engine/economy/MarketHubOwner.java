@@ -19,9 +19,6 @@ public final class MarketHubOwner {
         var station = state.orbitalStations().stream()
                 .filter(value -> hub.entityId().equals(value.id())).findFirst().orElse(null);
         if (station != null) return resolveEntity(state, station.ownerEntityId());
-        var base = state.asteroidMiningBases().stream()
-                .filter(value -> hub.entityId().equals(value.beltId())).findFirst().orElse(null);
-        if (base != null) return resolveEntity(state, base.ownerEntityId());
         String systemId = ConstructionMaterials.systemForBody(state, hub.entityId());
         if (systemId == null) return Optional.empty();
         var economy = state.systemEconomies().stream().filter(value -> systemId.equals(value.systemId()))

@@ -4,7 +4,7 @@ package com.spaceconquest.engine.industry;
 public final class GenerationCapacity {
     private GenerationCapacity() {}
     public static int units(IndustrialFacility facility) {
-        return facility.productionEquipment() == null ? 1 : facility.productionEquipment().parallelLines();
+        return facility.productionEquipment() == null ? 1 : (int) Math.ceil(facility.productionEquipment().effectiveLines());
     }
     public static long workers(IndustrialFacility facility, PowerPlantCatalog.Plant plant) {
         return (long) Math.ceil(plant.requiredWorkers() * capacityUnits(facility));
@@ -22,8 +22,10 @@ public final class GenerationCapacity {
     public static IndustrialFacility pool(IndustrialFacility facility, int units) {
         var plant = PowerPlantCatalog.find(facility.applicationId());
         if (plant == null || units < 1) throw new IllegalArgumentException("A generator pool needs an installed application and positive units");
+        int lines = Math.min(units, ProductionEquipment.MAX_PRODUCTION_LINES);
+        int lineSize = Math.max(1, (int) Math.ceil(units / (double) lines));
         var equipment = new ProductionEquipment(facility.applicationId() + "_units", "GENERATION", plant.kwPerTier() * 24,
-                plant.requiredWorkers(), plant.workerProfessionId(), 0, 1, units);
+                plant.requiredWorkers(), plant.workerProfessionId(), 0, 1, lines, null, lineSize);
         int workers = Math.toIntExact((long) facility.allocatedWorkers() * units);
         return new IndustrialFacility(facility.id(), facility.planetId(), facility.applicationId(), facility.ownerEntityId(), facility.ownershipType(),
                 facility.tier(), workers, facility.workerProfessionId(), facility.isUndergoingExpansion(), facility.expansionProgress(), equipment);

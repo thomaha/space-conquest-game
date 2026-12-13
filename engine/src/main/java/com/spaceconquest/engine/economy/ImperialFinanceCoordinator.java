@@ -44,10 +44,12 @@ public class ImperialFinanceCoordinator {
             if (sheet.centralSubsidyReceivedCredits() > 0) {
                 expenses.merge(sheet.empireId(), sheet.centralSubsidyReceivedCredits(), Double::sum);
             }
-            if (sheet.empireTransferCredits() > 0 && empires.stream().anyMatch(emp ->
+            double grossEmpireTransfer = sheet.empireTransferCredits()
+                    + sheet.centralSubsidyReceivedCredits();
+            if (grossEmpireTransfer > 0 && empires.stream().anyMatch(emp ->
                     emp.id().equals(sheet.empireId()) && emp.unlockedTechIds() != null
                             && emp.unlockedTechIds().contains(PlanetaryMunicipalProcessor.TECH_SUBSPACE_BANKING))) {
-                income.merge(sheet.empireId(), sheet.empireTransferCredits(), Double::sum);
+                income.merge(sheet.empireId(), grossEmpireTransfer, Double::sum);
             }
         }
         incurredDebt.forEach((id, amount) -> newDebt.merge(id, amount, Double::sum));
@@ -65,7 +67,7 @@ public class ImperialFinanceCoordinator {
             updated.add(repayment == 0 ? empire : new Empire(
                     empire.id(), empire.name(), empire.raceId(), empire.societyStructure(), treasury,
                     empire.corporateTaxRate(), empire.controlledSystemIds(), empire.ministries(),
-                    empire.systemGovernorAssignments(), empire.unlockedTechIds(), empire.activeShipDesignIds()));
+                    empire.systemGovernorAssignments(), empire.unlockedTechIds(), empire.activeShipDesignIds(), empire.corporateInterestExpenseDeductibility()));
             sheets.add(new ImperialBalanceSheet(empire.id(), turn,
                     income.getOrDefault(empire.id(), 0.0), expenses.getOrDefault(empire.id(), 0.0),
                     Math.max(0.0, debt - repayment), repayment));

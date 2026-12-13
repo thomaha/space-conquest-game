@@ -43,9 +43,41 @@ class SharedShipyardTest {
             assertTrue(built.shipConstructionOrders().isEmpty());
             assertEquals(EconomicOwnership.cash(state, provider) + fee, EconomicOwnership.cash(built, provider), .001);
             assertEquals(cash(state), cash(built), .001); assertEquals("corp", built.fleets().getFirst().ownerEntityId());
-            assertEquals(state.shipDesigns(), built.shipDesigns());
+            for (var design : state.shipDesigns()) assertTrue(built.shipDesigns().contains(design));
+            assertEquals(1, built.shipDesigns().size() - state.shipDesigns().size());
         }
     }
+
+    @Test void corporateShipBuildCanBorrowItsFullMaterialAndYardFeeBudget() throws Exception {
+        var state = world("owner");
+        var corp = state.corporations().stream().filter(value -> value.id().equals("corp")).findFirst().orElseThrow();
+        state = state.withCorporations(List.of(new Corporation(corp.id(), corp.name(), corp.empireId(),
+                corp.headquartersEntityId(), corp.marketOrientation(), 100.0, corp.ownedFacilityIds(),
+                corp.ownedShipIds(), corp.claimedVeinIds(), corp.controlledSystemIds())));
+        var purchase = new FinancedQueueShipBuildCommand("corp", "corporate-design", "a");
+        assertTrue(new QueueShipBuildCommand("corp", "corporate-design", "a").validateForFinancing(state));
+        var quote = InvestmentOrderPurchaseQuote.totalCost(state, "CORPORATION", "corp", purchase);
+
+        assertTrue(quote.isPresent());
+        assertTrue(quote.getAsDouble() > EconomicOwnership.cash(state, "corp"));
+        double shortfall = quote.getAsDouble() - EconomicOwnership.cash(state, "corp");
+        var offers = InvestmentLoanOffers.forPurchase(state, "CORPORATION", "corp",
+                "ship_construction_purchase", shortfall, purchase);
+        double lenderCash = EconomicOwnership.cash(state, "owner");
+        assertTrue(offers.stream().anyMatch(offer -> offer.creditorId().equals("owner")),
+                () -> String.format(java.util.Locale.ROOT, "shortfall=%.3f lender=%.3f offers=%s",
+                        shortfall, lenderCash, offers));
+        var financed = offers.stream().filter(offer -> offer.creditorId().equals("owner"))
+                .findFirst().orElseThrow().command().apply(state);
+
+        assertEquals(1, financed.shipConstructionOrders().size());
+        assertEquals(quote.getAsDouble(), financed.shipConstructionOrders().getFirst().investmentEscrowCredits(), .001);
+        assertEquals(1, financed.financialDebtLedger().instruments().size());
+        assertEquals(shortfall, financed.financialDebtLedger().instruments().getFirst().principalCredits(), .001);
+        assertEquals(lenderCash - shortfall, EconomicOwnership.cash(financed, "owner"), .001);
+        assertEquals(0.0, EconomicOwnership.cash(financed, "corp"), .001);
+    }
+
     @Test void twoCustomersShareTheSamePaidDailyCapacityAndKeepTheirSavedRates() throws Exception {
         var state = world("yard-corp"); var base = state.shipDesigns().getLast();
         var design = new ShipDesign("other-design", base.name(), "other", base.role(), base.hullMaterialId(), base.equippedModuleIds(), base.armorMaterialId(), base.armorThicknessCm(),
@@ -94,10 +126,15 @@ class SharedShipyardTest {
         for (int day = 0; day < 20 && !engine.getGameState().shipConstructionOrders().isEmpty(); day++) engine.stepTurn();
         var built = engine.getGameState(); assertTrue(built.shipConstructionOrders().isEmpty()); assertEquals("corp", built.fleets().getFirst().ownerEntityId());
         var next = built.withTurn(built.turn() + 1);
-        var dispatch = new DeployAIShipCommand("corp", next.fleets().getFirst().ships().getFirst().id()).apply(next); engine.applyGameState(dispatch); double produced = 0;
-        for (int day = 0; day < 25; day++) { engine.stepTurn(); produced += engine.getGameState().industryAccounts().stream().filter(account -> account.facilityId().equals("factory"))
-                .mapToDouble(account -> account.producedKg().getOrDefault("cannon_round", 0.0)).sum(); }
-        assertTrue(produced > 0); assertFalse(engine.getGameState().tradeRoutes().getFirst().carrierCommitted());
+        String shipId = next.fleets().getFirst().ships().getFirst().id();
+        var dispatch = new DeployAIShipCommand("corp", shipId).apply(next); engine.applyGameState(dispatch);
+        for (int day = 0; day < 25; day++) engine.stepTurn();
+        var delivered = engine.getGameState();
+        var destination = delivered.commercialHubs().stream().filter(hub -> "destination".equals(hub.id())).findFirst().orElseThrow();
+        assertTrue(destination.activeOrders().get("steel").supplyKg() > 0,
+                "The commissioned ship should deliver steel to the destination market");
+        assertTrue(delivered.tradeRoutes().stream().noneMatch(route -> route.carrierCommitted()
+                && route.assignedFreighterIds().contains(shipId)), "The returned carrier should be released");
     }
     @Test void lostAccessAndStaffingPauseSavedOrdersWithoutChargingFees() throws Exception {
         var state = new QueueShipBuildCommand("corp", "corporate-design", "a").apply(world("owner")); var owner = state.empires().getFirst();

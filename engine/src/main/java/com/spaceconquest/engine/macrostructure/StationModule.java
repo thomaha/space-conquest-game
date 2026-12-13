@@ -57,7 +57,9 @@ public record StationModule(
         int productionSophistication,
         int productionSize,
         String habitationAtmosphereProfileId,
-        long habitationCapacityResidents
+        long habitationCapacityResidents,
+        int shipBerthCapacitySlots,
+        StationServiceRates serviceRates
 ) {
     public static final String TYPE_CONTROL = "CONTROL";
     public static final String TYPE_HABITATION = "HABITATION";
@@ -68,6 +70,7 @@ public record StationModule(
     public static final String TYPE_FUEL_STORAGE = "FUEL_STORAGE";
     public static final String TYPE_COMMERCE = "COMMERCE";
     public static final String TYPE_LOGISTICS = "LOGISTICS";
+    public static final String TYPE_DOCKING_PORT = "DOCKING_PORT";
     public static final String TYPE_CIVILIAN_HANGAR = "CIVILIAN_HANGAR";
     public static final String TYPE_MILITARY_HANGAR = "MILITARY_HANGAR";
     public static final String TYPE_REPAIR_WORKSHOP = "REPAIR_WORKSHOP";
@@ -94,8 +97,49 @@ public record StationModule(
     public static final String TYPE_DEFENSIVE_PLATFORM = "DEFENSIVE_PLATFORM";
     public static final String TYPE_HEAVY_ORBITAL_BATTERY = "HEAVY_ORBITAL_BATTERY";
 
+    public StationModule(String id, String name, String type, int slotSize, double dryMassKg,
+            double powerDrawKw, double powerOutputKw, double powerStorageCapacityKwh,
+            Map<String, Double> materialInputs, String workforceProfessionId, int requiredWorkers,
+            boolean isOnline, int paidWorkers, double dailyWageCostsCredits, double cargoCapacityKg,
+            double fuelStorageCapacityKg, long habitationSupportCapacity,
+            double foodProductionCapacityKgPerDay, int cultivationFacilityCapacitySlots,
+            OrbitalResourceRecovery resourceRecovery, com.spaceconquest.engine.ship.ShipModule combatModule,
+            com.spaceconquest.engine.ship.ShipModuleDamage combatDamage, String powerFuelMaterialId,
+            double powerFuelKgPerDay, String productionApplicationId, double powerStorageChargeKw,
+            double powerStorageDischargeKw, String powerOutputMaterialGradeFamilyId,
+            Map<Integer, Double> powerOutputKwByMaterialGrade,
+            Map<String, Map<Integer, Double>> installedMaterialGradeMassKg,
+            Map<String, Double> installedMaterialSourcesKg, java.util.List<String> constructionApplicationIds,
+            int productionSophistication, int productionSize, String habitationAtmosphereProfileId,
+            long habitationCapacityResidents, int shipBerthCapacitySlots) {
+        this(id, name, type, slotSize, dryMassKg, powerDrawKw, powerOutputKw, powerStorageCapacityKwh,
+                materialInputs, workforceProfessionId, requiredWorkers, isOnline, paidWorkers,
+                dailyWageCostsCredits, cargoCapacityKg, fuelStorageCapacityKg, habitationSupportCapacity,
+                foodProductionCapacityKgPerDay, cultivationFacilityCapacitySlots, resourceRecovery, combatModule,
+                combatDamage, powerFuelMaterialId, powerFuelKgPerDay, productionApplicationId,
+                powerStorageChargeKw, powerStorageDischargeKw, powerOutputMaterialGradeFamilyId,
+                powerOutputKwByMaterialGrade, installedMaterialGradeMassKg, installedMaterialSourcesKg,
+                constructionApplicationIds, productionSophistication, productionSize,
+                habitationAtmosphereProfileId, habitationCapacityResidents, shipBerthCapacitySlots,
+                StationServiceRates.none());
+    }
+
     public StationModule {
-        materialInputs = materialInputs == null ? Map.of() : Map.copyOf(materialInputs);
+        dryMassKg = com.spaceconquest.engine.PhysicalUnitRounding.kilograms(dryMassKg);
+        powerDrawKw = com.spaceconquest.engine.PhysicalUnitRounding.kilowatts(powerDrawKw);
+        powerOutputKw = com.spaceconquest.engine.PhysicalUnitRounding.kilowatts(powerOutputKw);
+        cargoCapacityKg = com.spaceconquest.engine.PhysicalUnitRounding.kilograms(cargoCapacityKg);
+        fuelStorageCapacityKg = com.spaceconquest.engine.PhysicalUnitRounding.kilograms(fuelStorageCapacityKg);
+        foodProductionCapacityKgPerDay = com.spaceconquest.engine.PhysicalUnitRounding.kilograms(foodProductionCapacityKgPerDay);
+        powerFuelKgPerDay = com.spaceconquest.engine.PhysicalUnitRounding.kilograms(powerFuelKgPerDay);
+        powerStorageChargeKw = com.spaceconquest.engine.PhysicalUnitRounding.kilowatts(powerStorageChargeKw);
+        powerStorageDischargeKw = com.spaceconquest.engine.PhysicalUnitRounding.kilowatts(powerStorageDischargeKw);
+        serviceRates = serviceRates == null ? StationServiceRates.none() : serviceRates;
+        if (shipBerthCapacitySlots < 0
+                || shipBerthCapacitySlots > 0 && !TYPE_CIVILIAN_HANGAR.equalsIgnoreCase(type)
+                && !TYPE_MILITARY_HANGAR.equalsIgnoreCase(type))
+            throw new IllegalArgumentException("Invalid hangar ship-fit capacity");
+        materialInputs = com.spaceconquest.engine.PhysicalUnitRounding.kilograms(materialInputs);
         combatDamage = combatDamage == null ? com.spaceconquest.engine.ship.ShipModuleDamage.empty() : combatDamage;
         paidWorkers = Math.max(0, paidWorkers);
         dailyWageCostsCredits = Double.isFinite(dailyWageCostsCredits)
@@ -122,13 +166,16 @@ public record StationModule(
             throw new IllegalArgumentException("Invalid orbital factory generation or size");
         powerOutputMaterialGradeFamilyId = powerOutputMaterialGradeFamilyId == null
                 || powerOutputMaterialGradeFamilyId.isBlank() ? null : powerOutputMaterialGradeFamilyId;
-        powerOutputKwByMaterialGrade = powerOutputKwByMaterialGrade == null
-                ? Map.of() : Map.copyOf(powerOutputKwByMaterialGrade);
+        powerOutputKwByMaterialGrade = powerOutputKwByMaterialGrade == null ? Map.of()
+                : powerOutputKwByMaterialGrade.entrySet().stream().collect(java.util.stream.Collectors.toUnmodifiableMap(
+                Map.Entry::getKey, entry -> com.spaceconquest.engine.PhysicalUnitRounding.kilowatts(entry.getValue())));
         var gradeMasses = new java.util.HashMap<String, Map<Integer, Double>>();
         if (installedMaterialGradeMassKg != null) installedMaterialGradeMassKg.forEach((family, grades) ->
-                gradeMasses.put(family, Map.copyOf(grades)));
+                gradeMasses.put(family, grades.entrySet().stream().collect(java.util.stream.Collectors.toUnmodifiableMap(
+                        Map.Entry::getKey, entry -> com.spaceconquest.engine.PhysicalUnitRounding
+                                .kilograms(entry.getValue())))));
         installedMaterialGradeMassKg = Map.copyOf(gradeMasses);
-        installedMaterialSourcesKg = installedMaterialSourcesKg == null ? Map.of() : Map.copyOf(installedMaterialSourcesKg);
+        installedMaterialSourcesKg = com.spaceconquest.engine.PhysicalUnitRounding.kilograms(installedMaterialSourcesKg);
         constructionApplicationIds = constructionApplicationIds == null ? java.util.List.of()
                 : constructionApplicationIds.stream().filter(value -> value != null && !value.isBlank()).distinct().toList();
         habitationAtmosphereProfileId = habitationAtmosphereProfileId == null
@@ -154,6 +201,32 @@ public record StationModule(
                 || installedMaterialSourcesKg.entrySet().stream().anyMatch(entry -> entry.getKey().isBlank()
                 || !Double.isFinite(entry.getValue()) || entry.getValue() < 0))
             throw new IllegalArgumentException("Invalid material-grade power capability");
+    }
+
+    public StationModule(String id, String name, String type, int slotSize, double dryMassKg,
+            double powerDrawKw, double powerOutputKw, double powerStorageCapacityKwh,
+            Map<String, Double> materialInputs, String workforceProfessionId, int requiredWorkers,
+            boolean isOnline, int paidWorkers, double dailyWageCostsCredits, double cargoCapacityKg,
+            double fuelStorageCapacityKg, long habitationSupportCapacity, double foodProductionCapacityKgPerDay,
+            int cultivationFacilityCapacitySlots, OrbitalResourceRecovery resourceRecovery,
+            com.spaceconquest.engine.ship.ShipModule combatModule,
+            com.spaceconquest.engine.ship.ShipModuleDamage combatDamage, String powerFuelMaterialId,
+            double powerFuelKgPerDay, String productionApplicationId, double powerStorageChargeKw,
+            double powerStorageDischargeKw, String powerOutputMaterialGradeFamilyId,
+            Map<Integer, Double> powerOutputKwByMaterialGrade,
+            Map<String, Map<Integer, Double>> installedMaterialGradeMassKg,
+            Map<String, Double> installedMaterialSourcesKg, java.util.List<String> constructionApplicationIds,
+            int productionSophistication, int productionSize, String habitationAtmosphereProfileId,
+            long habitationCapacityResidents) {
+        this(id, name, type, slotSize, dryMassKg, powerDrawKw, powerOutputKw, powerStorageCapacityKwh,
+                materialInputs, workforceProfessionId, requiredWorkers, isOnline, paidWorkers,
+                dailyWageCostsCredits, cargoCapacityKg, fuelStorageCapacityKg, habitationSupportCapacity,
+                foodProductionCapacityKgPerDay, cultivationFacilityCapacitySlots, resourceRecovery, combatModule,
+                combatDamage, powerFuelMaterialId, powerFuelKgPerDay, productionApplicationId,
+                powerStorageChargeKw, powerStorageDischargeKw, powerOutputMaterialGradeFamilyId,
+                powerOutputKwByMaterialGrade, installedMaterialGradeMassKg, installedMaterialSourcesKg,
+                constructionApplicationIds, productionSophistication, productionSize,
+                habitationAtmosphereProfileId, habitationCapacityResidents, 0);
     }
 
     public StationModule(String id, String name, String type, int slotSize, double dryMassKg,
@@ -459,7 +532,8 @@ public record StationModule(
                 powerFuelMaterialId, powerFuelKgPerDay, productionApplicationId,
                 powerStorageChargeKw, powerStorageDischargeKw, powerOutputMaterialGradeFamilyId,
                 powerOutputKwByMaterialGrade, installedMaterialGradeMassKg, installedMaterialSourcesKg, constructionApplicationIds,
-                productionSophistication, productionSize, habitationAtmosphereProfileId, habitationCapacityResidents);
+                productionSophistication, productionSize, habitationAtmosphereProfileId, habitationCapacityResidents,
+                shipBerthCapacitySlots, serviceRates);
     }
 
     public StationModule withId(String value) {
@@ -471,7 +545,8 @@ public record StationModule(
                 productionApplicationId, powerStorageChargeKw, powerStorageDischargeKw,
                 powerOutputMaterialGradeFamilyId, powerOutputKwByMaterialGrade, installedMaterialGradeMassKg,
                 installedMaterialSourcesKg, constructionApplicationIds, productionSophistication,
-                productionSize, habitationAtmosphereProfileId, habitationCapacityResidents);
+                productionSize, habitationAtmosphereProfileId, habitationCapacityResidents, shipBerthCapacitySlots,
+                serviceRates);
     }
 
     public StationModule withCombatModule(com.spaceconquest.engine.ship.ShipModule module) {
@@ -483,7 +558,8 @@ public record StationModule(
                 powerFuelMaterialId, powerFuelKgPerDay, productionApplicationId,
                 powerStorageChargeKw, powerStorageDischargeKw, powerOutputMaterialGradeFamilyId,
                 powerOutputKwByMaterialGrade, installedMaterialGradeMassKg, installedMaterialSourcesKg, constructionApplicationIds,
-                productionSophistication, productionSize, habitationAtmosphereProfileId, habitationCapacityResidents);
+                productionSophistication, productionSize, habitationAtmosphereProfileId, habitationCapacityResidents,
+                shipBerthCapacitySlots, serviceRates);
     }
 
     public StationModule withCombatDamage(com.spaceconquest.engine.ship.ShipModuleDamage damage) {
@@ -495,7 +571,8 @@ public record StationModule(
                 powerFuelMaterialId, powerFuelKgPerDay, productionApplicationId,
                 powerStorageChargeKw, powerStorageDischargeKw, powerOutputMaterialGradeFamilyId,
                 powerOutputKwByMaterialGrade, installedMaterialGradeMassKg, installedMaterialSourcesKg, constructionApplicationIds,
-                productionSophistication, productionSize, habitationAtmosphereProfileId, habitationCapacityResidents);
+                productionSophistication, productionSize, habitationAtmosphereProfileId, habitationCapacityResidents,
+                shipBerthCapacitySlots, serviceRates);
     }
 
     public double effectivePowerOutputKw() {
@@ -524,7 +601,8 @@ public record StationModule(
                 productionApplicationId, powerStorageChargeKw, powerStorageDischargeKw,
                 powerOutputMaterialGradeFamilyId, powerOutputKwByMaterialGrade, updated,
                 sourcesKg == null ? Map.of() : Map.copyOf(sourcesKg), constructionApplicationIds,
-                productionSophistication, productionSize, habitationAtmosphereProfileId, habitationCapacityResidents);
+                productionSophistication, productionSize, habitationAtmosphereProfileId, habitationCapacityResidents,
+                shipBerthCapacitySlots, serviceRates);
     }
 
     public StationModule withConstructionApplicationIds(java.util.List<String> applicationIds) {
@@ -538,7 +616,8 @@ public record StationModule(
                 productionApplicationId, powerStorageChargeKw, powerStorageDischargeKw,
                 powerOutputMaterialGradeFamilyId, powerOutputKwByMaterialGrade,
                 installedMaterialGradeMassKg, installedMaterialSourcesKg, combined,
-                productionSophistication, productionSize, habitationAtmosphereProfileId, habitationCapacityResidents);
+                productionSophistication, productionSize, habitationAtmosphereProfileId, habitationCapacityResidents,
+                shipBerthCapacitySlots, serviceRates);
     }
 
     public StationModule withHabitationAtmosphereProfile(String profileId) {
@@ -550,7 +629,7 @@ public record StationModule(
                 productionApplicationId, powerStorageChargeKw, powerStorageDischargeKw,
                 powerOutputMaterialGradeFamilyId, powerOutputKwByMaterialGrade, installedMaterialGradeMassKg,
                 installedMaterialSourcesKg, constructionApplicationIds, productionSophistication, productionSize,
-                profileId, habitationCapacityResidents);
+                profileId, habitationCapacityResidents, shipBerthCapacitySlots, serviceRates);
     }
 
     public StationModule withHabitationCapacityResidents(long residents) {
@@ -562,7 +641,32 @@ public record StationModule(
                 productionApplicationId, powerStorageChargeKw, powerStorageDischargeKw,
                 powerOutputMaterialGradeFamilyId, powerOutputKwByMaterialGrade, installedMaterialGradeMassKg,
                 installedMaterialSourcesKg, constructionApplicationIds, productionSophistication,
-                productionSize, habitationAtmosphereProfileId, residents);
+                productionSize, habitationAtmosphereProfileId, residents, shipBerthCapacitySlots, serviceRates);
+    }
+
+    public StationModule withShipBerthCapacitySlots(int capacitySlots) {
+        return new StationModule(id, name, type, slotSize, dryMassKg, powerDrawKw, powerOutputKw,
+                powerStorageCapacityKwh, materialInputs, workforceProfessionId, requiredWorkers, isOnline,
+                paidWorkers, dailyWageCostsCredits, cargoCapacityKg, fuelStorageCapacityKg,
+                habitationSupportCapacity, foodProductionCapacityKgPerDay, cultivationFacilityCapacitySlots,
+                resourceRecovery, combatModule, combatDamage, powerFuelMaterialId, powerFuelKgPerDay,
+                productionApplicationId, powerStorageChargeKw, powerStorageDischargeKw,
+                powerOutputMaterialGradeFamilyId, powerOutputKwByMaterialGrade, installedMaterialGradeMassKg,
+                installedMaterialSourcesKg, constructionApplicationIds, productionSophistication, productionSize,
+                habitationAtmosphereProfileId, habitationCapacityResidents, capacitySlots, serviceRates);
+    }
+
+    public StationModule withServiceRates(StationServiceRates rates) {
+        return new StationModule(id, name, type, slotSize, dryMassKg, powerDrawKw, powerOutputKw,
+                powerStorageCapacityKwh, materialInputs, workforceProfessionId, requiredWorkers, isOnline,
+                paidWorkers, dailyWageCostsCredits, cargoCapacityKg, fuelStorageCapacityKg,
+                habitationSupportCapacity, foodProductionCapacityKgPerDay, cultivationFacilityCapacitySlots,
+                resourceRecovery, combatModule, combatDamage, powerFuelMaterialId, powerFuelKgPerDay,
+                productionApplicationId, powerStorageChargeKw, powerStorageDischargeKw,
+                powerOutputMaterialGradeFamilyId, powerOutputKwByMaterialGrade, installedMaterialGradeMassKg,
+                installedMaterialSourcesKg, constructionApplicationIds, productionSophistication, productionSize,
+                habitationAtmosphereProfileId, habitationCapacityResidents, shipBerthCapacitySlots,
+                rates);
     }
 
 }

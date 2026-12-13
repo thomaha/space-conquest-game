@@ -2,26 +2,76 @@ package com.spaceconquest.engine.economy;
 
 import com.spaceconquest.engine.*;
 import com.spaceconquest.engine.industry.*;
+import com.spaceconquest.engine.governance.EmpirePolicyCatalog;
 import java.util.*;
 
-/** Tick-owned, application-opted-in working capital transfers from an existing owner's treasury. */
+/** Tick-owned working capital transfers from the local system or empire treasury under policy. */
 public final class PublicOperatingCapital {
     private PublicOperatingCapital() {}
     public static GameState prepare(GameState state) {
+        GameState policyState = state;
         var candidates = state.industrialFacilities().stream()
                 .filter(f -> IndustrialFacility.PUBLIC_STATE.equals(f.ownershipType()))
-                .filter(f -> { var p = OperatingReservePolicy.forApplication(f.applicationId()); return p != null && p.automaticFunding(); })
+                .filter(f -> automaticallyFund(policyState, f,
+                        OperatingReservePolicy.forFacilityApplication(f.applicationId())))
                 .sorted(Comparator.comparing((IndustrialFacility f) -> PowerPlantCatalog.forFacility(f) == null)
                         .thenComparing(IndustrialFacility::id)).toList();
         for (var facility : candidates) {
             var quote = FacilityOperatingReadiness.inspect(state, facility.ownerEntityId(), facility.id());
-            if (quote.status() != FacilityOperatingReadiness.Status.CASH_LOW) continue;
             var accounts = new ArrayList<>(state.industryAccounts());
             var old = accounts.stream().filter(a -> a.facilityId().equals(facility.id())).findFirst().orElse(IndustryAccount.empty(facility.id()));
+            var policy = OperatingReservePolicy.forFacilityApplication(facility.applicationId());
+            double observedDailyCost = old.inputCostsCredits() + old.wageCostsCredits() + old.tariffCredits()
+                    + old.powerCostsCredits() + old.maintenanceCostsCredits();
+            double dailyCost = Math.max(observedDailyCost, quote.dailyCostCredits());
+            double reserveCap = policy.maximumCashCredits() * OperatingReservePolicy.capacityUnits(facility);
+            double target = Math.min(reserveCap, dailyCost * policy.targetDays());
+            double refillThreshold = Math.min(target, dailyCost * policy.refillBelowDays());
+            if (!Double.isFinite(target) || target <= 0 || old.operatingCashCredits() >= refillThreshold) continue;
+            double required = Math.max(0.0, target - old.operatingCashCredits());
+            Funding funding = funding(state, facility, policy, required);
+            if (funding == null) continue;
             accounts.removeIf(a -> a.facilityId().equals(facility.id()));
-            accounts.add(old.withSubsidy(quote.transferCredits()));
-            state = BusinessCash.change(state, facility.ownerEntityId(), -quote.transferCredits()).withIndustryAccounts(accounts);
+            accounts.add(old.withOperatingCash(old.operatingCashCredits() + funding.amount()));
+            state = funding.localSheet() == null
+                    ? BusinessCash.change(state, facility.ownerEntityId(), -funding.amount())
+                    : state.withPlanetaryBalanceSheets(replaceSheet(state.planetaryBalanceSheets(), funding.localSheet()));
+            state = state.withIndustryAccounts(accounts);
+            var ledger = state.financialDebtLedger().recordCashTransfer(funding.sourceType(), funding.sourceId(),
+                    funding.sourceAccount(), "INDUSTRY_ACCOUNT", facility.id(), "OPERATING_CASH", funding.amount(),
+                    state.turn(), "PUBLIC_FACILITY_WORKING_CAPITAL", facility.id() + ":" + state.turn());
+            state = state.toBuilder().financialDebtLedger(ledger).build();
         }
         return state;
+    }
+
+    private record Funding(double amount, String sourceType, String sourceId, String sourceAccount,
+                           PlanetaryBalanceSheet localSheet) {}
+
+    private static Funding funding(GameState state, IndustrialFacility facility,
+                                   OperatingReservePolicy policy, double required) {
+        if (required <= 0.0) return null;
+        PlanetaryBalanceSheet local = state.planetaryBalanceSheets().stream()
+                .filter(sheet -> sheet.planetId().equals(facility.planetId())).findFirst().orElse(null);
+        if (local != null && local.uncollectedLocalCredits() - local.outstandingDebtCredits() >= required)
+            return new Funding(required, "MUNICIPAL_BALANCE_SHEET", local.planetId(),
+                    "LOCAL_RESERVES", local.withUncollectedLocalCredits(local.uncollectedLocalCredits() - required));
+        Empire owner = state.empires().stream().filter(empire -> empire.id().equals(facility.ownerEntityId()))
+                .findFirst().orElse(null);
+        if (owner != null && owner.treasuryCredits() - required >= policy.treasuryReserveCredits())
+            return new Funding(required, "EMPIRE", facility.ownerEntityId(), "CASH", null);
+        return null;
+    }
+
+    private static List<PlanetaryBalanceSheet> replaceSheet(List<PlanetaryBalanceSheet> sheets,
+                                                             PlanetaryBalanceSheet replacement) {
+        return sheets.stream().map(sheet -> sheet.planetId().equals(replacement.planetId())
+                ? replacement : sheet).toList();
+    }
+
+    static boolean automaticallyFund(GameState state, IndustrialFacility facility, OperatingReservePolicy policy) {
+        if (!IndustrialFacility.PUBLIC_STATE.equals(facility.ownershipType())) return false;
+        return policy.automaticFunding() || !EmpirePolicyCatalog.selectedEffect(state,
+                facility.ownerEntityId(), "state_industry_operation", "require_funded_profitability");
     }
 }

@@ -1,5 +1,6 @@
 package com.spaceconquest.engine.combat;
 
+import com.spaceconquest.engine.PhysicalUnitRounding;
 import com.spaceconquest.engine.ship.*;
 import java.util.*;
 
@@ -9,7 +10,10 @@ public record SurfaceCombatSummary(List<Battery> batteries, double fleetHullLost
     public SurfaceCombatSummary { batteries = List.copyOf(batteries); }
     public record Battery(String id, String weaponApplicationId, int paidShots, Map<String, Double> ammunitionSpentKg,
                           double energySpentKwh, double hullLost, double componentDamageAdded, double finalHull, double finalCondition) {
-        public Battery { ammunitionSpentKg = Map.copyOf(ammunitionSpentKg); }
+        public Battery {
+            ammunitionSpentKg = PhysicalUnitRounding.kilograms(ammunitionSpentKg);
+            energySpentKwh = PhysicalUnitRounding.kilowattHours(energySpentKwh);
+        }
     }
     public static SurfaceCombatSummary capture(List<PlanetaryDefenseBattery> before, Fleet fleet,
             TacticalCombatProcessor.CombatEngagementResult result, boolean withdrew) {
@@ -36,5 +40,9 @@ public record SurfaceCombatSummary(List<Battery> batteries, double fleetHullLost
         }
         return new SurfaceCombatSummary(receipts, hull, shield, electronics, withdrew);
     }
-    private static double damage(ShipModuleDamage damage) { return damage.damageByMount().values().stream().mapToDouble(Double::doubleValue).sum(); }
+    private static double damage(ShipModuleDamage damage) {
+        return damage.damageByMount().entrySet().stream()
+                .filter(entry -> entry.getKey() != ShipModuleDamage.RETURN_PROTECTION_MOUNT)
+                .mapToDouble(Map.Entry::getValue).sum();
+    }
 }

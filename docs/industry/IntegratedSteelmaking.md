@@ -65,7 +65,7 @@ Graphite electrode manufacturing converts 20 tonnes graphite into 20 tonnes elec
 
 ## Finishing and physical scrap
 
-Steel casting and rolling consume 1,000 tonnes crude steel and 100 MWh to produce 980 tonnes finished `steel` and 20 tonnes `steel_scrap` daily. The 2% process-scrap fraction is provisional. Scrap cannot appear without consuming actual crude steel and funded operating resources. Primary-route benchmarks apply before this finishing step.
+Steel casting and rolling consume 1,000 tonnes crude steel and 100 MWh to produce 924.654 tonnes finished `steel` and 75.346 tonnes `steel_scrap` daily. The 7.5346% mill-return fraction is calibrated to about 140 Mt/year at the contemporary steel target, within the supplied 130–150 Mt/year home-scrap reference. Scrap cannot appear without consuming actual crude steel and funded operating resources. Primary-route benchmarks apply before this finishing step.
 
 Ship dismantling now maps recovered steel hardware to scrap through immutable `recoveredMaterialIds` in the hull application's retirement capability. Generic recovery applies that mapping to frame, armor and components, retaining condition and recovery fractions. Cargo, supplies and fuels retain their existing commodity identities. Catalog validation rejects mappings that change elemental composition. Captured retirement rules retain the mapping through current-format serialization.
 

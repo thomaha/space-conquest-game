@@ -1,0 +1,6 @@
+{
+  "defaultBufferDays": 14.0,
+  "bufferDaysByApplication": {
+    "livestock_food_production": 30.0
+  }
+}

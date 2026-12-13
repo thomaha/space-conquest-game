@@ -52,7 +52,7 @@ public final class FleetSupplyReplanning {
             double needed = feed == null ? 0 : kg * feed.kgPerPropellantKg();
             double extra = Math.max(0, needed - saved.committedReactorKg() * (1 - oldFraction));
             if (extra > 0) {
-                if (ship.storedCargoKg().getOrDefault(feed.materialId(), 0.0) + 1e-6
+                if (ShipCargoAvailability.ownerCargoKg(state, ship, feed.materialId()) + 1e-6
                         < extra + saved.protectedPropellantKg() * feed.kgPerPropellantKg()) return null;
                 additionalFeed.put(ship.id(), new InterstellarTravel.ReactorFuelUse(feed.materialId(), extra));
             }

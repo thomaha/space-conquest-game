@@ -57,7 +57,9 @@
         "atmosphere": "nitrogen_oxygen",
         "hasLiquidWater": true,
         "waterLevel": 0.71,
-        "resources": ["water_ice", "iron_ore", "nitrogen_gas", "oxygen_gas", "silicates", "quartz_rock", "dolomite", "magnesium_ore", "fluorite", "magnesium_brine", "copper_cobalt_ore", "copper_cobalt_sulfide_ore", "titanium_ore", "argon_gas", "bulk_chromite_ore", "molybdenum_ore", "tungsten_ore", "lithium_ore", "lithium_salar_brine", "neodymium_ore", "yttrium_ore", "phosphate_rock_concentrate", "beryllium_ore", "boron_ore", "rock_salt", "uranium_ore", "uranium_bearing_groundwater", "thorium_ore", "gold_ore", "silver_ore", "platinum_ore", "hydrocarbons", "metallurgical_coal", "thermal_coal"],
+        "geothermalPotentialIndex": 1.0,
+        "activeVolcanism": true,
+        "resources": ["water_ice", "iron_ore", "manganese_ore", "nitrogen_gas", "oxygen_gas", "silicates", "quartz_rock", "sand_gravel", "dolomite", "limestone", "gypsum", "cement_clay", "magnesium_ore", "fluorite", "magnesium_brine", "copper_cobalt_ore", "copper_cobalt_sulfide_ore", "aluminum_ore", "titanium_ore", "argon_gas", "bulk_chromite_ore", "molybdenum_ore", "tungsten_ore", "lithium_ore", "lithium_salar_brine", "neodymium_ore", "yttrium_ore", "phosphate_rock_concentrate", "beryllium_ore", "boron_ore", "rock_salt", "uranium_ore", "uranium_bearing_groundwater", "thorium_ore", "gold_ore", "silver_ore", "platinum_ore", "hydrocarbons", "metallurgical_coal", "thermal_coal", "natural_gas"],
         "moons": [
           {
             "id": "moon",

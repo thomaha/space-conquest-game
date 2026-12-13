@@ -66,7 +66,7 @@ class AsteroidMiningBaseCargoTest {
         assertTrue(state.asteroidMiningBases().getFirst().fuelInventoryKg().isEmpty());
     }
 
-    @Test void independentConstructionShipCanDeployMiningBaseAndConsumeDeliveredMaterialsOverTime() {
+    @Test void miningLayoutBuildQueuesAGenericStationProject() {
         var capability = com.spaceconquest.engine.technology.AsteroidMiningBaseCatalog.capability();
         var constructionCargo = new java.util.HashMap<>(capability.constructionMaterialsKg());
         constructionCargo.put(ShipyardTechnology.reusableConstructionModuleId(),
@@ -79,7 +79,7 @@ class AsteroidMiningBaseCargoTest {
         var system = new SolarSystem("belt-system", "System", "", 0, 0, 0, 1, 1, "yellow",
                 List.of(), List.of(new AsteroidBelt("belt", "Belt", "", List.of("nickel_ore"), List.of())));
         var owner = new Empire("owner", "Owner", "human", "Individualist", 0, 0,
-                List.of("belt-system"), List.of(), Map.of(), List.of("space_mining", "rocketry",
+                List.of("belt-system"), List.of(), Map.of(), List.of("space_mining", "rocketry", "space_stations",
                 "asteroid_belt_logistics", "orbital_station_assembly", "robotics",
                 "orbital_reusable_construction",
                 com.spaceconquest.engine.technology.AsteroidMiningBaseCatalog.APPLICATION_ID), List.of());
@@ -94,6 +94,7 @@ class AsteroidMiningBaseCargoTest {
                         .UNLOAD_ALL_AND_RELEASE);
 
         assertTrue(command.validate(state));
+        var expectedStationBill = command.materialQuote(state);
         var autonomousDesign = new ShipDesign(design.id(), design.name(), design.ownerEntityId(), design.role(),
                 design.hullMaterialId(), List.of("mod_uncrewed_control_module"), design.armorMaterialId(),
                 design.armorThicknessCm(), design.totalDryMassKg(), design.maxCargoMassKg(), design.fuelCapacityKg(),
@@ -105,20 +106,15 @@ class AsteroidMiningBaseCargoTest {
         assertTrue(state.fleets().isEmpty());
         assertEquals(constructionCargo, state.independentShips().getFirst().ship().storedCargoKg());
         assertTrue(state.constructionProjects().getFirst().consumedMaterialsKg().isEmpty());
-        var construction = new com.spaceconquest.engine.macrostructure.MacroStructureProcessor();
-        for (int day = 0; day < (int) capability.constructionWork() + 2; day++)
-            state = construction.advanceConstructionProjects(state);
-        assertTrue(state.constructionProjects().isEmpty());
-        assertEquals("belt", state.asteroidMiningBases().getFirst().beltId());
-        assertEquals(Map.of(ShipyardTechnology.reusableConstructionModuleId(),
-                        ShipyardTechnology.reusableConstructionModuleMassKg()),
-                state.independentShips().getFirst().ship().storedCargoKg());
-        assertEquals(0, state.asteroidMiningBases().getFirst().storedMaterialKg(
-                ShipyardTechnology.reusableConstructionModuleId()), 0.000001);
-        assertEquals(100, state.asteroidMiningBases().getFirst().storedKg(), 0.000001);
-        assertEquals(cargoAssay, state.asteroidMiningBases().getFirst().oreInventory()
+        var project = state.constructionProjects().getFirst();
+        assertEquals(expectedStationBill, project.requiredMaterialsKg());
+        assertEquals(com.spaceconquest.engine.macrostructure.ConstructionDeploymentProject.TYPE_ORBITAL_STATION,
+                project.targetStructureType());
+        assertEquals("asteroid_mining_station", project.stationBlueprintId());
+        assertEquals(com.spaceconquest.engine.macrostructure.ConstructionDeploymentProject
+                .ConstructorDeliveryOrder.UNLOAD_ALL_AND_RELEASE, project.constructorDeliveryOrder());
+        assertEquals(cargoAssay, state.independentShips().getFirst().ship().oreInventory()
                 .assay("nickel_ore", 100));
-        assertEquals(0, state.independentShips().getFirst().ship().oreInventory().massKg("nickel_ore"), 0.000001);
     }
 
     @Test void independentFreighterCanTransferAssayedOreThroughMiningBase() {
@@ -152,7 +148,7 @@ class AsteroidMiningBaseCargoTest {
         assertTrue(state.fleets().isEmpty());
     }
 
-    @Test void oneShotConstructorPackageCanEstablishAnAsteroidBaseYard() {
+    @Test void oneShotConstructorPackageIsIncludedInMiningStationBill() {
         var capability = com.spaceconquest.engine.technology.AsteroidMiningBaseCatalog.capability();
         var yard = ShipyardTechnology.yard(ShipyardTechnology.TEMPORARY_ORBITAL_ASSEMBLY);
         var cargo = new java.util.HashMap<>(capability.constructionMaterialsKg());
@@ -161,7 +157,7 @@ class AsteroidMiningBaseCargoTest {
         var system = new SolarSystem("belt-system", "System", "", 0, 0, 0, 1, 1, "yellow",
                 List.of(), List.of(new AsteroidBelt("belt", "Belt", "", List.of("nickel_ore"), List.of())));
         var owner = new Empire("owner", "Owner", "human", "Individualist", 0, 0,
-                List.of("belt-system"), List.of(), Map.of(), List.of("space_mining", "rocketry",
+                List.of("belt-system"), List.of(), Map.of(), List.of("space_mining", "rocketry", "space_stations",
                 "orbital_station_assembly", "asteroid_belt_logistics",
                 com.spaceconquest.engine.technology.AsteroidMiningBaseCatalog.APPLICATION_ID), List.of());
         var design = new ShipDesign("construction-design", "Builder", "owner", ShipRole.CONSTRUCTION_SHIP,
@@ -176,14 +172,12 @@ class AsteroidMiningBaseCargoTest {
         state = command.apply(state);
         assertTrue(state.constructionProjects().getFirst().requiredMaterialsKg().containsKey(
                 yard.materialsKg().keySet().iterator().next()));
-        var construction = new com.spaceconquest.engine.macrostructure.MacroStructureProcessor();
-        for (int day = 0; day < (int) capability.constructionWork() + 1; day++)
-            state = construction.advanceConstructionProjects(state);
-        assertTrue(state.constructionProjects().isEmpty());
-        assertEquals("belt", state.asteroidMiningBases().getFirst().beltId());
+        assertEquals(com.spaceconquest.engine.macrostructure.ConstructionDeploymentProject.TYPE_ORBITAL_STATION,
+                state.constructionProjects().getFirst().targetStructureType());
+        assertEquals("asteroid_mining_station", state.constructionProjects().getFirst().stationBlueprintId());
     }
 
-    @Test void constructionIsResearchGatedAndConsumesMaterialsDeliveredByAConstructionShip() {
+    @Test void miningStationTemplateConstructionIsResearchGated() {
         var capability = com.spaceconquest.engine.technology.AsteroidMiningBaseCatalog.capability();
         var cargo = new java.util.HashMap<String, Double>();
         cargo.put(ShipyardTechnology.reusableConstructionModuleId(),
@@ -210,7 +204,7 @@ class AsteroidMiningBaseCargoTest {
         assertFalse(command.validate(state));
         owner = new Empire("owner", "Owner", "human", "Individualist", 0, 0,
                 List.of("belt-system"), List.of(), Map.of(), List.of("space_mining", "rocketry",
-                "asteroid_belt_logistics", "orbital_station_assembly", "robotics",
+                "asteroid_belt_logistics", "space_stations", "orbital_station_assembly", "robotics",
                 "orbital_reusable_construction",
                 com.spaceconquest.engine.technology.AsteroidMiningBaseCatalog.APPLICATION_ID), List.of());
         state = state.withEmpires(List.of(owner));
@@ -218,13 +212,9 @@ class AsteroidMiningBaseCargoTest {
         state = command.apply(state);
         assertEquals(cargo, state.fleets().getFirst().ships().getFirst().storedCargoKg());
         assertTrue(state.constructionProjects().getFirst().consumedMaterialsKg().isEmpty());
-        var construction = new com.spaceconquest.engine.macrostructure.MacroStructureProcessor();
-        for (int day = 0; day < (int) capability.constructionWork(); day++)
-            state = construction.advanceConstructionProjects(state);
-        assertTrue(state.constructionProjects().isEmpty());
-        assertEquals("belt", state.asteroidMiningBases().getFirst().beltId());
-        assertTrue(state.fleets().get(1).ships().getFirst().storedCargoKg().values().stream()
-                .allMatch(quantity -> quantity <= 0.000001));
+        assertEquals(com.spaceconquest.engine.macrostructure.ConstructionDeploymentProject.TYPE_ORBITAL_STATION,
+                state.constructionProjects().getFirst().targetStructureType());
+        assertEquals("asteroid_mining_station", state.constructionProjects().getFirst().stationBlueprintId());
     }
 
     @Test void transfersOnlyBeltAssaysAndEnforcesFiniteBaseCapacity() {
@@ -247,6 +237,10 @@ class AsteroidMiningBaseCargoTest {
                 .shipDesigns(List.of(new ShipDesign("design", "Freighter", "owner", ShipRole.CARGO_TRANSPORT,
                         "steel", List.of(), "steel", 0, 5000, 10000, 0, 1, 0, 0, true, false)))
                 .fleets(List.of(fleet)).geologicalDeposits(List.of(deposit)).asteroidMiningBases(List.of(base)).build();
+        var committedFreight = new com.spaceconquest.engine.logistics.TradeRoute("route", "Ore freight", "owner",
+                "origin", "destination", "nickel_ore", 100, 0, 1000, List.of("ship"), 0, true)
+                .withLoadedManifest(Map.of("nickel_ore", new com.spaceconquest.engine.logistics.TradeCargo(300, 0)));
+        state = state.withTradeRoutes(List.of(committedFreight));
 
         var unload = new UnloadShipToAsteroidMiningBaseCommand("owner", "ship", "base", "nickel_ore", 900);
         assertFalse(unload.validate(state));
@@ -255,6 +249,7 @@ class AsteroidMiningBaseCargoTest {
         state = unload.apply(state);
         assertEquals(700, state.asteroidMiningBases().getFirst().storedKg(), 1e-9);
         assertEquals(300, state.fleets().getFirst().ships().getFirst().storedCargoKg().get("nickel_ore"), 1e-9);
+        assertEquals(300, state.tradeRoutes().getFirst().onboardKg(), 1e-9);
         assertEquals(assay, state.asteroidMiningBases().getFirst().oreInventory().lots().getFirst().assay());
 
         var load = new LoadShipFromAsteroidMiningBaseCommand("owner", "ship", "base", "nickel_ore", 400);
@@ -284,7 +279,7 @@ class AsteroidMiningBaseCargoTest {
                 500, 500, 1800, 1800, "steel", 1, true, List.of(), 500.0, null,
                 OreInventory.empty());
         var ship = new ShipInstance("ship", "design", "owner", 100, 0, 0,
-                Map.of("nickel_ore", 1000.0), 0, "", ShipInstance.MODE_CONSCIOUS,
+                Map.of("nickel_ore", 1000.0, "steel", 200.0), 0, "", ShipInstance.MODE_CONSCIOUS,
                 null, null, null, ore);
         var fleet = new Fleet("fleet", "Fleet", "owner", "belt-system", "", 0, 0, 0, false,
                 "PASSIVE", List.of(ship), FleetLocation.at(FleetLocation.Site.docked("station")));
@@ -296,13 +291,21 @@ class AsteroidMiningBaseCargoTest {
                 .shipDesigns(List.of(design)).fleets(List.of(fleet)).geologicalDeposits(List.of(deposit))
                 .orbitalStations(List.of(station)).build();
 
-        var unload = new UnloadShipToMiningStationCommand("owner", "ship", "station", "nickel_ore", 700);
+        var committedFreight = new com.spaceconquest.engine.logistics.TradeRoute("route", "Ore freight", "owner",
+                "origin", "destination", "nickel_ore", 100, 0, 1000, List.of("ship"), 0, true)
+                .withLoadedManifest(Map.of("nickel_ore", new com.spaceconquest.engine.logistics.TradeCargo(300, 0)));
+        state = state.withTradeRoutes(List.of(committedFreight));
+
+        var unload = new UnloadShipToOrbitalStationCommand("owner", "ship", "station", "nickel_ore", 700);
         assertTrue(unload.validate(state));
+        assertFalse(new UnloadShipToOrbitalStationCommand("owner", "ship", "station", "nickel_ore", 701)
+                .validate(state));
         state = unload.apply(state);
         var stored = state.orbitalStations().getFirst();
         assertEquals(700, stored.storedCargoKg().get("nickel_ore"), 1e-9);
         assertEquals(1_249_300, stored.remainingCargoCapacityKg(), 1e-9);
         assertEquals(assay, stored.storedOreInventory().assay("nickel_ore", 700));
+        assertEquals(300, state.tradeRoutes().getFirst().onboardKg(), 1e-9);
         stored = new com.spaceconquest.engine.macrostructure.MacroStructureProcessor()
                 .processOrbitalStation(stored, 0, List.of(system)).updatedStation();
         assertEquals(700, stored.storedOreInventory().massKg("nickel_ore"), 1e-9);
@@ -318,19 +321,31 @@ class AsteroidMiningBaseCargoTest {
         var independent = new IndependentShip(ship, "belt-system", 0, 0,
                 FleetLocation.at(FleetLocation.Site.docked(station.id())), null);
         var independentState = state.toBuilder().fleets(List.of()).independentShips(List.of(independent)).build();
-        var soloLoad = new LoadShipFromMiningStationCommand("owner", "ship", "station", "nickel_ore", 400);
+        var soloLoad = new LoadShipFromOrbitalStationCommand("owner", "ship", "station", "nickel_ore", 400);
         assertTrue(soloLoad.validate(independentState));
         independentState = soloLoad.apply(independentState);
         assertEquals(1400, independentState.independentShips().getFirst().ship().oreInventory().massKg("nickel_ore"), 1e-9);
         assertEquals(300, independentState.orbitalStations().getFirst().storedOreInventory().massKg("nickel_ore"), 1e-9);
         assertTrue(independentState.fleets().isEmpty());
 
-        var load = new LoadShipFromMiningStationCommand("owner", "ship", "station", "nickel_ore", 400);
+        var load = new LoadShipFromOrbitalStationCommand("owner", "ship", "station", "nickel_ore", 400);
         assertTrue(load.validate(state));
         state = load.apply(state);
         assertEquals(300, state.orbitalStations().getFirst().storedOreInventory().massKg("nickel_ore"), 1e-9);
         assertEquals(700, state.fleets().getFirst().ships().getFirst().storedCargoKg().get("nickel_ore"), 1e-9);
         assertEquals(0.6, state.fleets().getFirst().ships().getFirst().oreInventory()
                 .assay("nickel_ore", 700).fraction("Ni"), 1e-9);
+
+        var steelUnload = new UnloadShipToOrbitalStationCommand("owner", "ship", "station", "steel", 100);
+        assertTrue(steelUnload.validate(state));
+        state = steelUnload.apply(state);
+        assertEquals(100, state.orbitalStations().getFirst().storedCargoKg().get("steel"), 1e-9);
+        assertEquals(100, state.fleets().getFirst().ships().getFirst().storedCargoKg().get("steel"), 1e-9);
+        assertEquals(0, state.orbitalStations().getFirst().storedOreInventory().massKg("steel"), 1e-9);
+        var steelLoad = new LoadShipFromOrbitalStationCommand("owner", "ship", "station", "steel", 60);
+        assertTrue(steelLoad.validate(state));
+        state = steelLoad.apply(state);
+        assertEquals(40, state.orbitalStations().getFirst().storedCargoKg().get("steel"), 1e-9);
+        assertEquals(160, state.fleets().getFirst().ships().getFirst().storedCargoKg().get("steel"), 1e-9);
     }
 }

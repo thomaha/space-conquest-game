@@ -164,13 +164,20 @@ public class GameStateTest {
                 new OreInventory(List.of(new OreLot("copper_concentrate", "asteroid-7", 500, wreckAssay))));
         battle = battle.withDebrisFields(List.of(partialWreck));
         PassengerManifest troopDeployment = new PassengerManifest("troop_ship", "earth", "mars",
-                "human", Map.of(25, 50L), true);
+                "human", Map.of(25, 50L), true, false, Map.of(25, 5L));
+        Planet inhabitedPlanet = new Planet("earth", "Earth", "", 1.0, 9.81, 0, 0, 1,
+                "terrestrial", "breathable", true, 1, List.of(), List.of(),
+                List.of(new Population("human", Map.of(20, 500L, 70, 20L),
+                        Map.of(20, 3L, 70, 5L))));
+        SolarSystem inhabitedSystem = new SolarSystem("sol", "Sol", "", 0, 0, 0, 1, 1,
+                "yellow", List.of(inhabitedPlanet), List.of());
         LaunchServiceActivity launch = new LaunchServiceActivity("terminal_1", "corp_1",
                 "earth", 120.0, 45.0, 9.0);
 
         GameState state = GameState.builder()
                 .turn(5)
                 .status("RUNNING")
+                .solarSystems(List.of(inhabitedSystem))
                 .empires(List.of(empire))
                 .corporations(List.of(corp))
                 .commercialHubs(List.of(hub))
@@ -182,9 +189,15 @@ public class GameStateTest {
                 .planetaryBalanceSheets(List.of(sheet))
                 .imperialBalanceSheets(List.of(imperialSheet))
                 .householdAccounts(List.of(new HouseholdAccount("earth", "sol", "terran", "human",
-                        "farmer", 1_000, 25.0, 10.0, 0.0, 1.0, 4.0,
+                        "farmer", 1_000, 25.0, 10.0, 3.0, 1.0, 4.0, 2.0,
                         Map.of("food_matrix", 5.0), 0.5, 0.0, 2.0, 3.0,
-                        HouseholdWellbeing.healthy(), HouseholdEmployment.none())))
+                        HouseholdWellbeing.healthy(), HouseholdEmployment.none(),
+                        com.spaceconquest.engine.economy.HouseholdDurables.empty(),
+                        com.spaceconquest.engine.economy.HouseholdWater.empty(), null, 7.0)
+                        .withFoodPantry(new com.spaceconquest.engine.economy.HouseholdFoodPantry(
+                                Map.of("food_matrix", 42.0)))
+                        .withArtisanInventory(new com.spaceconquest.engine.economy.HouseholdArtisanInventory(
+                                Map.of("gold_ore", 12.5)))))
                 .marketAccounts(List.of(new MarketAccount("hub_1", 90.0, 25.0)))
                 .industryAccounts(List.of(new IndustryAccount("facility_1", Map.of("ore", 3.0),
                         Map.of("ore", 5.0), Map.of("ore", 2.0), 4.0, 6.0, 12.0, 1.0, 24.0, 2.0)
@@ -251,6 +264,8 @@ public class GameStateTest {
         assertEquals(state.researchInsights(), loaded.researchInsights());
         assertEquals(state.researchInsights(), loaded.toGameState(state.turn(), state.status()).researchInsights());
         assertEquals(List.of(troopDeployment), loaded.passengerManifests());
+        assertEquals(inhabitedSystem.planets().getFirst().populations(),
+                loaded.solarSystems().getFirst().planets().getFirst().populations());
         assertEquals(state, loaded.toGameState(5, "RUNNING"));
         GameState restored = new SpaceConquestEngine(loaded).getGameState();
         assertEquals(List.of(declaration), restored.warDeclarations());
@@ -293,7 +308,7 @@ public class GameStateTest {
     public void testCurrentSaveWithEmptyOptionalCollectionsUsesCurrentCalendar() throws IOException {
         Path path = tempDir.resolve("legacy.scsave");
         Files.writeString(path, """
-                {"version":1,"savedAt":"2026-01-01T00:00:00Z","gameSpeed":1,
+                {"version":2,"savedAt":"2026-01-01T00:00:00Z","gameSpeed":1,
                  "gameTime":"2026-01-01T00:00:00Z","solarSystems":[]}
                 """);
 
@@ -391,7 +406,7 @@ public class GameStateTest {
     public void currentOrbitalStationSaveDefaultsUnsettledPayrollFields() throws IOException {
         Path path = tempDir.resolve("legacy_orbital_payroll.scsave");
         Files.writeString(path, """
-                {"version":1,"savedAt":"2026-01-01T00:00:00Z","gameSpeed":1,
+                {"version":2,"savedAt":"2026-01-01T00:00:00Z","gameSpeed":1,
                  "gameTime":"2026-01-01T00:00:00Z","solarSystems":[],
                  "orbitalStations":[{"id":"station","name":"Yard","systemId":"sol",
                    "planetOrbitId":"earth","ownerEntityId":"terran",

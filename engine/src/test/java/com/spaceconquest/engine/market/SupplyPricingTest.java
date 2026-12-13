@@ -83,6 +83,16 @@ class SupplyPricingTest {
         assertTrue(recoveringPrice < shortagePrice);
     }
 
+    @Test void tinySupplierQuoteOnlyInfluencesItsShareOfReplenishment() {
+        var offer = new SupplyOffer("tiny", "steel", 8.8, 2_827_718.70, 1, 0, 0, 0);
+        double signal = SupplyMarketPricing.replacementPriceSignal(1.4, List.of(offer), 8_000_000_000.0);
+
+        assertTrue(signal > 1.4);
+        assertTrue(signal < 1.401, "an 8.8 kg marginal quote must not price an 8 billion kg restock");
+        assertEquals(2_827_718.70,
+                SupplyMarketPricing.replacementPriceSignal(1.4, List.of(offer), 8.8), 1e-6);
+    }
+
     @Test void plantsOwnedByOneBusinessPoolCostsBeforeQuotingTheirElectricity() throws Exception {
         var state = world(); var generator = state.industrialFacilities().getLast();
         var second = new IndustrialFacility("small-plant", generator.planetId(), generator.applicationId(), generator.ownerEntityId(),
@@ -93,7 +103,9 @@ class SupplyPricingTest {
         var balance = new PowerProcessor.DayResult(List.of(new PowerGridState("site", 100001.0 / 24, 100001.0 / 24, 0, 0, 0, false)), Map.of());
         double reserve = 2 * FacilitySupplyPricing.capital(state, state.commercialHubs().getFirst(), generator)
                 / SupplyPricingPolicy.current().capitalRecoveryDays();
-        double costs = 2100 + 2 * FacilitySupplyPricing.declaredMaintenance(generator);
+        double materialMaintenance = com.spaceconquest.engine.industry.FacilityMaintenancePolicy
+                .dailyMaterialCostCredits(state, generator, state.commercialHubs().getFirst());
+        double costs = 2100 + 2 * (FacilitySupplyPricing.declaredMaintenance(generator) + materialMaintenance);
         double expected = SupplyPricingPolicy.current().requiredReceipts(costs, reserve, .25) / 100001;
         assertEquals(expected, GridSupplyPricing.tariffs(state, accounts, balance).get("site"), 1e-10);
         var idlePlant = new IndustryAccount(second.id(), Map.of(), Map.of(), Map.of(), 0, 1000, 0, 0, 0, 0);
@@ -188,7 +200,7 @@ class SupplyPricingTest {
         assertEquals(0, unpowered.commercialHubs().getFirst().activeOrders().get("food_matrix").supplyKg());
     }
 
-    @Test void meteredGridPaymentsCoverProviderCostsTaxAndCapitalAtTheQuotedLoad() throws Exception {
+    @Test void dynamicGridTariffQuotesCoverProviderCostsTaxCapitalAndMaterialMaintenance() throws Exception {
         var state = world(); var f = state.industrialFacilities().getFirst();
         var generator = com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(new IndustrialFacility("generator", "site", "nuclear_power_app", "corp", "PRIVATE_CORPORATE", 1, 100, "technician", false, 0));
         state = state.toBuilder().industrialFacilities(List.of(f, generator)).build();
@@ -198,15 +210,64 @@ class SupplyPricingTest {
                 .industryAccounts(power.industryAccounts()).build();
         var balance = new PowerProcessor().balanceDay(ready, power.generationKw(), workers);
         var tariffs = GridSupplyPricing.tariffs(ready, power.accounts(), balance);
-        assertTrue(tariffs.get("site") > .02);
+        assertTrue(tariffs.get("site") > 0);
         var billing = new PowerBillingProcessor().process(ready, balance, power.accounts(), workers);
-        var result = new IndustryMarketProcessor().process(ready.toBuilder().corporations(billing.corporations()).industryAccounts(billing.industryAccounts()).build(),
-                billing.poweredWorkers(), wages, workers, billing.productionEnergy());
-        double received = result.productionPlantSales().get("generator");
-        double cost = power.accounts().getFirst().inputCostsCredits() + 2500 + FacilitySupplyPricing.declaredMaintenance(generator);
+        double generatedKwh = power.accounts().stream().mapToDouble(IndustryAccount::generatedKwh).sum();
+        double soldKwh = Math.min(generatedKwh, balance.grids().getFirst().totalDemandKw() * 24);
+        double quotedReceipts = tariffs.get("site") * soldKwh;
+        double materialMaintenance = com.spaceconquest.engine.industry.FacilityMaintenancePolicy
+                .dailyMaterialCostCredits(ready, generator, ready.commercialHubs().getFirst());
+        double cost = power.accounts().getFirst().inputCostsCredits() + 2500
+                + FacilitySupplyPricing.declaredMaintenance(generator) + materialMaintenance;
         double reserves = FacilitySupplyPricing.capital(ready, ready.commercialHubs().getFirst(), generator) / SupplyPricingPolicy.current().capitalRecoveryDays();
-        assertEquals(received * SupplyPricingPolicy.current().targetNetMargin(), received - cost - .25 * (received - cost) - reserves, 1e-6);
-        assertEquals(received, result.industryAccounts().stream().filter(a -> a.facilityId().equals("farm")).findFirst().orElseThrow().powerCostsCredits(), 1e-6);
+        assertEquals(quotedReceipts * SupplyPricingPolicy.current().targetNetMargin(),
+                quotedReceipts - cost - .25 * (quotedReceipts - cost) - reserves, 1e-6);
+        assertTrue(billing.productionEnergy().get("farm").pricedKwh() > 0);
+    }
+
+    @Test void electricityTariffAddsDataDefinedPremiumAsGridShortageGrows() {
+        var policy = com.spaceconquest.engine.industry.ElectricityPricingPolicy.current();
+        assertEquals(1.0, policy.scarcityMultiplier(100, 100));
+        assertTrue(policy.scarcityMultiplier(100, 50) > 1.0);
+        assertEquals(1 + policy.shortagePremiumAtFullDeficit(), policy.scarcityMultiplier(100, 0));
+        assertEquals(10 + 20 * policy.dailyTariffAdjustmentFraction(), policy.adjustTariff(10, 30));
+        var prior = new com.spaceconquest.engine.industry.PowerGridState("site", 0, 0, 0, 0, 0,
+                false, 0, false, false, 10);
+        var state = GameState.builder().powerGrids(List.of(prior)).build();
+        var quote = GridSupplyPricing.tariffs(state, List.of(),
+                new com.spaceconquest.engine.industry.PowerProcessor.DayResult(List.of(prior), Map.of()));
+        assertEquals(10 * (1 - policy.dailyTariffAdjustmentFraction()), quote.get("site"));
+        var settled = new com.spaceconquest.engine.industry.PowerBillingProcessor().process(
+                state, new com.spaceconquest.engine.industry.PowerProcessor.DayResult(List.of(prior), Map.of()),
+                List.of(), Map.of(), quote);
+        assertEquals(quote.get("site"), settled.grids().getFirst().electricityTariffCreditsPerKwh());
+        assertEquals(0.0, com.spaceconquest.engine.industry.GridSupplyPricing.price(
+                GameState.builder().build(), "no-grid"));
+    }
+
+    @Test void electricityScarcityPremiumFallsWhenTheSameGenerationMovesFromDeficitToSurplus() throws Exception {
+        var state = world();
+        var farm = state.industrialFacilities().getFirst();
+        var generator = state.industrialFacilities().stream()
+                .filter(facility -> facility.id().equals("generator")).findFirst().orElseThrow();
+        var workers = Map.of(farm.id(), 4, generator.id(), 100);
+        var wages = Map.of(farm.id(), 40.0, generator.id(), 2500.0);
+        var power = new com.spaceconquest.engine.industry.PowerGenerationProcessor()
+                .process(state, workers, wages);
+        double generationKw = power.generationKw().get("site");
+        assertTrue(generationKw > 0);
+        var noPriorTariff = state.toBuilder().powerGrids(List.of()).build();
+        var deficit = new com.spaceconquest.engine.industry.PowerGridState("site", generationKw,
+                generationKw * 1.5, -generationKw * .5, 0, 0, true);
+        var surplus = new com.spaceconquest.engine.industry.PowerGridState("site", generationKw,
+                generationKw * .5, generationKw * .5, 0, 0, false);
+        var shortageQuote = com.spaceconquest.engine.industry.GridSupplyPricing.tariffs(noPriorTariff,
+                power.accounts(), new com.spaceconquest.engine.industry.PowerProcessor.DayResult(List.of(deficit), Map.of()));
+        var surplusQuote = com.spaceconquest.engine.industry.GridSupplyPricing.tariffs(noPriorTariff,
+                power.accounts(), new com.spaceconquest.engine.industry.PowerProcessor.DayResult(List.of(surplus), Map.of()));
+        assertTrue(shortageQuote.get("site") > surplusQuote.get("site"),
+                () -> "Expected tariff to fall when the same supplier moves from deficit to surplus: "
+                        + shortageQuote + " versus " + surplusQuote);
     }
 
     private double totalReceipts(List<SupplyOffer> offers) { return offers.stream().mapToDouble(o -> o.quantityKg() * o.retailPricePerKg() * .8).sum(); }

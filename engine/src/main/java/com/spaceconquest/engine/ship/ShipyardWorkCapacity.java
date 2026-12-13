@@ -90,8 +90,7 @@ public final class ShipyardWorkCapacity {
                         paidWorkersByFacility));
         if (yard == null) return emptyProfile();
 
-        Empire empire = empireRecordForOwner(state, ownerEntityId);
-        var technologies = empire == null ? java.util.List.<String>of() : empire.unlockedTechIds();
+        var technologies = state.developmentKnowledge().knownIds(state, ownerEntityId).stream().toList();
         double technologyMultiplier = ShipyardTechnology.workMultiplier(technologies);
         double workerRequirementMultiplier = workerRequirementMultiplier(technologies);
 
@@ -192,8 +191,8 @@ public final class ShipyardWorkCapacity {
     }
 
     public static double workerRequirementMultiplier(GameState state, String ownerEntityId) {
-        Empire empire = state == null ? null : empireRecordForOwner(state, ownerEntityId);
-        List<String> technologies = empire == null ? java.util.List.of() : empire.unlockedTechIds();
+        List<String> technologies = state == null ? java.util.List.of()
+                : state.developmentKnowledge().knownIds(state, ownerEntityId).stream().toList();
         return workerRequirementMultiplier(technologies);
     }
 

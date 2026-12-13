@@ -71,8 +71,7 @@ public class IdeologicalAccessionManager {
                 newCabinet,
                 empire.systemGovernorAssignments(),
                 empire.unlockedTechIds(),
-                empire.activeShipDesignIds()
-        );
+                empire.activeShipDesignIds(), empire.corporateInterestExpenseDeductibility());
     }
 
     /**
@@ -157,8 +156,7 @@ public class IdeologicalAccessionManager {
                 cabinet,
                 empire.systemGovernorAssignments(),
                 empire.unlockedTechIds(),
-                empire.activeShipDesignIds()
-        );
+                empire.activeShipDesignIds(), empire.corporateInterestExpenseDeductibility());
     }
 
     /**

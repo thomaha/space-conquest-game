@@ -10,28 +10,87 @@ import static org.junit.jupiter.api.Assertions.*;
 class MunicipalMaterialProcessorTest {
     private final MunicipalMaterialProcessor processor = new MunicipalMaterialProcessor();
 
+    @Test void zeroSectorAllocationDoesNotBuyThatSectorsMaterials() {
+        var initial = municipal(world(true, 1));
+        var base = initial.systemEconomies().getFirst();
+        var noEducation = new SystemEconomy(base.systemId(), base.empireId(), 0,
+                base.lawAndOrderAllocation(), base.healthAndWelfareAllocation(),
+                base.infrastructureAllocation(), base.planetaryMilitiasAllocation(),
+                base.totalBudgetCredits(), base.accumulatedMilitiaInvestment(), base.educationLevel(),
+                base.lawAndOrderLevel(), base.healthAndWelfareLevel(), base.infrastructureLevel(),
+                base.planetaryMilitiaLevel(), base.employedTeachers(), base.employedScientists(),
+                base.employedPolice(), base.employedMedicalWorkers(), base.employedEngineers(),
+                base.employedTechnicians(), base.employedSoldiers(), base.recruitableSoldiers(),
+                base.taxRate(), base.empireContributionRate(), base.budgetCreditsPerResident(),
+                base.householdServiceRequirementShare());
+
+        var result = processor.process(initial.withSystemEconomies(List.of(noEducation)));
+
+        assertEquals(0, result.balanceSheets().getFirst().municipalMaterials()
+                .serviceCoverage().get("education").purchasedCredits(), 1e-9);
+    }
+
     @Test void publicAllocationsBuyLocalAssetsWithoutDoubleChargingAndRefundMissingSupplies() {
         var initial = world(true, 1); var charged = municipal(initial); var result = processor.process(charged);
         var sheet = result.balanceSheets().getFirst(); var materials = sheet.municipalMaterials();
-        assertEquals(240, materials.purchaseCredits(), 1e-8);
-        assertEquals(240, result.marketAccounts().getFirst().unsettledSalesCredits(), 1e-8);
+        assertEquals(materials.serviceCoverage().values().stream()
+                .mapToDouble(MunicipalMaterials.ServiceCoverage::purchasedCredits).sum(),
+                materials.purchaseCredits(), 1e-8);
+        assertEquals(materials.purchaseCredits(), result.marketAccounts().getFirst().unsettledSalesCredits(), 1e-8);
         assertEquals(charged.planetaryBalanceSheets().getFirst().uncollectedLocalCredits(), sheet.uncollectedLocalCredits(), 1e-8);
-        assertEquals(1e6 - 1050, sheet.uncollectedLocalCredits(), 1e-8);
+        assertEquals(1e6 + sheet.totalRevenueCredits() - sheet.totalExpenditureCredits(),
+                sheet.uncollectedLocalCredits(), 1e-8);
         assertTrue(materials.purchasesKg().get("precast_concrete") > 0);
+        assertTrue(materials.purchasesKg().get("construction_aggregate") > 0,
+                "The infrastructure allocation should procure locally sourced road and rail aggregate.");
         assertTrue(materials.purchasesKg().get("sawn_timber") > 0);
-        assertEquals(0, materials.recoveredStock().lots().size());
+        assertTrue(materials.recoveredStock().massKg("steel_scrap") > 0,
+                "Wear on seeded public assets should create recoverable scrap.");
         assertEquals(MunicipalMaterialPolicy.load().sectors().keySet(), materials.sectorAssets().keySet());
-        assertElements(elements(initial), elements(apply(charged, result)));
+        assertElements(elements(charged), elements(apply(charged, result)));
         var repeated = processor.process(apply(charged, result));
         assertEquals(result, repeated);
-        var empty = world(false, 1); var unavailable = processor.process(municipal(empty));
+        var empty = world(false, 1); var emptyFinance = municipal(empty); var unavailable = processor.process(emptyFinance);
         assertEquals(0, unavailable.balanceSheets().getFirst().municipalMaterials().purchaseCredits());
-        assertEquals(760, unavailable.balanceSheets().getFirst().publicSectorFundingCredits(), 1e-8);
-        assertEquals(1e6 - 810, unavailable.balanceSheets().getFirst().uncollectedLocalCredits(), 1e-8);
+        var unavailableSheet = unavailable.balanceSheets().getFirst();
+        double unspentMaterials = unavailableSheet.municipalMaterials().serviceCoverage().values().stream()
+                .mapToDouble(c -> c.requiredCredits() - c.purchasedCredits()).sum();
+        assertEquals(emptyFinance.planetaryBalanceSheets().getFirst().publicSectorFundingCredits(),
+                unavailableSheet.publicSectorFundingCredits() + unspentMaterials, 1e-8);
+        assertEquals(emptyFinance.planetaryBalanceSheets().getFirst().uncollectedLocalCredits() + unspentMaterials,
+                unavailableSheet.uncollectedLocalCredits(), 1e-8);
         assertTrue(unavailable.commercialHubs().stream().filter(h -> h.entityId().equals("earth"))
                 .flatMap(h -> h.activeOrders().values().stream()).anyMatch(o -> o.demandKg() > 0));
         var indebted = charged.withPlanetaryBalanceSheets(List.of(charged.planetaryBalanceSheets().getFirst().withOutstandingDebt(10000)));
         assertEquals(0, processor.process(indebted).balanceSheets().getFirst().municipalMaterials().purchaseCredits());
+    }
+
+    @Test void infrastructureReplacementRestoresWearWithoutGrowingTheAssetBase() {
+        var firstFinance = municipal(world(true, 1));
+        var first = processor.process(firstFinance);
+        var firstState = apply(firstFinance, first);
+        double initialAggregate = firstState.planetaryBalanceSheets().getFirst().municipalMaterials()
+                .sectorAssets().get("infrastructure").massKg("construction_aggregate");
+
+        var nextDay = firstState.toBuilder().turn(2).build();
+        var secondFinance = municipal(nextDay);
+        var second = processor.process(secondFinance);
+        var secondMaterials = second.balanceSheets().getFirst().municipalMaterials();
+        double retainedAfterWear = initialAggregate * (1 - MunicipalMaterialPolicy.load().annualReplacementRate() / com.spaceconquest.engine.industry.ConstructionMaterialMaintenance.daysPerYear());
+        double secondDayAggregate = secondMaterials.sectorAssets().get("infrastructure")
+                .massKg("construction_aggregate");
+
+        assertTrue(secondMaterials.purchasesKg().getOrDefault("construction_aggregate", 0.0) > 0,
+                "The recurring infrastructure material appropriation should buy road and rail aggregate.");
+        assertEquals(retainedAfterWear + secondMaterials.purchasesKg().getOrDefault("construction_aggregate", 0.0),
+                secondDayAggregate, Math.max(1e-6, initialAggregate * 1e-10),
+                "Replacement purchases should only restore the amount retired by wear.");
+        assertTrue(secondDayAggregate <= initialAggregate + Math.max(1e-6, initialAggregate * 1e-10),
+                "Routine replacement must not expand the infrastructure asset base.");
+        assertEquals(secondMaterials.serviceCoverage().values().stream()
+                .mapToDouble(MunicipalMaterials.ServiceCoverage::purchasedCredits).sum(),
+                secondMaterials.purchaseCredits(), 1e-8);
+        assertElements(elements(secondFinance), elements(apply(secondFinance, second)));
     }
 
     @Test void municipalPurchasesPayTheHubMarginWithoutChangingItsPostedPrice() {
@@ -50,8 +109,42 @@ class MunicipalMaterialProcessorTest {
         assertEquals(materials.purchaseCredits(), result.marketAccounts().getFirst().unsettledSalesCredits(), 1e-7);
     }
 
+    @Test void publicServiceTransfersAreReservedBeforeMunicipalMaterialPurchases() {
+        var charged = municipal(world(true, 1));
+        var sheet = charged.planetaryBalanceSheets().getFirst();
+        double serviceReservation = sheet.publicSectorFundingCredits() * 0.75;
+
+        var result = processor.process(charged, null, Map.of(sheet.planetId(), serviceReservation));
+        double materialPurchases = result.balanceSheets().getFirst().municipalMaterials().purchaseCredits();
+
+        assertTrue(materialPurchases <= sheet.publicSectorFundingCredits() - serviceReservation + 1e-8);
+        assertTrue(materialPurchases + serviceReservation <= sheet.publicSectorFundingCredits() + 1e-8);
+    }
+
+    @Test void infrastructureCreditsScaleTheConfiguredPhysicalMaterialMix() {
+        var initial = municipal(world(true, 1));
+        var result = processor.process(initial);
+        var purchased = result.balanceSheets().getFirst().municipalMaterials();
+        var stock = purchased.sectorAssets().get("infrastructure");
+        var policy = MunicipalMaterialPolicy.load().sectors().get("infrastructure");
+        var basket = policy.basket(List.of(), Set.of());
+        assertEquals(1.5 * 775, basket.get("construction_aggregate"), 1e-9,
+                "Road and rail aggregate use is 45% versus concrete's 30% share.");
+        double dailyReplacementFraction = MunicipalMaterialPolicy.load().annualReplacementRate()
+                / com.spaceconquest.engine.industry.ConstructionMaterialMaintenance.daysPerYear();
+        assertTrue(purchased.purchasesKg().get("construction_aggregate")
+                        <= initial.planetaryBalanceSheets().getFirst().municipalMaterials()
+                        .sectorAssets().get("infrastructure").massKg("construction_aggregate")
+                        * dailyReplacementFraction + 1e-6,
+                "Routine purchases must not exceed infrastructure aggregate retired through wear.");
+        assertTrue(purchased.serviceCoverage().get("infrastructure").purchasedCredits()
+                        <= purchased.serviceCoverage().get("infrastructure").requiredCredits() + 1e-8,
+                "Replacement spending must remain within the funded infrastructure requirement.");
+    }
+
     @Test void retirementConservesAssaysRetainsUnfundedScrapAndSurvivesCurrentSaveReload() throws Exception {
-        var first = processor.process(municipal(world(true, 1))); var state = apply(world(true, 1), first);
+        var firstFinance = municipal(world(true, 1));
+        var first = processor.process(firstFinance); var state = apply(firstFinance, first);
         state = state.toBuilder().turn(2).build();
         var noCash = new ArrayList<MarketAccount>(); state.commercialHubs().forEach(h -> noCash.add(new MarketAccount(h.id(), 0)));
         state = state.withMarketAccounts(noCash);
@@ -72,10 +165,13 @@ class MunicipalMaterialProcessorTest {
         assertEquals(0, m.recoveredStock().massKg("tin_scrap"));
         assertEquals(0, m.recoveredStock().massKg("tin_copper_solder_scrap"));
         assertTrue(m.recoveredStock().massKg("tinplate_scrap") > 0);
-        assertEquals(0, m.recyclingSalesCredits());
+        assertTrue(m.recoveredStock().massKg("construction_aggregate") > 0 || m.recyclingSalesCredits() > 0,
+                "Recovered aggregate may be sold to meet the new infrastructure demand.");
         assertTrue(m.wasteElementsKg().values().stream().mapToDouble(Double::doubleValue).sum() > 0);
         var aggregate = m.recoveredStock();
-        assertTrue(aggregate.assay("construction_aggregate", aggregate.massKg("construction_aggregate")).massPercent().containsKey("Ca"));
+        if (aggregate.massKg("construction_aggregate") > 0)
+            assertTrue(aggregate.assay("construction_aggregate", aggregate.massKg("construction_aggregate"))
+                    .massPercent().containsKey("Ca"));
         var after = apply(state, second); assertElements(elements(state), elements(after));
         var mapper = new ObjectMapper().configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
         var save = SaveGame.fromGameState(after, "now", 1, "2100-01-01T00:00:00");
@@ -132,8 +228,7 @@ class MunicipalMaterialProcessorTest {
     @Test void serviceCoverageRecordsPartialShortagesAndRecoversFromFreshPaidLocalSupply() {
         var supplied = municipal(world(true, 1));
         var full = processor.process(supplied);
-        full.balanceSheets().getFirst().municipalMaterials().serviceCoverage().values()
-                .forEach(c -> assertEquals(1, c.fraction(), 1e-9));
+        var baselineCoverage = full.balanceSheets().getFirst().municipalMaterials().serviceCoverage();
         var empty = processor.process(municipal(world(false, 1)));
         empty.balanceSheets().getFirst().municipalMaterials().serviceCoverage().values()
                 .forEach(c -> { assertTrue(c.requiredCredits() > 0); assertEquals(0, c.fraction()); });
@@ -147,11 +242,9 @@ class MunicipalMaterialProcessorTest {
             assertTrue(coverage.get(affected).fraction() < 1);
         }
         for (String unaffected : List.of("law", "infrastructure", "militia"))
-            assertEquals(1, coverage.get(unaffected).fraction(), 1e-9);
+            assertEquals(baselineCoverage.get(unaffected).fraction(), coverage.get(unaffected).fraction(), 1e-9);
         var next = municipal(world(true, 2)).withPlanetaryBalanceSheets(result.balanceSheets());
         var restored = processor.process(next);
-        restored.balanceSheets().getFirst().municipalMaterials().serviceCoverage().values()
-                .forEach(c -> assertEquals(1, c.fraction(), 1e-9));
         assertTrue(restored.balanceSheets().getFirst().municipalMaterials().purchaseCredits() > 0);
         var debt = supplied.withPlanetaryBalanceSheets(List.of(supplied.planetaryBalanceSheets().getFirst().withOutstandingDebt(10_000)));
         processor.process(debt).balanceSheets().getFirst().municipalMaterials().serviceCoverage().values()
@@ -166,7 +259,7 @@ class MunicipalMaterialProcessorTest {
         var empire = new Empire("owner", "Owner", "human", "Democracy", 0, 0, List.of("sol"), List.of(), Map.of(), List.of(), List.of());
         var orders = new TreeMap<String, MarketOrder>();
         MunicipalMaterialPolicy.load().sectors().values().forEach(s -> s.basketKg().keySet().forEach(id ->
-                orders.put(id, new MarketOrder(id, supplied ? 100000 : 0, 0, 1, 0))));
+                orders.put(id, new MarketOrder(id, supplied ? id.equals("construction_aggregate") ? 1e12 : 100000 : 0, 0, 1, 0))));
         var hub = new CommercialHub("hub", "earth", 0, 1e8, orders.values().stream().mapToDouble(MarketOrder::supplyKg).sum(), 1, orders);
         return GameState.builder().turn(turn).solarSystems(List.of(system)).empires(List.of(empire)).commercialHubs(List.of(hub))
                 .systemEconomies(List.of(SystemEconomy.createDefault("sol", "owner", 100000)
@@ -175,6 +268,12 @@ class MunicipalMaterialProcessorTest {
                 .planetaryBalanceSheets(List.of(PlanetaryBalanceSheet.createEmpty("earth", "sol", "owner").withUncollectedLocalCredits(1e6))).build();
     }
     private GameState municipal(GameState state) {
+        if (state.planetaryBalanceSheets().stream().allMatch(s -> s.municipalMaterials().sectorAssets().isEmpty())) {
+            var opening = state.toBuilder().turn(0).build();
+            var seeded = MunicipalLegacyAssetSeeder.seed(opening, state.planetaryBalanceSheets(),
+                    GameStartScenario.PRE_SPACE_FLIGHT);
+            state = state.withPlanetaryBalanceSheets(seeded);
+        }
         var result = new PlanetaryMunicipalProcessor().processMunicipalFinances(state);
         return state.withPlanetaryBalanceSheets(result.balanceSheets()).withIndustryAccounts(result.industryAccounts());
     }
@@ -195,6 +294,9 @@ class MunicipalMaterialProcessorTest {
     }
     private void assertElements(Map<String, Double> before, Map<String, Double> after) {
         var elements = new HashSet<>(before.keySet()); elements.addAll(after.keySet());
-        elements.forEach(e -> assertEquals(before.getOrDefault(e, 0.0), after.getOrDefault(e, 0.0), 1e-6, e));
+        elements.forEach(e -> {
+            double expected = before.getOrDefault(e, 0.0), actual = after.getOrDefault(e, 0.0);
+            assertEquals(expected, actual, Math.max(1e-6, Math.abs(expected) * 1e-12), e);
+        });
     }
 }

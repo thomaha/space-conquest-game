@@ -35,7 +35,8 @@ public class MacroStructureProcessor {
     ) {}
 
     private record ModulePowerStateResult(List<StationModule> updatedModules, double activeGenKw, double activeDemandKw) {}
-    private record YardSetup(GameState state, Map<String, Double> consumedKg, Map<String, Double> sourcesKg, boolean ready) {}
+    private record YardSetup(GameState state, Map<String, Double> consumedKg, Map<String, Double> sourcesKg,
+                             Map<String, Double> stagedKg, boolean ready) {}
     private record ConstructorDisposition(GameState state, ConstructionDeploymentProject project, boolean complete) {}
     private record OreTransfer(com.spaceconquest.engine.industry.OreInventory delivered,
                                com.spaceconquest.engine.industry.OreInventory remaining) {}
@@ -109,7 +110,7 @@ public class MacroStructureProcessor {
                 station.armorMaterialId(), station.armorThicknessCm(),
                 false, station.populations(), station.parkingAltitudeKm(), station.orbitalPhaseRadians(), station.storedOreInventory(), station.storedFuelKg(), station.fuelPreservation(), station.structuralMaterialId(), station.constructionMaterialSourcesKg(), station.cabinAtmosphereByProfile()
             );
-            return new StationTurnResult(unpowered, 0.0, 0.0, Map.of());
+            return new StationTurnResult(OrbitalStationMaintenance.consumeAvailableMaterials(unpowered), 0.0, 0.0, Map.of());
             }
         }
 
@@ -144,6 +145,7 @@ public class MacroStructureProcessor {
                 true, station.populations(), station.parkingAltitudeKm(), station.orbitalPhaseRadians(), station.storedOreInventory(), generation.station().storedFuelKg(), station.fuelPreservation(), station.structuralMaterialId(), station.constructionMaterialSourcesKg(), station.cabinAtmosphereByProfile()
         );
 
+        updatedStation = OrbitalStationMaintenance.consumeAvailableMaterials(updatedStation);
         return new StationTurnResult(updatedStation, collectedTariffs, researchPoints, Map.of());
     }
 
@@ -180,7 +182,7 @@ public class MacroStructureProcessor {
                     mod.powerOutputMaterialGradeFamilyId(), mod.powerOutputKwByMaterialGrade(),
                     mod.installedMaterialGradeMassKg(), mod.installedMaterialSourcesKg(), mod.constructionApplicationIds(),
                     mod.productionSophistication(), mod.productionSize(), mod.habitationAtmosphereProfileId()
-            );
+            ).withShipBerthCapacitySlots(mod.shipBerthCapacitySlots()).withServiceRates(mod.serviceRates());
             updatedModules.add(updatedMod);
 
             if (stayOnline) {
@@ -314,7 +316,8 @@ public class MacroStructureProcessor {
                 module.productionApplicationId(), module.powerStorageChargeKw(), module.powerStorageDischargeKw(),
                 module.powerOutputMaterialGradeFamilyId(), module.powerOutputKwByMaterialGrade(),
                 module.installedMaterialGradeMassKg(), module.installedMaterialSourcesKg(), module.constructionApplicationIds(),
-                module.productionSophistication(), module.productionSize(), module.habitationAtmosphereProfileId());
+                module.productionSophistication(), module.productionSize(), module.habitationAtmosphereProfileId())
+                .withShipBerthCapacitySlots(module.shipBerthCapacitySlots()).withServiceRates(module.serviceRates());
     }
 
     private OrbitalStation copyStationPower(OrbitalStation station, List<StationModule> modules,
@@ -337,11 +340,10 @@ public class MacroStructureProcessor {
         List<ConstructionDeploymentProject> remaining = new ArrayList<>();
         List<OrbitalStation> stations = new ArrayList<>(state.orbitalStations());
         List<SpaceElevator> elevators = new ArrayList<>(state.spaceElevators());
-        List<com.spaceconquest.engine.AsteroidMiningBase> miningBases = new ArrayList<>(state.asteroidMiningBases());
         for (ConstructionDeploymentProject project : state.constructionProjects()) {
             if (project.isCompleted()) {
                 ConstructorDisposition disposition = storeCompletedConstructorMaterials(
-                        current, project, stations, miningBases);
+                        current, project, stations);
                 current = disposition.state();
                 if (!disposition.complete()) remaining.add(disposition.project());
                 continue;
@@ -352,6 +354,7 @@ public class MacroStructureProcessor {
             }
             Map<String, Double> priorConsumed = project.consumedMaterialsKg();
             Map<String, Double> priorSources = project.consumedMaterialSourcesKg();
+            Map<String, Double> stagedMaterials = project.stagedMaterialsKg();
             if (requiresSpaceConstructionSupport(project)) {
                 YardSetup yard = yardMethod(project) == ConstructionDeploymentProject.OrbitalYardMethod.ONE_SHOT
                         ? prepareOneShotOrbitalConstructionYard(current, project, sharedPurchases)
@@ -359,8 +362,9 @@ public class MacroStructureProcessor {
                 current = yard.state();
                 priorConsumed = yard.consumedKg();
                 priorSources = yard.sourcesKg();
+                stagedMaterials = yard.stagedKg();
                 if (!yard.ready()) {
-                    remaining.add(withConsumedMaterials(project, priorConsumed, priorSources));
+                    remaining.add(withConsumedMaterials(project, priorConsumed, priorSources, stagedMaterials));
                     continue;
                 }
             }
@@ -369,21 +373,24 @@ public class MacroStructureProcessor {
             ConstructionProgress.Step step = ground
                     ? ConstructionProgress.advance(current, project.targetCelestialId(),
                     project.ownerEntityId(), project.requiredMaterialsKg(),
-                    priorConsumed, project.accumulatedProgressTurns(),
+                    priorConsumed, priorSources, project.accumulatedProgressTurns(),
                     project.requiredProgressTurns(), com.spaceconquest.engine.logistics.InfrastructureService
                             .find(ConstructionDeploymentProject.TYPE_SPACE_ELEVATOR).capability().infrastructure().constructionWorkPerDay(),
                     sharedPurchases)
-                    : ConstructionProgress.advanceOrbital(current, project.targetSystemId(),
+                    : ConstructionProgress.advanceOrbitalWithStaged(current, project.targetSystemId(),
                     project.targetStationId() == null ? project.targetCelestialId()
                             : project.targetStationId(), project.ownerEntityId(),
-                    project.requiredMaterialsKg(), priorConsumed, priorSources,
+                    project.requiredMaterialsKg(), priorConsumed, priorSources, stagedMaterials,
                     project.accumulatedProgressTurns(), project.requiredProgressTurns(),
                     orbitalConstructionWorkRate(current, project, priorConsumed), sharedPurchases);
             current = step.state();
+            var remainingOre = removeConsumedStagedOre(project, step.remainingStagedKg());
             if (step.complete() && projectTargetAvailable(project, stations)) {
                 ConstructionDeploymentProject completedProject = project.withConstructionProgress(
                         step.workHours(), step.consumedKg(), step.consumedSourcesKg(),
-                        project.stagedMaterialsKg(), project.recyclableMaterialsKg());
+                        step.remainingStagedKg(), project.recyclableMaterialsKg(), remainingOre);
+                completedProject = completedProject.withDeliveryState(false, step.remainingStagedKg(),
+                        project.recyclableMaterialsKg(), remainingOre);
                 completedProject = recoverOneShotYardMaterials(completedProject);
                 if (ConstructionDeploymentProject.TYPE_ORBITAL_STATION.equalsIgnoreCase(
                         project.targetStructureType())) {
@@ -398,16 +405,7 @@ public class MacroStructureProcessor {
                             project.targetCelestialId(), project.ownerEntityId(),
                             project.throughputCapacityKgPerTurn(),
                             com.spaceconquest.engine.logistics.InfrastructureService.find(ConstructionDeploymentProject.TYPE_SPACE_ELEVATOR)
-                                    .capability().liftDiscount(), 100.0, true));
-                } else if (ConstructionDeploymentProject.TYPE_ASTEROID_MINING_BASE.equalsIgnoreCase(
-                        project.targetStructureType())) {
-                    var capability = com.spaceconquest.engine.technology.AsteroidMiningBaseCatalog.capability();
-                    if (capability != null && miningBases.stream().noneMatch(base -> base.beltId().equals(project.targetCelestialId()))) {
-                        miningBases.add(new com.spaceconquest.engine.AsteroidMiningBase(
-                                "mining-base-" + project.projectId(), project.structureName(),
-                                project.targetCelestialId(), project.targetSystemId(), project.ownerEntityId(),
-                                capability.storageCapacityKg(), com.spaceconquest.engine.industry.OreInventory.empty()));
-                    }
+                                    .capability().liftDiscount(), 100.0, true, step.consumedSourcesKg()));
                 } else if (ConstructionDeploymentProject.TYPE_STATION_MODULE.equalsIgnoreCase(
                         project.targetStructureType())) {
                     for (int index = 0; index < stations.size(); index++) {
@@ -442,7 +440,7 @@ public class MacroStructureProcessor {
                 }
                 if (requiresConstructorDisposition(project)) {
                     ConstructorDisposition disposition = stageConstructorMaterials(
-                            current, completedProject, stations, miningBases);
+                            current, completedProject, stations);
                     current = disposition.state();
                     if (!disposition.complete()) remaining.add(disposition.project());
                 } else if (!completedProject.stagedMaterialsKg().isEmpty()
@@ -461,21 +459,34 @@ public class MacroStructureProcessor {
                         project.armorMaterialId(), project.armorThicknessCm(),
                         project.throughputCapacityKgPerTurn(), false, project.parkingAltitudeKm(),
                         project.stationBlueprintId(), step.consumedSourcesKg(), project.structuralMaterialId(),
-                        project.constructorDeliveryOrder(), project.stagedMaterialsKg(),
-                        project.recyclableMaterialsKg(), project.recoveredOreInventory(), project.orbitalYardMethod()));
+                        project.constructorDeliveryOrder(), step.remainingStagedKg(),
+                        project.recyclableMaterialsKg(), remainingOre, project.orbitalYardMethod()));
             }
         }
-        current = current.toBuilder().constructionProjects(remaining).orbitalStations(stations).spaceElevators(elevators)
-                .asteroidMiningBases(miningBases).build();
+        current = current.toBuilder().constructionProjects(remaining).orbitalStations(stations).spaceElevators(elevators).build();
         for (var elevator : elevators) if (state.spaceElevators().stream().noneMatch(old -> old.id().equals(elevator.id())))
             current = com.spaceconquest.engine.logistics.LaunchServiceWork.commission(current, elevator);
         return current;
     }
 
+    private com.spaceconquest.engine.industry.OreInventory removeConsumedStagedOre(
+            ConstructionDeploymentProject project, Map<String, Double> remainingStagedKg) {
+        var ore = project.recoveredOreInventory();
+        for (var entry : project.stagedMaterialsKg().entrySet()) {
+            double remaining = remainingStagedKg.getOrDefault(entry.getKey(), 0.0);
+            double consumed = Math.max(0.0, entry.getValue() - remaining);
+            double tracked = ore.massKg(entry.getKey());
+            if (consumed <= 1e-6 || tracked <= 1e-9) continue;
+            double bulk = entry.getValue() + project.recyclableMaterialsKg()
+                    .getOrDefault(entry.getKey(), 0.0);
+            ore = ore.remove(entry.getKey(), Math.min(consumed, bulk), bulk);
+        }
+        return ore;
+    }
+
     private boolean requiresConstructorDisposition(ConstructionDeploymentProject project) {
         return project.constructionShipId() != null && !project.constructionShipId().isBlank()
-                && (ConstructionDeploymentProject.TYPE_ORBITAL_STATION.equalsIgnoreCase(project.targetStructureType())
-                || ConstructionDeploymentProject.TYPE_ASTEROID_MINING_BASE.equalsIgnoreCase(project.targetStructureType()))
+                && ConstructionDeploymentProject.TYPE_ORBITAL_STATION.equalsIgnoreCase(project.targetStructureType())
                 && project.constructorDeliveryOrder()
                 != ConstructionDeploymentProject.ConstructorDeliveryOrder.REQUIRED_MATERIALS_ONLY;
     }
@@ -495,13 +506,14 @@ public class MacroStructureProcessor {
     }
 
     private ConstructorDisposition stageConstructorMaterials(GameState state,
-            ConstructionDeploymentProject project, List<OrbitalStation> stations,
-            List<com.spaceconquest.engine.AsteroidMiningBase> miningBases) {
+            ConstructionDeploymentProject project, List<OrbitalStation> stations) {
         var fleet = state.fleets().stream().filter(item -> item.ships().stream()
                 .anyMatch(ship -> project.constructionShipId().equals(ship.id()))).findFirst().orElse(null);
-        if (fleet == null) return stageIndependentConstructorMaterials(state, project, stations, miningBases);
+        if (fleet == null) return stageIndependentConstructorMaterials(state, project, stations);
         var ship = fleet.ships().stream().filter(item -> project.constructionShipId().equals(item.id()))
                 .findFirst().orElseThrow();
+        if (!com.spaceconquest.engine.ship.ShipCargoAvailability.reservedCargoKg(state, ship).isEmpty())
+            return new ConstructorDisposition(state, project, false);
         Map<String, Double> staged = new HashMap<>(project.stagedMaterialsKg());
         constructorCargoForDisposition(ship, project).forEach((material, kg) -> staged.merge(material, kg, Double::sum));
         Map<String, Double> recyclable = new HashMap<>(project.recyclableMaterialsKg());
@@ -524,17 +536,18 @@ public class MacroStructureProcessor {
         }
         GameState updated = state.withFleets(fleets);
         var completed = project.withDeliveryState(true, staged, recyclable, recoveredOre);
-        return storeCompletedConstructorMaterials(updated, completed, stations, miningBases);
+        return storeCompletedConstructorMaterials(updated, completed, stations);
     }
 
     private ConstructorDisposition stageIndependentConstructorMaterials(GameState state,
-            ConstructionDeploymentProject project, List<OrbitalStation> stations,
-            List<com.spaceconquest.engine.AsteroidMiningBase> miningBases) {
+            ConstructionDeploymentProject project, List<OrbitalStation> stations) {
         var independent = state.independentShips().stream()
                 .filter(item -> project.constructionShipId().equals(item.id())).findFirst().orElse(null);
         if (independent == null) return new ConstructorDisposition(state,
                 project.withDeliveryState(false, project.stagedMaterialsKg(), project.recyclableMaterialsKg()), false);
         var ship = independent.ship();
+        if (!com.spaceconquest.engine.ship.ShipCargoAvailability.reservedCargoKg(state, ship).isEmpty())
+            return new ConstructorDisposition(state, project, false);
         Map<String, Double> staged = new HashMap<>(project.stagedMaterialsKg());
         constructorCargoForDisposition(ship, project).forEach((material, kg) -> staged.merge(material, kg, Double::sum));
         Map<String, Double> recyclable = new HashMap<>(project.recyclableMaterialsKg());
@@ -549,7 +562,7 @@ public class MacroStructureProcessor {
                 ? item.withShip(item.ship().withCargo(preservedConstructorModule(item.ship()))) : item).toList();
         GameState updated = state.withIndependentShips(updatedShips);
         var completed = project.withDeliveryState(true, staged, recyclable, recoveredOre);
-        return storeCompletedConstructorMaterials(updated, completed, stations, miningBases);
+        return storeCompletedConstructorMaterials(updated, completed, stations);
     }
 
     private Map<String, Double> constructorCargoForDisposition(
@@ -590,33 +603,9 @@ public class MacroStructureProcessor {
     }
 
     private ConstructorDisposition storeCompletedConstructorMaterials(GameState state,
-            ConstructionDeploymentProject project, List<OrbitalStation> stations,
-            List<com.spaceconquest.engine.AsteroidMiningBase> miningBases) {
+            ConstructionDeploymentProject project, List<OrbitalStation> stations) {
         OrbitalStation station = findProjectStation(stations, project);
-        if (station == null) {
-            var base = miningBases.stream().filter(item -> item.beltId().equals(project.targetCelestialId()))
-                    .findFirst().orElse(null);
-            if (base == null) return new ConstructorDisposition(state, project, false);
-            double capacity = base.remainingCapacityKg();
-            Map<String, Double> delivered = new HashMap<>();
-            Map<String, Double> staged = transferMaterials(project.stagedMaterialsKg(), delivered, capacity);
-            capacity -= mass(project.stagedMaterialsKg()) - mass(staged);
-            Map<String, Double> recyclable = transferMaterials(project.recyclableMaterialsKg(), delivered,
-                    Math.max(0.0, capacity));
-            Map<String, Double> before = combinedStock(project.stagedMaterialsKg(), project.recyclableMaterialsKg());
-            Map<String, Double> after = combinedStock(staged, recyclable);
-            OreTransfer oreTransfer = transferAssayedOre(project.recoveredOreInventory(), before,
-                    difference(before, after));
-            subtractOreStock(delivered, oreTransfer.delivered());
-            int baseIndex = miningBases.indexOf(base);
-            var updatedBase = delivered.isEmpty() ? base : base.addStoredMaterials(delivered);
-            if (!oreTransfer.delivered().lots().isEmpty()) updatedBase = updatedBase.add(oreTransfer.delivered());
-            miningBases.set(baseIndex, updatedBase);
-            ConstructionDeploymentProject pending = project.withDeliveryState(true, staged, recyclable,
-                    oreTransfer.remaining());
-            return new ConstructorDisposition(state, pending,
-                    staged.isEmpty() && recyclable.isEmpty() && oreTransfer.remaining().lots().isEmpty());
-        }
+        if (station == null) return new ConstructorDisposition(state, project, false);
         double remainingCapacity = station.remainingCargoCapacityKg();
         Map<String, Double> cargo = new HashMap<>(station.storedCargoKg());
         Map<String, Double> staged = transferMaterials(project.stagedMaterialsKg(), cargo, remainingCapacity);
@@ -661,15 +650,6 @@ public class MacroStructureProcessor {
             remaining = remaining.remove(material, quantity, bulk);
         }
         return new OreTransfer(new com.spaceconquest.engine.industry.OreInventory(delivered), remaining);
-    }
-
-    private void subtractOreStock(Map<String, Double> materials,
-            com.spaceconquest.engine.industry.OreInventory ore) {
-        for (var entry : new HashMap<>(materials).entrySet()) {
-            double remainder = entry.getValue() - ore.massKg(entry.getKey());
-            if (remainder <= 0.000001) materials.remove(entry.getKey());
-            else materials.put(entry.getKey(), remainder);
-        }
     }
 
     private OrbitalStation findProjectStation(List<OrbitalStation> stations,
@@ -770,15 +750,28 @@ public class MacroStructureProcessor {
             ConstructionDeploymentProject project, MarketPurchaseQueue sharedPurchases) {
         var yard = com.spaceconquest.engine.ship.ShipyardTechnology.yard(
                 com.spaceconquest.engine.ship.ShipyardTechnology.TEMPORARY_ORBITAL_ASSEMBLY);
-        if (yard == null || yard.materialsKg().isEmpty()) return new YardSetup(state, project.consumedMaterialsKg(), project.consumedMaterialSourcesKg(), false);
+        if (yard == null || yard.materialsKg().isEmpty()) return new YardSetup(state,
+                project.consumedMaterialsKg(), project.consumedMaterialSourcesKg(),
+                project.stagedMaterialsKg(), false);
         Map<String, Double> consumed = new HashMap<>(project.consumedMaterialsKg());
         Map<String, Double> sources = new HashMap<>(project.consumedMaterialSourcesKg());
+        Map<String, Double> staged = new HashMap<>(project.stagedMaterialsKg());
+        yard.materialsKg().forEach((material, amount) -> {
+            double missing = Math.max(0.0, amount - consumed.getOrDefault(material, 0.0));
+            double delivered = Math.min(missing, staged.getOrDefault(material, 0.0));
+            if (delivered <= 1e-6) return;
+            consumed.merge(material, delivered, Double::sum);
+            sources.merge(material, delivered, Double::sum);
+            double left = staged.get(material) - delivered;
+            if (left <= 1e-6) staged.remove(material); else staged.put(material, left);
+        });
         Map<String, Double> missing = new HashMap<>();
         yard.materialsKg().forEach((material, amount) -> {
             double remaining = amount - consumed.getOrDefault(material, 0.0);
             if (remaining > 0.000001) missing.put(material, remaining);
         });
-        if (missing.isEmpty()) return new YardSetup(state, Map.copyOf(consumed), Map.copyOf(sources), true);
+        if (missing.isEmpty()) return new YardSetup(state, Map.copyOf(consumed), Map.copyOf(sources),
+                Map.copyOf(staged), true);
         double neededKg = missing.values().stream().mapToDouble(Double::doubleValue).sum();
         var purchase = ConstructionMaterials.buyOrbitalUpTo(state, project.targetSystemId(),
                 project.targetStationId() == null ? project.targetCelestialId() : project.targetStationId(),
@@ -786,12 +779,14 @@ public class MacroStructureProcessor {
         purchase.acquiredKg().forEach((material, kg) -> consumed.merge(material, kg, Double::sum));
         purchase.acquiredSourcesKg().forEach((material, kg) -> sources.merge(material, kg, Double::sum));
         boolean ready = hasConsumedYard(yard.materialsKg(), consumed);
-        return new YardSetup(purchase.state(), Map.copyOf(consumed), Map.copyOf(sources), ready);
+        return new YardSetup(purchase.state(), Map.copyOf(consumed), Map.copyOf(sources),
+                Map.copyOf(staged), ready);
     }
 
     private YardSetup reusableSpaceYardSetup(GameState state, ConstructionDeploymentProject project) {
         boolean ready = hasReusableSpaceYard(state, project);
-        return new YardSetup(state, project.consumedMaterialsKg(), project.consumedMaterialSourcesKg(), ready);
+        return new YardSetup(state, project.consumedMaterialsKg(), project.consumedMaterialSourcesKg(),
+                project.stagedMaterialsKg(), ready);
     }
 
     private boolean hasReusableSpaceYard(GameState state, ConstructionDeploymentProject project) {
@@ -858,7 +853,7 @@ public class MacroStructureProcessor {
     }
 
     private ConstructionDeploymentProject withConsumedMaterials(ConstructionDeploymentProject project,
-                                                                  Map<String, Double> consumed, Map<String, Double> sources) {
+            Map<String, Double> consumed, Map<String, Double> sources, Map<String, Double> staged) {
         return new ConstructionDeploymentProject(project.projectId(), project.constructionShipId(),
                 project.targetSystemId(), project.targetCelestialId(), project.targetStructureType(),
                 project.accumulatedProgressTurns(), project.requiredProgressTurns(), project.ownerEntityId(),
@@ -867,7 +862,7 @@ public class MacroStructureProcessor {
                 project.armorThicknessCm(), project.throughputCapacityKgPerTurn(), project.isCompleted(),
                 project.parkingAltitudeKm(), project.stationBlueprintId(), sources,
                 project.structuralMaterialId(), project.constructorDeliveryOrder(),
-                project.stagedMaterialsKg(), project.recyclableMaterialsKg(), project.recoveredOreInventory(),
+                staged, project.recyclableMaterialsKg(), project.recoveredOreInventory(),
                 project.orbitalYardMethod());
     }
 
@@ -927,6 +922,8 @@ public class MacroStructureProcessor {
                     module.installedMaterialGradeMassKg(), module.installedMaterialSourcesKg(),
                     module.constructionApplicationIds(), module.productionSophistication(), module.productionSize(),
                     module.habitationAtmosphereProfileId())
+                    .withShipBerthCapacitySlots(module.shipBerthCapacitySlots())
+                    .withServiceRates(ShipyardTechnology.captureStationServiceRates(module))
                     .withConstructionApplicationIds(blueprintApplication == null ? module.constructionApplicationIds()
                             : java.util.stream.Stream.concat(module.constructionApplicationIds().stream(),
                                     java.util.stream.Stream.of(blueprintApplication)).toList()));

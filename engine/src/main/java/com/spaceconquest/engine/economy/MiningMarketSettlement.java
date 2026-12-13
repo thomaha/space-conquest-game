@@ -36,6 +36,19 @@ public final class MiningMarketSettlement {
                 .withCommercialHubs(state.commercialHubs().stream().map(item -> item.id().equals(hub.id())
                         ? hubs.get(hub.id()) : item).toList())
                 .withMarketAccounts(accounts.values().stream().toList());
+        var openingAccount = state.marketAccounts().stream()
+                .filter(item -> hub.id().equals(item.hubId())).findFirst()
+                .orElse(new MarketAccount(hub.id(), 0.0));
+        var closingAccount = accounts.getOrDefault(hub.id(), openingAccount);
+        double cashPaid = Math.max(0.0, openingAccount.unsettledSalesCredits()
+                - closingAccount.unsettledSalesCredits());
+        double creditIssued = Math.max(0.0, closingAccount.demandBackedCreditDebtCredits()
+                - openingAccount.demandBackedCreditDebtCredits());
+        String ownerType = changed.corporations().stream().anyMatch(item -> ownerId.equals(item.id()))
+                ? "CORPORATION" : "EMPIRE";
+        var ledger = changed.financialDebtLedger().recordMiningSale(ownerType, ownerId, hub.id(),
+                sale.credits(), cashPaid, creditIssued, changed.turn(), shipId);
+        changed = changed.toBuilder().financialDebtLedger(ledger).build();
         changed = recordMiningSale(changed, ownerId, shipId, hub, removed, sale.credits());
         return creditOwner(changed, ownerId, sale.credits());
     }
@@ -112,10 +125,10 @@ public final class MiningMarketSettlement {
         var corporation = state.corporations().stream().filter(item -> ownerId.equals(item.id())).findFirst().orElse(null);
         if (corporation != null) return state.withCorporations(state.corporations().stream().map(item -> item.id().equals(ownerId)
                 ? new Corporation(item.id(), item.name(), item.empireId(), item.headquartersEntityId(), item.marketOrientation(),
-                item.liquidCapitalReserves() + credits, item.ownedFacilityIds(), item.ownedShipIds(), item.claimedVeinIds()) : item).toList());
+                item.liquidCapitalReserves() + credits, item.ownedFacilityIds(), item.ownedShipIds(), item.claimedVeinIds(), item.controlledSystemIds()) : item).toList());
         return state.withEmpires(state.empires().stream().map(item -> item.id().equals(ownerId)
                 ? new Empire(item.id(), item.name(), item.raceId(), item.societyStructure(), item.treasuryCredits() + credits,
                 item.corporateTaxRate(), item.controlledSystemIds(), item.ministries(), item.systemGovernorAssignments(),
-                item.unlockedTechIds(), item.activeShipDesignIds()) : item).toList());
+                item.unlockedTechIds(), item.activeShipDesignIds(), item.corporateInterestExpenseDeductibility()) : item).toList());
     }
 }

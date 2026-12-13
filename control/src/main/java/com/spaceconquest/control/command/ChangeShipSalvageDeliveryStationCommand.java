@@ -4,6 +4,7 @@ import com.spaceconquest.engine.GameState;
 import com.spaceconquest.engine.combat.SpaceDebrisField;
 import com.spaceconquest.engine.macrostructure.OrbitalStation;
 import com.spaceconquest.engine.ship.ShipSalvageOrder;
+import com.spaceconquest.engine.ship.StationDockingCapacity;
 
 /** Redirects cargo deliveries for an active salvage order without cancelling the salvage assignment. */
 public record ChangeShipSalvageDeliveryStationCommand(String ownerId, String shipId,
@@ -20,6 +21,7 @@ public record ChangeShipSalvageDeliveryStationCommand(String ownerId, String shi
         OrbitalStation station = state.orbitalStations().stream()
                 .filter(item -> item.id().equals(stationId)).findFirst().orElse(null);
         return field != null && station != null && station.isOperational()
+                && StationDockingCapacity.hasDockingService(station)
                 && ownerId.equals(station.ownerEntityId()) && station.systemId().equals(field.systemId())
                 && station.cargoCapacityKg() > 0;
     }

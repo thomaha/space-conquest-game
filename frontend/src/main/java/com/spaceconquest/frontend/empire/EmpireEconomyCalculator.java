@@ -196,7 +196,7 @@ public class EmpireEconomyCalculator {
                 systemId, systemName, empireId, empireName, systemPop, colonizedCount, 0,
                 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
                 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
-                currentTaxRate, economy, false
+                0.0, currentTaxRate, economy, false
         );
     }
 
@@ -225,11 +225,12 @@ public class EmpireEconomyCalculator {
         double expenses = sheets.stream().mapToDouble(PlanetaryBalanceSheet::totalExpenditureCredits).sum();
         double net = sheets.stream().mapToDouble(PlanetaryBalanceSheet::netBalanceCredits).sum();
         double debt = sheets.stream().mapToDouble(PlanetaryBalanceSheet::outstandingDebtCredits).sum();
+        double localReserve = sheets.stream().mapToDouble(PlanetaryBalanceSheet::uncollectedLocalCredits).sum();
 
         int recordedBodyCount = (int) sheets.stream().map(PlanetaryBalanceSheet::planetId).distinct().count();
         return new SystemEconomyReport(systemId, systemName, empireId, empireName, population, colonizedCount, recordedBodyCount,
                 gross, incomeTax, corporateTax, dockingFees, 0.0, 0.0, revenue,
-                publicFunding, salaries, localUpkeep, expenses, net, debt,
+                publicFunding, salaries, localUpkeep, expenses, net, debt, localReserve,
                 taxRate, economy, true);
     }
 

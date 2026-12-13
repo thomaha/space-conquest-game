@@ -68,6 +68,7 @@ public final class ShipWeaponRange {
     public static boolean reaches(GameState state, Fleet fleet, Fleet target) {
         double meters = separation(state, fleet, target);
         return fleet.ships().stream().anyMatch(ship -> ship.currentHullHealth() > 0
-                && capability(FleetSupplySimulation.design(state, ship), ship, "weaponDamage", meters) > 0);
+                && capability(FleetSupplySimulation.design(state, ship),
+                ship.withCargo(ShipCargoAvailability.ownerCargoKg(state, ship)), "weaponDamage", meters) > 0);
     }
 }

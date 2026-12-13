@@ -41,8 +41,9 @@ public final class StationRendezvous {
         if (actual == null || parking == null || !parking.body().frame().equals(actual.gravity().frame())
                 || FleetSupplySimulation.hasOrders(fleet) || fleet.hasInterstellarOrder() || fleet.isInWarp()
                 || fleet.ships().isEmpty()) return null;
-        if (state.orbitalStations().stream().noneMatch(station -> station.id().equals(destination.entityId())
-                && station.systemId().equals(fleet.currentSystemId()) && station.isOperational())) return null;
+        var targetStation = state.orbitalStations().stream().filter(station -> station.id().equals(destination.entityId())
+                && station.systemId().equals(fleet.currentSystemId()) && station.isOperational()).findFirst().orElse(null);
+        if (targetStation == null || !StationDockingCapacity.hasBerth(state, targetStation, fleet)) return null;
         double radius = (parking.body().diameter() / 2 + parking.altitudeKm()) * 1000;
         var gravity = actual.gravity();
         if (radius <= gravity.minimumRadiusMeters() || radius >= gravity.maximumRadiusMeters()) return null;
@@ -92,9 +93,10 @@ public final class StationRendezvous {
         var target = fleet.location().destination();
         var parking = OrbitalTravel.parking(state, fleet.currentSystemId(), target);
         var flight = fleet.location().localFlight(); var actual = flight.vectorFlight();
+        var targetStation = state.orbitalStations().stream().filter(station -> station.id().equals(target.entityId())
+                && station.systemId().equals(fleet.currentSystemId()) && station.isOperational()).findFirst().orElse(null);
         if (parking == null || !parking.body().frame().equals(actual.trajectory().gravity().frame())
-                || state.orbitalStations().stream().noneMatch(station -> station.id().equals(target.entityId())
-                && station.systemId().equals(fleet.currentSystemId()) && station.isOperational())) return false;
+                || targetStation == null || !StationDockingCapacity.hasBerth(state, targetStation, fleet)) return false;
         double remaining = Math.max(0, actual.trajectory().totalSeconds() - actual.elapsedSeconds());
         var predicted = at(state, target.entityId(), state.turn() + remaining / 86400);
         return norm(subtract(predicted.position(), flight.geometry().destination())) <= 1;

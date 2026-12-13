@@ -159,6 +159,11 @@ class SpaceDebrisSalvageCommandTest {
         return SpaceDebrisSalvageProcessor.salvage(state, ship.id(), wreck.id());
     }
 
+    private StationModule dockingPort() {
+        return new StationModule("docking-port", "Docking port", StationModule.TYPE_DOCKING_PORT,
+                1, 100, 0, 0, Map.of(), "", 0, true, 0, 0, 0, 0, 0);
+    }
+
     @Test
     void debrisRecoveryAndMarketSaleKeepTheActualMaterialGrade() throws Exception {
         String gradedStock = "formed_ship_structure_l10";
@@ -171,7 +176,7 @@ class SpaceDebrisSalvageCommandTest {
                 new StationModule("control", "Control", StationModule.TYPE_CONTROL, 1,
                         100, 0, 0, Map.of(), "technician", 0, true),
                 new StationModule("cargo", "Cargo", StationModule.TYPE_STORAGE, 1,
-                        100, 0, 0, Map.of(), "technician", 0, true, 0, 0, 1000, 0)), Map.of(),
+                        100, 0, 0, Map.of(), "technician", 0, true, 0, 0, 1000, 0), dockingPort()), Map.of(),
                 0, 0, 0, 0, 100, 100, "steel", 0, true);
         var fleet = new Fleet("graded-fleet", "Graded fleet", "terran", "sol", "", 0, 0, 0,
                 false, "PASSIVE", List.of(ship), FleetLocation.at(FleetLocation.Site.docked(station.id())));
@@ -218,7 +223,7 @@ class SpaceDebrisSalvageCommandTest {
         var cargo = new StationModule("cargo", "Cargo storage", StationModule.TYPE_STORAGE, 1,
                 100, 0, 0, Map.of(), "", 0, true, 0, 0, 10000, 0, 0, 0, 0, null, null, null);
         var port = new OrbitalStation("disconnected-port", "Cargo port", "sol", "earth", "terran",
-                OrbitalStation.OWNERSHIP_PUBLIC_STATE, 5, List.of(cargo), Map.of(),
+                OrbitalStation.OWNERSHIP_PUBLIC_STATE, 5, List.of(cargo, dockingPort()), Map.of(),
                 0, 0, 0, 0, 100, 100, "steel", 0, true);
         var command = new OrbitalStation("command", "Command station", "sol", "earth", "terran",
                 OrbitalStation.OWNERSHIP_PUBLIC_STATE, 5, List.of(
@@ -265,10 +270,10 @@ class SpaceDebrisSalvageCommandTest {
         var cargoModule = new StationModule("cargo", "Cargo storage", StationModule.TYPE_STORAGE, 1,
                 100, 0, 0, Map.of(), "", 0, true, 0, 0, 10000, 0, 0, 0, 0, null, null, null);
         var station = new OrbitalStation("cycle-port", "Cycle port", "sol", "earth", "terran",
-                OrbitalStation.OWNERSHIP_PUBLIC_STATE, 5, List.of(cargoModule), Map.of(),
+                OrbitalStation.OWNERSHIP_PUBLIC_STATE, 5, List.of(cargoModule, dockingPort()), Map.of(),
                 0, 0, 0, 0, 100, 100, "steel", 0, true);
         var backupStation = new OrbitalStation("cycle-port-backup", "Backup port", "sol", "earth", "terran",
-                OrbitalStation.OWNERSHIP_PUBLIC_STATE, 5, List.of(cargoModule), Map.of(),
+                OrbitalStation.OWNERSHIP_PUBLIC_STATE, 5, List.of(cargoModule, dockingPort()), Map.of(),
                 0, 0, 0, 0, 100, 100, "steel", 0, true);
         var state = GameState.builder().shipDesigns(List.of(design)).fleets(List.of(fleet))
                 .orbitalStations(List.of(station, backupStation)).fleetEngagements(List.of(battle)).build();
@@ -329,7 +334,7 @@ class SpaceDebrisSalvageCommandTest {
         var stationModule = new StationModule("returning-cargo", "Cargo storage", StationModule.TYPE_STORAGE,
                 1, 100, 0, 0, Map.of(), "", 0, true, 0, 0, 10000, 0, 0, 0, 0, null, null, null);
         var station = new OrbitalStation("returning-port", "Port", "sol", "earth", "terran",
-                OrbitalStation.OWNERSHIP_PUBLIC_STATE, 5, List.of(stationModule), Map.of(),
+                OrbitalStation.OWNERSHIP_PUBLIC_STATE, 5, List.of(stationModule, dockingPort()), Map.of(),
                 0, 0, 0, 0, 100, 100, "steel", 0, true);
         var fleet = new Fleet("returning-fleet", "Returning fleet", "terran", "sol", "", 0, 0, 0,
                 false, "PASSIVE", List.of(ship)).withLocation(
@@ -347,6 +352,34 @@ class SpaceDebrisSalvageCommandTest {
     }
 
     @Test
+    void automaticSalvageOrderWaitsWhenDeliveryStationLosesDockingService() {
+        var design = new ShipDesign("blocked-salvager-design", "Blocked salvager", "terran",
+                ShipRole.CARGO_TRANSPORT, "steel", List.of("mod_debris_salvage"), "steel", 0,
+                1800, 500, 0, 0, 1000, 0, 0, false, false);
+        var ship = new ShipInstance("blocked-salvager", design.id(), "terran", 1000, 0, 0,
+                Map.of("steel", 500.0));
+        var cargoModule = new StationModule("blocked-cargo", "Cargo storage", StationModule.TYPE_STORAGE,
+                1, 100, 0, 0, Map.of(), "", 0, true, 0, 0, 10000, 0, 0, 0, 0, null, null, null);
+        var station = new OrbitalStation("blocked-port", "Blocked port", "sol", "earth", "terran",
+                OrbitalStation.OWNERSHIP_PUBLIC_STATE, 5, List.of(cargoModule, dockingPort()), Map.of(),
+                0, 0, 0, 0, 100, 100, "steel", 0, true);
+        var fleet = new Fleet("blocked-fleet", "Blocked fleet", "terran", "sol", "", 0, 0, 0,
+                false, "PASSIVE", List.of(ship)).withLocation(FleetLocation.at(FleetLocation.Site.docked(station.id())));
+        var order = new ShipSalvageOrder("terran", ship.id(), "wreck:blocked", station.id(),
+                ShipSalvageOrder.Phase.TO_STATION, 0);
+        var inaccessible = station.withCombatState(station.currentHullHealth(), station.currentShieldHealth(),
+                station.storedCargoKg(), List.of(cargoModule));
+        var state = GameState.builder().shipDesigns(List.of(design)).fleets(List.of(fleet))
+                .orbitalStations(List.of(inaccessible)).shipSalvageOrders(List.of(order)).build();
+
+        state = advanceSalvageDay(state);
+
+        assertEquals(ShipSalvageOrder.Phase.TO_STATION, state.shipSalvageOrders().getFirst().phase());
+        assertEquals(500, state.fleets().getFirst().ships().getFirst().storedCargoKg().get("steel"), 1e-6);
+        assertTrue(state.orbitalStations().getFirst().storedCargoKg().isEmpty());
+    }
+
+    @Test
     void automaticOrderWaitsForStorageSpaceThenResumesUnloading() {
         var design = new ShipDesign("waiting-salvager-design", "Waiting salvager", "terran",
                 ShipRole.CARGO_TRANSPORT, "steel", List.of("mod_debris_salvage"), "steel", 0,
@@ -361,7 +394,7 @@ class SpaceDebrisSalvageCommandTest {
         var cargoModule = new StationModule("waiting-cargo", "Cargo storage", StationModule.TYPE_STORAGE, 1,
                 100, 0, 0, Map.of(), "", 0, true, 0, 0, 10000, 0, 0, 0, 0, null, null, null);
         var station = new OrbitalStation("waiting-port", "Waiting port", "sol", "earth", "terran",
-                OrbitalStation.OWNERSHIP_PUBLIC_STATE, 5, List.of(cargoModule), Map.of("iron", 9900.0),
+                OrbitalStation.OWNERSHIP_PUBLIC_STATE, 5, List.of(cargoModule, dockingPort()), Map.of("iron", 9900.0),
                 0, 0, 0, 0, 100, 100, "steel", 0, true);
         var state = GameState.builder().shipDesigns(List.of(design)).fleets(List.of(fleet))
                 .orbitalStations(List.of(station)).fleetEngagements(List.of(battle)).build();
@@ -396,7 +429,7 @@ class SpaceDebrisSalvageCommandTest {
         var cargoModule = new StationModule("full-cargo", "Cargo storage", StationModule.TYPE_STORAGE, 1,
                 100, 0, 0, Map.of(), "", 0, true, 0, 0, 10000, 0, 0, 0, 0, null, null, null);
         var station = new OrbitalStation("full-port", "Full port", "sol", "earth", "terran",
-                OrbitalStation.OWNERSHIP_PUBLIC_STATE, 5, List.of(cargoModule), Map.of(),
+                OrbitalStation.OWNERSHIP_PUBLIC_STATE, 5, List.of(cargoModule, dockingPort()), Map.of(),
                 0, 0, 0, 0, 100, 100, "steel", 0, true);
         var state = GameState.builder().shipDesigns(List.of(design)).fleets(List.of(fleet))
                 .orbitalStations(List.of(station)).fleetEngagements(List.of(battle)).build();
@@ -473,7 +506,7 @@ class SpaceDebrisSalvageCommandTest {
         var cargoModule = new StationModule("cargo", "Cargo storage", StationModule.TYPE_STORAGE, 1,
                 100, 0, 0, Map.of(), "", 0, true, 0, 0, 10000, 0, 0, 0, 0, null, null, null);
         var station = new OrbitalStation("port", "Orbital port", "sol", "earth", "terran",
-                OrbitalStation.OWNERSHIP_PUBLIC_STATE, 5, List.of(cargoModule), Map.of(),
+                OrbitalStation.OWNERSHIP_PUBLIC_STATE, 5, List.of(cargoModule, dockingPort()), Map.of(),
                 0, 0, 0, 0, 100, 100, "steel", 0, true);
         var dockedShip = state.independentShips().getFirst().withFleetProxyState(
                 state.independentShips().getFirst().asFleetProxy().withLocation(FleetLocation.at(FleetLocation.Site.docked(station.id()))));

@@ -30,6 +30,7 @@ public record RequestAIShipBuildCommand(String ownerEntityId, String designId, S
         var source = state.shipDesigns().stream().filter(design -> designId.equals(design.id())
                 && ownerEntityId.equals(design.ownerEntityId()) && !design.isRealizedEquipmentSnapshot()).findFirst().orElseThrow();
         var current = AIShipResearchRevision.current(state, source); var registered = AIShipResearchRevision.register(state, current);
-        return com.spaceconquest.control.ai.AIShipDeploymentIntent.capture(new QueueShipBuildCommand(ownerEntityId, current.id(), systemId).apply(registered), ownerEntityId);
+        return com.spaceconquest.control.ai.AIShipDeploymentIntent.capture(
+                new QueueShipBuildCommand(ownerEntityId, current.id(), systemId).apply(registered), ownerEntityId);
     }
 }

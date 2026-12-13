@@ -13,6 +13,7 @@ import com.spaceconquest.engine.industry.IndustryAccount;
 import com.spaceconquest.engine.industry.IndustryMarketProcessor;
 import com.spaceconquest.engine.industry.IndustryRecipeCatalog;
 import com.spaceconquest.engine.industry.IndustrialFacility;
+import com.spaceconquest.engine.industry.PowerGridState;
 import com.spaceconquest.engine.industry.ProductionWork;
 import org.junit.jupiter.api.Test;
 
@@ -64,6 +65,36 @@ class OrbitalFuelLoopIntegrationTest {
     void recoveredOxygenAndHydrogenVaporsCanBeLiquefiedAtTheStation() throws Exception {
         assertRecoveredPropellantIsLiquefied("orbital_oxygen_gas_liquefaction", "liquid_oxygen", "oxygen_gas");
         assertRecoveredPropellantIsLiquefied("orbital_hydrogen_gas_liquefaction", "liquid_hydrogen", "hydrogen_gas");
+    }
+
+    @Test
+    void orbitalFactoryElectricityUseIsRemovedFromItsStationBattery() throws Exception {
+        GameState state = prepareRecoveredMethane();
+        var station = state.orbitalStations().getFirst();
+        var battery = new StationModule("station-battery", "Station battery", StationModule.TYPE_POWER,
+                1, 100, 0, 0, 20_000, Map.of(), "technician", 0, true, 0, 0, 0, 0,
+                0, 0, 0, null, null, null, null, 0, null, 10_000, 10_000);
+        station = station.withCombatState(station.currentHullHealth(), station.currentShieldHealth(),
+                station.storedCargoKg(), append(station.modules(), battery));
+        var priorGrid = new PowerGridState(STATION_ID, 0, 0, 0, 20_000, 20_000, false);
+        state = state.toBuilder().orbitalStations(List.of(station)).powerGrids(List.of(priorGrid)).build();
+        var facility = state.industrialFacilities().stream()
+                .filter(item -> item.id().equals(FACILITY_ID)).findFirst().orElseThrow();
+        int workers = IndustryRecipeCatalog.find(LIQUEFACTION_APP).workersPerBatch();
+
+        var day = new com.spaceconquest.engine.industry.PowerProcessor().balanceDay(state,
+                Map.of(STATION_ID, 0.0), Map.of(FACILITY_ID, workers));
+        var billing = new com.spaceconquest.engine.industry.PowerBillingProcessor().process(state, day,
+                List.of(), Map.of(FACILITY_ID, workers), Map.of());
+        var production = new IndustryMarketProcessor().process(state, billing.poweredWorkers(), Map.of(),
+                Map.of(FACILITY_ID, workers), billing.productionEnergy());
+        double usedKwh = production.productionEnergyKwh().getOrDefault(STATION_ID, 0.0);
+        var finalGrids = ProductionWork.settleGrids(state, billing.grids(), billing.productionEnergy(),
+                production.productionEnergyKwh());
+
+        assertTrue(usedKwh > 0, "liquefaction must consume recipe energy");
+        assertEquals(20_000 - usedKwh, finalGrids.getFirst().currentStoredKwh(), 1e-6,
+                "actual orbital factory energy use should be debited once from the battery");
     }
 
     private void assertRecoveredPropellantIsLiquefied(String applicationId, String liquidId, String gasId)
@@ -152,5 +183,11 @@ class OrbitalFuelLoopIntegrationTest {
         ObjectMapper mapper = new ObjectMapper().configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
         SaveGame save = SaveGame.fromGameState(state, "now", 1, "now");
         return mapper.readValue(mapper.writeValueAsString(save), SaveGame.class).toGameState(1, "RUNNING");
+    }
+
+    private List<StationModule> append(List<StationModule> modules, StationModule module) {
+        var result = new ArrayList<>(modules);
+        result.add(module);
+        return List.copyOf(result);
     }
 }

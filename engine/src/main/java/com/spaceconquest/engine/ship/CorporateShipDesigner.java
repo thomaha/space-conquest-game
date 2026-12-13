@@ -14,10 +14,14 @@ public final class CorporateShipDesigner {
         if (state == null || corporationId == null || policy == null) return null;
         var corporation = state.corporations().stream().filter(corp -> corporationId.equals(corp.id())).findFirst().orElse(null);
         var home = EconomicOwnership.empireFor(state, corporationId);
-        if (corporation == null || home == null || !EconomicOwnership.corporationsAllowed(home) || !Double.isFinite(desiredCargoKg) || desiredCargoKg < 0) return null;
+        boolean independentNation = corporation != null && corporation.isIndependentNation();
+        if (corporation == null || home == null && !independentNation
+                || home != null && !EconomicOwnership.corporationsAllowed(home)
+                || !Double.isFinite(desiredCargoKg) || desiredCargoKg < 0) return null;
+        List<String> known = state.developmentKnowledge().knownIds(state, corporationId).stream().toList();
         var candidates = new ArrayList<ShipDesign>(); int attempts = 0;
         for (String drive : policy.drives()) {
-            if (!PropulsionCatalog.researched(List.of(drive), home.unlockedTechIds())) continue;
+            if (!PropulsionCatalog.researched(List.of(drive), known)) continue;
             boolean reactor = !PropulsionCatalog.reactorFuels(drive).isEmpty();
             for (int count = 1; count <= policy.maximumCargoModules(); count++) for (String cargo : policy.cargoModules())
                 for (int tanks = 1; tanks <= policy.maximumFuelTanks(); tanks++) for (String material : policy.hullMaterials()) {
@@ -26,7 +30,7 @@ public final class CorporateShipDesigner {
                             ShipComponentCatalog.BATTERY_ID, reactor ? ShipComponentCatalog.REACTOR_TANK_ID : ShipComponentCatalog.GENERATOR_TANK_ID));
                     for (int index = 0; index < count; index++) modules.add(cargo);
                     if (ShipRole.MINING_SHIP.equals(role)) {
-                        var mining = ShipMiningModuleCatalog.ids().stream().filter(id -> ShipMiningModuleCatalog.researched(List.of(id), home.unlockedTechIds())).findFirst().orElse(null);
+                        var mining = ShipMiningModuleCatalog.ids().stream().filter(id -> ShipMiningModuleCatalog.researched(List.of(id), known)).findFirst().orElse(null);
                         if (mining == null) return null;
                         modules.add(mining);
                     }

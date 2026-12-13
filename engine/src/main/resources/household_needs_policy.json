@@ -2,13 +2,32 @@
   "nutrientMaterials": ["food_matrix", "silicates", "limestone", "methane_ice", "refined_copper", "silicon", "silver", "hydrogen_gas", "helium_3"],
   "waterMaterialId": "purified_water",
   "qualityFoodEligibilityMaterial": "food_matrix",
+  "subsistenceFood": {
+    "materialId": "food_matrix",
+    "kgPerPersonDay": 0.6,
+    "kilocaloriesPerKg": 3500
+  },
   "basicFood": {
     "materialId": "fine_food",
-    "kgPerPersonDay": {"basic": 0.002, "comfortable": 0.005, "affluent": 0.01}
+    "kgPerPersonDay": {"basic": 0.09, "comfortable": 0.0, "affluent": 0.0},
+    "kilocaloriesPerKg": 2000,
+    "calorieRetentionFromPreviousTier": 0.5714285714285714
   },
   "luxuryFood": {
     "materialId": "exclusive_food",
-    "kgPerPersonDay": {"basic": 0.0, "comfortable": 0.0, "affluent": 0.002}
+    "kgPerPersonDay": {"basic": 0.03, "comfortable": 0.0, "affluent": 0.0},
+    "kilocaloriesPerKg": 2000,
+    "calorieRetentionFromPreviousTier": 1.0
+  },
+  "foodPreferences": {
+    "basic": {"dailyEnergyKcal": 2340, "basicFoodShare": 0.0, "exclusiveFoodShare": 0.0, "unmetPreferencePenalty": 0.0, "extraExclusiveFoodKgPerPersonDay": 0.0, "extraExclusiveFoodHappinessBonus": 0.0},
+    "comfortable": {"dailyEnergyKcal": 2985, "basicFoodShare": 0.9, "exclusiveFoodShare": 0.1, "unmetPreferencePenalty": 0.15, "extraExclusiveFoodKgPerPersonDay": 0.03, "extraExclusiveFoodHappinessBonus": 0.15},
+    "affluent": {"dailyEnergyKcal": 3600, "basicFoodShare": 0.1, "exclusiveFoodShare": 0.9, "unmetPreferencePenalty": 0.15, "extraExclusiveFoodKgPerPersonDay": 0.10, "extraExclusiveFoodHappinessBonus": 0.15}
+  },
+  "animalSourceFood": {
+    "materialId": "animal_source_food",
+    "kilocaloriesPerKg": 1300,
+    "dailyEnergyShare": {"basic": 0.15, "comfortable": 0.35, "affluent": 0.5}
   },
   "mortality": {
     "severeCoverageThreshold": 0.5,

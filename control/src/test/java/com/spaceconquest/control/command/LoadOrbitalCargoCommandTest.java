@@ -28,6 +28,31 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class LoadOrbitalCargoCommandTest {
     @org.junit.jupiter.api.io.TempDir java.nio.file.Path directory;
+    @Test void mixedOrbitalManifestUsesSharedCapacityAndOneLaunchSettlement() {
+        var initial = state();
+        var hub = initial.commercialHubs().getFirst();
+        var orders = new java.util.HashMap<>(hub.activeOrders());
+        orders.put("hydrocarbons", new MarketOrder("hydrocarbons", 10_080, 0, 2, 0));
+        initial = initial.withCommercialHubs(List.of(new CommercialHub(hub.id(), hub.entityId(),
+                hub.transactionTariffRate(), hub.storageCapacityKg(), hub.currentStoredWeightKg() + 80,
+                hub.logisticsRangeUnits(), orders)));
+        var manifest = Map.of("refined_iron", 50.0, "hydrocarbons", 45.0);
+        var load = new LoadOrbitalCargoManifestCommand("cargo", "earth", manifest);
+
+        assertTrue(load.validate(initial));
+        var loaded = load.apply(initial);
+
+        assertEquals(50.0, loaded.fleets().getFirst().ships().getFirst().storedCargoKg().get("refined_iron"));
+        assertEquals(45.0, loaded.fleets().getFirst().ships().getFirst().storedCargoKg().get("hydrocarbons"));
+        assertEquals(50.0, loaded.commercialHubs().getFirst().activeOrders().get("refined_iron").supplyKg());
+        assertEquals(10_035.0, loaded.commercialHubs().getFirst().activeOrders().get("hydrocarbons").supplyKg());
+        assertEquals(95.0, loaded.fleets().getFirst().ships().getFirst().storedCargoKg().values()
+                .stream().mapToDouble(Double::doubleValue).sum());
+        assertEquals(95.0, loaded.launchUsageKg().getOrDefault("terminal", 0.0));
+        assertEquals(1, loaded.launchActivities().size(), "both material lines share one launch settlement");
+        assertTrue(loaded.empires().getFirst().treasuryCredits() < initial.empires().getFirst().treasuryCredits());
+    }
+
     @Test void kineticDefenseShipBuysAndLiftsFiniteCartridgesWithinCargoCapacity() {
         var initial = state();
         var design = new ShipDesign("cargo_design", "Kinetic guard", "emp", ShipRole.COMBAT_SHIP, "steel",
@@ -52,7 +77,7 @@ class LoadOrbitalCargoCommandTest {
         assertTrue(paid.empires().getFirst().treasuryCredits() < initial.empires().getFirst().treasuryCredits() - 30);
         assertFalse(load.validate(paid));
         assertFalse(new LoadOrbitalCargoCommand("cargo", "earth", "kinetic_pd_round", 21).validate(initial));
-        assertFalse(new LoadOrbitalCargoCommand("cargo", "earth", "refined_iron", 1).validate(initial));
+        assertTrue(new LoadOrbitalCargoCommand("cargo", "earth", "refined_iron", 1).validate(initial));
     }
     @Test void independentOrbitalTransportBuysAndLiftsLocalCargo() {
         var initial = state(); var fleet = initial.fleets().getFirst();
@@ -88,7 +113,7 @@ class LoadOrbitalCargoCommandTest {
         assertTrue(paid.empires().getFirst().treasuryCredits() < initial.empires().getFirst().treasuryCredits() - 200);
         assertFalse(load.validate(paid));
         assertFalse(new LoadOrbitalCargoCommand("cargo", "earth", "guided_missile", 201).validate(initial));
-        assertFalse(new LoadOrbitalCargoCommand("cargo", "earth", "refined_iron", 1).validate(initial));
+        assertTrue(new LoadOrbitalCargoCommand("cargo", "earth", "refined_iron", 1).validate(initial));
         assertEquals(100, initial.commercialHubs().getFirst().activeOrders().get("guided_missile").supplyKg());
     }
     @Test
@@ -252,7 +277,7 @@ class LoadOrbitalCargoCommandTest {
         assertTrue(paid.empires().getFirst().treasuryCredits() < initial.empires().getFirst().treasuryCredits() - 80);
         assertFalse(load.validate(paid));
         assertFalse(new LoadOrbitalCargoCommand("cargo", "earth", "mass_driver_slug", 51).validate(initial));
-        assertFalse(new LoadOrbitalCargoCommand("cargo", "earth", "refined_iron", 1).validate(initial));
+        assertTrue(new LoadOrbitalCargoCommand("cargo", "earth", "refined_iron", 1).validate(initial));
         assertEquals(40, initial.commercialHubs().getFirst().activeOrders().get("mass_driver_slug").supplyKg());
     }
 
@@ -274,7 +299,7 @@ class LoadOrbitalCargoCommandTest {
         assertTrue(paid.empires().getFirst().treasuryCredits() < initial.empires().getFirst().treasuryCredits() - 80);
         assertFalse(load.validate(paid));
         assertFalse(new LoadOrbitalCargoCommand("cargo", "earth", "cannon_round", 51).validate(initial));
-        assertFalse(new LoadOrbitalCargoCommand("cargo", "earth", "refined_iron", 1).validate(initial));
+        assertTrue(new LoadOrbitalCargoCommand("cargo", "earth", "refined_iron", 1).validate(initial));
         assertEquals(40, initial.commercialHubs().getFirst().activeOrders().get("cannon_round").supplyKg());
     }
 
@@ -330,7 +355,11 @@ class LoadOrbitalCargoCommandTest {
         var broke = initial.toBuilder().empires(List.of(new Empire(empire.id(), empire.name(), empire.raceId(), empire.societyStructure(),
                 0, empire.corporateTaxRate(), empire.controlledSystemIds(), empire.ministries(), empire.systemGovernorAssignments(),
                 empire.unlockedTechIds(), empire.activeShipDesignIds()))).build();
-        assertTrue(AmmunitionResupplyQuote.inspect(broke, "emp", "cargo", "mod_ship_gun").reason().contains("funds"));
+        var financeQuote = AmmunitionResupplyQuote.inspect(broke, "emp", "cargo", "mod_ship_gun");
+        assertTrue(financeQuote.available());
+        assertEquals("Financing required", financeQuote.reason());
+        assertTrue(financeQuote.totalCostCredits() > 0);
+        assertFalse(financeQuote.command().validate(broke));
         var noLift = initial.toBuilder().industrialFacilities(List.of()).build();
         assertTrue(AmmunitionResupplyQuote.inspect(noLift, "emp", "cargo", "mod_ship_gun").reason().contains("lift service"));
         var full = new ShipInstance("cargo", "cargo_design", "emp", 100, 0, 100, Map.of("steel", 100.0));

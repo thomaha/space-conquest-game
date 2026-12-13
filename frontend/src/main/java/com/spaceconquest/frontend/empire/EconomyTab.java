@@ -89,6 +89,7 @@ public class EconomyTab {
 
             content.getChildren().add(EconomyCards.createEmpireTreasuryCard(playerEmpire, report));
             content.getChildren().add(EconomyCards.createMacroFiscalPolicyCard(playerEmpire, report, parent));
+            content.getChildren().add(FinancialDebtCard.create(parent, playerEmpire));
 
             VBox columnsBox = new VBox(12);
             columnsBox.setMinWidth(0);

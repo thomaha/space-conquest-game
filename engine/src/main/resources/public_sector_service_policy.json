@@ -1,0 +1,20 @@
+{
+  "serviceUnitsPerWorkerDayByCategory": {
+    "education": {"operational": 0.04, "professional": 0.01},
+    "law": {"operational": 0.045, "professional": 0.005},
+    "health": {"operational": 0.03, "professional": 0.02},
+    "welfare": {"operational": 0.0, "professional": 0.0},
+    "services": {"operational": 0.0, "professional": 0.0},
+    "infrastructure": {"operational": 0.045, "professional": 0.005},
+    "militia": {"operational": 0.045, "professional": 0.005}
+  },
+  "sectorByProfession": {
+    "teacher": "education",
+    "scientist": "education",
+    "police": "law",
+    "medical_worker": "health",
+    "engineer": "infrastructure",
+    "technician": "infrastructure",
+    "soldier": "militia"
+  }
+}

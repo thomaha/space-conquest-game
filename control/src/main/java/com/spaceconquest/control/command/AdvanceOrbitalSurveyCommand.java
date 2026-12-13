@@ -13,7 +13,13 @@ public record AdvanceOrbitalSurveyCommand(String empireId, String fleetId) imple
         return fleet != null && com.spaceconquest.engine.galaxy.CommandLinkCoverage
                 .canReceiveOrders(state, fleet) && next(state) != state;
     }
-    @Override public GameState apply(GameState state) { return state == null ? null : next(state); }
+    @Override public GameState apply(GameState state) {
+        if (state == null) return null;
+        var fleet = state.fleets().stream().filter(item -> fleetId != null && fleetId.equals(item.id()))
+                .findFirst().orElse(null);
+        return fleet != null && com.spaceconquest.engine.galaxy.CommandLinkCoverage
+                .canReceiveOrders(state, fleet) ? next(state) : state;
+    }
     private GameState next(GameState state) {
         if (empireId == null || fleetId == null) return state;
         var fleet = state.fleets().stream().filter(f -> f.id().equals(fleetId)).findFirst().orElse(null);

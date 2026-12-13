@@ -1,6 +1,7 @@
 package com.spaceconquest.control.command;
 
 import com.spaceconquest.engine.GameState;
+import com.spaceconquest.engine.ship.ShipCargoAvailability;
 import java.util.HashMap;
 
 /** Transfers already-purchased ship cargo fuel into a station's dedicated fuel tanks. */
@@ -13,11 +14,11 @@ public record StoreShipFuelAtStationCommand(String ownerId, String shipId, Strin
         var station = StationFueling.station(state, stationId);
         var fleet = StationFueling.fleet(state, shipId);
         var ship = StationFueling.ship(fleet, shipId);
-        return StationFueling.docksideFuelService(station) && ownerId.equals(station.ownerEntityId())
+        return StationFueling.docksideFuelService(state, station, shipId) && ownerId.equals(station.ownerEntityId())
                 && fleet != null && !fleet.hasInterstellarOrder() && station.systemId().equals(fleet.currentSystemId())
                 && fleet.location().stationaryAt(com.spaceconquest.engine.ship.FleetLocation.Site.docked(station.id()))
                 && ship != null && ownerId.equals(ship.ownerEntityId())
-                && ship.storedCargoKg().getOrDefault(materialId, 0.0) + 1e-6 >= quantityKg
+                && ShipCargoAvailability.ownerCargoKg(state, ship, materialId) + 1e-6 >= quantityKg
                 && station.remainingFuelStorageKg() + 1e-6 >= quantityKg;
     }
 

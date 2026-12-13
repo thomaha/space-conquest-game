@@ -60,8 +60,12 @@ public final class SurveyOperations {
         double amount = Math.min(target - account.operatingCashCredits(),
                 Math.max(0, EconomicOwnership.cash(state, team.empireId()) - TREASURY_RESERVE));
         if (amount <= 0) return state;
-        return replaceAccount(treasury(state, team.empireId(), -amount),
+        GameState funded = replaceAccount(treasury(state, team.empireId(), -amount),
                 account.withOperatingCash(account.operatingCashCredits() + amount));
+        var ledger = funded.financialDebtLedger().recordCashTransfer("EMPIRE", team.empireId(),
+                "INDUSTRY_ACCOUNT", team.id(), "CASH", "OPERATING_CASH", amount, funded.turn(),
+                "SURVEY_TEAM_WORKING_CAPITAL", team.id() + ":" + funded.turn());
+        return funded.toBuilder().financialDebtLedger(ledger).build();
     }
     private static IndustryAccount account(GameState state, String id) {
         return state.industryAccounts().stream().filter(a -> a.facilityId().equals(id)).findFirst().orElse(IndustryAccount.empty(id));
@@ -74,7 +78,7 @@ public final class SurveyOperations {
         return state.withEmpires(state.empires().stream().map(e -> !e.id().equals(owner) ? e
                 : new Empire(e.id(), e.name(), e.raceId(), e.societyStructure(), e.treasuryCredits() + change,
                 e.corporateTaxRate(), e.controlledSystemIds(), e.ministries(), e.systemGovernorAssignments(),
-                e.unlockedTechIds(), e.activeShipDesignIds())).toList());
+                e.unlockedTechIds(), e.activeShipDesignIds(), e.corporateInterestExpenseDeductibility())).toList());
     }
     public static GameState advance(GameState state, Map<String, Integer> paidWorkers) {
         return advance(state, paidWorkers, null);

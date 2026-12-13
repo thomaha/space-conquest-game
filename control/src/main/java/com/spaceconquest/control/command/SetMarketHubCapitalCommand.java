@@ -11,7 +11,7 @@ import java.util.ArrayList;
 
 /** Transfers owner funds to or from a local market account to set its working-capital balance. */
 public record SetMarketHubCapitalCommand(String empireId, String hubId, double targetCredits)
-        implements GameCommand {
+        implements InvestmentOrderCommand {
     @Override
     public boolean validate(GameState state) {
         if (state == null || empireId == null || hubId == null
@@ -36,9 +36,31 @@ public record SetMarketHubCapitalCommand(String empireId, String hubId, double t
         double delta = targetCredits - current;
         var accounts = new ArrayList<>(state.marketAccounts());
         accounts.removeIf(account -> hubId.equals(account.hubId()));
-        accounts.add(new MarketAccount(hubId, targetCredits));
+        MarketAccount previous = state.marketAccounts().stream()
+                .filter(account -> hubId.equals(account.hubId())).findFirst()
+                .orElse(new MarketAccount(hubId, current));
+        accounts.add(previous.withCashAndTarget(targetCredits, targetCredits));
+        String ownerType = owner.corporation() ? "CORPORATION" : "EMPIRE";
+        var ledger = delta > 0
+                ? state.financialDebtLedger().recordCashTransfer(ownerType, owner.entityId(), "CASH",
+                "MARKET_HUB", hubId, "CASH", delta, state.turn(), "MARKET_HUB_CAPITALIZATION",
+                "hub_capital:" + hubId + ":" + state.turn())
+                : state.financialDebtLedger().recordCashTransfer("MARKET_HUB", hubId, "CASH",
+                ownerType, owner.entityId(), "CASH", -delta, state.turn(), "MARKET_HUB_CAPITAL_WITHDRAWAL",
+                "hub_capital:" + hubId + ":" + state.turn());
         return state.toBuilder().empires(updateEmpires(state, owner, delta))
-                .corporations(updateCorporations(state, owner, delta)).marketAccounts(accounts).build();
+                .corporations(updateCorporations(state, owner, delta)).marketAccounts(accounts)
+                .financialDebtLedger(ledger).build();
+    }
+
+    @Override
+    public boolean belongsTo(GameState state, String ownerType, String ownerId) {
+        if (state == null || empireId == null || hubId == null || ownerId == null) return false;
+        CommercialHub hub = state.commercialHubs().stream()
+                .filter(value -> hubId != null && hubId.equals(value.id())).findFirst().orElse(null);
+        var owner = MarketHubOwner.resolve(state, hub).orElse(null);
+        if (owner == null || !ownerId.equals(owner.entityId()) || !empireId.equals(owner.empireId())) return false;
+        return owner.corporation() ? "CORPORATION".equals(ownerType) : "EMPIRE".equals(ownerType);
     }
 
     private double accountBalance(GameState state, String targetHubId) {
@@ -58,7 +80,7 @@ public record SetMarketHubCapitalCommand(String empireId, String hubId, double t
                 ? new Empire(empire.id(), empire.name(), empire.raceId(), empire.societyStructure(),
                 empire.treasuryCredits() - delta, empire.corporateTaxRate(), empire.controlledSystemIds(),
                 empire.ministries(), empire.systemGovernorAssignments(), empire.unlockedTechIds(),
-                empire.activeShipDesignIds()) : empire).toList();
+                empire.activeShipDesignIds(), empire.corporateInterestExpenseDeductibility()) : empire).toList();
     }
 
     private java.util.List<Corporation> updateCorporations(GameState state, MarketHubOwner.Owner owner, double delta) {
@@ -66,6 +88,6 @@ public record SetMarketHubCapitalCommand(String empireId, String hubId, double t
                 ? new Corporation(corporation.id(), corporation.name(), corporation.empireId(),
                 corporation.headquartersEntityId(), corporation.marketOrientation(),
                 corporation.liquidCapitalReserves() - delta, corporation.ownedFacilityIds(),
-                corporation.ownedShipIds(), corporation.claimedVeinIds()) : corporation).toList();
+                corporation.ownedShipIds(), corporation.claimedVeinIds(), corporation.controlledSystemIds()) : corporation).toList();
     }
 }

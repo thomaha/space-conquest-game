@@ -4,7 +4,10 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.module.SimpleModule;
 import com.spaceconquest.engine.industry.FacilityManufacturingCapacity;
+import com.spaceconquest.engine.industry.OreAssay;
+import com.spaceconquest.engine.industry.OreAssayDeserializer;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -19,12 +22,15 @@ import java.util.concurrent.ConcurrentHashMap;
 public class DataModelLoader {
 
     private static final ObjectMapper objectMapper = new ObjectMapper()
+            .registerModule(new SimpleModule().addDeserializer(OreAssay.class, new OreAssayDeserializer()))
             .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
 
     private static final Map<String, List<?>> cache = new ConcurrentHashMap<>();
     private static volatile List<Technology> technologies;
     private static volatile com.spaceconquest.engine.combat.SpaceDebrisPolicy spaceDebrisPolicy;
     private static volatile com.spaceconquest.engine.market.MarketStockpileConfiguration marketStockpileConfiguration;
+    private static volatile com.spaceconquest.engine.industry.IndustryInputBufferConfiguration industryInputBufferConfiguration;
+    private static volatile com.spaceconquest.engine.industry.ConstructionMaterialMaintenanceConfiguration constructionMaterialMaintenanceConfiguration;
 
     private DataModelLoader() {
     }
@@ -41,6 +47,10 @@ public class DataModelLoader {
         return load("materials.json", new TypeReference<>() {});
     }
 
+    public static List<AtmosphericProfile> loadAtmosphericProfiles() throws IOException {
+        return load("atmosphere_profiles.json", new TypeReference<>() {});
+    }
+
     public static com.spaceconquest.engine.market.MarketStockpileConfiguration loadMarketStockpileConfiguration() throws IOException {
         var loaded = marketStockpileConfiguration;
         if (loaded != null) return loaded;
@@ -54,6 +64,40 @@ public class DataModelLoader {
                 }
             }
             return marketStockpileConfiguration;
+        }
+    }
+
+    public static com.spaceconquest.engine.industry.ConstructionMaterialMaintenanceConfiguration loadConstructionMaterialMaintenanceConfiguration()
+            throws IOException {
+        var loaded = constructionMaterialMaintenanceConfiguration;
+        if (loaded != null) return loaded;
+        synchronized (DataModelLoader.class) {
+            if (constructionMaterialMaintenanceConfiguration == null) {
+                try (InputStream input = DataModelLoader.class.getClassLoader()
+                        .getResourceAsStream("construction_material_maintenance_policy.json")) {
+                    if (input == null) throw new IOException("Resource not found: construction_material_maintenance_policy.json");
+                    constructionMaterialMaintenanceConfiguration = objectMapper.readValue(input,
+                            com.spaceconquest.engine.industry.ConstructionMaterialMaintenanceConfiguration.class);
+                }
+            }
+            return constructionMaterialMaintenanceConfiguration;
+        }
+    }
+
+    public static com.spaceconquest.engine.industry.IndustryInputBufferConfiguration loadIndustryInputBufferConfiguration()
+            throws IOException {
+        var loaded = industryInputBufferConfiguration;
+        if (loaded != null) return loaded;
+        synchronized (DataModelLoader.class) {
+            if (industryInputBufferConfiguration == null) {
+                try (InputStream input = DataModelLoader.class.getClassLoader()
+                        .getResourceAsStream("industry_input_buffer_policy.json")) {
+                    if (input == null) throw new IOException("Resource not found: industry_input_buffer_policy.json");
+                    industryInputBufferConfiguration = objectMapper.readValue(input,
+                            com.spaceconquest.engine.industry.IndustryInputBufferConfiguration.class);
+                }
+            }
+            return industryInputBufferConfiguration;
         }
     }
 
@@ -177,6 +221,7 @@ public class DataModelLoader {
     public static void clearCache() {
         cache.clear();
         marketStockpileConfiguration = null;
+        constructionMaterialMaintenanceConfiguration = null;
     }
 
     @SuppressWarnings("unchecked")

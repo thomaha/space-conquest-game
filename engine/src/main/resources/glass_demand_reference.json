@@ -1,0 +1,53 @@
+{
+  "referencePeriod": "global annual glass output; reference year not securely established",
+  "status": "provisional estimate supplied for contemporary scale calibration",
+  "population": 8300000000,
+  "measurementBasis": "finished glass production by segment; not furnace capacity or gross melt including internal cullet",
+  "globalProductionMtRange": [190, 210],
+  "contemporaryCalibrationTargetMt": 200,
+  "contemporaryCalibrationKgPerPersonYear": 24.0963855422,
+  "segmentShares": {
+    "flatGlass": [0.45, 0.48],
+    "containerGlass": [0.42, 0.45],
+    "fiberglass": [0.05, 0.06],
+    "specialtyAndTableware": [0.04, 0.05]
+  },
+  "segmentProductionMtRanges": {
+    "flatGlass": [86, 100],
+    "containerGlass": [85, 90],
+    "fiberglass": [10, 13],
+    "specialtyAndTableware": [7, 10]
+  },
+  "recycling": {
+    "globalExternalCulletShareRange": [0.21, 0.25],
+    "globalExternalCulletMtRange": [40, 50],
+    "contemporaryCalibrationExternalCulletOutputShare": 0.23,
+    "globalContainerExternalCulletShare": 0.32,
+    "flatExternalCulletShare": 0.11,
+    "flatShareIncludingInternalCulletRange": [0.20, 0.25],
+    "globalGlassBottleCollectedForRecyclingRate2025": 0.44,
+    "globalGlassBottleRecyclingRate2025": 0.415,
+    "globalGlassBottleMarketCoverage2025": 0.841,
+    "europeanContainerCollectionRate2024": 0.822,
+    "europeanContainerAverageExternalCulletShare": 0.52,
+    "energyReductionPerTenPercentagePointCulletRange": [0.025, 0.03]
+  },
+  "sourceUrls": [
+    "https://onlinelibrary.wiley.com/doi/10.1111/jiec.13112",
+    "https://globalabc.org/buildingmaterialsandclimate/chapter-5-improve/5-6-glass.html",
+    "https://closetheglassloop.eu/glass-collection-for-recycling-rate-in-2024/",
+    "https://international-aluminium.org/resources/global-beverage-container-recycling-dataset/",
+    "https://international-aluminium.org/wp-content/uploads/2025/11/Eunomia_IAI-Recycling-Rates-Final-Report-V6.0.pdf",
+    "https://feve.org/recycled-content-position/",
+    "https://www.wko.at/oe/industrie/glasindustrie/statistical-report-glass-alliance-europe.pdf",
+    "https://plants.glassglobal.com/admin/downloads/PlantsGlassMarketStudy_Presentation_Content.pdf"
+  ],
+  "notes": [
+    "Global production estimates are inconsistent: a peer-reviewed material-flow study reports about 150 Mt for 2014 and cites about 209 Mt for 2019, while glassglobal reports installed capacity rather than actual output. Treat 190–210 Mt as provisional until a consistent recent production series is identified.",
+    "Segment-share ranges are rounded and do not all sum to 100%; use a normalized allocation only after selecting a consistent dataset and boundary.",
+    "Collection rate, external post-consumer cullet content and total cullet including internal factory returns are different measures and must not be substituted for one another.",
+    "European container-glass recycled content is a regional benchmark, not a global average. Flat-glass offcuts and post-consumer window cullet have distinct quality and collection routes.",
+    "The 2025 global glass-bottle rates are estimates for beverage containers only, not all glass. Countries with directly available data represented 84.1% of the market; regional averages raised estimated coverage to 88.7%. The report applies estimated sorting losses where country data only reported collection, and notes weak data quality for many countries.",
+    "Industrial glass and borosilicate glass processes exist in the game. Container products, fiberglass and post-consumer glass collection are not represented as complete product flows."
+  ]
+}

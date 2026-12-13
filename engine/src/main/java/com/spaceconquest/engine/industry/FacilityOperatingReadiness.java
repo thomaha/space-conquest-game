@@ -17,7 +17,7 @@ public record FacilityOperatingReadiness(String facilityId, Status status, int p
     }
     public static FacilityOperatingReadiness inspect(GameState state, String empireId, String facilityId) {
         var facility = state.industrialFacilities().stream().filter(value -> value.id().equals(facilityId)).findFirst().orElse(null);
-        return inspect(state, empireId, facilityId, facility == null ? null : OperatingReservePolicy.forApplication(facility.applicationId()));
+        return inspect(state, empireId, facilityId, facility == null ? null : OperatingReservePolicy.forFacilityApplication(facility.applicationId()));
     }
     public static FacilityOperatingReadiness inspect(GameState state, String empireId, String facilityId, OperatingReservePolicy policy) {
         var facility = state.industrialFacilities().stream().filter(value -> value.id().equals(facilityId)).findFirst().orElse(null);
@@ -70,7 +70,8 @@ public record FacilityOperatingReadiness(String facilityId, Status status, int p
         double daily = operation.cost() + workers * Profession.getBaseWageForProfession(facility.workerProfessionId())
                 + policy.maintenanceCreditsPerTier() * facility.tier() * units;
         double target = Math.min(policy.maximumCashCredits() * reserveUnits, daily * policy.targetDays());
-        if (!Double.isFinite(daily) || daily <= 0 || target < daily) return blocked(facilityId, Status.RESERVE_TOO_SMALL);
+        if (!Double.isFinite(daily) || daily <= 0 || plant != null && target < daily)
+            return blocked(facilityId, Status.RESERVE_TOO_SMALL);
         if (account.operatingCashCredits() >= Math.min(target, daily * policy.refillBelowDays()))
             return new FacilityOperatingReadiness(facilityId, Status.FUNDED, workers, daily, target, 0);
         double transfer = target - account.operatingCashCredits();
@@ -81,7 +82,8 @@ public record FacilityOperatingReadiness(String facilityId, Status status, int p
                                         CommercialHub hub, int workers) {
         double environment = PowerGenerationProcessor.environmentFactor(state.solarSystems(), facility);
         if (environment <= 0) return new Operation(Status.NO_ENVIRONMENT, 0);
-        double scale = GenerationCapacity.scale(facility, plant, workers);
+        double scale = GenerationCapacity.scale(facility, plant, workers)
+                * maintenanceCoverage(state, facility);
         double output = PowerPlantCatalog.effectiveKwPerTier(plant, facility) * scale * environment
                 * ApplicationProduction.modifiersForFacility(state, facility).effectMultiplier();
         double ownKw = state.industryAccounts().stream().filter(account -> facility.id().equals(account.facilityId()))
@@ -125,7 +127,7 @@ public record FacilityOperatingReadiness(String facilityId, Status status, int p
         boolean wanted = recipe.outputsKg().keySet().stream().anyMatch(id -> {
             var order = hub.activeOrders().get(id);
             return order != null && order.demandKg() > 0 && order.supplyKg()
-                    < order.demandKg() * MarketStockpilePolicy.refillHorizonDays();
+                    < MarketStockpilePolicy.targetStockKg(order);
         });
         double hubCash = state.marketAccounts().stream().filter(accountValue -> hub.id().equals(accountValue.hubId()))
                 .mapToDouble(accountValue -> accountValue.unsettledSalesCredits()).findFirst().orElse(0);
@@ -136,10 +138,21 @@ public record FacilityOperatingReadiness(String facilityId, Status status, int p
     }
     private static Operation inputs(GameState state, IndustrialFacility facility, CommercialHub hub,
                                     Map<String, Double> requirements) {
-        var plan = MaterialGradePolicy.planMarketInputs(requirements, 1,
-                MaterialGradePolicy.marketStock(state, facility, hub), MaterialGradePolicy.catalog());
-        return plan.batches() + 1e-8 < 1
-                ? new Operation(Status.NO_INPUTS, 0) : new Operation(null, plan.costCredits());
+        var market = MaterialGradePolicy.marketStock(state, facility, hub);
+        var accessible = new HashMap<>(market);
+        state.industryAccounts().stream().filter(account -> facility.id().equals(account.facilityId()))
+                .findFirst().ifPresent(account -> account.inputStockKg().forEach((id, kg) -> {
+                    var existing = accessible.get(id);
+                    accessible.put(id, new MaterialGradePolicy.MarketStock(kg
+                            + (existing == null ? 0.0 : existing.availableKg()),
+                            existing == null ? 0.0 : existing.pricePerKg()));
+                }));
+        var availablePlan = MaterialGradePolicy.planMarketInputs(requirements, 1,
+                accessible, MaterialGradePolicy.catalog());
+        if (availablePlan.batches() + 1e-8 < 1) return new Operation(Status.NO_INPUTS, 0);
+        var marketPlan = MaterialGradePolicy.planMarketInputs(requirements, 1,
+                market, MaterialGradePolicy.catalog());
+        return new Operation(null, marketPlan.costCredits());
     }
     /** Spare dispatch is available only from actual paid crews, current fuel stock and supplier cash. */
     private static double availableGenerationKw(GameState state, String body) {
@@ -160,10 +173,14 @@ public record FacilityOperatingReadiness(String facilityId, Status status, int p
             double payroll = crew * wage;
             if (!corporate) cash.change(generator, -payroll);
             else if (company != null) companies.put(company.id(), new Corporation(company.id(), company.name(), company.empireId(), company.headquartersEntityId(),
-                    company.marketOrientation(), company.liquidCapitalReserves() - payroll, company.ownedFacilityIds(), company.ownedShipIds(), company.claimedVeinIds()));
+                    company.marketOrientation(), company.liquidCapitalReserves() - payroll, company.ownedFacilityIds(), company.ownedShipIds(), company.claimedVeinIds(), company.controlledSystemIds()));
         }
         var local = state.toBuilder().industrialFacilities(generators).industryAccounts(cash.snapshot()).corporations(List.copyOf(companies.values())).build();
         return new PowerGenerationProcessor().process(local, workers, Map.of(), false).generationKw().getOrDefault(body, 0.0);
+    }
+    private static double maintenanceCoverage(GameState state, IndustrialFacility facility) {
+        return state.industryAccounts().stream().filter(account -> facility.id().equals(account.facilityId()))
+                .mapToDouble(IndustryAccount::assetConditionFraction).findFirst().orElse(1.0);
     }
     private static List<Population> populations(GameState state, Empire empire, String body) {
         if (empire == null) return null;

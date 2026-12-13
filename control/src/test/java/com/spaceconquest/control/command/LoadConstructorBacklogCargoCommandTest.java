@@ -16,7 +16,7 @@ class LoadConstructorBacklogCargoCommandTest {
         var assay = new OreAssay(Map.of("Ni", 75.0, "Fe", 25.0));
         var ore = new OreInventory(List.of(new OreLot("nickel_ore", "belt-vein", 50, assay)));
         var project = new ConstructionDeploymentProject("project", "", "sol", "belt",
-                ConstructionDeploymentProject.TYPE_ASTEROID_MINING_BASE, 1, 1, "owner", Map.of(), Map.of(),
+                ConstructionDeploymentProject.TYPE_ORBITAL_STATION, 1, 1, "owner", Map.of(), Map.of(),
                 "Mining base", "PRIVATE", null, null, 0, "steel", 0, 0, true)
                 .withDeliveryState(true, Map.of("nickel_ore", 50.0), Map.of("steel_scrap", 20.0), ore);
         var ship = new ShipInstance("freighter", "design", "owner", 100, 0, 0, Map.of());
@@ -47,7 +47,7 @@ class LoadConstructorBacklogCargoCommandTest {
 
     @Test void independentFreighterCanCollectBackloggedMaterials() {
         var project = new ConstructionDeploymentProject("project", "", "sol", "belt",
-                ConstructionDeploymentProject.TYPE_ASTEROID_MINING_BASE, 1, 1, "owner", Map.of(), Map.of(),
+                ConstructionDeploymentProject.TYPE_ORBITAL_STATION, 1, 1, "owner", Map.of(), Map.of(),
                 "Mining base", "PRIVATE", null, null, 0, "steel", 0, 0, true)
                 .withDeliveryState(true, Map.of("steel", 50.0), Map.of(), OreInventory.empty());
         var ship = new ShipInstance("solo", "design", "owner", 100, 0, 0, Map.of());
@@ -74,7 +74,7 @@ class LoadConstructorBacklogCargoCommandTest {
 
     @Test void recyclableConstructorStockCanBeDeliveredToMiningBaseStorage() {
         var project = new ConstructionDeploymentProject("project", "", "sol", "belt",
-                ConstructionDeploymentProject.TYPE_ASTEROID_MINING_BASE, 1, 1, "owner", Map.of(), Map.of(),
+                ConstructionDeploymentProject.TYPE_ORBITAL_STATION, 1, 1, "owner", Map.of(), Map.of(),
                 "Mining base", "PRIVATE", null, null, 0, "steel", 0, 0, true)
                 .withDeliveryState(true, Map.of(), Map.of("steel_scrap", 20.0), OreInventory.empty());
         var ship = new ShipInstance("freighter", "design", "owner", 100, 0, 0, Map.of());

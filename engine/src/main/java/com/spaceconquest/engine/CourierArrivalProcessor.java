@@ -44,7 +44,7 @@ public final class CourierArrivalProcessor {
             return amount == 0 ? empire : new Empire(empire.id(), empire.name(), empire.raceId(),
                     empire.societyStructure(), empire.treasuryCredits() + amount, empire.corporateTaxRate(),
                     empire.controlledSystemIds(), empire.ministries(), empire.systemGovernorAssignments(),
-                    empire.unlockedTechIds(), empire.activeShipDesignIds());
+                    empire.unlockedTechIds(), empire.activeShipDesignIds(), empire.corporateInterestExpenseDeductibility());
         }).toList();
     }
 
@@ -55,7 +55,7 @@ public final class CourierArrivalProcessor {
             return amount == 0 ? corporation : new Corporation(corporation.id(), corporation.name(),
                     corporation.empireId(), corporation.headquartersEntityId(), corporation.marketOrientation(),
                     corporation.liquidCapitalReserves() + amount, corporation.ownedFacilityIds(),
-                    corporation.ownedShipIds(), corporation.claimedVeinIds());
+                    corporation.ownedShipIds(), corporation.claimedVeinIds(), corporation.controlledSystemIds());
         }).toList();
     }
 }

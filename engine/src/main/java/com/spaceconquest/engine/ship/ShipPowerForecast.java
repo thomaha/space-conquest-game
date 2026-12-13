@@ -40,7 +40,7 @@ public final class ShipPowerForecast {
                         FleetShieldPolicy.recharge(state, fleet, true));
                 energy = budget.journeyKwh(); current = budget.ship().powerState(); ready = budget.ready();
             } else {
-                var budget = OrbitalPowerAccounting.forecast(ship, design, local.orbital(),
+                var budget = OrbitalPowerAccounting.forecast(state, ship, design, local.orbital(),
                         crossing == null && FleetShieldPolicy.recharge(state, fleet, true), activity);
                 energy += budget.journeyKwh();
                 ready &= budget.ready(); current = budget.state();

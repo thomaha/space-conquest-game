@@ -1,12 +1,19 @@
 package com.spaceconquest.engine.combat;
 
+import com.spaceconquest.engine.PhysicalUnitRounding;
 import java.util.Map;
 
 /** Application-defined chassis captured at order time; all capacities and materials come from data. */
 public record AuxiliaryHardware(String kind, Map<String, Double> materialCostsKg, Map<String, Double> stats, String applicationId) {
     public AuxiliaryHardware(String kind, Map<String, Double> materials, Map<String, Double> stats) { this(kind, materials, stats, null); }
     public AuxiliaryHardware {
-        materialCostsKg = Map.copyOf(materialCostsKg); stats = Map.copyOf(stats);
+        materialCostsKg = PhysicalUnitRounding.kilograms(materialCostsKg);
+        var roundedStats = new java.util.HashMap<>(stats);
+        for (String key : java.util.List.of("magazineKg"))
+            if (roundedStats.containsKey(key)) roundedStats.put(key, PhysicalUnitRounding.kilograms(roundedStats.get(key)));
+        if (roundedStats.containsKey("energyCapacityKwh"))
+            roundedStats.put("energyCapacityKwh", PhysicalUnitRounding.kilowattHours(roundedStats.get("energyCapacityKwh")));
+        stats = Map.copyOf(roundedStats);
         for (var map : java.util.List.of(materialCostsKg, stats)) for (double value : map.values())
             if (!Double.isFinite(value) || value < 0) throw new IllegalArgumentException("Invalid auxiliary hardware value");
         if (!java.util.Set.of("WING", "BATTERY").contains(kind)) throw new IllegalArgumentException("Invalid auxiliary kind");

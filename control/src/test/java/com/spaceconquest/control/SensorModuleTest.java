@@ -15,7 +15,8 @@ class SensorModuleTest {
         var owner = new Empire("owner", "Owner", "human", "Individualist", 1000000, 0,
                 List.of("sol"), List.of(), Map.of(), technologies, List.of());
         var yard = new OrbitalStation("yard", "Yard", "sol", "earth", "owner", OrbitalStation.OWNERSHIP_PUBLIC_STATE,
-                30, List.of(new StationModule("slipway", "Slipway", StationModule.TYPE_CAPITAL_SLIPWAY, 4, 10000,
+                30, List.of(ShipyardTechnology.stationModuleTemplate("starter_docking_port").module(),
+                new StationModule("slipway", "Slipway", StationModule.TYPE_CAPITAL_SLIPWAY, 4, 10000,
                 0, 0, Map.of(), "engineer", 0, true)), Map.of(), 100, 0, 0, 0, 100, 100, "steel", 0, true);
         var earth = new Planet("earth", "Earth", "", 5.97e24, 9.81, 149600000, 0, 12742, "rock", "", false, 0,
                 List.of(), List.of(), List.of());
@@ -24,7 +25,35 @@ class SensorModuleTest {
         var system = new SolarSystem("sol", "Sol", "", 0, 0, 0, 1.989e30, 1392700, "yellow", List.of(earth, mars), List.of());
         return GameState.builder().empires(List.of(owner)).solarSystems(List.of(system)).orbitalStations(List.of(yard)).build();
     }
-    private List<String> research() { return List.of("rocketry", "electricity", "electronics", "space_stations", "energy_fields", "scanners"); }
+    private List<String> research() { return List.of("rocketry", "spacecraft", "electricity", "electronics", "space_stations", "energy_fields", "scanners"); }
+
+    @Test void orbitalDrydockResearchGatesShipyardGridInstallation() {
+        var state = world(List.of("rocketry", "space_stations"));
+        var yard = ShipyardTechnology.yard(StationModule.TYPE_SHIPYARD_GRID);
+        var module = yard.module(StationModule.TYPE_SHIPYARD_GRID);
+        var command = new AddStationModuleCommand("yard", module.name(), module.type(), module.slotSize(),
+                module.dryMassKg(), module.powerDrawKw(), module.powerOutputKw(),
+                module.workforceProfessionId(), module.requiredWorkers());
+
+        assertEquals("orbital_drydocks", ShipyardTechnology.yardUnlockApplication(module.type()));
+        assertFalse(command.validate(state));
+
+        var owner = state.empires().getFirst();
+        var researchedOwner = new Empire(owner.id(), owner.name(), owner.raceId(), owner.societyStructure(),
+                owner.treasuryCredits(), owner.corporateTaxRate(), owner.controlledSystemIds(), owner.ministries(),
+                owner.systemGovernorAssignments(), List.of("rocketry", "space_stations", "orbital_drydocks"),
+                owner.activeShipDesignIds());
+        var knowledge = com.spaceconquest.engine.technology.DevelopmentKnowledge.empty()
+                .learn(owner.id(), "orbital_drydocks", 1)
+                .learn(owner.id(), "electronics", 3)
+                .learn(owner.id(), "electronic_computers", 2);
+        var ready = state.withEmpires(List.of(researchedOwner)).toBuilder().developmentKnowledge(knowledge).build();
+
+        assertTrue(command.validate(ready));
+        assertTrue(command.apply(ready).constructionProjects().getFirst().plannedModule()
+                .constructionApplicationIds().contains("orbital_drydocks"));
+    }
+
     private ShipDesignSpecification specification(String id, String sensor) {
         var modules = new ArrayList<>(ShipComponentCatalog.workbenchModules("mod_chemical_rocket", false));
         if (sensor != null) modules.add(sensor);

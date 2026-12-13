@@ -26,7 +26,13 @@ public record AIShipLifecycleQuote(Action action, String fleetId, String shipId,
                         .anyMatch(ship -> ship.id().equals(order.retirement().replacementShipId())))
                 || state.tradeRoutes().stream().anyMatch(route -> route.carrierCommitted() && route.assignedFreighterIds().stream().anyMatch(id -> fleet.ships().stream().anyMatch(ship -> id.equals(ship.id()))))) return null;
         if (fleet.location().current().kind() != FleetLocation.Kind.DOCKED && fleet.location().current().kind() != FleetLocation.Kind.SURFACE) return null;
+        if (fleet.location().current().kind() == FleetLocation.Kind.DOCKED && state.orbitalStations().stream()
+                .filter(station -> fleet.location().current().entityId().equals(station.id()))
+                .noneMatch(StationDockingCapacity::hasDockingService)) return null;
         var ship = fleet.ships().stream().filter(item -> shipId.equals(item.id()) && owner.equals(item.ownerEntityId())).findFirst().orElse(null);
+        if (ship != null && fleet.location().current().kind() == FleetLocation.Kind.DOCKED
+                && !StationDockingCapacity.shipHasStationBerth(state, fleet, shipId,
+                fleet.location().current().entityId())) return null;
         var source = ship == null ? null : FleetSupplySimulation.design(state, ship);
         if (source == null || !owner.equals(source.ownerEntityId())) return null;
         var choices = new ArrayList<AIShipLifecycleQuote>();

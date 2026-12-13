@@ -251,6 +251,10 @@ public final class MaterialGradePolicy {
         catch (IOException failure) { throw new UncheckedIOException(failure); }
     }
 
+    public static List<Material> materialCatalog() {
+        return MATERIALS;
+    }
+
     public static Map<String, MarketStock> marketStock(CommercialHub hub) {
         return new MarketStockView(hub.activeOrders(), (id, order) ->
                 com.spaceconquest.engine.market.MarketHubPricing.buyerPrice(hub, order.pricePerKg()));

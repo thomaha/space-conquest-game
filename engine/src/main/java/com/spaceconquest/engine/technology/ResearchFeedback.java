@@ -62,12 +62,15 @@ public final class ResearchFeedback {
             var development = ApplicationRefinement.find(state.applicationOptimizations(), empire.id(), target);
             if (development != null && development.pendingOutcome() != null) return "Resolve the completed outcome before further research.";
         }
-        if (state.researchProjects().stream().anyMatch(project -> empire.id().equals(project.empireId()) && target.equals(project.targetTechOrAppId())))
+        if (state.researchProjects().stream().anyMatch(project -> project.ownerType() == ResearchOwnerType.EMPIRE
+                && empire.id().equals(project.empireId()) && target.equals(project.targetTechOrAppId())))
             return "Project exists. Update its assignment or resume it above.";
         if (ResearchWorkforce.capacity(state, empire) == 0) return "No funded scientists. Check controlled population, education funding and scientist staffing.";
-        long reserved = state.researchProjects().stream().filter(project -> empire.id().equals(project.empireId()))
-                .mapToLong(project -> project.requestedScientists(ResearchWorkforce.capacity(state, empire))).sum();
-        if (reserved >= ResearchWorkforce.capacity(state, empire)) return "All funded scientists are reserved. Reduce or pause another project above.";
+        double reserved = state.researchProjects().stream().filter(project -> project.ownerType() == ResearchOwnerType.EMPIRE
+                        && empire.id().equals(project.empireId()))
+                .mapToDouble(project -> project.requestedScientistEffort(ResearchWorkforce.capacity(state, empire))).sum();
+        if (reserved >= ResearchWorkforce.capacity(state, empire) - 1e-9)
+            return "All funded scientists are reserved. Reduce or pause another project above.";
         return "";
     }
     private static DevelopmentDefinition.Generation initialGeneration(String target, boolean application, List<Technology> catalog) {
@@ -129,13 +132,15 @@ public final class ResearchFeedback {
         var outcome = ApplicationRefinement.find(state.applicationOptimizations(), empire.id(), target);
         if (outcome != null && outcome.pendingOutcome() != null)
             return status(DevelopmentStatusCode.PENDING_OUTCOME, level);
-        if (state.researchProjects().stream().anyMatch(project -> empire.id().equals(project.empireId())
+        if (state.researchProjects().stream().anyMatch(project -> project.ownerType() == ResearchOwnerType.EMPIRE
+                && empire.id().equals(project.empireId())
                 && target.equals(project.targetTechOrAppId()))) return status(DevelopmentStatusCode.PROJECT_EXISTS, level);
         long capacity = ResearchWorkforce.capacity(state, empire);
         if (capacity == 0) return status(DevelopmentStatusCode.NO_FUNDED_SCIENTISTS, level);
-        long reserved = state.researchProjects().stream().filter(project -> empire.id().equals(project.empireId()))
-                .mapToLong(project -> project.requestedScientists(ResearchWorkforce.capacity(state, empire))).sum();
-        if (reserved >= capacity) return status(DevelopmentStatusCode.SCIENTISTS_RESERVED, level);
+        double reserved = state.researchProjects().stream().filter(project -> project.ownerType() == ResearchOwnerType.EMPIRE
+                        && empire.id().equals(project.empireId()))
+                .mapToDouble(project -> project.requestedScientistEffort(capacity)).sum();
+        if (reserved >= capacity - 1e-9) return status(DevelopmentStatusCode.SCIENTISTS_RESERVED, level);
         return status(DevelopmentStatusCode.AVAILABLE, level);
     }
 
@@ -201,7 +206,7 @@ public final class ResearchFeedback {
         if (points <= 0) return new Estimate(scientists, 0, null, bonus,
                 "No funded progress. Check controlled population, education funding, scientist staffing and project speed.");
         long days = (long) Math.ceil(Math.max(0, project.requiredPoints() - project.accumulatedPoints()) / points);
-        return new Estimate(scientists, points, days, bonus, scientists < project.requestedScientists(funding.capacity())
+        return new Estimate(scientists, points, days, bonus, scientists + 1e-9 < project.requestedScientistEffort(funding.capacity())
                 ? "Staffing shortage: available scientists are shared across active projects." : "");
     }
 }

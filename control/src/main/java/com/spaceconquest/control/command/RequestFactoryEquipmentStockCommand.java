@@ -33,8 +33,7 @@ public record RequestFactoryEquipmentStockCommand(String empireId, String bodyId
         try {
             var materials = DataModelLoader.loadMaterials();
             for (var need : target.equipment()) {
-                var material = materials.stream().filter(m -> m.equipment() != null && m.equipment().type().equals(need.type())
-                        && m.equipment().level() >= need.minimumLevel()).min(Comparator.comparingInt((Material m) -> m.equipment().level()).thenComparing(Material::id)).orElse(null);
+                var material = equipmentMaterial(state, hub, materials, need.type(), need.minimumLevel());
                 if (material == null) return null;
                 double required = Math.max(0, need.quantityKg() * pools - retained.stream().filter(m -> m.type().equals(need.type())
                         && m.level() >= need.minimumLevel()).mapToDouble(FactoryInstallation.Machine::kg).sum());
@@ -45,6 +44,33 @@ public record RequestFactoryEquipmentStockCommand(String empireId, String bodyId
         } catch (java.io.IOException failure) { return null; }
         return targets.isEmpty() ? null : new SetHubStockTargetsCommand(empireId, hub.id(), targets);
     }
+
+    private Material equipmentMaterial(GameState state, CommercialHub hub, List<Material> materials,
+                                       String type, int minimumLevel) {
+        return materials.stream().filter(material -> material.equipment() != null
+                        && material.equipment().type().equals(type) && material.equipment().level() >= minimumLevel)
+                .min(Comparator.comparingInt((Material material) -> sourceRank(state, hub, material))
+                        .thenComparingDouble(material -> marketPrice(hub, material))
+                        .thenComparingInt(material -> material.equipment().level())
+                        .thenComparing(Material::id))
+                .orElse(null);
+    }
+
+    private int sourceRank(GameState state, CommercialHub hub, Material material) {
+        var order = hub.activeOrders().get(material.id());
+        if (order != null && order.supplyKg() > 1e-9) return 0;
+        boolean localProducer = state.industrialFacilities().stream()
+                .filter(facility -> facility.planetId().equals(hub.entityId()))
+                .map(facility -> IndustryRecipeCatalog.find(facility.applicationId()))
+                .filter(Objects::nonNull).anyMatch(recipe -> recipe.outputsKg().containsKey(material.id()));
+        return localProducer ? 1 : 2;
+    }
+
+    private double marketPrice(CommercialHub hub, Material material) {
+        var order = hub.activeOrders().get(material.id());
+        return order == null ? Double.POSITIVE_INFINITY : order.pricePerKg();
+    }
+
     @Override public boolean validate(GameState state) {
         if (state == null || empireId == null || bodyId == null || applicationId == null) return false;
         var command = request(state); return command != null && command.validate(state);

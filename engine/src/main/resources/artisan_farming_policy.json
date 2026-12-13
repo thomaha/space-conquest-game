@@ -1,0 +1,23 @@
+{
+  "farmingApplicationId": "industrial_soil_cultivation",
+  "farmerProfessionId": "farmer",
+  "cropMaterialId": "harvested_crops",
+  "foodProcessingRoutes": [
+    {
+      "inputMaterialId": "harvested_crops",
+      "foodMaterialId": "food_matrix",
+      "residueMaterialId": "agricultural_biomass",
+      "foodOutputShare": 0.8,
+      "residueOutputShare": 0.2,
+      "inputKgPerWorkerDay": 25.0,
+      "workerShare": 0.1,
+      "householdReserveDays": 365
+    }
+  ],
+  "landHectaresPerArtisanWorker": 0.5,
+  "farmerWorkerShare": 0.5,
+  "maximumSuitableLandShare": 0.2,
+  "annualCropYieldKgPerHectare": 1800.0,
+  "harvestStartDay": 180,
+  "harvestSeasonDays": 45
+}

@@ -24,12 +24,14 @@ public class ResearchProcessor {
         this(random, ResearchPolicy.current());
     }
     public ResearchProcessor(Random random, ResearchPolicy policy) { this.random = random; this.policy = policy; }
+    public void setSeed(long seed) { random.setSeed(seed); }
     public ResearchProject advanceFundedProject(ResearchProject project, double points, List<TechnologyExchangeRoute> routes) {
         if (project.paused() || project.isComplete()) return project;
         double earned = ResearchFunding.earned(project, points, routes);
         return new ResearchProject(project.id(), project.empireId(), project.targetTechOrAppId(), project.isApplication(),
                 Math.min(project.requiredPoints(), project.accumulatedPoints() + earned), project.requiredPoints(),
-                project.assignedScientists(), project.speedModifier(), project.decision(), project.generation(), project.effortPercent());
+                project.assignedScientists(), project.speedModifier(), project.decision(), project.generation(),
+                project.effortPercent(), project.ownerType());
     }
 
     /**
@@ -84,7 +86,7 @@ public class ResearchProcessor {
         double routeBonus = 0.0;
         if (exchangeRoutes != null && project.generation() == null) {
             for (TechnologyExchangeRoute route : exchangeRoutes) {
-                if (route.receiverEmpireId().equals(project.empireId())
+                if (project.ownerType() == ResearchOwnerType.EMPIRE && route.receiverEmpireId().equals(project.empireId())
                         && route.technologyId().equals(project.targetTechOrAppId())) {
                     routeBonus += route.trainingSpeedBonus();
                 }
@@ -109,7 +111,7 @@ public class ResearchProcessor {
                 newAccumulated,
                 project.requiredPoints(),
                 project.assignedScientists(),
-                project.speedModifier(), project.decision(), project.generation()
+                project.speedModifier(), project.decision(), project.generation(), null, project.ownerType()
         );
     }
 

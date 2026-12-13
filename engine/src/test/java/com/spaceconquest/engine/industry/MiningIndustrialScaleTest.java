@@ -36,11 +36,14 @@ class MiningIndustrialScaleTest {
             assertEquals(recipe, IndustryRecipeCatalog.find(app));
             assertEquals(List.of(new ProcessInput(ProcessInput.Source.DEPOSIT, material, dailyOutput)), recipe.inputSources());
             assertTrue(recipe.inputsKg().isEmpty(), "Deposit extraction must not become a market purchase");
+            double sizeOneOutput = 0;
+            double sizeOneEnergy = 0;
             for (int size = 1; size <= 10; size++) {
                 double scale = Math.pow(1.9, size - 1);
                 var quote = DevelopedFactory.quote(state, "owner", "earth", app, 1, size, null);
                 assertTrue(quote.valid(), quote.blocker());
-                assertEquals((long) Math.ceil(1000 * scale), quote.equipment().referenceCrew());
+                assertEquals((long) Math.ceil(generation.recipe().work().equipment().referenceOperators() * scale),
+                        quote.equipment().referenceCrew());
                 assertEquals(machinery * scale, quote.materialsKg().get("metalworking_tools_l0"), 1e-4);
                 generation.size(1).materialsKg().forEach((id, kg) -> assertEquals(kg * scale, quote.materialsKg().get(id), 1e-4));
                 assertEquals(generation.size(1).constructionWork() * scale, quote.work(), 1e-4);
@@ -48,8 +51,13 @@ class MiningIndustrialScaleTest {
                         1, (int) quote.equipment().referenceCrew(), "miner", false, 0, quote.equipment());
                 state = state.withIndustrialFacilities(List.of(facility));
                 var production = ProductionWork.quote(state, facility, facility.allocatedWorkers());
-                assertEquals(dailyOutput * scale, recipe.outputsKg().get(material) * production.batchesPerDay(), 1e-4, production.blocker());
-                assertEquals(energy * scale, production.energyKwh(), 1e-4);
+                double actualOutput = recipe.outputsKg().get(material) * production.batchesPerDay();
+                if (size == 1) {
+                    sizeOneOutput = actualOutput;
+                    sizeOneEnergy = production.energyKwh();
+                }
+                assertEquals(sizeOneOutput * scale, actualOutput, 1e-4, production.blocker());
+                assertEquals(sizeOneEnergy * scale, production.energyKwh(), 1e-4);
                 assertEquals(0, ProductionWork.quote(state, facility, 0).batchesPerDay());
                 if (size < 10) {
                     var expansion = DevelopedFactory.quote(state, "owner", "earth", app, 1, size + 1, facility);

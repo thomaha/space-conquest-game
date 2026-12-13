@@ -7,6 +7,8 @@ public record HubStockTarget(double reorderThresholdKg, double targetStockKg, bo
     }
 
     public HubStockTarget {
+        reorderThresholdKg = com.spaceconquest.engine.PhysicalUnitRounding.kilograms(reorderThresholdKg);
+        targetStockKg = com.spaceconquest.engine.PhysicalUnitRounding.kilograms(targetStockKg);
         if (!Double.isFinite(reorderThresholdKg) || !Double.isFinite(targetStockKg)
                 || reorderThresholdKg < 0 || targetStockKg < reorderThresholdKg)
             throw new IllegalArgumentException("Stock target must be finite and at least the nonnegative reorder threshold.");

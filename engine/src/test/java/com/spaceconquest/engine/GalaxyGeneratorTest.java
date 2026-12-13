@@ -2,6 +2,7 @@ package com.spaceconquest.engine;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import com.spaceconquest.engine.scenario.StartingEconomySetup;
 
 import java.io.IOException;
 import java.util.HashSet;
@@ -13,6 +14,23 @@ import static org.junit.jupiter.api.Assertions.*;
 public class GalaxyGeneratorTest {
 
     private GalaxyGenerator generator;
+
+    private String powerPlantStatus(GameState state, String bodyId) {
+        return state.industrialFacilities().stream()
+                .filter(facility -> bodyId.equals(facility.planetId())
+                        && com.spaceconquest.engine.industry.PowerPlantCatalog.forFacility(facility) != null)
+                .map(facility -> facility.applicationId() + "/" + facility.id() + " workers="
+                        + state.industryAccounts().stream().filter(account -> facility.id().equals(account.facilityId()))
+                                .mapToInt(com.spaceconquest.engine.industry.IndustryAccount::paidWorkers).findFirst().orElse(0)
+                        + " generatedKwh=" + state.industryAccounts().stream()
+                                .filter(account -> facility.id().equals(account.facilityId()))
+                                .mapToDouble(com.spaceconquest.engine.industry.IndustryAccount::generatedKwh)
+                                .findFirst().orElse(0.0))
+                .toList() + ", uranium=" + state.commercialHubs().stream()
+                        .filter(hub -> bodyId.equals(hub.entityId()))
+                        .map(hub -> hub.activeOrders().get("refined_uranium"))
+                        .findFirst().orElse(null);
+    }
 
     @BeforeEach
     public void setUp() throws IOException {
@@ -47,8 +65,21 @@ public class GalaxyGeneratorTest {
         assertEquals(1, populatedPlanets.size(), "Pre-space flight should have exactly one populated home planet in home system");
 
         Planet homePlanet = populatedPlanets.getFirst();
+        assertTrue(homePlanet.geothermalPotentialIndex() > 0,
+                "the homeworld should have a geothermal resource index independent of its volcanic state");
         long popCount = homePlanet.populations().getFirst().ageGroups().values().stream().mapToLong(Long::longValue).sum();
         assertTrue(popCount > 5_000_000_000L, "Home planet should have civilization-scale population");
+        Population openingPopulation = homePlanet.populations().getFirst();
+        assertEquals(101, openingPopulation.ageGroups().size());
+        assertEquals(0, openingPopulation.ageGroups().keySet().stream().min(Integer::compareTo).orElseThrow());
+        assertEquals(100, openingPopulation.ageGroups().keySet().stream().max(Integer::compareTo).orElseThrow());
+        assertEquals(0.058, (double) openingPopulation.disabledAgeGroups().get(7)
+                / openingPopulation.ageGroups().get(7), 0.001);
+        assertEquals(0.155, (double) openingPopulation.disabledAgeGroups().get(37)
+                / openingPopulation.ageGroups().get(37), 0.001);
+        assertEquals(0.344, (double) openingPopulation.disabledAgeGroups().get(70)
+                / openingPopulation.ageGroups().get(70), 0.001);
+        assertEquals(0.159, (double) openingPopulation.disabledCount() / openingPopulation.totalCount(), 0.002);
 
         // All moons in home system should have empty population
         long populatedMoons = homeSystem.planets().stream()
@@ -62,6 +93,19 @@ public class GalaxyGeneratorTest {
                 .filter(ab -> !ab.populations().isEmpty())
                 .count();
         assertEquals(0, populatedBelts, "Pre-space flight should have no populated asteroid belts");
+    }
+
+    @Test
+    public void testSeededGenerationIsReproducible() throws IOException {
+        List<SolarSystem> first = new GalaxyGenerator(918_273L)
+                .generate(5, GameStartScenario.PRE_SPACE_FLIGHT);
+        List<SolarSystem> repeated = new GalaxyGenerator(918_273L)
+                .generate(5, GameStartScenario.PRE_SPACE_FLIGHT);
+        List<SolarSystem> varied = new GalaxyGenerator(918_274L)
+                .generate(5, GameStartScenario.PRE_SPACE_FLIGHT);
+
+        assertEquals(first, repeated);
+        assertNotEquals(first, varied);
     }
 
     @Test
@@ -296,16 +340,37 @@ public class GalaxyGeneratorTest {
                 assertFalse(households.isEmpty(), scenario + " day " + day);
                 for (var household : households) {
                     String context = scenario + " day " + day + " household " + household.key();
-                    assertTrue(household.unmetBasicKg().isEmpty(), context + " lacks basic goods");
-                    assertEquals(0.0, household.unmetBasicElectricityKwh(), 0.001, context + " lacks power");
+                    assertTrue(household.unmetBasicKg().isEmpty(), context + " lacks basic goods: "
+                            + household.unmetBasicKg() + ", credits=" + household.savingsCredits()
+                            + ", water order=" + state.commercialHubs().stream()
+                                    .filter(hub -> homeId.equals(hub.entityId())).map(hub -> hub.activeOrders().get("purified_water"))
+                                    .findFirst().orElse(null)
+                            + ", water output=" + state.industryAccounts().stream()
+                                    .filter(account -> state.industrialFacilities().stream().anyMatch(facility ->
+                                            facility.id().equals(account.facilityId()) && homeId.equals(facility.planetId())
+                                                    && List.of("surface_water_treatment", "ice_water_treatment")
+                                                            .contains(facility.applicationId())))
+                                    .map(account -> account.producedKg().getOrDefault("purified_water", 0.0)).toList());
+                    assertEquals(0.0, household.unmetBasicElectricityKwh(), 0.001, context + " lacks power; balance="
+                            + state.powerGrids().stream().filter(grid -> homeId.equals(grid.entityId())).toList()
+                            + ", household credits=" + household.savingsCredits() + ", plants="
+                            + powerPlantStatus(state, homeId));
                     var previous = before.householdAccounts().stream()
                             .filter(old -> old.key().equals(household.key())).findFirst().orElse(null);
                     assertOptionalPurchasesArePaid(before, state, previous, household, context);
                 }
                 var homeSheets = state.planetaryBalanceSheets().stream()
                         .filter(sheet -> homeId.equals(sheet.planetId())).toList();
-                assertTrue(homeSheets.stream().allMatch(sheet -> sheet.outstandingDebtCredits() < 0.01),
-                        scenario + " day " + day + " starts municipal debt: " + homeSheets);
+                for (var sheet : homeSheets) {
+                    var previous = before.planetaryBalanceSheets().stream()
+                            .filter(old -> homeId.equals(old.planetId())).findFirst().orElse(null);
+                    double openingPosition = previous == null ? 0
+                            : previous.uncollectedLocalCredits() - previous.outstandingDebtCredits();
+                    double closingPosition = sheet.uncollectedLocalCredits() - sheet.outstandingDebtCredits();
+                    double expected = openingPosition + sheet.netBalanceCredits() - sheet.empireTransferCredits();
+                    assertEquals(expected, closingPosition, Math.max(.001, Math.abs(expected) * 1e-9),
+                            scenario + " day " + day + " municipal obligations must remain explicit");
+                }
                 boolean cultivating = state.industryAccounts().stream()
                         .filter(account -> state.industrialFacilities().stream().anyMatch(facility ->
                                 facility.id().equals(account.facilityId()) && homeId.equals(facility.planetId())))
@@ -361,15 +426,20 @@ public class GalaxyGeneratorTest {
                 CommercialHub hub = opening.commercialHubs().stream()
                         .filter(candidate -> home.id().equals(candidate.entityId()))
                         .findFirst().orElseThrow();
+                StartingEconomySetup reservePolicy = StartingEconomySetup.load();
                 for (Population group : home.populations()) {
                     Race race = raceCatalog.stream().filter(candidate -> candidate.id().equals(group.raceId()))
                             .findFirst().orElseThrow();
-                      nutrients.calculateDailyMarketRequirements(group.totalCount(), race, home.atmosphere())
-                              .forEach((resource, perDay) -> assertTrue(
-                                      hub.activeOrders().get(resource).supplyKg() >= perDay
-                                              * (List.of("food_matrix", "silicates", "refined_copper")
-                                              .contains(resource) ? 7.0 : 30.0),
-                                      scenario + " " + empire.id() + " lacks opening " + resource));
+                    nutrients.calculateDailyMarketRequirements(group.totalCount(), race, home.atmosphere())
+                            .forEach((resource, perDay) -> {
+                                int defaultDays = reservePolicy.liveChainMaterials().contains(resource)
+                                        ? reservePolicy.liveChainReserveDays() : reservePolicy.initialMarketDays();
+                                int reserveDays = reservePolicy.materialReserveDays()
+                                        .getOrDefault(resource, defaultDays);
+                                assertTrue(hub.activeOrders().get(resource).supplyKg() >= perDay * reserveDays,
+                                        scenario + " " + empire.id() + " lacks its configured " + reserveDays
+                                                + "-day opening reserve of " + resource);
+                            });
                 }
             }
             for (int day = 1; day <= 30; day++) {
@@ -380,8 +450,13 @@ public class GalaxyGeneratorTest {
                     if (!account.bodyId().equals(homeByEmpire.get(account.empireId()))
                             || account.headcount() == 0) continue;
                     String context = scenario + " " + account.empireId() + " day " + day + " " + account.key();
-                    assertTrue(account.unmetBasicKg().isEmpty(), context + " lacks basic goods");
-                    assertEquals(0.0, account.unmetBasicElectricityKwh(), 0.001, context + " lacks power");
+                    assertTrue(account.unmetBasicKg().isEmpty(), context + " lacks basic goods: "
+                            + account.unmetBasicKg() + ", credits=" + account.savingsCredits());
+                    assertEquals(0.0, account.unmetBasicElectricityKwh(), 0.001, context + " lacks power; balance="
+                            + state.powerGrids().stream().filter(grid -> homeByEmpire.get(account.empireId())
+                                    .equals(grid.entityId())).toList()
+                            + ", household credits=" + account.savingsCredits() + ", plants="
+                            + powerPlantStatus(state, homeByEmpire.get(account.empireId())));
                     var previous = before.householdAccounts().stream()
                             .filter(old -> old.key().equals(account.key())).findFirst().orElse(null);
                     assertOptionalPurchasesArePaid(before, state, previous, account, context);

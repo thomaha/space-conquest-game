@@ -13,9 +13,21 @@ public record BuildDevelopedFactoryCommand(String ownerId, String bodyId, String
         return DevelopedFactory.quote(state, ownerId, bodyId, applicationId, sophistication, size, existing);
     }
     @Override public boolean validate(GameState state) {
+        String systemId = state == null || bodyId == null ? null : ConstructionMaterials.systemForBody(state, bodyId);
+        if (systemId == null && state != null && bodyId != null) systemId = state.orbitalStations().stream()
+                .filter(station -> bodyId.equals(station.id())).map(com.spaceconquest.engine.macrostructure.OrbitalStation::systemId)
+                .findFirst().orElse(null);
         return state != null && ownerId != null && bodyId != null && applicationId != null
+                && !populationInitiated(applicationId)
                 && (state.empires().stream().anyMatch(e -> e.id().equals(ownerId))
-                || state.corporations().stream().anyMatch(c -> c.id().equals(ownerId))) && quote(state).valid();
+                || state.corporations().stream().anyMatch(c -> c.id().equals(ownerId)))
+                && com.spaceconquest.engine.macrostructure.ConstructionAccessPolicy.canConstruct(state, ownerId, systemId)
+                && quote(state).valid();
+    }
+
+    private boolean populationInitiated(String application) {
+        var work = ProductionWork.definition(application);
+        return work != null && work.populationInitiated();
     }
     @Override public GameState apply(GameState state) {
         if (!validate(state)) return state;
@@ -36,7 +48,7 @@ public record BuildDevelopedFactoryCommand(String ownerId, String bodyId, String
                 if (!c.id().equals(ownerId)) return c;
                 var owned = new ArrayList<>(c.ownedFacilityIds()); owned.add(id);
                 return new Corporation(c.id(), c.name(), c.empireId(), c.headquartersEntityId(), c.marketOrientation(), c.liquidCapitalReserves(),
-                        owned, c.ownedShipIds(), c.claimedVeinIds());
+                        owned, c.ownedShipIds(), c.claimedVeinIds(), c.controlledSystemIds());
             }).toList());
         } else {
             var facilities = new ArrayList<>(state.industrialFacilities());

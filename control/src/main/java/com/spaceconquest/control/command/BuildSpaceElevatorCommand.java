@@ -19,11 +19,15 @@ public record BuildSpaceElevatorCommand(String planetId, String ownerEntityId,
         String systemId = ConstructionMaterials.systemForBody(state, planetId);
         if (systemId == null || ConstructionMaterials.bodyForSystem(state, systemId, planetId) == null)
             return false;
-        boolean owned = state.empires().stream().anyMatch(empire -> empire.id().equals(ownerEntityId)
-                && empire.controlledSystemIds().contains(systemId));
+        boolean siteAccess = com.spaceconquest.engine.macrostructure.ConstructionAccessPolicy
+                .canConstruct(state, ownerEntityId, systemId);
         var service = com.spaceconquest.engine.logistics.InfrastructureService.find(ConstructionDeploymentProject.TYPE_SPACE_ELEVATOR);
-        var empire = state.empires().stream().filter(e -> e.id().equals(ownerEntityId)).findFirst().orElse(null);
-        return owned && service != null && com.spaceconquest.engine.technology.ApplicationProduction.isAvailable(empire, service.applicationId())
+        var empire = com.spaceconquest.engine.economy.EconomicOwnership.empireFor(state, ownerEntityId);
+        boolean corporationAllowed = state.corporations().stream().noneMatch(corporation ->
+                ownerEntityId.equals(corporation.id()))
+                || com.spaceconquest.engine.economy.EconomicOwnership.corporationsAllowed(empire);
+        return siteAccess && corporationAllowed && empire != null && service != null
+                && com.spaceconquest.engine.technology.ApplicationProduction.isAvailable(empire, service.applicationId())
                 && Double.isFinite(throughputCapacityKgPerTurn) && throughputCapacityKgPerTurn >= 0
                 && throughputCapacityKgPerTurn <= service.capability().capacityKgPerTier()
                 && state.spaceElevators().stream().noneMatch(e -> planetId.equals(e.planetId()))

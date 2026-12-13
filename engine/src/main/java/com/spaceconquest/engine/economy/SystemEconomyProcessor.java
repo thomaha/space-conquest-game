@@ -17,29 +17,11 @@ import java.util.Map;
  * dynamic employee quotas, happiness modifiers, and accumulated militia investments.
  */
 public class SystemEconomyProcessor {
+    private static final HealthWorkforcePolicy HEALTH_WORKFORCE_POLICY = HealthWorkforcePolicy.load();
+    private static final PublicSectorStaffingPolicy STAFFING = PublicSectorStaffingPolicy.load();
 
-    public static final double BASELINE_SECTOR_PER_CAPITA = 0.0004;
     public static final double MILITIA_INVESTMENT_DECAY = 0.95;
     public static final double STANDARD_MILITIA_INVESTMENT_CAP = 10000.0;
-
-    /**
-     * Calculates the sector efficiency level index based on per-capita spending.
-     * Baseline is 1.0 when funded at standard rate (0.0004 credits per citizen per sector).
-     *
-     * @param totalBudgetCredits total system budget in credits
-     * @param sectorAllocation fraction of budget allocated to this sector (0.0 to 1.0)
-     * @param systemPopulation total population across all colonies in the system
-     * @return efficiency index clamped between 0.0 and 3.0
-     */
-    public double calculateSectorEfficiency(double totalBudgetCredits, double sectorAllocation, long systemPopulation) {
-        if (systemPopulation <= 0) {
-            return 1.0;
-        }
-        double sectorBudget = Math.max(0.0, totalBudgetCredits) * Math.max(0.0, sectorAllocation);
-        double perCapita = sectorBudget / (double) systemPopulation;
-        double index = perCapita / BASELINE_SECTOR_PER_CAPITA;
-        return Math.clamp(index, 0.0, 3.0);
-    }
 
     /**
      * Calculates dynamic militia conscription efficiency (0.30 to 0.90) from accumulated militia investment.
@@ -92,21 +74,25 @@ public class SystemEconomyProcessor {
                     0.0,
                     5000.0,
                     1.0, 1.0, 1.0, 1.0, 1.0,
-                    staff(systemPopulation, 0.0005), staff(systemPopulation, 0.0003),
-                    staff(systemPopulation, 0.0008), staff(systemPopulation, 0.0004),
-                    staff(systemPopulation, 0.0010), staff(systemPopulation, 0.0015),
-                    staff(systemPopulation, 0.0012), staff(systemPopulation, 0.0050),
+                    staff(systemPopulation, WorkforceSkillPolicy.teacherTargetPerResident()),
+                    staff(systemPopulation, WorkforceSkillPolicy.scientistTargetPerResident()),
+                    staff(systemPopulation, STAFFING.policePerResident()),
+                    staff(systemPopulation, HEALTH_WORKFORCE_POLICY.requiredWorkersPerResident()),
+                    staff(systemPopulation, STAFFING.engineersPerResident()), staff(systemPopulation, STAFFING.techniciansPerResident()),
+                    staff(systemPopulation, STAFFING.soldiersPerResident()), staff(systemPopulation, STAFFING.recruitableSoldiersPerResident()),
                     current.taxRate(),
-                    current.empireContributionRate(), current.budgetCreditsPerResident()
-            );
+                    current.empireContributionRate(), 0.0,
+                    current.householdServiceRequirementShare(), current.welfareAllocation(),
+                    current.publicServicesAllocation(), current.publicTransportShare(), current.transportBiofuelShare()
+            ).withPersonalTaxRates(current.taxRate(), current.middleTaxRate(), current.highTaxRate());
         }
 
         double totalBudget = current.budgetAtPopulation(systemPopulation);
-        double eduIndex = calculateSectorEfficiency(totalBudget, current.educationAllocation(), systemPopulation);
-        double lawIndex = calculateSectorEfficiency(totalBudget, current.lawAndOrderAllocation(), systemPopulation);
-        double healthIndex = calculateSectorEfficiency(totalBudget, current.healthAndWelfareAllocation(), systemPopulation);
-        double infraIndex = calculateSectorEfficiency(totalBudget, current.infrastructureAllocation(), systemPopulation);
-        double militiaIndex = calculateSectorEfficiency(totalBudget, current.planetaryMilitiasAllocation(), systemPopulation);
+        double eduIndex = current.educationAllocation();
+        double lawIndex = current.lawAndOrderAllocation();
+        double healthIndex = current.healthAndWelfareAllocation();
+        double infraIndex = current.infrastructureAllocation();
+        double militiaIndex = current.planetaryMilitiasAllocation();
 
         if (availableBureaucrats >= 0 && systemPopulation > 0) {
             long dEdu = (long) Math.ceil(systemPopulation * 0.005 * eduIndex);
@@ -136,17 +122,18 @@ public class SystemEconomyProcessor {
             }
         }
 
-        double turnMilitiaSpending = Math.max(0.0, totalBudget * current.planetaryMilitiasAllocation());
+        double turnMilitiaSpending = current.sectorBudgetAtPopulation(systemPopulation, "militia");
         double updatedMilitiaInvestment = (current.accumulatedMilitiaInvestment() * MILITIA_INVESTMENT_DECAY) + turnMilitiaSpending;
 
-        long teachers = staff(systemPopulation, 0.0005 * eduIndex);
-        long scientists = staff(systemPopulation, 0.0003 * eduIndex);
-        long police = staff(systemPopulation, 0.0008 * lawIndex);
-        long medics = staff(systemPopulation, 0.0004 * healthIndex);
-        long engineers = staff(systemPopulation, 0.0010 * infraIndex);
-        long technicians = staff(systemPopulation, 0.0015 * infraIndex);
-        long soldiers = staff(systemPopulation, 0.0012 * militiaIndex);
-        long recruitable = staff(systemPopulation, 0.0050 * militiaIndex);
+        long teachers = staff(systemPopulation, WorkforceSkillPolicy.teacherTargetPerResident() * eduIndex);
+        long scientists = staff(systemPopulation, WorkforceSkillPolicy.scientistTargetPerResident() * eduIndex);
+        long police = staff(systemPopulation, STAFFING.policePerResident() * lawIndex);
+        long medicalWorkers = staff(systemPopulation,
+                HEALTH_WORKFORCE_POLICY.requiredWorkersPerResident() * healthIndex);
+        long engineers = staff(systemPopulation, STAFFING.engineersPerResident() * infraIndex);
+        long technicians = staff(systemPopulation, STAFFING.techniciansPerResident() * infraIndex);
+        long soldiers = staff(systemPopulation, STAFFING.soldiersPerResident() * militiaIndex);
+        long recruitable = staff(systemPopulation, STAFFING.recruitableSoldiersPerResident() * militiaIndex);
         double taxRate = current.taxRate();
 
         return new SystemEconomy(
@@ -167,13 +154,17 @@ public class SystemEconomyProcessor {
                 teachers,
                 scientists,
                 police,
-                medics,
+                medicalWorkers,
                 engineers,
                 technicians,
                 soldiers,
                 recruitable,
                 taxRate,
-                current.empireContributionRate(), current.budgetCreditsPerResident()
+                current.middleTaxRate(),
+                current.highTaxRate(),
+                current.empireContributionRate(), systemPopulation <= 0 ? 0.0 : totalBudget / systemPopulation,
+                current.householdServiceRequirementShare(), current.welfareAllocation(),
+                current.publicServicesAllocation(), current.publicTransportShare(), current.transportBiofuelShare()
         );
     }
 
@@ -244,9 +235,10 @@ public class SystemEconomyProcessor {
             boolean isHiveMind = emp != null && ("Hive Mind".equalsIgnoreCase(emp.societyStructure()) || "Hive mind".equalsIgnoreCase(emp.societyStructure()));
 
             SystemEconomy updated = processSystemEconomy(economy, pop, isHiveMind);
+            if (!isHiveMind) updated = updated.withCurrentBudget(state);
             if (!isHiveMind) updated = updated.withAccumulatedMilitiaInvestment(
                     economy.accumulatedMilitiaInvestment() * MILITIA_INVESTMENT_DECAY
-                    + Math.max(0, updated.budgetAtPopulation(pop) * updated.planetaryMilitiasAllocation())
+                    + Math.max(0, updated.sectorBudget(state, "militia"))
                     * PublicServiceDelivery.systemFactor(state, updated, "militia"));
             updatedEconomies.add(updated);
 

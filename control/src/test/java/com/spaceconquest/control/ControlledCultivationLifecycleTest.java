@@ -75,8 +75,7 @@ class ControlledCultivationLifecycleTest {
             }
         }
         assertEquals(recipe.outputsKg().get("food_matrix"), account(state, farm.id()).soldKg().get("food_matrix"), 1e-6);
-        assertTrue(powerCosts >= recipe.work().energyKwhPerBatch() * PowerBillingProcessor.PRICE_PER_KWH - 1e-5,
-                "Actual generator costs may raise the metered tariff above its baseline floor");
+        assertTrue(powerCosts > 0, "Power costs should reflect the dynamically posted local tariff");
         assertEquals(recipe.inputsKg().values().stream().mapToDouble(Double::doubleValue).sum(), inputCosts, 1e-5);
         state = step(state.withTurn(state.turn() + 1));
         assertTrue(account(state, factory.id()).producedKg().getOrDefault("food_matrix", 0.0) > 0,

@@ -29,6 +29,7 @@ public final class OpeningMarketSeeder {
         List<MarketAccount> accounts = new java.util.ArrayList<>();
         List<com.spaceconquest.engine.Empire> empires = new java.util.ArrayList<>(state.empires());
         List<com.spaceconquest.engine.Corporation> corporations = new java.util.ArrayList<>(state.corporations());
+        var financialLedger = funded.financialDebtLedger();
         double requested = MarketStockpilePolicy.initialHubAccountCredits();
         for (CommercialHub hub : hubs) {
             var owner = com.spaceconquest.engine.economy.MarketHubOwner.resolve(funded, hub).orElse(null);
@@ -41,7 +42,7 @@ public final class OpeningMarketSeeder {
                     corporations.set(i, new com.spaceconquest.engine.Corporation(corporation.id(), corporation.name(),
                             corporation.empireId(), corporation.headquartersEntityId(), corporation.marketOrientation(),
                             corporation.liquidCapitalReserves() - fundedCredits, corporation.ownedFacilityIds(),
-                            corporation.ownedShipIds(), corporation.claimedVeinIds()));
+                            corporation.ownedShipIds(), corporation.claimedVeinIds(), corporation.controlledSystemIds()));
                     break;
                 }
             } else if (owner != null) {
@@ -52,13 +53,20 @@ public final class OpeningMarketSeeder {
                     empires.set(i, new com.spaceconquest.engine.Empire(empire.id(), empire.name(), empire.raceId(),
                             empire.societyStructure(), empire.treasuryCredits() - fundedCredits,
                             empire.corporateTaxRate(), empire.controlledSystemIds(), empire.ministries(),
-                            empire.systemGovernorAssignments(), empire.unlockedTechIds(), empire.activeShipDesignIds()));
+                            empire.systemGovernorAssignments(), empire.unlockedTechIds(), empire.activeShipDesignIds(),
+                            empire.corporateInterestExpenseDeductibility()));
                     break;
                 }
             }
             accounts.add(new MarketAccount(hub.id(), fundedCredits));
+            if (owner != null && fundedCredits > 0.0)
+                financialLedger = financialLedger.recordCashTransfer(
+                        owner.corporation() ? "CORPORATION" : "EMPIRE", owner.entityId(),
+                        "MARKET_HUB", hub.id(), fundedCredits, state.turn(),
+                        "OPENING_MARKET_CAPITAL", hub.id());
         }
-        return funded.withEmpires(empires).withCorporations(corporations).withMarketAccounts(accounts);
+        return funded.withEmpires(empires).withCorporations(corporations).withMarketAccounts(accounts)
+                .toBuilder().financialDebtLedger(financialLedger).build();
     }
 
     private CommercialHub alignHome(GameState state, CommercialHub hub) {
@@ -68,11 +76,6 @@ public final class OpeningMarketSeeder {
             if (!setup.liveChainMaterials().contains(entry.getKey())) continue;
             MarketOrder old = entry.getValue();
             int days = setup.materialReserveDays().getOrDefault(entry.getKey(), setup.liveChainReserveDays());
-            int growingDays = state.industrialFacilities().stream().filter(f -> f.planetId().equals(hub.entityId()))
-                    .map(f -> com.spaceconquest.engine.industry.IndustryRecipeCatalog.find(f.applicationId()))
-                    .filter(r -> r != null && r.farming() != null && r.outputsKg().containsKey(entry.getKey()))
-                    .mapToInt(r -> r.farming().growingDays()).max().orElse(0);
-            if (growingDays > 0) days = Math.max(days, growingDays + setup.liveChainReserveDays());
             orders.put(entry.getKey(), new MarketOrder(entry.getKey(),
                     Math.max(0.0, old.demandKg() * days), old.demandKg(),
                     MarketProcessor.basePricePerKg(entry.getKey()), old.shortcomingScore(), old == null ? null : old.withSupply(Math.max(0.0, old.demandKg() * days)).oreInventory()));

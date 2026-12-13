@@ -10,6 +10,14 @@ import java.util.*;
 public final class BatteryMaintenance {
     private record Work(GameState state, double points, double hours) {}
     private BatteryMaintenance() {}
+    public static Map<String, Double> dailyMaterialRequirements(PlanetaryDefenseBattery battery) {
+        if (battery == null || battery.hullHealth() <= 0) return Map.of();
+        var constructionBill = new HashMap<String, Double>();
+        battery.hardware().materialCostsKg().forEach((id, kg) -> constructionBill.merge(id, kg, Double::sum));
+        battery.weapon().materialCostsKg().forEach((id, kg) -> constructionBill.merge(id, kg, Double::sum));
+        return com.spaceconquest.engine.industry.ConstructionMaterialMaintenance
+                .dailyReplacementRequirements(constructionBill);
+    }
     public static boolean accessible(GameState state, String owner, PlanetaryDefenseBattery battery) {
         String system = ConstructionMaterials.systemForBody(state, battery.planetId());
         return system != null && state.empires().stream().anyMatch(e -> owner.equals(e.id()) && e.controlledSystemIds().contains(system));
@@ -31,6 +39,9 @@ public final class BatteryMaintenance {
         for (var owned : state.auxiliaryForces().batteries()) {
             var battery = owned.battery(); String owner = owned.ownerEntityId();
             if (battery.hullHealth() <= 0 || !accessible(current, owner, battery)) continue;
+            var replacement = ConstructionMaterials.buyUpTo(current, battery.planetId(), owner,
+                    dailyMaterialRequirements(battery), Double.POSITIVE_INFINITY, sharedPurchases);
+            current = replacement.state();
             if (battery.hullHealth() >= battery.hardware().value("hullHealth") && battery.moduleDamage().condition(0) >= 1) continue;
             String system = ConstructionMaterials.systemForBody(current, battery.planetId());
             var chassis = AuxiliaryApplicationCatalog.application(battery.hardware().applicationId() == null

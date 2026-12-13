@@ -65,8 +65,10 @@ final class StartingWorkforcePlanner {
             var facility = suppliers.get(entry.getKey());
             var recipe = recipes.get(facility.job());
             double capacity = outputPerWorkerDay(recipe, entry.getKey());
-            double throughput = tierThroughput * ("farming".equals(setup.workforceThroughputProfiles().get(facility.job())
-                    ) ? 1.0 : scenarioThroughput);
+            double applicationTierThroughput = recipe.infrastructure() == null ? tierThroughput
+                    : Math.pow(recipe.infrastructure().tierCapacityMultiplier(), tier - 1);
+            double throughput = recipe.farming() == null
+                    ? tierThroughput * scenarioThroughput : applicationTierThroughput;
             double workers = entry.getValue() * setup.workforceSafetyMargin() / (capacity * throughput);
             if (!Double.isFinite(workers) || workers < 0 || workers > setup.maximumWorkersPerFacility())
                 throw new IllegalArgumentException("Invalid planned startup workforce for " + facility.job()
@@ -115,7 +117,7 @@ final class StartingWorkforcePlanner {
         if (work.workPerBatch() <= 0) throw new IllegalArgumentException("No batch work for " + recipe.applicationId());
         batchesPerDay = work.equipment().workUnitsPerDay() / work.workPerBatch();
         if (work.minimumProcessingDays() > 0)
-            batchesPerDay = Math.min(batchesPerDay, work.equipment().parallelLines() / work.minimumProcessingDays());
+            batchesPerDay = Math.min(batchesPerDay, work.equipment().effectiveLines() / work.minimumProcessingDays());
         return output * batchesPerDay / operators;
     }
 

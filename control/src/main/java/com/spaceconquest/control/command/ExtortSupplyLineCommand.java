@@ -57,7 +57,7 @@ public record ExtortSupplyLineCommand(
                 return new Corporation(
                         c.id(), c.name(), c.empireId(), c.headquartersEntityId(),
                         c.marketOrientation(), c.liquidCapitalReserves() - extorted,
-                        c.ownedFacilityIds(), c.ownedShipIds(), c.claimedVeinIds()
+                        c.ownedFacilityIds(), c.ownedShipIds(), c.claimedVeinIds(), c.controlledSystemIds()
                 );
             }
             return c;
@@ -74,9 +74,13 @@ public record ExtortSupplyLineCommand(
             return b;
         }).toList();
 
+        var ledger = state.financialDebtLedger().recordCashTransfer("CORPORATION", targetCorporationId,
+                "CASH", "PIRATE_BASE", pirateBaseId, "ILLICIT_CAPITAL", extorted, state.turn(),
+                "CORPORATE_EXTORTION", pirateBaseId + ":" + targetCorporationId + ":" + state.turn());
         return state.toBuilder()
                 .corporations(updatedCorps)
                 .pirateBases(updatedBases)
+                .financialDebtLedger(ledger)
                 .build();
     }
 }

@@ -1,0 +1,9 @@
+{
+  "aquaticResourceId": "wild_fish_biomass",
+  "biomassKgPerWaterSquareKm": 2300,
+  "initialBiomassFraction": 0.75,
+  "dailyGrowthRate": 0.0016,
+  "dailyHarvestLimitFraction": 0.0004,
+  "artisanalFishingSeasonStartDay": 0,
+  "artisanalFishingSeasonDays": 365
+}

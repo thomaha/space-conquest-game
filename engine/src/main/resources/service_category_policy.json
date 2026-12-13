@@ -1,0 +1,54 @@
+{
+  "categories": {
+    "operational": {
+      "workerProfessionId": "service_worker",
+      "referenceDailyWageCredits": 35.0,
+      "unitsPerWorkerDay": 1.05,
+      "householdUnitsPerResidentDay": {
+        "basic": 0.14,
+        "comfortable": 0.12,
+        "affluent": 0.10
+      },
+      "factoryUnitsPerWorkerDay": 0.04,
+      "publicUnitsPerWorkerDay": 0.04,
+      "consumerGoodsOperatingCostShare": 0.05,
+      "factoryEfficiencyWeight": 0.5
+    },
+    "professional": {
+      "workerProfessionId": "professional_service_worker",
+      "referenceDailyWageCredits": 70.0,
+      "unitsPerWorkerDay": 1.05,
+      "householdUnitsPerResidentDay": {
+        "basic": 0.04,
+        "comfortable": 0.06,
+        "affluent": 0.08
+      },
+      "factoryUnitsPerWorkerDay": 0.01,
+      "publicUnitsPerWorkerDay": 0.01,
+      "consumerGoodsOperatingCostShare": 0.05,
+      "factoryEfficiencyWeight": 0.5
+    }
+  },
+  "factoryApplications": {
+    "food_processing": {
+      "unitsPerWorkerDay": {
+        "operational": 0.04,
+        "professional": 0.0025
+      },
+      "efficiencyWeights": {
+        "operational": 0.8,
+        "professional": 0.2
+      }
+    },
+    "electronics": {
+      "unitsPerWorkerDay": {
+        "operational": 0.04,
+        "professional": 0.025
+      },
+      "efficiencyWeights": {
+        "operational": 0.35,
+        "professional": 0.65
+      }
+    }
+  }
+}

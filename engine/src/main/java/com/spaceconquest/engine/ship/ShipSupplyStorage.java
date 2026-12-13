@@ -27,17 +27,21 @@ public final class ShipSupplyStorage {
         if (systemId == null) systemId = state.orbitalStations().stream().filter(station -> station.id().equals(locationBodyId))
                 .map(station -> station.systemId()).findFirst().orElse(null);
         if (!fleet.currentSystemId().equals(systemId)) return state;
-        boolean orbit = fleet.location().isAt(FleetLocation.Site.orbit(locationBodyId)) || state.orbitalStations().stream()
-                .anyMatch(station -> locationBodyId.equals(station.planetOrbitId()) && fleet.location().isAt(FleetLocation.Site.docked(station.id())));
-        if (!orbit && !fleet.location().isAt(FleetLocation.Site.surface(locationBodyId))
-                && !fleet.location().isAt(FleetLocation.Site.docked(locationBodyId))) return state;
+        boolean dockedStation = fleet.location().stationaryAt(FleetLocation.Site.docked(locationBodyId))
+                && (StationDockingCapacity.shipHasStationBerth(state, fleet, shipId, locationBodyId)
+                || StationServiceOrderProcessor.hasServiceBerth(state, shipId,
+                        StationServiceOrder.ServiceType.SUPPLY_RESTOCK));
+        boolean parkedInOrbit = fleet.location().isAt(FleetLocation.Site.orbit(locationBodyId));
+        boolean landed = fleet.location().isAt(FleetLocation.Site.surface(locationBodyId));
+        if (!parkedInOrbit && !landed
+                && !dockedStation) return state;
         var purchase = hubId == null
                 ? ConstructionMaterials.buyUpTo(state, locationBodyId, ship.ownerEntityId(), Map.of(materialId, kg))
                 : ConstructionMaterials.buyUpToAtHub(state, hubId, ship.ownerEntityId(), Map.of(materialId, kg),
                         Double.POSITIVE_INFINITY, null);
         if (!purchase.covers(Map.of(materialId, kg))) return state;
         GameState paid = purchase.state();
-        if (orbit) {
+        if (parkedInOrbit) {
             var launch = LaunchService.choose(paid, locationBodyId, ship.ownerEntityId(), kg, false, false, 0);
             if (launch == null) return state;
             paid = LaunchService.settle(paid, ship.ownerEntityId(), launch);

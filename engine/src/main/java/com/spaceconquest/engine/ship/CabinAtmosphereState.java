@@ -2,6 +2,7 @@ package com.spaceconquest.engine.ship;
 
 import java.util.Map;
 import java.util.TreeMap;
+import com.spaceconquest.engine.PhysicalUnitRounding;
 
 /** Gas physically inside a ship cabin, separate from the ship's resupply cargo. */
 public record CabinAtmosphereState(Map<String, Double> gasKg) {
@@ -10,7 +11,7 @@ public record CabinAtmosphereState(Map<String, Double> gasKg) {
                                 Map<String, Double> transferredKg) {}
 
     public CabinAtmosphereState {
-        gasKg = gasKg == null ? Map.of() : Map.copyOf(gasKg);
+        gasKg = PhysicalUnitRounding.kilograms(gasKg);
         if (gasKg.entrySet().stream().anyMatch(entry -> entry.getKey() == null || entry.getKey().isBlank()
                 || entry.getValue() == null || !Double.isFinite(entry.getValue()) || entry.getValue() < 0))
             throw new IllegalArgumentException("Invalid cabin atmosphere inventory");
@@ -32,7 +33,7 @@ public record CabinAtmosphereState(Map<String, Double> gasKg) {
             if (gas == null || gas.isBlank() || requested == null || !Double.isFinite(requested) || requested < 0)
                 throw new IllegalArgumentException("Invalid cabin atmosphere leakage");
             double available = remaining.getOrDefault(gas, 0.0);
-            double actual = Math.min(available, requested);
+            double actual = PhysicalUnitRounding.kilograms(Math.min(available, requested));
             double stock = available - actual;
             if (stock <= 1e-9) remaining.remove(gas);
             else remaining.put(gas, stock);
@@ -58,7 +59,7 @@ public record CabinAtmosphereState(Map<String, Double> gasKg) {
             if (gas == null || gas.isBlank() || target == null || !Double.isFinite(target) || target < 0)
                 throw new IllegalArgumentException("Invalid cabin atmosphere target");
             double deficit = Math.max(0, target - atmosphere.getOrDefault(gas, 0.0));
-            double amount = Math.min(deficit, cargo.getOrDefault(gas, 0.0) * transferFraction);
+            double amount = PhysicalUnitRounding.kilograms(Math.min(deficit, cargo.getOrDefault(gas, 0.0) * transferFraction));
             if (amount <= 1e-9) return;
             atmosphere.merge(gas, amount, Double::sum);
             double remainingCargo = cargo.get(gas) - amount;
@@ -75,7 +76,7 @@ public record CabinAtmosphereState(Map<String, Double> gasKg) {
         cargoKg.forEach((gas, amount) -> {
             if (gas == null || gas.isBlank() || amount == null || !Double.isFinite(amount) || amount < 0)
                 throw new IllegalArgumentException("Invalid cabin atmosphere cargo");
-            cargo.put(gas, amount);
+            cargo.put(gas, PhysicalUnitRounding.kilograms(amount));
         });
         return cargo;
     }

@@ -7,6 +7,8 @@ import com.spaceconquest.engine.ship.Fleet;
 import com.spaceconquest.engine.ship.FleetLocation;
 import com.spaceconquest.engine.ship.IndependentShip;
 import com.spaceconquest.engine.ship.ShipInstance;
+import com.spaceconquest.engine.ship.ShipPayloadCapacity;
+import com.spaceconquest.engine.ship.StationDockingCapacity;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -62,17 +64,18 @@ public record LoadShipCargoFromStationCommand(String shipId, String stationId,
         OrbitalStation station = state.orbitalStations().stream()
                 .filter(item -> item.id().equals(stationId)).findFirst().orElse(null);
         if (ship == null || context == null || station == null || !station.isOperational()
+                || !StationDockingCapacity.hasDockingService(station)
                 || station.cargoCapacityKg() <= 0 || !station.ownerEntityId().equals(ship.ownerEntityId())
                 || !station.systemId().equals(context.currentSystemId()) || context.hasInterstellarOrder()
-                || !context.location().stationaryAt(FleetLocation.Site.docked(station.id()))) return null;
+                || !context.location().stationaryAt(FleetLocation.Site.docked(station.id()))
+                || !StationDockingCapacity.shipHasStationBerth(state, context, shipId, station.id())) return null;
         var design = state.shipDesigns().stream().filter(item -> item.id().equals(ship.designId()))
                 .findFirst().orElse(null);
         if (design == null || !Double.isFinite(design.maxCargoMassKg()) || design.maxCargoMassKg() < 0
                 || ship.storedCargoKg().values().stream().anyMatch(value -> !Double.isFinite(value) || value < 0)) return null;
         double available = station.storedCargoKg().getOrDefault(materialId, 0.0);
-        double shipMass = ship.storedCargoKg().values().stream().mapToDouble(Double::doubleValue).sum();
         if (!Double.isFinite(available) || available < quantityKg
-                || shipMass + quantityKg > design.maxCargoMassKg() + 1e-6) return null;
+                || ShipPayloadCapacity.remainingKg(design, ship) + 1e-6 < quantityKg) return null;
         return new Transfer(fleet, independent, station, ship);
     }
 }

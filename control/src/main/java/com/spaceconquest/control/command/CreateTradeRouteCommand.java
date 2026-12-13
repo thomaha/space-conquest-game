@@ -41,6 +41,8 @@ public record CreateTradeRouteCommand(
         }
         String candidateShipId = assignedFreighterIds.getFirst();
         if (candidateShipId == null || candidateShipId.isBlank()) return false;
+        if (!com.spaceconquest.engine.galaxy.CommandLinkCoverage
+                .shipCanReceiveOrders(state, candidateShipId)) return false;
         if (state.shipSalvageOrders().stream().anyMatch(order -> order.shipId().equals(candidateShipId))) return false;
         boolean fleetHasSalvager = Stream.concat(state.fleets().stream(), state.independentShips().stream()
                         .map(com.spaceconquest.engine.ship.IndependentShip::asFleetProxy))

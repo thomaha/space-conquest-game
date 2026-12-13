@@ -26,13 +26,12 @@ public final class AsteroidMiningBaseFueling {
                 || ship.currentFuelKg() >= design.fuelCapacityKg() - 1e-6) return null;
         double refillKg = Math.min(maximumPropellantKg, design.fuelCapacityKg() - ship.currentFuelKg());
         refillKg = limitByPropellantStock(base, drive, refillKg);
-        var reactor = bestReactorFeed(base, ship, design, drive, refillKg);
+        var reactor = bestReactorFeed(state, base, ship, design, drive, refillKg);
         if (!PropulsionCatalog.reactorFuels(drive.moduleId(), design).isEmpty() && reactor == null) return null;
         double reactorKg = reactor == null ? 0 : Math.max(0,
                 (ship.currentFuelKg() + refillKg) * reactor.kgPerPropellantKg()
-                        - ship.storedCargoKg().getOrDefault(reactor.materialId(), 0.0));
-        double cargoMass = cargoMass(ship);
-        if (refillKg <= 1e-6 || cargoMass + reactorKg > design.maxCargoMassKg() + 1e-6) return null;
+                        - ShipCargoAvailability.ownerCargoKg(state, ship, reactor.materialId()));
+        if (refillKg <= 1e-6 || reactorKg > ShipPayloadCapacity.remainingKg(design, ship) + 1e-6) return null;
         return reservePlan(base, drive, reactor, refillKg, reactorKg);
     }
 
@@ -67,32 +66,27 @@ public final class AsteroidMiningBaseFueling {
         return result;
     }
 
-    private static PropulsionCatalog.ReactorFuel bestReactorFeed(AsteroidMiningBase base,
+    private static PropulsionCatalog.ReactorFuel bestReactorFeed(GameState state, AsteroidMiningBase base,
             ShipInstance ship, ShipDesign design, PropulsionCatalog.Drive drive, double refillKg) {
-        double cargoRoom = Math.max(0, design.maxCargoMassKg() - cargoMass(ship));
+        double cargoRoom = ShipPayloadCapacity.remainingKg(design, ship);
         return PropulsionCatalog.reactorFuels(drive.moduleId(), design).stream()
-                .filter(item -> reactorReserveCovers(base, ship, item, refillKg))
-                .filter(item -> reactorCargoFits(base, ship, item, refillKg, cargoRoom))
+                .filter(item -> reactorReserveCovers(state, base, ship, item, refillKg))
+                .filter(item -> reactorCargoFits(state, base, ship, item, refillKg, cargoRoom))
                 .max(java.util.Comparator.comparingDouble(PropulsionCatalog.ReactorFuel::exhaustMultiplier)).orElse(null);
     }
 
-    private static boolean reactorReserveCovers(AsteroidMiningBase base, ShipInstance ship,
+    private static boolean reactorReserveCovers(GameState state, AsteroidMiningBase base, ShipInstance ship,
                                                   PropulsionCatalog.ReactorFuel reactor, double refillKg) {
         double needed = Math.max(0, (ship.currentFuelKg() + refillKg) * reactor.kgPerPropellantKg()
-                - ship.storedCargoKg().getOrDefault(reactor.materialId(), 0.0));
+                - ShipCargoAvailability.ownerCargoKg(state, ship, reactor.materialId()));
         return base.fuelKg(reactor.materialId()) + 1e-6 >= needed;
     }
 
-    private static boolean reactorCargoFits(AsteroidMiningBase base, ShipInstance ship,
+    private static boolean reactorCargoFits(GameState state, AsteroidMiningBase base, ShipInstance ship,
             PropulsionCatalog.ReactorFuel reactor, double refillKg, double cargoRoom) {
         double needed = Math.max(0, (ship.currentFuelKg() + refillKg) * reactor.kgPerPropellantKg()
-                - ship.storedCargoKg().getOrDefault(reactor.materialId(), 0.0));
+                - ShipCargoAvailability.ownerCargoKg(state, ship, reactor.materialId()));
         return needed <= cargoRoom + 1e-6;
-    }
-
-    private static double cargoMass(ShipInstance ship) {
-        return ship.storedCargoKg().values().stream().mapToDouble(Double::doubleValue).sum()
-                + ship.passengerCount() * 80.0;
     }
 
     private static Plan reservePlan(AsteroidMiningBase base, PropulsionCatalog.Drive drive,

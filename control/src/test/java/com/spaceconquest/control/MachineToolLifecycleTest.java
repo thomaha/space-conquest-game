@@ -163,7 +163,7 @@ class MachineToolLifecycleTest {
         engine.applyGameState(reload(completed));
         assertEquals(completed.developmentKnowledge(), engine.getGameState().developmentKnowledge());
         engine.reset(initial);
-        assertTrue(engine.getGameState().developmentKnowledge().levelsByEmpire().isEmpty());
+        assertTrue(engine.getGameState().developmentKnowledge().levelsByOwner().isEmpty());
     }
 
     @Test void corporateConstructionUsesAffiliatedKnowledgeAndPaysForTheSameInstalledEquipment() throws Exception {

@@ -34,10 +34,10 @@ final class AutonomousFleetLifeSupportSharing {
             Map<String, Double> need = nextDayNeed(result, ship, races);
             if (need.isEmpty() || !ship.supplyState().orders().isEmpty()) continue;
             var shortages = new HashMap<String, Double>();
-            need.forEach((id, kg) -> {
-                double missing = kg - ship.storedCargoKg().getOrDefault(id, 0.0);
-                if (missing > 1e-9) shortages.put(id, missing);
-            });
+            for (var entry : need.entrySet()) {
+                double missing = entry.getValue() - ShipCargoAvailability.ownerCargoKg(result, ship, entry.getKey());
+                if (missing > 1e-9) shortages.put(entry.getKey(), missing);
+            }
             if (shortages.isEmpty()) continue;
             List<PlannedTransfer> plan = plan(result, receiver, ship, shortages, races);
             GameState candidate = result;
@@ -82,7 +82,7 @@ final class AutonomousFleetLifeSupportSharing {
         ShipDesign design = FleetSupplySimulation.design(state, ship);
         if (design == null) return List.of();
         double plannedMass = 0;
-        double freeMass = Math.max(0, design.maxCargoMassKg() - mass(ship.storedCargoKg()));
+        double freeMass = ShipPayloadCapacity.remainingKg(design, ship);
         var plans = new ArrayList<PlannedTransfer>();
         var plannedByDonor = new HashMap<String, Map<String, Double>>();
         for (var shortage : shortages.entrySet().stream().sorted(Map.Entry.comparingByKey()).toList()) {
@@ -93,7 +93,7 @@ final class AutonomousFleetLifeSupportSharing {
                 double reserve = donorReserve(state, donor, races).getOrDefault(shortage.getKey(), 0.0);
                 double allocated = plannedByDonor.getOrDefault(donor.id(), Map.of())
                         .getOrDefault(shortage.getKey(), 0.0);
-                double available = Math.max(0, donor.storedCargoKg().getOrDefault(shortage.getKey(), 0.0) - reserve - allocated);
+                double available = Math.max(0, ShipCargoAvailability.ownerCargoKg(state, donor.id(), shortage.getKey()) - reserve - allocated);
                 double amount = Math.min(remaining, available);
                 if (amount <= 1e-9) continue;
                 plans.add(new PlannedTransfer(donor.id(), ship.id(), shortage.getKey(), amount));
@@ -109,14 +109,13 @@ final class AutonomousFleetLifeSupportSharing {
 
     private static Map<String, Double> donorReserve(GameState state, ShipInstance ship, List<Race> races) {
         return nextDayNeed(state, ship, races).entrySet().stream().collect(java.util.stream.Collectors.toUnmodifiableMap(
-                Map.Entry::getKey, entry -> Math.min(entry.getValue(), ship.storedCargoKg().getOrDefault(entry.getKey(), 0.0))));
+                Map.Entry::getKey, entry -> Math.min(entry.getValue(), ShipCargoAvailability.ownerCargoKg(state, ship,
+                        entry.getKey()))));
     }
 
     private static boolean canDonate(GameState state, ShipInstance ship) {
         return ship.supplyState().orders().isEmpty() && !ShipMiningProcessor.committed(state, ship.id())
-                && state.shipSalvageOrders().stream().noneMatch(order -> order.shipId().equals(ship.id()))
-                && state.tradeRoutes().stream().noneMatch(route -> route.assignedFreighterIds().contains(ship.id())
-                && (route.isActive() || route.onboardKg() > 1e-9));
+                && state.shipSalvageOrders().stream().noneMatch(order -> order.shipId().equals(ship.id()));
     }
 
     private static List<Fleet> nearby(GameState state, Fleet receiver) {
@@ -135,7 +134,6 @@ final class AutonomousFleetLifeSupportSharing {
                 && !CommandLinkCoverage.canReceiveOrders(state, fleet);
     }
 
-    private static double mass(Map<String, Double> stock) { return stock.values().stream().mapToDouble(Double::doubleValue).sum(); }
     private static Fleet fleet(GameState state, String id) { return state.fleets().stream().filter(item -> item.id().equals(id)).findFirst().orElse(null); }
     private static ShipInstance ship(Fleet fleet, String id) { return fleet.ships().stream().filter(item -> item.id().equals(id)).findFirst().orElseThrow(); }
 }

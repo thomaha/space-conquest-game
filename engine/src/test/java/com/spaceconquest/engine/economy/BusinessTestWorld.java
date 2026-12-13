@@ -29,11 +29,27 @@ public final class BusinessTestWorld {
         orders.put("harvested_crops", new MarketOrder("harvested_crops", 0, 100, 2, 0));
         recipe.outputsKg().keySet().forEach(id -> orders.putIfAbsent(id, new MarketOrder(id, 0, 0, MarketProcessor.basePricePerKg(id), 0)));
         var hub = new CommercialHub("hub", "site", 0, 1e10, orders.values().stream().mapToDouble(MarketOrder::supplyKg).sum(), 10, orders);
-        return GameState.builder().solarSystems(List.of(new SolarSystem("sol", "Sol", "", 0, 0, 0, SolarRadiation.SOLAR_MASS_KG, 1392700,
+        GameState state = GameState.builder().solarSystems(List.of(new SolarSystem("sol", "Sol", "", 0, 0, 0, SolarRadiation.SOLAR_MASS_KG, 1392700,
                         "yellow", List.of(planet), List.of()))).empires(List.of(empire)).corporations(corporations)
                 .industrialFacilities(List.of(farmer, factory, generator).stream().map(com.spaceconquest.engine.scenario.ScenarioFactoryAssets::commission).toList()).commercialHubs(List.of(hub)).marketAccounts(List.of(new MarketAccount("hub", 1e8)))
+                .facilityMarketHubIds(Map.of("producer", "hub", "processor", "hub", "generator", "hub"))
                 .industryAccounts(List.of(IndustryAccount.empty("producer"), IndustryAccount.empty("processor"), IndustryAccount.empty("generator")))
                 .householdAccounts(List.of(household("farmer", 100), household("industrial_worker", 200), household("technician", 200), household("miner", 500))).build();
+        return stockMaintenanceMaterials(state);
+    }
+    static GameState stockMaintenanceMaterials(GameState state) {
+        var hub = state.commercialHubs().getFirst();
+        var orders = new HashMap<>(hub.activeOrders());
+        for (var facility : state.industrialFacilities())
+            FacilityMaintenancePolicy.dailyMaterialRequirements(state, facility).forEach((material, kg) -> {
+                var current = orders.get(material);
+                double supply = Math.max(current == null ? 0 : current.supplyKg(), kg * 10000);
+                double demand = current == null ? 0 : current.demandKg();
+                double price = current == null ? MarketProcessor.basePricePerKg(material) : current.pricePerKg();
+                orders.put(material, new MarketOrder(material, supply, demand, price, 0));
+            });
+        var stocked = hub.withInventory(state.turn(), orders.values().stream().mapToDouble(MarketOrder::supplyKg).sum(), orders);
+        return state.withCommercialHubs(List.of(stocked));
     }
     private static Corporation firm(String id, String facility) {
         return new Corporation(id, id, "owner", "site", "AUDIT", 1e7, List.of(facility), List.of(), List.of());

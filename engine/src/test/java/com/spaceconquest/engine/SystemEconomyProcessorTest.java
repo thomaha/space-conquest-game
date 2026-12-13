@@ -2,6 +2,7 @@ package com.spaceconquest.engine;
 
 import com.spaceconquest.engine.economy.SystemEconomy;
 import com.spaceconquest.engine.economy.SystemEconomyProcessor;
+import com.spaceconquest.engine.economy.PublicSectorBudgetRequirements;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -25,11 +26,14 @@ public class SystemEconomyProcessorTest {
         assertNotNull(economy);
         assertEquals("sol", economy.systemId());
         assertEquals("terran_confederation", economy.empireId());
-        assertEquals(0.20, economy.educationAllocation(), 0.001);
-        assertEquals(0.20, economy.lawAndOrderAllocation(), 0.001);
-        assertEquals(0.20, economy.healthAndWelfareAllocation(), 0.001);
-        assertEquals(0.20, economy.infrastructureAllocation(), 0.001);
-        assertEquals(0.20, economy.planetaryMilitiasAllocation(), 0.001);
+        assertEquals(0.10, economy.taxRate(), 0.0);
+        assertEquals(0.20, economy.middleTaxRate(), 0.0);
+        assertEquals(0.30, economy.highTaxRate(), 0.0);
+        assertEquals(1.0, economy.educationAllocation(), 0.001);
+        assertEquals(1.0, economy.lawAndOrderAllocation(), 0.001);
+        assertEquals(1.0, economy.healthAndWelfareAllocation(), 0.001);
+        assertEquals(1.0, economy.infrastructureAllocation(), 0.001);
+        assertEquals(1.0, economy.planetaryMilitiasAllocation(), 0.001);
         assertTrue(economy.totalBudgetCredits() > 0);
         assertEquals(5000.0, economy.accumulatedMilitiaInvestment(), 0.001);
         assertTrue(economy.employedTeachers() > 0);
@@ -40,15 +44,39 @@ public class SystemEconomyProcessorTest {
     @Test
     void defaultBudgetAndStaffingScaleWithCurrentPopulationWithoutCompounding() {
         SystemEconomy initial = SystemEconomy.createDefault("sol", "owner", 1_000_000L);
-        assertEquals(2_000.0, initial.totalBudgetCredits(), 0.001);
+        assertEquals(PublicSectorBudgetRequirements.forPopulation(1_000_000).total(), initial.totalBudgetCredits(), 0.001);
 
         SystemEconomy reduced = processor.processSystemEconomy(initial, 500_000L, false);
-        assertEquals(1_000.0, reduced.totalBudgetCredits(), 0.001);
-        assertEquals(250.0, reduced.employedTeachers());
+        assertEquals(PublicSectorBudgetRequirements.forPopulation(500_000).total(), reduced.totalBudgetCredits(), 0.001);
+        assertEquals(Math.round(500_000 * com.spaceconquest.engine.economy.WorkforceSkillPolicy.teacherTargetPerResident()),
+                reduced.employedTeachers());
 
         SystemEconomy recovered = processor.processSystemEconomy(reduced, 1_000_000L, false);
-        assertEquals(2_000.0, recovered.totalBudgetCredits(), 0.001);
+        assertEquals(PublicSectorBudgetRequirements.forPopulation(1_000_000).total(), recovered.totalBudgetCredits(), 0.001);
         assertEquals(initial.budgetCreditsPerResident(), recovered.budgetCreditsPerResident(), 0.0);
+    }
+
+    @Test
+    void systemServiceFundingPolicySurvivesBudgetAndDailyEconomyUpdates() {
+        SystemEconomy configured = SystemEconomy.createDefault("sol", "owner", 1_000_000L)
+                .withHouseholdServiceRequirementShare(0.63);
+        SystemEconomy budgetAdjusted = configured.withBudgetAtPopulation(1_500.0, 1_000_000L);
+        SystemEconomy updated = processor.processSystemEconomy(budgetAdjusted, 1_000_000L, false);
+
+        assertEquals(0.63, budgetAdjusted.householdServiceRequirementShare(), 0.0);
+        assertEquals(0.63, updated.householdServiceRequirementShare(), 0.0);
+        assertThrows(IllegalArgumentException.class,
+                () -> configured.withHouseholdServiceRequirementShare(1.01));
+    }
+
+    @Test
+    void explicitTotalBudgetAdjustsUniformSectorCoverageRatherThanBypassingRequirements() {
+        var full = SystemEconomy.createDefault("sol", "owner", 100_000);
+        var half = full.withBudgetAtPopulation(full.totalBudgetCredits() * 0.5, 100_000);
+        assertEquals(0.5, half.educationAllocation(), 1e-9);
+        assertEquals(0.5, half.lawAndOrderAllocation(), 1e-9);
+        assertEquals(0.5, half.healthAndWelfareAllocation(), 1e-9);
+        assertEquals(full.totalBudgetCredits() * 0.5, half.budgetAtPopulation(100_000), 1e-6);
     }
 
     @Test
@@ -59,7 +87,7 @@ public class SystemEconomyProcessorTest {
         assertEquals(0, empty.employedTeachers());
         assertEquals(0, empty.employedScientists());
         assertEquals(0, empty.employedPolice());
-        assertEquals(0, empty.employedMedics());
+        assertEquals(0, empty.employedMedicalWorkers());
         assertEquals(0, empty.employedEngineers());
         assertEquals(0, empty.employedTechnicians());
         assertEquals(0, empty.employedSoldiers());
@@ -67,24 +95,19 @@ public class SystemEconomyProcessorTest {
     }
 
     @Test
-    public void testSectorEfficiencyIndexCalculations() {
-        long pop = 1_000_000L;
-        // Standard budget = pop * 0.002 = 2000 credits
-        // 20% sector allocation = 400 credits -> per capita = 400 / 1,000,000 = 0.0004 -> index = 1.0
-        double standardIndex = processor.calculateSectorEfficiency(2000.0, 0.20, pop);
-        assertEquals(1.0, standardIndex, 0.001);
-
-        // Austerity: half budget (1000 credits) -> index = 0.5
-        double austerityIndex = processor.calculateSectorEfficiency(1000.0, 0.20, pop);
-        assertEquals(0.5, austerityIndex, 0.001);
-
-        // High investment: double allocation (40%) -> index = 2.0
-        double highIndex = processor.calculateSectorEfficiency(2000.0, 0.40, pop);
-        assertEquals(2.0, highIndex, 0.001);
-
-        // Clamping to maximum 3.0
-        double extremeIndex = processor.calculateSectorEfficiency(50000.0, 0.80, pop);
-        assertEquals(3.0, extremeIndex, 0.001);
+    public void sectorSlidersAreIndependentCoverageLevels() {
+        SystemEconomy economy = SystemEconomy.createDefault("sol", "owner", 1_000_000L);
+        var reduced = new SystemEconomy("sol", "owner", 0.5, 1, 1, 1, 1,
+                economy.totalBudgetCredits(), 0, 1, 1, 1, 1, 1,
+                economy.employedTeachers(), economy.employedScientists(), economy.employedPolice(),
+                economy.employedMedicalWorkers(), economy.employedEngineers(), economy.employedTechnicians(),
+                economy.employedSoldiers(), economy.recruitableSoldiers(), 0.2, 0.0,
+                economy.budgetCreditsPerResident(), economy.householdServiceRequirementShare());
+        var updated = processor.processSystemEconomy(reduced, 1_000_000, false);
+        assertEquals(0.5, updated.educationLevel(), 1e-12);
+        assertEquals(1.0, updated.lawAndOrderLevel(), 1e-12);
+        assertEquals(PublicSectorBudgetRequirements.forPopulation(1_000_000).fundedTotal(reduced),
+                updated.totalBudgetCredits(), 0.001);
     }
 
     @Test
@@ -106,7 +129,7 @@ public class SystemEconomyProcessorTest {
         SystemEconomy initial = new SystemEconomy(
                 "sol", "terran_confederation",
                 0.20, 0.20, 0.20, 0.20, 0.20,
-                10000.0, // standard budget
+                60_000_000.0, // legacy field is ignored in favor of modeled requirements
                 6000.0,  // initial militia investment
                 1.0, 1.0, 1.0, 1.0, 1.0,
                 2500, 1500, 4000, 2000, 5000, 7500, 6000, 25000, 0.10
@@ -115,14 +138,15 @@ public class SystemEconomyProcessorTest {
         SystemEconomy updated = processor.processSystemEconomy(initial, pop, false);
         assertNotNull(updated);
 
-        // 6000 * 0.95 + (10000 * 0.20) = 5700 + 2000 = 7700
-        assertEquals(7700.0, updated.accumulatedMilitiaInvestment(), 0.001);
-        assertEquals(1.0, updated.educationLevel(), 0.001);
-        assertEquals(1.0, updated.planetaryMilitiaLevel(), 0.001);
+        double expectedMilitiaInvestment = 6000 * 0.95
+                + updated.sectorBudgetAtPopulation(pop, "militia");
+        assertEquals(expectedMilitiaInvestment, updated.accumulatedMilitiaInvestment(), 0.001);
+        assertEquals(0.20, updated.educationLevel(), 0.001);
+        assertEquals(0.20, updated.planetaryMilitiaLevel(), 0.001);
 
-        assertTrue(updated.employedTeachers() >= 2500);
-        assertTrue(updated.employedPolice() >= 4000);
-        assertTrue(updated.employedSoldiers() >= 6000);
+        assertTrue(updated.employedTeachers() >= 500);
+        assertTrue(updated.employedPolice() >= 800);
+        assertTrue(updated.employedSoldiers() >= 1200);
     }
 
     @Test

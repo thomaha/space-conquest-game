@@ -13,7 +13,9 @@ public final class TransportConstructionPlanner {
     private long lastTurn = -1;
     public List<GameCommand> plan(GameState state, Empire empire, boolean availableService) {
         if (state.turn() < lastTurn) observations.clear(); lastTurn = state.turn();
-        var needs = FacilitySupplyNeeds.shortages(state, empire, LogisticsPolicy.current()).stream().filter(n ->
+        var needs = FacilitySupplyNeeds.shortages(state, empire, LogisticsPolicy.current()).stream()
+                .filter(n -> !n.maintenanceOnly())
+                .filter(n ->
                 state.supplyDevelopmentPlans().stream().noneMatch(p -> !p.closed() && p.empireId().equals(empire.id())
                         && p.destinationHubId().equals(n.hubId()) && p.materialId().equals(n.materialId()) && !p.fleetId().isBlank()
                         && state.fleets().stream().anyMatch(f -> f.id().equals(p.fleetId()) && f.ships().stream().anyMatch(s -> s.currentHullHealth() > 0)))).toList();

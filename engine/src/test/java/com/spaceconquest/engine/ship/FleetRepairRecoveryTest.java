@@ -24,8 +24,13 @@ class FleetRepairRecoveryTest {
         return Map.copyOf(materials);
     }
     private OrbitalStation station(String id, boolean repair) {
+        var modules = new ArrayList<StationModule>();
+        for (int index = 0; index < 10; index++) modules.add(new StationModule("docking-port-" + index,
+                "Docking port", StationModule.TYPE_DOCKING_PORT, 1, 100, 0, 0, Map.of(), "", 0,
+                true, 0, 0, 0, 0, 0));
+        if (repair) modules.add(BaseRepairCatalog.module().withPayroll(2, 0));
         return new OrbitalStation(id, id, "sol", "earth", "owner", "PUBLIC_STATE", 30,
-                repair ? List.of(BaseRepairCatalog.module().withPayroll(2, 0)) : List.of(),
+                modules,
                 Map.of(), 100, repair ? 50 : 0, 0, 0, 100, 100, "steel", 0, true);
     }
     private GameState world(boolean workshop, String current, String home, double damage, double cash, Map<String, Double> cargo) {
@@ -79,7 +84,7 @@ class FleetRepairRecoveryTest {
         assertEquals(partial.empires(), continued.empires());
         var finished = FleetProtectionReturn.advance(BaseRepairProcessor.advanceDay(continued));
         assertNull(fleet(finished).interceptOrder()); assertNotNull(fleet(finished).guardOrder());
-        assertEquals(492.5, finished.empires().getFirst().treasuryCredits());
+        assertEquals(508.25, finished.empires().getFirst().treasuryCredits());
     }
 
     @Test void detourCommitsOnlyFundedOutboundMotionAndRetainsOriginalAssignment() {
@@ -101,7 +106,7 @@ class FleetRepairRecoveryTest {
         assertNull(fleet(journey).interceptOrder()); assertNotNull(fleet(journey).guardOrder());
         assertTrue(fleet(journey).location().stationaryAt(FleetLocation.Site.docked("home")));
         assertEquals(ShipModuleDamage.empty(), ship(journey).moduleDamage());
-        assertEquals(927.5, journey.empires().getFirst().treasuryCredits());
+        assertEquals(929.75, journey.empires().getFirst().treasuryCredits());
     }
 
     @Test void exhaustedCashMissingMaterialsAndLostBaseReleaseRepairWaitWithoutFreeWork() {
@@ -114,6 +119,72 @@ class FleetRepairRecoveryTest {
             assertEquals(ship(waiting).moduleDamage(), ship(released).moduleDamage());
             assertEquals(unavailable.empires(), released.empires());
         }
+    }
+
+    @Test void recoveryDoesNotRouteToAStationWithoutEnoughBerths() {
+        var initial = world(false, "port", "port", 10, 1000, Map.of());
+        var occupiedBerths = new ArrayList<>(initial.fleets());
+        for (int index = 0; index < 10; index++) {
+            var occupyingShip = new ShipInstance("occupying-ship-" + index, "design", "owner",
+                    1000, 0, 100, Map.of());
+            occupiedBerths.add(new Fleet("occupier-" + index, "Berth occupant", "owner", "sol", "",
+                    0, 0, 0, false, "PASSIVE", List.of(occupyingShip),
+                    FleetLocation.at(FleetLocation.Site.docked("port"))));
+        }
+        var crowded = initial.withFleets(occupiedBerths);
+
+        var recovered = FleetRepairRecovery.recover(crowded, fleet(crowded), FleetLocation.Site.deepSpace());
+
+        assertEquals(crowded, recovered);
+    }
+
+    @Test void oversizedRepairFleetServicesAvailableBerthsInTurn() {
+        var initial = world(false, "port", "port", 10, 1000, gunRepairMaterials(10));
+        var port = station("port", true);
+        var limitedModules = List.of(port.modules().stream().filter(module ->
+                        module.type().equals(StationModule.TYPE_DOCKING_PORT)).findFirst().orElseThrow(),
+                port.modules().stream().filter(module ->
+                        module.type().equals(StationModule.TYPE_REPAIR_WORKSHOP)).findFirst().orElseThrow());
+        port = port.withCombatState(port.currentHullHealth(), port.currentShieldHealth(),
+                port.storedCargoKg(), limitedModules);
+        var second = new ShipInstance("ship-2", "design", "owner", 1000, 0, 100,
+                gunRepairMaterials(10)).withPowerState(ship(initial).powerState())
+                .withModuleDamage(new ShipModuleDamage(Map.of(0, 10.0)));
+        var initialFleet = fleet(initial).withShips(List.of(ship(initial), second));
+        var crowded = initial.withTurn(0).withOrbitalStations(List.of(port, station("home", false)))
+                .withFleets(List.of(initialFleet));
+
+        var firstTurn = BaseRepairProcessor.advanceDay(crowded);
+        assertEquals(1, firstTurn.fleets().getFirst().ships().stream()
+                .filter(item -> item.moduleDamage().damageByMount().isEmpty()).count());
+        assertEquals(1, firstTurn.fleets().getFirst().ships().stream()
+                .filter(item -> !item.moduleDamage().damageByMount().isEmpty()).count());
+        var secondTurn = BaseRepairProcessor.advanceDay(firstTurn.withTurn(1));
+        assertTrue(secondTurn.fleets().getFirst().ships().stream()
+                .allMatch(item -> item.moduleDamage().damageByMount().isEmpty()));
+    }
+
+    @Test void oversizedFleetCanRouteToRepairWhenOnlySomeShipsFit() {
+        var initial = world(false, "home", "home", 10, 1000, Map.of());
+        var first = ship(initial);
+        var second = new ShipInstance("ship-2", "design", "owner", 1000, 0, 100, Map.of())
+                .withPowerState(first.powerState()).withModuleDamage(new ShipModuleDamage(Map.of(0, 10.0)));
+        var twoShipFleet = fleet(initial).withShips(List.of(first, second));
+        var port = station("port", true);
+        var limited = List.of(port.modules().stream().filter(module ->
+                        StationModule.TYPE_DOCKING_PORT.equals(module.type())).findFirst().orElseThrow(),
+                port.modules().stream().filter(module ->
+                        StationModule.TYPE_REPAIR_WORKSHOP.equals(module.type())).findFirst().orElseThrow());
+        port = port.withCombatState(port.currentHullHealth(), port.currentShieldHealth(),
+                port.storedCargoKg(), limited);
+        var state = initial.withOrbitalStations(List.of(port, station("home", false)))
+                .withFleets(List.of(twoShipFleet));
+
+        assertNull(LocalTravel.plan(state, twoShipFleet, FleetLocation.Site.docked("port")));
+        var recovering = FleetRepairRecovery.recover(state, twoShipFleet, FleetLocation.Site.deepSpace());
+
+        assertTrue(fleet(recovering).location().inTransit());
+        assertEquals(FleetLocation.Site.docked("port"), fleet(recovering).location().destination());
     }
 
     @Test void completedBaseRepairRestoresEscortIdentityThroughPhysicalTransfer() {
@@ -184,7 +255,7 @@ class FleetRepairRecoveryTest {
             journey = FleetInterceptProcessor.advance(BaseRepairProcessor.advanceDay(journey)).withTurn(journey.turn() + 1);
         }
         assertEquals(guard, fleet(journey).guardOrder()); assertNull(fleet(journey).interceptOrder());
-        assertEquals(927.5, journey.empires().getFirst().treasuryCredits());
+        assertEquals(929.75, journey.empires().getFirst().treasuryCredits());
     }
 
     @Test void ordinaryConvoyRetainsEscortMembershipThroughWholeFleetRepair() {
@@ -246,6 +317,7 @@ class FleetRepairRecoveryTest {
     @Test void validDetectedWartimePursuitResumesAndEscapeKeepsTheSavedOrdinaryIntent() {
         var initial = world(false, "port", "port", 10, 1000, Map.of());
         var order = new FleetInterceptOrder("owner", "enemy", "sol");
+        initial = initial.withShipDesigns(List.of(design(false).withDesignation(ShipDesignDesignation.MILITARY)));
         initial = initial.withFleets(List.of(fleet(initial).withInterceptOrder(order)));
         var waiting = FleetInterceptProcessor.advance(initial);
         var assignment = fleet(waiting).interceptOrder().protection();
@@ -253,7 +325,9 @@ class FleetRepairRecoveryTest {
         assertTrue(assignment.afterEscape().escaped());
         var repaired = BaseRepairProcessor.advanceDay(waiting);
         var sensorPort = new OrbitalStation("port", "Port", "sol", "earth", "owner", "PUBLIC_STATE", 30,
-                List.of(BaseRepairCatalog.module().withPayroll(2, 0), SensorModuleCatalog.stationModule(SensorModuleCatalog.BASIC)),
+                List.of(new StationModule("docking-port", "Docking port", StationModule.TYPE_DOCKING_PORT,
+                                1, 100, 0, 0, Map.of(), "", 0, true, 0, 0, 0, 0, 0),
+                        BaseRepairCatalog.module().withPayroll(2, 0), SensorModuleCatalog.stationModule(SensorModuleCatalog.BASIC)),
                 Map.of(), 100, 60, 0, 0, 100, 100, "steel", 0, true);
         var enemy = new Fleet("enemy", "Enemy", "enemyOwner", "sol", "", 0, 0, 0, false, "PASSIVE",
                 List.of(new ShipInstance("enemyShip", "design", "enemyOwner", 1000, 0, 100, Map.of())), fleet(repaired).location());

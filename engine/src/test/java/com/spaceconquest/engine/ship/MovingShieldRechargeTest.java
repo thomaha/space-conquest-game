@@ -159,7 +159,7 @@ class MovingShieldRechargeTest {
         var location = new FleetLocation(FleetLocation.Site.orbit("earth", 100), FleetLocation.Site.orbit("earth", 200), 0, 1,
                 null, new OrbitalFlight(itinerary, 0, 0, OrbitalFlight.Status.WAITING, ""));
         var moving = fleet(original).withLocation(location); var state = world(design, moving, true);
-        var expected = OrbitalPowerAccounting.forecast(original, design, itinerary, true);
+        var expected = OrbitalPowerAccounting.forecast(state, original, design, itinerary, true);
         var actual = OrbitalFlightProcessor.advanceDay(state, moving).ships().getFirst();
         assertTrue(expected.ready()); assertTrue(actual.currentShieldHealth() > 49.8 && actual.currentShieldHealth() <= 50.000001);
         assertEquals(expected.projectedShip().currentShieldHealth(), actual.currentShieldHealth(), 1e-9);

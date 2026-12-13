@@ -33,7 +33,11 @@ public record StartSupplyDevelopmentCommand(String empireId, String sourceHubId,
                 .orElse(new MarketAccount(sourceHubId, 0.0));
         accounts.removeIf(a -> a.hubId().equals(sourceHubId));
         accounts.add(previous.receive(q.buyerFundingCredits()));
-        return SupplyDevelopmentDemand.refresh(BusinessCash.change(state, empireId, -q.buyerFundingCredits()).toBuilder()
-                .supplyDevelopmentPlans(plans).marketAccounts(accounts).build(), state);
+        var funded = BusinessCash.change(state, empireId, -q.buyerFundingCredits()).toBuilder()
+                .supplyDevelopmentPlans(plans).marketAccounts(accounts).build();
+        var ledger = funded.financialDebtLedger().recordCashTransfer("EMPIRE", empireId, "CASH",
+                "MARKET_HUB", sourceHubId, "CASH", q.buyerFundingCredits(), state.turn(),
+                "SUPPLY_DEVELOPMENT_BUYER_FUNDING", plans.getLast().id());
+        return SupplyDevelopmentDemand.refresh(funded.toBuilder().financialDebtLedger(ledger).build(), state);
     }
 }

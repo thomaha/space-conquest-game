@@ -11,13 +11,14 @@ public record ShipAssemblyTechnology(Map<String, Double> frameMaterialsPerKg, Ma
         double returnProtectionKgPerSquareMeter,
         String returnProtectionMaterialFamily, String returnProtectionApplicationId, double returnProtectionWorkPerKg,
         Map<String, Double> returnProtectionAttachmentMaterialsKgPerSquareMeter,
-        Map<String, String> returnProtectionAttachmentApplicationIds) {
+        Map<String, String> returnProtectionAttachmentApplicationIds,
+        double returnProtectionWearFractionPerEntry) {
     public ShipAssemblyTechnology(Map<String, Double> frameMaterialsPerKg, Map<String, Double> componentMaterialsPerKg,
             List<String> frameMaterialIds, double frameWorkPerKg, double armorWorkPerKg, double componentWorkPerKg,
             double installationWorkPerSlot, double minimumFrameWork, double armorKgPerCapacityCm) {
         this(frameMaterialsPerKg, componentMaterialsPerKg, frameMaterialIds, frameWorkPerKg, armorWorkPerKg,
                 componentWorkPerKg, installationWorkPerSlot, minimumFrameWork, armorKgPerCapacityCm,
-                0, 0, 0, 0, null, null, 0, Map.of(), Map.of());
+                0, 0, 0, 0, null, null, 0, Map.of(), Map.of(), 0);
     }
     public ShipAssemblyTechnology {
         frameMaterialsPerKg = Map.copyOf(frameMaterialsPerKg); componentMaterialsPerKg = Map.copyOf(componentMaterialsPerKg);
@@ -53,6 +54,10 @@ public record ShipAssemblyTechnology(Map<String, Double> frameMaterialsPerKg, Ma
         if (!Double.isFinite(returnProtectionWorkPerKg) || returnProtectionWorkPerKg < 0
                 || returnProtectionMaterialFamily != null && returnProtectionWorkPerKg <= 0)
             throw new IllegalArgumentException("Invalid whole-vehicle return protection work");
+        if (!Double.isFinite(returnProtectionWearFractionPerEntry) || returnProtectionWearFractionPerEntry < 0
+                || returnProtectionWearFractionPerEntry > 1
+                || returnProtectionMaterialFamily == null && returnProtectionWearFractionPerEntry > 0)
+            throw new IllegalArgumentException("Invalid return-protection entry wear");
         if (!returnProtectionAttachmentMaterialsKgPerSquareMeter.keySet().equals(returnProtectionAttachmentApplicationIds.keySet())
                 || returnProtectionAttachmentMaterialsKgPerSquareMeter.entrySet().stream().anyMatch(entry -> entry.getKey().isBlank()
                 || !Double.isFinite(entry.getValue()) || entry.getValue() <= 0)

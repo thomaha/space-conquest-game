@@ -95,12 +95,26 @@ class PlanetaryMunicipalProcessorTest {
         assertEquals(households.welfareByBody().get("planet_sol_3"), sheet.publicWelfareExpenditures(), 0.001);
         assertTrue(sheet.infrastructureUpkeepCosts() > 0.0);
         assertTrue(sheet.totalExpenditureCredits() > 0.0);
-        assertEquals(sysEcon.totalBudgetCredits(),
-                sheet.workforceSalaries() + sheet.publicSectorFundingCredits(), 0.001);
+        assertTrue(sheet.workforceSalaries() + sheet.publicSectorFundingCredits()
+                        <= sysEcon.budget(state) + 0.001,
+                "payroll and public delivery spending must fit inside the live system budget");
         assertEquals(sheet.workforceSalaries() + sheet.facilityMaintenanceCosts()
                         + sheet.publicWelfareExpenditures() + sheet.infrastructureUpkeepCosts()
                         + sheet.publicSectorFundingCredits(),
                 sheet.totalExpenditureCredits(), 0.001);
+
+        var ledger = com.spaceconquest.engine.economy.FinancialDebtLedger.empty()
+                .recordMunicipalSettlement(state.planetaryBalanceSheets(), result.balanceSheets(),
+                        result.dispatchedCouriers(), state.industrialFacilities(), result.industryAccounts(),
+                        result.updatedEmpires(), state.turn());
+        assertEquals(1, ledger.journal().size());
+        assertEquals("MUNICIPAL_SETTLEMENT", ledger.journal().getFirst().eventType());
+        assertTrue(ledger.journal().getFirst().postings().stream()
+                .mapToDouble(posting -> posting.debitCredits()).sum() > 0.0);
+        assertEquals(ledger.journal().getFirst().postings().stream()
+                        .mapToDouble(posting -> posting.debitCredits()).sum(),
+                ledger.journal().getFirst().postings().stream()
+                        .mapToDouble(posting -> posting.creditCredits()).sum(), 0.001);
     }
 
     @Test
@@ -116,9 +130,14 @@ class PlanetaryMunicipalProcessorTest {
 
         PlanetaryBalanceSheet sheet = processor.processMunicipalFinances(state).balanceSheets().getFirst();
 
-        assertEquals(0.012, economy.budgetAtPopulation(6), 1e-12);
-        assertEquals(0.012, sheet.publicSectorFundingCredits(), 1e-12,
-                "non-payroll public spending must scale down with the current resident population");
+        double currentPopulationNeed = com.spaceconquest.engine.economy.PublicSectorBudgetRequirements
+                .nonPayrollDeliveryNeed(state, "planet_denebola", "sys_denebola", "empire", 6, economy);
+        double openingPopulationNeed = com.spaceconquest.engine.economy.PublicSectorBudgetRequirements
+                .nonPayrollDeliveryNeed(state, "planet_denebola", "sys_denebola", "empire", 7_800_000_000L, economy);
+        assertTrue(currentPopulationNeed < openingPopulationNeed,
+                "public delivery requirement must scale with current resident population");
+        assertEquals(currentPopulationNeed, sheet.publicSectorFundingCredits(), 1e-12,
+                "funded public spending must match the non-payroll delivery requirement");
     }
 
     @Test
@@ -192,9 +211,9 @@ class PlanetaryMunicipalProcessorTest {
                 .empires(List.of(techEmpire))
                 .build();
 
-        state = state.withSystemEconomies(List.of(SystemEconomy.createDefault(
-                "sys_alpha", "emp_tech", 20_000L).withBudgetAtPopulation(1000.0, 20_000L)
-                .withEmpireContributionRate(1.0)))
+        SystemEconomy economy = SystemEconomy.createDefault("sys_alpha", "emp_tech", 20_000L)
+                .withBudgetAtPopulation(1000.0, 20_000L).withEmpireContributionRate(1.0);
+        state = state.withSystemEconomies(List.of(economy))
                 .withPlanetaryBalanceSheets(List.of(PlanetaryBalanceSheet.createEmpty(
                         "planet_alpha", "sys_alpha", "emp_tech").withUncollectedLocalCredits(100_000.0)));
         var households = new HouseholdEconomyProcessor().process(state, List.of());
@@ -202,8 +221,8 @@ class PlanetaryMunicipalProcessorTest {
         PlanetaryBalanceSheet sheet = result.balanceSheets().getFirst();
 
         assertEquals(households.incomeTaxByBody().get("planet_alpha"), sheet.incomeTaxRevenue(), 0.001);
-        assertEquals(1000.0, sheet.empireTransferCredits(), 0.001);
-        assertEquals(51_000.0, result.updatedEmpires().getFirst().treasuryCredits(), 0.001);
+        assertEquals(economy.budget(state), sheet.empireTransferCredits(), 0.001);
+        assertEquals(50_000.0 + economy.budget(state), result.updatedEmpires().getFirst().treasuryCredits(), 0.001);
         assertTrue(result.dispatchedCouriers().isEmpty(), "No physical courier ships should be dispatched when subspace banking is active");
     }
 
@@ -234,9 +253,9 @@ class PlanetaryMunicipalProcessorTest {
                 .planetaryBalanceSheets(List.of(previousSheet))
                 .build();
 
-        state = state.withSystemEconomies(List.of(SystemEconomy.createDefault(
-                "sys_frontier", "emp_frontier", 200_000L).withBudgetAtPopulation(1000.0, 200_000L)
-                .withEmpireContributionRate(1.0)));
+        SystemEconomy economy = SystemEconomy.createDefault("sys_frontier", "emp_frontier", 200_000L)
+                .withBudgetAtPopulation(1000.0, 200_000L).withEmpireContributionRate(1.0);
+        state = state.withSystemEconomies(List.of(economy));
         PlanetaryMunicipalProcessor.MunicipalTurnResult result = processor.processMunicipalFinances(state);
         PlanetaryBalanceSheet newSheet = result.balanceSheets().getFirst();
 
@@ -244,8 +263,8 @@ class PlanetaryMunicipalProcessorTest {
         assertTrue(newSheet.uncollectedLocalCredits() > 0.0, "Credits outside the transfer target stay local");
         assertEquals(1, result.dispatchedCouriers().size(), "A courier ship should be dispatched");
         CourierShip courier = result.dispatchedCouriers().getFirst();
-        assertEquals(1000.0, courier.credits(), 0.001);
-        assertEquals(1000.0, newSheet.empireTransferCredits(), 0.001);
+        assertEquals(economy.budget(state), courier.credits(), 0.001);
+        assertEquals(economy.budget(state), newSheet.empireTransferCredits(), 0.001);
         assertEquals("sys_frontier", courier.originSystemId());
         assertEquals("sys_capital", courier.destinationSystemId());
     }
@@ -273,17 +292,19 @@ class PlanetaryMunicipalProcessorTest {
                 .industrialFacilities(List.of(heavyPublicComplex))
                 .build();
 
-        state = state.withSystemEconomies(List.of(SystemEconomy.createDefault(
-                "sys_rim", "emp_rich", 100L).withBudgetAtPopulation(1000.0, 100L)
-                .withEmpireContributionRate(-1.0)));
+        SystemEconomy economy = SystemEconomy.createDefault("sys_rim", "emp_rich", 100L)
+                .withBudgetAtPopulation(1000.0, 100L).withEmpireContributionRate(-1.0);
+        state = state.withSystemEconomies(List.of(economy));
         PlanetaryMunicipalProcessor.MunicipalTurnResult result = processor.processMunicipalFinances(state);
         PlanetaryBalanceSheet sheet = result.balanceSheets().getFirst();
 
         assertTrue(sheet.isDeficit(), "Should run a deficit due to heavy facility maintenance");
         assertFalse(sheet.isSelfSufficient());
-        assertEquals(1000.0, sheet.centralSubsidyReceivedCredits(), 0.001);
-        assertEquals(-1000.0, sheet.empireTransferCredits(), 0.001);
-        assertEquals(0.0, sheet.uncollectedLocalCredits());
+        assertEquals(Math.min(50_000.0, economy.budget(state)), sheet.centralSubsidyReceivedCredits(), 0.001);
+        assertEquals(-sheet.centralSubsidyReceivedCredits(), sheet.empireTransferCredits(), 0.001);
+        assertEquals(Math.max(0, sheet.centralSubsidyReceivedCredits() + sheet.netBalanceCredits()),
+                sheet.uncollectedLocalCredits(), 0.001,
+                "unused central support remains as a local reserve after funded obligations are met");
 
         Empire updatedEmpire = result.updatedEmpires().getFirst();
         assertEquals(50_000.0 - sheet.centralSubsidyReceivedCredits(), updatedEmpire.treasuryCredits(), 0.001);
@@ -315,10 +336,9 @@ class PlanetaryMunicipalProcessorTest {
                 state.withSystemEconomies(List.of(economy.withEmpireContributionRate(-1.0))));
         PlanetaryBalanceSheet sheet = subsidized.balanceSheets().getFirst();
         assertTrue(sheet.netBalanceCredits() < 0.0);
-        assertEquals(1000.0, sheet.centralSubsidyReceivedCredits(), 0.001);
-        assertEquals(-1000.0, sheet.empireTransferCredits(), 0.001);
+        assertEquals(Math.min(50.0, economy.budgetAtPopulation(100)), sheet.centralSubsidyReceivedCredits(), 0.001);
+        assertEquals(-sheet.centralSubsidyReceivedCredits(), sheet.empireTransferCredits(), 0.001);
         assertEquals(0.0, subsidized.updatedEmpires().getFirst().treasuryCredits(), 0.001);
-        assertEquals(950.0, subsidized.newImperialDebtCredits().get("empire"), 0.001);
 
         PlanetaryMunicipalProcessor.MunicipalTurnResult contributing = processor.processMunicipalFinances(
                 state.withSystemEconomies(List.of(economy.withEmpireContributionRate(1.0))));
@@ -352,7 +372,8 @@ class PlanetaryMunicipalProcessorTest {
         PlanetaryBalanceSheet third = processor.processMunicipalFinances(state
                 .withSystemEconomies(List.of(subsidized))
                 .withPlanetaryBalanceSheets(List.of(second))).balanceSheets().getFirst();
-        assertEquals(Math.max(0.0, second.outstandingDebtCredits() - 1000.0 - third.netBalanceCredits()),
+        assertEquals(Math.max(0.0, second.outstandingDebtCredits()
+                        - third.centralSubsidyReceivedCredits() - third.netBalanceCredits()),
                 third.outstandingDebtCredits(), 0.001);
         assertEquals(0.0, third.empireTransferCredits() + third.centralSubsidyReceivedCredits(), 0.001);
     }
@@ -433,11 +454,16 @@ class PlanetaryMunicipalProcessorTest {
         var result = processor.processMunicipalFinances(state);
         Map<String, IndustryAccount> settled = result.industryAccounts().stream()
                 .collect(java.util.stream.Collectors.toMap(IndustryAccount::facilityId, account -> account));
-        assertEquals(50.0, settled.get("a").subsidyCredits(), 0.001);
-        assertEquals(150.0, settled.get("b").subsidyCredits(), 0.001);
+        double subsidyPool = settled.get("a").subsidyCredits() + settled.get("b").subsidyCredits();
+        assertTrue(subsidyPool > 0.0);
+        assertEquals(subsidyPool * 0.25, settled.get("a").subsidyCredits(), 0.001);
+        assertEquals(subsidyPool * 0.75, settled.get("b").subsidyCredits(), 0.001);
         assertEquals(0.0, settled.get("c").subsidyCredits(), 0.001);
-        assertEquals(result.balanceSheets().getFirst().totalExpenditureCredits(),
-                processor.processMunicipalFinances(state.withIndustryAccounts(List.of())).balanceSheets()
-                        .getFirst().totalExpenditureCredits(), 0.001);
+        var subsidizedSheet = result.balanceSheets().getFirst();
+        var unsubsidizedSheet = processor.processMunicipalFinances(state.withIndustryAccounts(List.of()))
+                .balanceSheets().getFirst();
+        assertEquals(subsidyPool, subsidizedSheet.publicIndustrySubsidiesCredits(), 0.001);
+        assertEquals(unsubsidizedSheet.publicSectorFundingCredits() - subsidizedSheet.publicSectorFundingCredits(),
+                unsubsidizedSheet.totalExpenditureCredits() - subsidizedSheet.totalExpenditureCredits(), 0.001);
     }
 }

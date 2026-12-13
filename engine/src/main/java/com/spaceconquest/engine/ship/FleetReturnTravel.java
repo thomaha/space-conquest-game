@@ -19,6 +19,11 @@ public final class FleetReturnTravel {
         var plan = LocalTravel.plan(state, fleet, site);
         return plan != null && ShipPowerForecast.ready(ShipPowerForecast.departure(state, fleet, site, plan, null)) ? plan : null;
     }
+    public static LocalTravel.Plan stationServicePlan(GameState state, Fleet fleet, FleetLocation.Site site) {
+        if (site == null || !available(fleet) || fleet.location().stationaryAt(site)) return null;
+        var plan = LocalTravel.stationServicePlan(state, fleet, site);
+        return plan != null && ShipPowerForecast.ready(ShipPowerForecast.departure(state, fleet, site, plan, null)) ? plan : null;
+    }
     public static boolean ready(GameState state, Fleet fleet, FleetLocation.Site site) {
         var convoy = FleetEscortReturn.convoy(state, fleet);
         if (convoy != null && site != null && site.equals(FleetEscortReturn.site(convoy))) return plan(state, fleet, site) != null;
@@ -29,8 +34,12 @@ public final class FleetReturnTravel {
                 (IndependentShip.FLEET_PROXY_PREFIX + ship.id()).equals(fleet.id())).findFirst().orElse(null);
         if (independent != null && fleet.ships().size() == 1) {
             var updated = independent.withFleetProxyState(fleet);
-            return state.toBuilder().independentShips(state.independentShips().stream()
-                    .map(ship -> ship.id().equals(independent.id()) ? updated : ship).toList()).build();
+            var projected = state.fleets().stream().anyMatch(item -> item.id().equals(fleet.id()));
+            return state.toBuilder()
+                    .fleets(projected ? state.fleets().stream().map(item -> item.id().equals(fleet.id())
+                            ? fleet : item).toList() : state.fleets())
+                    .independentShips(state.independentShips().stream()
+                            .map(ship -> ship.id().equals(independent.id()) ? updated : ship).toList()).build();
         }
         return state.withFleets(state.fleets().stream().map(old -> old.id().equals(fleet.id()) ? fleet : old).toList());
     }

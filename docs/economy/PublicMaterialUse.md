@@ -8,25 +8,25 @@ The [planet maintenance materials audit](reports/PlanetMaintenanceMaterialsAudit
 
 Public economic allocations now purchase physical materials for infrastructure, education, health, law and order and militia support. These represent aggregate construction, equipment and maintenance assets for services such as schools, hospitals, utilities and public buildings. They do not create individually simulated buildings or claim that every material purchase completes a project.
 
-`MunicipalMaterialProcessor` runs in the coordinated economy tick after municipal finances. It redirects a configurable part of the already-charged non-payroll public allocation into purchases at the same body's commercial hubs. Wages and welfare retain their existing settlement. No manual purchasing or production-order controls are added.
+`MunicipalMaterialProcessor` runs in the coordinated economy tick after municipal finances. Each daily settlement can invest the configured material share of the funded sector budget into its local asset basket. Purchases are valued at current local market prices and recorded as public assets; local stock and available public cash can limit the amount. Separately, recorded assets create daily replacement demand equal to 5% of each material's installed mass per year. Wages and welfare retain their existing settlement. No manual purchasing or production-order controls are added.
 
-Assumptions reside in [municipal_material_policy.json](../../engine/src/main/resources/municipal_material_policy.json). They are provisional game balancing values, not surveyed public procurement percentages, real building lifetimes or technical recycling guarantees. Factory recipes, machinery and capabilities remain owned by researched applications.
+Public investment baskets and recovery assumptions reside in [municipal_material_policy.json](../../engine/src/main/resources/municipal_material_policy.json); the shared 5% annual replacement rate resides in [construction_material_maintenance_policy.json](../../engine/src/main/resources/construction_material_maintenance_policy.json). Values are provisional game balancing assumptions, not surveyed public procurement percentages, real building lifetimes or technical recycling guarantees. Factory recipes, machinery and capabilities remain owned by researched applications.
 
 ## Budget allocation
 
-| Slider sector | Material share of its eligible allocation | Structure service life | Typical materials |
+| Slider sector | Material budget share | Material-dependent service share | Typical materials |
 | --- | ---: | ---: | --- |
-| Infrastructure | 45% | 30 years | Concrete, steel, sawn timber, copper, aluminum and glass |
-| Education | 20% | 20 years | Concrete, steel, glass, gypsum components and copper |
-| Health and welfare | 25% | 15 years | Concrete, steel, glass, gypsum components, copper and aluminum; researched medical electronics and cryogen are added conditionally |
-| Law and order | 10% | 20 years | Concrete, steel, glass and copper |
-| Planetary militias | 20% | 10 years | Concrete, steel, aluminum, copper and glass |
+| Infrastructure | 45% | 65% | Concrete, steel, sawn timber, copper, aluminum and glass |
+| Education | 20% | 40% | Concrete, steel, glass, gypsum components and copper |
+| Health and welfare | 25% | 50% | Concrete, steel, glass, gypsum components, copper and aluminum |
+| Law and order | 10% | 25% | Concrete, steel, glass and copper |
+| Planetary militias | 20% | 50% | Concrete, steel, aluminum, copper and glass |
 
-Eligible funding is the non-payroll public allocation remaining after welfare coverage, reduced by outstanding municipal debt and industry subsidies already drawing from that allocation. A debt entry does not supply purchasing cash. Eligible funds are distributed using the current slider weights, then each sector's material share applies. These are not percentages of the entire original slider budget before wages.
+`materialShare` sets the portion of each sector's funded daily requirement available for its investment basket; it is not an additional public appropriation. Basket coefficients define relative quantities and the processor normalizes them to current local prices. The other part of the sector allocation remains available to its other modeled obligations. A debt entry does not supply purchasing cash. Investment demand therefore follows actual funded sector spending rather than an unexplained fixed tonnage target.
 
-Each sector declares a relative mass basket. Infrastructure includes 100 kg of sawn timber and 50 kg of Machinery per reference basket; health includes 35 kg of Machinery and militia 50 kg. These provisional coefficients are not installed vehicle or device counts; they allocate a relative share of each sector's existing funded procurement. Timber represents aggregate use in public structures and repair stocks, not measured housing starts. Local prices determine basket cost and how much the material allowance can buy. A shortage can leave part of the basket unfilled; the state records actual material assets rather than awarding complete school or hospital units. Unfulfilled quantities enter local market demand. More distant markets and orbital stock do not become available without ordinary transport.
+Each recorded sector asset lot adds `mass × 0.05 / 365.25` to that sector's daily replacement need. The annual replacement rate is configured once for all construction materials. The daily investment basket and replacement need share the sector's funded public material allowance; the processor scales both proportionally if funds are insufficient. Local prices determine the credits needed, while actual purchases remain limited by local market stock and actual municipal cash. A shortage leaves investment or asset stock unreplaced and reduces recorded material coverage. More distant markets and orbital stock do not become available without ordinary transport.
 
-When an empire has researched electronics, electronic computers and superconducting cuprates and local industry has installed machinery, the health basket adds electronics, computers and liquid helium. This represents diagnostic equipment and cryogenic replenishment for conventional superconducting medical imaging magnets at an aggregate level. Liquid helium retires with the health sector's pooled 15-year service life; the requirement does not apply to every medical device or to newer helium-reduced designs.
+When tracked health assets contain electronics, computers or cryogens, their replacement follows the same annual rate as other recorded materials. New technology does not create a replacement bill until the corresponding asset is actually recorded.
 
 Purchases withdraw actual local stock, preserve its assay and pay the hub's market account. They are a component of public-sector expenditure, not an additional duplicate charge. Unused funded material allowances reduce recorded public expenditure and remain in local reserves or reduce local debt. Purchases cannot exceed their eligible allowance, including when several local hubs offer different prices.
 
@@ -42,7 +42,7 @@ Each planet or moon's immutable `PlanetaryBalanceSheet` contains `MunicipalMater
 - Daily purchased and recovered quantities, purchase costs and recycling sales receipts.
 - The last processed turn so repeating the material pass cannot settle it twice.
 
-For each sector, a daily fraction `1 / serviceLifeDays` retires from its existing asset pool. A material-specific lifetime overrides the sector default: Machinery has a mean 3,650-day lifetime in infrastructure, health and militia. Buildings and other basket goods retain their current sector lifetimes. New purchases join after retirement and cannot immediately generate recovered material. This is a pooled constant-rate wear model, not a schedule that demolishes each building at a precise age. Previously commissioned public buildings have no invented opening material inventory and therefore generate no unsupported retirement.
+For each sector, a daily fraction `0.05 / 365.25` retires from its existing asset pool. The same physical amount defines the replacement requirement used by the budget model, preserving the agreed 5% annual material replacement rate for every construction material. New purchases join after retirement and cannot immediately generate recovered material. This is a pooled constant-rate wear model, not a schedule that demolishes each building at a precise age. The model does not invent an opening stock of municipal assets.
 
 For approximately constant funded purchases, the pooled model tends toward an asset quantity where annual replacement matches retirement. That provides a recurring material demand mechanism without requiring endless factory expansion. It does not prove that prices, employment, demand or the overall game economy reach a stable equilibrium. No long-run economic simulation has been performed for this change.
 

@@ -205,7 +205,6 @@ class ShipDesignerOutcomeTest {
         return grid.getChildren().stream().filter(ComboBox.class::isInstance).map(node -> (ComboBox<?>) node)
                 .filter(combo -> combo.getValue() instanceof ShipPowerOption).findFirst().orElseThrow();
     }
-
     private void onFxThread(Runnable assertions) throws Exception {
         var task = new FutureTask<Void>(() -> { assertions.run(); return null; });
         Platform.runLater(task);

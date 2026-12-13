@@ -54,6 +54,9 @@ final class OrbitalTravelCard {
         }
         Fleet planning = emergency ? fleet.withFuelPolicy(new FleetFuelPolicy(0, 0, 0)) : fleet;
         FrontendWorkPool.supplyAsync(() -> {
+            if (target.kind() == FleetLocation.Kind.DOCKED
+                    && !StationDockingCapacity.canDockAt(state, target.entityId(), planning))
+                return new Result(false, LocalizationCatalog.text("ui.orbital_travel.docking_unavailable"));
             var plan = LocalTravel.plan(state, planning, target);
             if (plan == null) return new Result(false, LocalizationCatalog.text(OrbitalTravel.applies(state, planning, target)
                     ? "ui.orbital_travel.orbital_plan_unavailable" : "ui.orbital_travel.local_plan_unavailable"));

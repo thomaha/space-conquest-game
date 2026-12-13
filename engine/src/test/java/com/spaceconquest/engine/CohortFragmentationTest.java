@@ -96,24 +96,36 @@ public class CohortFragmentationTest {
         assertTrue(colony.getHeadcount("miner") > 0);
         assertTrue(colony.getHeadcount("technician") > 0);
         assertTrue(colony.getHeadcount("engineer") > 0);
-        assertTrue(colony.getHeadcount("medic") > 0);
+        assertTrue(colony.getHeadcount("medical_worker") > 0);
         assertTrue(colony.getHeadcount("bureaucrat") > 0);
         assertTrue(colony.getHeadcount("police") > 0);
 
-        // Verification of approximate distributions (64% miners, 16% tech, 8% eng, 6% med, 4% bureau, 2% police)
-        assertEquals(16_000L, colony.getHeadcount("miner"));
+        // The mining profile reserves 4% for civilian support services.
+        assertEquals(15_000L, colony.getHeadcount("miner"));
         assertEquals(4_000L, colony.getHeadcount("technician"));
         assertEquals(2_000L, colony.getHeadcount("engineer"));
-        assertEquals(1_500L, colony.getHeadcount("medic"));
+        assertEquals(1_500L, colony.getHeadcount("medical_worker"));
         assertEquals(1_000L, colony.getHeadcount("bureaucrat"));
         assertEquals(500L, colony.getHeadcount("police"));
+        assertEquals(1_000L, colony.getHeadcount("service_worker"));
 
-        assertEquals(0.16, colony.getCohortUnits("miner"), 0.001);
+        assertEquals(0.15, colony.getCohortUnits("miner"), 0.001);
         assertEquals(0.04, colony.getCohortUnits("technician"), 0.001);
         assertEquals(0.02, colony.getCohortUnits("engineer"), 0.001);
-        assertEquals(0.015, colony.getCohortUnits("medic"), 0.001);
+        assertEquals(0.015, colony.getCohortUnits("medical_worker"), 0.001);
         assertEquals(0.010, colony.getCohortUnits("bureaucrat"), 0.001);
         assertEquals(0.005, colony.getCohortUnits("police"), 0.001);
+    }
+
+    @Test
+    @DisplayName("Balanced populations include the data-defined civilian service occupation")
+    void balancedPopulationUsesServiceWorkerShareFromScenarioData() {
+        ColonyDemographics colony = processor.generateSpecializedColony(
+                "world", "sol", "human", 10_000L, ColonyFocus.BALANCED, 30);
+
+        assertEquals(10_000L, colony.totalHeadcount());
+        assertEquals(1_500L, colony.getHeadcount("service_worker"));
+        assertEquals(0.015, colony.getCohortUnits("service_worker"), 1e-9);
     }
 
     @Test
@@ -195,7 +207,7 @@ public class CohortFragmentationTest {
                 "ceres", "sol", "human", 25_000L, ColonyFocus.MINING, 30
         );
 
-        long initialMiners = initial.getHeadcount("miner"); // 16,000
+        long initialMiners = initial.getHeadcount("miner"); // 15,000
         long initialTechs = initial.getHeadcount("technician"); // 4,000
         long initialEngs = initial.getHeadcount("engineer"); // 2,000
 
@@ -213,7 +225,7 @@ public class CohortFragmentationTest {
         assertTrue(retrainedEngs > initialEngs, "Engineers should expand after retraining");
 
         long minersPromoted = initialMiners - retrainedMiners;
-        assertEquals(320L, minersPromoted, "2% of 16,000 miners = 320 citizens");
+        assertEquals(300L, minersPromoted, "2% of 15,000 miners = 300 citizens");
     }
 
     @Test
@@ -227,20 +239,21 @@ public class CohortFragmentationTest {
                 "miner", 10.0,
                 "technician", 25.0,
                 "engineer", 50.0,
-                "medic", 50.0,
+                "medical_worker", 50.0,
                 "bureaucrat", 50.0,
-                "police", 25.0
+                "police", 25.0,
+                "service_worker", 25.0
         );
 
         // Expected wage bill:
-        // 16,000 * 10 = 160,000
+        // 15,000 * 10 = 150,000
         // 4,000 * 25 = 100,000
         // 2,000 * 50 = 100,000
         // 1,500 * 50 = 75,000
         // 1,000 * 50 = 50,000
         // 500 * 25 = 12,500
-        // Total = 497,500 credits
-        double expectedWage = 497_500.0;
+        // 1,000 service workers * 25 = 25,000; total = 512,500 credits
+        double expectedWage = 512_500.0;
         assertEquals(expectedWage, colony.calculateTotalWageBill(wageMap), 0.001);
 
         double taxRate = 0.15;

@@ -104,6 +104,82 @@ class ProductionConstraintsTest {
         assertFalse(constraints.stream().anyMatch(constraint -> constraint.kind().equals("Material")
                 && constraint.resource().equals(required)));
     }
+
+    @Test void facilityInputBuffersSatisfyMaterialConstraintsWhenHubStockIsEmpty() throws Exception {
+        var state = BusinessTestWorld.create("livestock_food_production");
+        var facility = state.industrialFacilities().getFirst();
+        var recipe = IndustryRecipeCatalog.find(facility.applicationId());
+        var quote = ProductionWork.quote(state, facility, facility.allocatedWorkers());
+        var stock = new HashMap<String, Double>();
+        recipe.requiredInputsKg().forEach((id, kg) -> stock.put(id, kg * quote.batchesPerDay() * 2));
+        state = state.toBuilder().industryAccounts(List.of(IndustryAccount.empty(facility.id())
+                        .withInputStockKg(stock))).build();
+
+        var hub = state.commercialHubs().getFirst();
+        var orders = new HashMap<>(hub.activeOrders());
+        recipe.requiredInputsKg().keySet().forEach(id -> {
+            var order = orders.get(id);
+            if (order != null) orders.put(id, new MarketOrder(id, 0, order.demandKg(), order.pricePerKg(), 0));
+        });
+        state = state.withCommercialHubs(List.of(new CommercialHub(hub.id(), hub.entityId(),
+                hub.transactionTariffRate(), hub.storageCapacityKg(), hub.currentStoredWeightKg(),
+                hub.logisticsRangeUnits(), orders)));
+
+        var constraints = ProductionConstraints.inspect(state, facility,
+                new GridSupplyPricing.Forecast(Map.of(), Map.of()));
+
+        assertFalse(constraints.stream().anyMatch(constraint -> constraint.kind().equals("Material")),
+                "facility-held inputs must count even when the marketplace has no stock");
+    }
+    @Test void supplyLeadTimesIncludeIndependentlyResearchedCorporateFactories() throws Exception {
+        var state = BusinessTestWorld.create("hydroponic_growth_arrays");
+        var facility = facility("independent-smelter", "pyro_iron_smelting");
+        String hubId = state.commercialHubs().getFirst().id();
+        var original = state.corporations().getFirst();
+        var independent = new Corporation(original.id(), original.name(), null, "site", original.marketOrientation(),
+                original.liquidCapitalReserves(), List.of(facility.id()), original.ownedShipIds(),
+                original.claimedVeinIds(), List.of());
+        var knowledge = com.spaceconquest.engine.technology.DevelopmentKnowledge.empty();
+        for (var technology : DataModelLoader.loadTechnologies()) {
+            knowledge = knowledge.learn(independent.id(), technology.id(), 1);
+            for (String required : technology.requiredTechnologies()) knowledge = knowledge.learn(independent.id(), required, 1);
+            for (var application : technology.applications()) {
+                knowledge = knowledge.learn(independent.id(), application.id(), 1);
+                for (String required : application.requiredTechnologies()) knowledge = knowledge.learn(independent.id(), required, 1);
+            }
+        }
+        state = state.toBuilder().industrialFacilities(List.of(facility))
+                .facilityMarketHubIds(Map.of(facility.id(), hubId)).corporations(List.of(independent))
+                .developmentKnowledge(knowledge).industryAccounts(List.of(IndustryAccount.empty(facility.id()))).build();
+
+        var leadTimes = SupplyLeadTimes.local(state, state.commercialHubs().getFirst());
+
+        assertTrue(leadTimes.containsKey("pig_iron"));
+    }
+    @Test void independentCorporationPowerPlantUsesItsOwnResearchInConstraintReport() throws Exception {
+        var state = BusinessTestWorld.create("hydroponic_growth_arrays");
+        String ownerId = "independent-power-company";
+        var corporation = new Corporation(ownerId, "Independent power company", null, "site", "ENERGY",
+                100_000, List.of("solar"), List.of(), List.of(), List.of());
+        var plant = PowerPlantCatalog.find("solar_power");
+        var facility = com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(new IndustrialFacility(
+                "solar", "site", "solar_power", ownerId, IndustrialFacility.PRIVATE_CORPORATE, 1,
+                plant.requiredWorkers(), plant.workerProfessionId(), false, 0));
+        var knowledge = com.spaceconquest.engine.technology.DevelopmentKnowledge.empty()
+                .learn(ownerId, "electricity", 1).learn(ownerId, "solar_power", 1);
+        for (var technology : DataModelLoader.loadTechnologies()) for (var application : technology.applications()) {
+            if (!"solar_power".equals(application.id())) continue;
+            knowledge = knowledge.learn(ownerId, technology.id(), 1);
+            for (String required : technology.requiredTechnologies()) knowledge = knowledge.learn(ownerId, required, 1);
+            for (String required : application.requiredTechnologies()) knowledge = knowledge.learn(ownerId, required, 1);
+        }
+        state = state.toBuilder().industrialFacilities(List.of(facility)).corporations(List.of(corporation))
+                .developmentKnowledge(knowledge).build();
+
+        var constraints = ProductionConstraints.inspect(state, facility, new GridSupplyPricing.Forecast(Map.of(), Map.of()));
+
+        assertFalse(constraints.stream().anyMatch(constraint -> constraint.kind().equals("Research")));
+    }
     private IndustrialFacility facility(String id, String application) {
         var recipe = IndustryRecipeCatalog.find(application);
         return com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(new IndustrialFacility(id, "site", application, "producer-owner", IndustrialFacility.PRIVATE_CORPORATE, 1,

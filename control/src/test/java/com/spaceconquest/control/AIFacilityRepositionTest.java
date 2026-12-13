@@ -84,6 +84,36 @@ class AIFacilityRepositionTest {
         assertFalse(result.tradeRoutes().getFirst().carrierCommitted()); assertNull(result.tradeRoutes().getFirst().supplyReservation());
         assertEquals(0, FacilitySupplyStaging.claimedDestinationKg(result, "destination", "steel"));
     }
+    @Test void internalFuelStoresSurviveRepositionAndStillCountAgainstFreightCapacity() throws Exception {
+        var initial = opening(); var fleet = initial.fleets().getFirst(); var ship = fleet.ships().getFirst();
+        ship = ship.withCargo(Map.of("refined_uranium", 15.0));
+        fleet = fleet.withShips(List.of(ship));
+        initial = initial.withFleets(List.of(fleet));
+        var dispatched = staged(initial); assertEquals(Map.of("refined_uranium", 15.0), dispatched.fleets().getFirst().ships().getFirst().storedCargoKg());
+        var arrived = arrive(dispatched); var loaded = new LoadAIFacilitySupplyCommand("owner", arrived.tradeRoutes().getFirst().id()).apply(arrived);
+        var carrying = loaded.fleets().getFirst().ships().getFirst();
+        assertEquals(15.0, carrying.storedCargoKg().get("refined_uranium"), .001);
+        assertTrue(carrying.storedCargoKg().getOrDefault("steel", 0.0) > 0);
+        assertTrue(ShipPayloadCapacity.occupiedKg(carrying) <= loaded.shipDesigns().getFirst().maxCargoMassKg());
+    }
+    @Test void repositionedCarrierBundlesOtherLiveShortagesAtArrival() throws Exception {
+        var initial = opening();
+        var destination = initial.commercialHubs().stream().filter(hub -> hub.id().equals("destination")).findFirst().orElseThrow();
+        var orders = new HashMap<>(destination.activeOrders()); var fuel = orders.get("hydrocarbons");
+        orders.put("hydrocarbons", new MarketOrder("hydrocarbons", 0.5, fuel.demandKg(), fuel.pricePerKg(), 0));
+        var updatedDestination = destination.withInventory(initial.turn(), destination.currentStoredWeightKg() - fuel.supplyKg() + 0.5, orders);
+        initial = initial.withCommercialHubs(initial.commercialHubs().stream()
+                .map(hub -> hub.id().equals(updatedDestination.id()) ? updatedDestination : hub).toList());
+        var dispatched = staged(initial); var reposition = dispatched.tradeRoutes().getFirst();
+        assertEquals(TradeRoute.SUPPLY_REPOSITIONING, reposition.phase());
+        var arrived = arrive(dispatched);
+        var loaded = new LoadAIFacilitySupplyCommand("owner", arrived.tradeRoutes().getFirst().id()).apply(arrived);
+        var manifest = loaded.tradeRoutes().getFirst().cargoManifest();
+        assertTrue(manifest.containsKey("steel"));
+        assertTrue(manifest.containsKey("hydrocarbons"));
+        assertTrue(loaded.tradeRoutes().getFirst().onboardKg() <= ShipPayloadCapacity.remainingKg(
+                loaded.shipDesigns().getFirst(), loaded.fleets().getFirst().ships().getFirst()));
+    }
     @Test void expirationReleasesBothClaimsAndRetainsActualPaidMotion() throws Exception {
         var state = staged(opening()); var fleet = state.fleets().getFirst(); var route = state.tradeRoutes().getFirst();
         var expired = state.withTurn(route.supplyReservation().expiresTurn() + 1);

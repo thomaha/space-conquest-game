@@ -164,6 +164,13 @@ class LocalizationCatalogTest {
     }
 
     @Test
+    void asteroidStationSummaryLocalizesHangarAndFuelCapacity() {
+        assertEquals("Civilian cargo hangar: installed | Fuel storage capacity: 100 kg",
+                LocalizationCatalog.format("ui.asteroid_base.station_services",
+                        LocalizationCatalog.text("ui.common.installed"), "100"));
+    }
+
+    @Test
     void economyCurrencyAmountsUseLocaleTemplate() {
         assertEquals("+1,250 ₵", LocalizationCatalog.format("ui.economy.currency_amount", "+1,250"));
         assertEquals("1,250 / 800 ₵", LocalizationCatalog.format("ui.economy.currency_amount_pair", "1,250", "800"));
@@ -333,10 +340,26 @@ class LocalizationCatalogTest {
         assertTrue(star.startsWith("Star: Sol\nDescription: G2V star"));
         assertTrue(star.contains("Planets: 8"));
         String planet = LocalizationCatalog.format("ui.map.info.planet", "Terrestrial", "Earth",
-                5.972e24, 9.81, 149_600_000, 12_742, 0, "Nitrogen and oxygen", "Yes", "Iron ore", 1);
+                5.972e24, 9.81, 149_600_000, 12_742, 0, "Nitrogen and oxygen", "Yes", "Iron ore", 1,
+                LocalizationCatalog.text("ui.map.volcanism.present"), 1.0);
         assertTrue(planet.startsWith("Terrestrial: Earth"));
         assertTrue(planet.contains("Gravity: 9.81 m/s²"));
         assertTrue(planet.contains("Resources: Iron ore\nMoons: 1"));
+        assertTrue(planet.contains("Active volcanism: Present\nGeothermal site index: 1.00"));
+        String moon = LocalizationCatalog.format("ui.map.info.moon", "Moon", "Earth",
+                7.342e22, 1.62, 384_400, 3_474, "No atmosphere", "No", "Silicates",
+                LocalizationCatalog.text("ui.map.volcanism.absent"), 0.25);
+        assertTrue(moon.startsWith("Moon: Moon (orbiting Earth)"));
+        assertTrue(moon.contains("Active volcanism: Not detected\nGeothermal site index: 0.25"));
+    }
+
+    @Test
+    void volcanicHotspotAppearanceIsLoadedFromExternalCatalog() {
+        assertEquals(javafx.scene.paint.Color.web("#ff642f"),
+                CelestialAppearanceCatalog.color("volcanismHotspotColor"));
+        assertTrue(CelestialAppearanceCatalog.value("volcanismHotspotOpacity", 0) > 0);
+        assertTrue(CelestialAppearanceCatalog.value("volcanismHotspotOpacity", 1) <= 1);
+        assertTrue(CelestialAppearanceCatalog.value("volcanismHotspotRadiusFactor", 0) > 0);
     }
 
     @Test
@@ -464,8 +487,8 @@ class LocalizationCatalogTest {
         assertEquals("Education", LocalizationCatalog.text("service.education.name"));
         assertEquals("Not recorded", LocalizationCatalog.text("ui.economy.system.not_recorded"));
         assertEquals("Planet survey and power", LocalizationCatalog.text("ui.planet.detail.title"));
-        assertEquals("Body: Earth | Generation: 10.0 kW | Demand: 8.0 kW | Net: 2.0 kW | Battery: 4.0 / 5.0 kWh | STABLE",
-                LocalizationCatalog.format("ui.planet.detail.power_grids.summary", "Earth", "10.0", "8.0", "2.0", "4.0", "5.0", "STABLE"));
+        assertEquals("Body: Earth | Generation: 10.0 kW | Demand: 8.0 kW | Net: 2.0 kW | Battery: 4.0 / 5.0 kWh | Tariff: 0.1234 credits/kWh | STABLE",
+                LocalizationCatalog.format("ui.planet.detail.power_grids.summary", "Earth", "10.0", "8.0", "2.0", "4.0", "5.0", "0.1234", "STABLE"));
         assertEquals("Surface biome and environmental telemetry", LocalizationCatalog.text("ui.planet.surface.telemetry_title"));
         assertEquals("Empire management", LocalizationCatalog.text("ui.empire.view.title"));
         assertEquals("Population and demographics", LocalizationCatalog.text("ui.planet.population.title"));
@@ -514,8 +537,14 @@ class LocalizationCatalogTest {
                 LocalizationCatalog.text("ui.stations.view.title"));
         assertEquals("Build Solar array (4 slots)",
                 LocalizationCatalog.format("ui.stations.build_module_slots", "Solar array", 4));
-        assertEquals("Build Cargo hangar (100 kg cargo, 500 kg fuel)",
-                LocalizationCatalog.format("ui.stations.build_civilian_hangar", "Cargo hangar", 100, 500));
+        assertEquals("Build Cargo hangar (30 ship hull slots, 100 kg cargo, 500 kg fuel)",
+                LocalizationCatalog.format("ui.stations.build_civilian_hangar", "Cargo hangar", 100, 500, 30));
+        assertEquals("Build Military hangar (30 ship hull slots)",
+                LocalizationCatalog.format("ui.stations.build_military_hangar", "Military hangar", 30));
+        assertEquals(" | Ship-fit capacity: 30 hull slots",
+                LocalizationCatalog.format("ui.stations.module.ship_fit_capacity", 30));
+        assertEquals("The station has no docking service or berth that can fit this ship or fleet.",
+                LocalizationCatalog.text("ui.orbital_travel.docking_unavailable"));
         assertEquals("Steel frame stock: 120 kg for 3 slots. This material supports up to 10 slots with current research.",
                 LocalizationCatalog.format("ui.stations.construction.frame_preview", "Steel", 120, 3, 10));
         assertEquals("2 → 5 slots (limit 10). Additional frame stock: 120 kg of Steel.",
@@ -524,9 +553,10 @@ class LocalizationCatalogTest {
                 LocalizationCatalog.format("ui.stations.summary.title", "Test station", "Sol", "Earth"));
         String stationStats = LocalizationCatalog.format("ui.stations.summary.stats", 1, 10, 3, 600,
                 90.0, 20.0, 30.0, 100.0, 200.0, 300.0, 400.0, "Steel", 2.0, 5.0,
-                LocalizationCatalog.text("ui.stations.operational"));
+                LocalizationCatalog.text("ui.stations.operational"), "0.1234");
         assertTrue(stationStats.contains("Slots: 1/10"));
         assertTrue(stationStats.contains("Power: 20.0/30.0 kW"));
+        assertTrue(stationStats.contains("Tariff: 0.1234 credits/kWh"));
         assertEquals("Unknown location", CorporateDisplayNames.headquarters(null, "internal-location-id"));
         var gameState = SpaceConquestEngine.fromSolScenario().getGameState();
         var body = gameState.solarSystems().stream().flatMap(system -> system.planets().stream()).findFirst().orElseThrow();
@@ -564,12 +594,12 @@ class LocalizationCatalogTest {
     }
 
     @Test
-    void asteroidStationCargoLabelsAndCommandOutcomesResolveFromTheEnglishCatalog() {
-        for (var field : java.util.List.of("storage_used", "dock_freighter", "unload_button", "load_button",
+    void orbitalStationCargoLabelsAndCommandOutcomesResolveFromTheEnglishCatalog() {
+        for (var field : java.util.List.of("storage_used", "dock_ship", "unload_button", "load_button",
                 "unload_result", "load_result", "unload_failed", "load_failed")) {
-            String fieldId = "ui.asteroid_station_cargo." + field;
+            String fieldId = "ui.station_cargo_transfer." + field;
             Assertions.assertFalse(LocalizationCatalog.text(fieldId).startsWith("⟦"),
-                    () -> "Missing asteroid station cargo localization field " + fieldId);
+                    () -> "Missing orbital station cargo localization field " + fieldId);
         }
         for (var outcome : java.util.List.of("executed", "rejected", "cancelled")) {
             String fieldId = "ui.command.outcome." + outcome;
@@ -683,12 +713,12 @@ class LocalizationCatalogTest {
 
     @Test
     void systemEconomyWorkbenchLabelsResolveFromTheEnglishCatalog() {
-        for (var field : java.util.List.of("title", "description", "total_budget", "budget_current", "budget_double",
-                "budget_half", "education", "law", "health", "infrastructure", "militia", "tax", "empire_transfer",
+        for (var field : java.util.List.of("title", "description", "total_budget",
+                "education", "law", "health", "infrastructure", "militia", "tax", "empire_transfer",
                 "projected_balance", "last_transfer", "presets", "preset_balanced", "preset_industry", "preset_security",
-                "preset_welfare", "preset_tax", "stage_policy", "ready", "invalid_budget", "queued", "no_controller",
-                "invalid_number", "total_allocation", "allocation_balanced", "allocation_normalized", "contribution_readout",
-                "proposed_tax", "last_balance", "no_balance", "allocation_readout", "normalized_readout", "percent_label")) {
+                "preset_welfare", "preset_tax", "stage_policy", "ready", "queued", "no_controller",
+                "calculated_budget", "sector_funding_readout", "contribution_readout", "proposed_tax",
+                "last_balance", "no_balance", "percent_label")) {
             String fieldId = "ui.economy.workbench." + field;
             Assertions.assertFalse(LocalizationCatalog.text(fieldId).startsWith("⟦"),
                     () -> "Missing system economy workbench localization field " + fieldId);
@@ -842,6 +872,17 @@ class LocalizationCatalogTest {
         for (var biome : java.util.List.of("polar_ice", "equatorial_desert", "volcanic_ridge", "oceanic_shelf",
                 "mountain_range", "temperate_plains", "radioactive_crater", "barren_rock"))
             assertLocalized(LocalizationCatalog.text("biome." + biome + ".name"), "biome", biome);
+    }
+
+    @Test
+    void geothermalSiteSuitabilityIsLocalizedFromExternalCatalog() {
+        assertEquals("Earth geothermal site index: 1.25 (higher means greater potential; a geothermal plant is required to generate power).",
+                LocalizationCatalog.format("ui.planet.detail.power_grids.geothermal_potential", "Earth", "1.25"));
+        assertEquals("Earth active volcanism: present", LocalizationCatalog.format(
+                "ui.planet.detail.power_grids.volcanism_status", "Earth",
+                LocalizationCatalog.text("ui.planet.detail.power_grids.volcanism_present")));
+        assertEquals("not detected", LocalizationCatalog.text(
+                "ui.planet.detail.power_grids.volcanism_not_present"));
     }
 
     private static void collectMissing(java.util.List<String> missing, String value, String kind, String id) {

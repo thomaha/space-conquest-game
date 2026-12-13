@@ -10,7 +10,8 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.*;
 
 class FleetCombatPositioningTest {
-    private final ObjectMapper mapper = new ObjectMapper();
+    private final ObjectMapper mapper = new ObjectMapper()
+            .configure(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
     private final ShipPointDefenseTest fixture = new ShipPointDefenseTest();
     private ShipDesign design(String id, String weaponId, Map<String, Double> edits) throws Exception {
         var app = CombatModuleCatalog.application(weaponId);
@@ -80,6 +81,25 @@ class FleetCombatPositioningTest {
         assertFalse(original.storedCargoKg().isEmpty()); assertEquals(10, original.generatorFuelMassKg());
         data.put("incomingDamageWeight", -1);
         assertThrows(Exception.class, () -> mapper.treeToValue(data, CombatPositioningDoctrine.class));
+    }
+
+    @Test void stateAwarePositioningAndThreatAssessmentIgnoreRouteReservedAmmunition() throws Exception {
+        var gun = design("gun", CombatModuleCatalog.MASS_DRIVER, Map.of());
+        var defender = design("defender", CombatModuleCatalog.ION, Map.of());
+        var source = ship(gun);
+        String ammo = CombatModuleCatalog.module(gun, CombatModuleCatalog.MASS_DRIVER).ammunitionId();
+        var ownFleet = fixture.fleet("gun", List.of(source));
+        var enemyFleet = fixture.fleet("defender", List.of(ship(defender)));
+        var route = new com.spaceconquest.engine.logistics.TradeRoute("ammo-route", "Slug freight", "gun",
+                "origin", "destination", ammo, 100, 0, 1000, List.of(source.id()), 0, true)
+                .withLoadedManifest(Map.of(ammo, new com.spaceconquest.engine.logistics.TradeCargo(
+                        source.storedCargoKg().get(ammo), 0)));
+        var state = com.spaceconquest.engine.GameState.builder().shipDesigns(List.of(gun, defender))
+                .fleets(List.of(ownFleet, enemyFleet)).tradeRoutes(List.of(route)).build();
+
+        var positioning = FleetCombatPositioning.quote(state, ownFleet, enemyFleet, 0);
+        assertEquals(0, positioning.usefulDamage());
+        assertEquals(0, FleetThreatAssessment.engagementStrength(state, List.of(ownFleet), List.of(enemyFleet)));
     }
     @Test void doctrineEditsCanTradeKineticAccuracyForDistanceWithoutChangingWeaponHardware() throws Exception {
         var kinetic = design("kinetic", CombatModuleCatalog.MASS_DRIVER, Map.of());

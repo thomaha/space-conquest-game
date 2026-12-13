@@ -2,12 +2,8 @@
   "reviewIntervalTurns": 5,
   "allocationStep": 0.04,
   "taxStep": 0.02,
-  "budgetStepFraction": 0.10,
-  "minimumBudgetCredits": 1000,
-  "maximumBudgetCredits": 1000000,
-  "budgetPerResident": 0.002,
   "minimumTaxRate": 0.05,
-  "maximumTaxRate": 0.35,
+  "maximumTaxRate": 0.50,
   "baselineTaxRate": 0.10,
   "maximumTransferRate": 0.50,
   "transferStep": 0.10,
@@ -16,6 +12,6 @@
   "subsidyCashHorizonDays": 10,
   "hardshipCoverageThreshold": 0.60,
   "fiscalDeadbandFraction": 0.05,
-  "baseWeights": {"education": 1, "law": 1, "health": 1, "infrastructure": 1, "militia": 1},
-  "needWeights": {"education": 1, "law": 1, "health": 1, "infrastructure": 1, "militia": 1}
+  "baseWeights": {"education": 0.7, "law": 0.7, "health": 0.7, "welfare": 0.7, "services": 0.7, "infrastructure": 0.7, "militia": 0.7},
+  "needWeights": {"education": 0.3, "law": 0.3, "health": 0.3, "welfare": 0.3, "services": 0.3, "infrastructure": 0.3, "militia": 0.3}
 }

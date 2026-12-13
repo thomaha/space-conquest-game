@@ -9,6 +9,7 @@ import com.spaceconquest.engine.industry.GeologicalDeposit;
 import com.spaceconquest.engine.economy.MarketAccount;
 import com.spaceconquest.engine.market.MarketPurchaseQueue;
 import com.spaceconquest.engine.macrostructure.OrbitalStation;
+import com.spaceconquest.engine.macrostructure.StationModule;
 import com.spaceconquest.engine.ship.Fleet;
 import com.spaceconquest.engine.ship.FleetLocation;
 import com.spaceconquest.engine.ship.FleetProcessor;
@@ -175,52 +176,74 @@ class AsteroidBaseFreightTest {
     }
 
     @Test
-    void beltMarketMirrorsBaseStockAndFreightWithdrawalKeepsAssay() {
+    void stationMarketMirrorsPhysicalOreAndFreightWithdrawalKeepsAssay() {
         var assay = new OreAssay(Map.of("Fe", 70.0, "Ni", 30.0));
         var inventory = new OreInventory(List.of(new OreLot("asteroid_ore", "lot-1", 100, assay)));
-        var base = new AsteroidMiningBase("base", "Mining base", "belt", "system", "corp", 500,
-                inventory);
         var belt = new AsteroidBelt("belt", "Belt", "", List.of("asteroid_ore"), List.of(), 400_000_000.0);
         var system = new SolarSystem("system", "System", "", 0, 0, 0, 1.0, 1.0, "yellow",
                 List.of(), List.of(belt));
-        var state = GameState.builder().solarSystems(List.of(system)).asteroidMiningBases(List.of(base)).build();
+        var station = stationWithCargo("station", "system", "belt", "corp",
+                Map.of("asteroid_ore", 100.0), inventory);
+        var stationHub = new CommercialHub("station-hub", station.id(), 0, 3_000, 0, 10,
+                Map.of("asteroid_ore", new MarketOrder("asteroid_ore", 0, 0, 1, 0)));
+        var state = GameState.builder().solarSystems(List.of(system)).orbitalStations(List.of(station))
+                .commercialHubs(List.of(stationHub)).build();
 
         var hub = new com.spaceconquest.engine.market.MarketDemandProcessor().refresh(state, List.of()).stream()
-                .filter(item -> item.entityId().equals("belt")).findFirst().orElseThrow();
+                .filter(item -> item.entityId().equals("station")).findFirst().orElseThrow();
         var listed = hub.activeOrders().get("asteroid_ore");
         assertEquals(100, listed.supplyKg());
         assertTrue(listed.oreInventory().assay("asteroid_ore", 100).sameComposition(assay));
 
         var withHub = state.withCommercialHubs(List.of(hub));
-        var withdrawn = AsteroidBaseFreight.remove(withHub, base, "asteroid_ore", 40);
-        var remainder = withdrawn.asteroidMiningBases().getFirst();
-        var refreshedOrder = withdrawn.commercialHubs().getFirst().activeOrders().get("asteroid_ore");
-        assertEquals(60, remainder.materialKg("asteroid_ore"));
+        var withdrawn = com.spaceconquest.engine.logistics.OrbitalStationFreight.replace(withHub,
+                com.spaceconquest.engine.logistics.OrbitalStationFreight.remove(station, "asteroid_ore", 40));
+        var remainder = withdrawn.orbitalStations().getFirst();
+        var refreshedHub = new com.spaceconquest.engine.market.MarketDemandProcessor()
+                .refresh(withdrawn, List.of()).getFirst();
+        var refreshedOrder = refreshedHub.activeOrders().get("asteroid_ore");
+        assertEquals(60, remainder.storedOreInventory().massKg("asteroid_ore"));
         assertEquals(60, refreshedOrder.supplyKg());
         assertTrue(refreshedOrder.oreInventory().assay("asteroid_ore", 60).sameComposition(assay));
     }
 
     @Test
-    void beltMarketAndFreightCanMoveRecoveredBulkMaterials() {
-        var base = new AsteroidMiningBase("base", "Mining base", "belt", "system", "corp", 500,
-                OreInventory.empty()).addStoredMaterials(Map.of("orbital_construction_scrap", 120.0));
+    void stationMarketMirrorsRecoveredBulkMaterialsAndFreightWithdrawal() {
         var belt = new AsteroidBelt("belt", "Belt", "", List.of(), List.of(), 400_000_000.0);
         var system = new SolarSystem("system", "System", "", 0, 0, 0, 1.0, 1.0, "yellow",
                 List.of(), List.of(belt));
-        var state = GameState.builder().solarSystems(List.of(system)).asteroidMiningBases(List.of(base)).build();
+        var station = stationWithCargo("station", "system", "belt", "corp",
+                Map.of("orbital_construction_scrap", 120.0), OreInventory.empty());
+        var stationHub = new CommercialHub("station-hub", station.id(), 0, 3_000, 0, 10,
+                Map.of("orbital_construction_scrap", new MarketOrder("orbital_construction_scrap", 0, 0, 1, 0)));
+        var state = GameState.builder().solarSystems(List.of(system)).orbitalStations(List.of(station))
+                .commercialHubs(List.of(stationHub)).build();
 
         var hub = new com.spaceconquest.engine.market.MarketDemandProcessor().refresh(state, List.of()).stream()
-                .filter(item -> item.entityId().equals("belt")).findFirst().orElseThrow();
+                .filter(item -> item.entityId().equals("station")).findFirst().orElseThrow();
         var listed = hub.activeOrders().get("orbital_construction_scrap");
         assertEquals(120.0, listed.supplyKg(), 1e-9);
-        assertEquals(120.0, listed.oreInventory().massKg("orbital_construction_scrap"), 1e-9);
 
-        var withdrawn = AsteroidBaseFreight.remove(state.withCommercialHubs(List.of(hub)), base,
-                "orbital_construction_scrap", 40.0);
-        assertEquals(80.0, withdrawn.asteroidMiningBases().getFirst()
-                .storedMaterialKg("orbital_construction_scrap"), 1e-9);
-        assertEquals(80.0, withdrawn.commercialHubs().getFirst().activeOrders()
-                .get("orbital_construction_scrap").supplyKg(), 1e-9);
+        var withHub = state.withCommercialHubs(List.of(hub));
+        var withdrawnStation = com.spaceconquest.engine.logistics.OrbitalStationFreight.remove(
+                station, "orbital_construction_scrap", 40.0);
+        var withdrawn = com.spaceconquest.engine.logistics.OrbitalStationFreight.replace(withHub, withdrawnStation);
+        var refreshed = new com.spaceconquest.engine.market.MarketDemandProcessor()
+                .refresh(withdrawn, List.of()).getFirst();
+        assertEquals(80.0, withdrawnStation.storedCargoKg().get("orbital_construction_scrap"), 1e-9);
+        assertEquals(80.0, refreshed.activeOrders().get("orbital_construction_scrap").supplyKg(), 1e-9);
+    }
+
+    private static OrbitalStation stationWithCargo(String id, String systemId, String beltId, String ownerId,
+            Map<String, Double> cargo, OreInventory ore) {
+        var modules = List.of(
+                freightStationModule("storage", StationModule.TYPE_STORAGE, 2_000),
+                freightStationModule("hangar", StationModule.TYPE_CIVILIAN_HANGAR, 1_000),
+                freightStationModule("commerce", StationModule.TYPE_COMMERCE, 0));
+        return new OrbitalStation(id, "Mining station", systemId, beltId, ownerId,
+                OrbitalStation.OWNERSHIP_PRIVATE_CORPORATE, 10, modules, Map.of(), 0, 0,
+                100, 100, 100, 100, "steel", 0, true)
+                .withCargoAndOre(cargo, ore);
     }
 
     @Test
@@ -235,7 +258,7 @@ class AsteroidBaseFreightTest {
         var corporation = new Corporation("corp", "Extractor", "emp", "home", "EXTRACTION", 10_000,
                 List.of(), List.of("hauler"), List.of());
         var design = new ShipDesign("hauler-design", "Hauler", "corp", ShipRole.CARGO_TRANSPORT, "steel", List.of(),
-                "steel", 0, 100, 100, 0, 1, 0, 0, true, false);
+                "steel", 0, 100, 1_000, 100, 0, 1, 0, 0, true, false);
         var ship = new ShipInstance("hauler", design.id(), "corp", 100, 0, 100, Map.of());
         var fleet = new Fleet("fleet", "Hauler", "corp", "system", "", 0, 0, 0, false, "PASSIVE", List.of(ship),
                 FleetLocation.at(FleetLocation.Site.deepSpace("source-belt")));
@@ -254,6 +277,87 @@ class AsteroidBaseFreightTest {
         assertEquals("source-market", route.originEntityId());
         assertEquals("buyer-market", route.destinationEntityId());
         assertEquals(List.of("hauler"), route.assignedFreighterIds());
+    }
+
+    @Test
+    void extractionCorporationDispatchesOreStoredAtAConfiguredOrbitalStation() {
+        var assay = new OreAssay(Map.of("Cu", 70.0, "Fe", 30.0));
+        var targetBelt = new AsteroidBelt("target-belt", "Target", "", List.of(), List.of(), 500_000_000.0);
+        var system = new SolarSystem("system", "System", "", 0, 0, 0, 1, 1, "yellow", List.of(), List.of(targetBelt));
+        var corporation = new Corporation("corp", "Extractor", "emp", "home", "EXTRACTION", 10_000,
+                List.of(), List.of("hauler"), List.of());
+        var design = new ShipDesign("hauler-design", "Hauler", "corp", ShipRole.CARGO_TRANSPORT, "steel", List.of(),
+                "steel", 0, 100, 100, 0, 1, 0, 0, true, false);
+        var ship = new ShipInstance("hauler", design.id(), "corp", 100, 0, 100, Map.of());
+        var stationModules = List.of(
+                freightStationModule("logistics", StationModule.TYPE_LOGISTICS, 0),
+                freightStationModule("storage", StationModule.TYPE_STORAGE, 5_000),
+                freightStationModule("hangar", StationModule.TYPE_CIVILIAN_HANGAR, 1_000),
+                freightStationModule("commerce", StationModule.TYPE_COMMERCE, 0));
+        var ore = new OreInventory(List.of(new OreLot("copper_ore", "lot-1", 100, assay)));
+        var station = new OrbitalStation("station", "Mining station", "system", null, "corp",
+                OrbitalStation.OWNERSHIP_PRIVATE_CORPORATE, 10, stationModules, Map.of(),
+                0, 0, 0, 0, 100, 100, "steel", 0, true, List.of(), null, null, OreInventory.empty(), Map.of())
+                .addOre(ore);
+        var fleet = new Fleet("fleet", "Hauler", "corp", "system", "", 0, 0, 0, false, "PASSIVE", List.of(ship),
+                FleetLocation.at(FleetLocation.Site.docked("station")));
+        var source = new CommercialHub("station-market", "station", 0, 5_000, 100, 10,
+                Map.of("copper_ore", new MarketOrder("copper_ore", 100, 0, 1, 0, ore)));
+        var buyer = new CommercialHub("buyer-market", "target-belt", 0, 5_000, 0, 10,
+                Map.of("copper_ore", new MarketOrder("copper_ore", 0, 1_000, 1_000, 1)));
+        var state = GameState.builder().solarSystems(List.of(system)).orbitalStations(List.of(station))
+                .commercialHubs(List.of(source, buyer)).corporations(List.of(corporation)).shipDesigns(List.of(design))
+                .fleets(List.of(fleet)).marketAccounts(List.of(new MarketAccount("buyer-market", 100_000))).build();
+
+        var result = AsteroidMiningFreightPlanner.assign(state);
+
+        var route = result.tradeRoutes().stream().findFirst().orElseThrow();
+        assertEquals("station-market", route.originEntityId());
+        assertEquals("buyer-market", route.destinationEntityId());
+        assertEquals(List.of("hauler"), route.assignedFreighterIds());
+        assertTrue(route.name().startsWith("Orbital station freight:"));
+    }
+
+    @Test
+    void extractionCorporationDispatchesNonOreCargoStoredAtAnOrbitalStation() {
+        var targetBelt = new AsteroidBelt("target-belt", "Target", "", List.of(), List.of(), 500_000_000.0);
+        var system = new SolarSystem("system", "System", "", 0, 0, 0, 1, 1, "yellow", List.of(), List.of(targetBelt));
+        var corporation = new Corporation("corp", "Extractor", "emp", "home", "EXTRACTION", 10_000,
+                List.of(), List.of("hauler"), List.of());
+        var design = new ShipDesign("hauler-design", "Hauler", "corp", ShipRole.CARGO_TRANSPORT, "steel", List.of(),
+                "steel", 0, 100, 100, 0, 1, 0, 0, true, false);
+        var ship = new ShipInstance("hauler", design.id(), "corp", 100, 0, 100, Map.of());
+        var stationModules = List.of(
+                freightStationModule("logistics", StationModule.TYPE_LOGISTICS, 0),
+                freightStationModule("storage", StationModule.TYPE_STORAGE, 5_000),
+                freightStationModule("hangar", StationModule.TYPE_CIVILIAN_HANGAR, 1_000),
+                freightStationModule("commerce", StationModule.TYPE_COMMERCE, 0));
+        var station = new OrbitalStation("station", "Mining station", "system", null, "corp",
+                OrbitalStation.OWNERSHIP_PRIVATE_CORPORATE, 10, stationModules, Map.of(),
+                0, 0, 0, 0, 100, 100, "steel", 0, true, List.of(), null, null, OreInventory.empty(), Map.of())
+                .withCargo(Map.of("steel", 100.0));
+        var fleet = new Fleet("fleet", "Hauler", "corp", "system", "", 0, 0, 0, false, "PASSIVE", List.of(ship),
+                FleetLocation.at(FleetLocation.Site.docked("station")));
+        var source = new CommercialHub("station-market", "station", 0, 5_000, 100, 10,
+                Map.of("steel", new MarketOrder("steel", 100, 0, 1, 0)));
+        var buyer = new CommercialHub("buyer-market", "target-belt", 0, 5_000, 0, 10,
+                Map.of("steel", new MarketOrder("steel", 0, 1_000, 1_000, 1)));
+        var state = GameState.builder().solarSystems(List.of(system)).orbitalStations(List.of(station))
+                .commercialHubs(List.of(source, buyer)).corporations(List.of(corporation)).shipDesigns(List.of(design))
+                .fleets(List.of(fleet)).marketAccounts(List.of(new MarketAccount("buyer-market", 100_000))).build();
+
+        var result = AsteroidMiningFreightPlanner.assign(state);
+
+        var route = result.tradeRoutes().stream().findFirst().orElseThrow();
+        assertEquals("steel", route.materialId());
+        assertEquals("station-market", route.originEntityId());
+        assertEquals("buyer-market", route.destinationEntityId());
+        assertEquals(List.of("hauler"), route.assignedFreighterIds());
+    }
+
+    private static StationModule freightStationModule(String id, String type, double cargoCapacityKg) {
+        return new StationModule(id, id, type, 1, 0, 0, 0, Map.of(), "", 0, true,
+                0, 0, cargoCapacityKg, 0);
     }
 
     @Test
@@ -489,8 +593,15 @@ class AsteroidBaseFreightTest {
     void poweredFreightQuoteReconcilesSaleFuelAssetsAndRouteEconomics() {
         var assay = new OreAssay(Map.of("Cu", 70.0, "Fe", 30.0));
         var ore = new OreInventory(List.of(new OreLot("copper_ore", "ore-lot", 1_000, assay)));
-        var base = new AsteroidMiningBase("base", "Mining base", "station_a", "a", "corp", 5_000, ore);
-        var source = station("station_a", "a");
+        var stationModules = List.of(
+                freightStationModule("logistics", StationModule.TYPE_LOGISTICS, 0),
+                freightStationModule("storage", StationModule.TYPE_STORAGE, 100_000),
+                freightStationModule("hangar", StationModule.TYPE_CIVILIAN_HANGAR, 10_000),
+                freightStationModule("commerce", StationModule.TYPE_COMMERCE, 0));
+        var source = new OrbitalStation("station_a", "Mining station", "a", null, "corp",
+                OrbitalStation.OWNERSHIP_PRIVATE_CORPORATE, 10, stationModules, Map.of(), 0, 0,
+                100, 100, 100, 100, "steel", 0, true, List.of(), null, null,
+                OreInventory.empty(), Map.of()).addOre(ore);
         var target = station("station_c", "a");
         var profile = new ShipPowerProfile(0, 100, 0, 0, 0, 0, 5_000, 0, 1, 2, 0, .65,
                 Map.of("rp1", new ShipPowerProfile.Fuel("rp1_kerosene", "liquid_oxygen", .28, 1.008)));
@@ -499,7 +610,7 @@ class AsteroidBaseFreightTest {
                 2_000, false, false, ShipManufacturingProfile.baseline(), profile);
         var power = new ShipPowerState(Map.of("rp1_kerosene", 1_120.0, "liquid_oxygen", 2_880.0),
                 "rp1", "uranium", 0, true, 1, 1, 0, 0, 0, 0, 0);
-        var ship = new ShipInstance("hauler", design.id(), "corp", 100, 0, 1_000, Map.of()).withPowerState(power);
+        var ship = new ShipInstance("hauler", design.id(), "corp", 100, 0, 900, Map.of()).withPowerState(power);
         var fleet = new Fleet("fleet", "Freighter", "corp", "a", "", 0, 0, 0, false, "PASSIVE", List.of(ship),
                 FleetLocation.at(FleetLocation.Site.docked(source.id())));
         var sourceOrders = Map.of("copper_ore", new MarketOrder("copper_ore", 1_000, 0, 50, 0, ore),
@@ -517,7 +628,7 @@ class AsteroidBaseFreightTest {
                 List.of(), List.of("hauler"), List.of());
         var state = GameState.builder().solarSystems(List.of(
                         new SolarSystem("a", "A", "", 0, 0, 0, 1, 1, "yellow", List.of(), List.of())))
-                .orbitalStations(List.of(source, target)).asteroidMiningBases(List.of(base))
+                .orbitalStations(List.of(source, target))
                 .commercialHubs(List.of(sourceHub, targetHub)).corporations(List.of(corporation)).empires(List.of(empire))
                 .shipDesigns(List.of(design)).fleets(List.of(fleet)).marketAccounts(List.of(
                         new MarketAccount("source", 0), new MarketAccount("destination", 1_000_000))).build();
@@ -529,7 +640,7 @@ class AsteroidBaseFreightTest {
         var previewState = state.withTradeRoutes(List.of(previewRoute));
         assertNotNull(new LogisticsProcessor().previewShipment(previewState, previewRoute, 1_000, false));
         assertNotNull(TradeShipmentSizing.quote(previewState, previewRoute, 1_000));
-        var quote = AsteroidMiningFreightPlanner.bestBuyerEconomics(state, base, ore);
+        var quote = AsteroidMiningFreightPlanner.bestBuyerEconomics(state, source, ore);
         assertNotNull(quote);
         assertEquals("destination", quote.buyerId());
 
@@ -561,7 +672,7 @@ class AsteroidBaseFreightTest {
         assertEquals(quote.saleCredits() / 1_000, realizedSale / route.totalVolumeMovedKg(), .1);
         double endingFuelAsset = workingFuelValue(state, state.fleets().getFirst(), sourceHub);
         double retainedFuelValue = endingFuelAsset - startingFuelAsset;
-        assertTrue(retainedFuelValue > 0, "Unused fuel bought for the route remains a ship asset.");
+        assertTrue(retainedFuelValue > 0, "Fuel bought before departure that remains unused is still a ship asset.");
         double assetAdjustedResult = route.cumulativeOperatingResultCredits() + retainedFuelValue;
         double realizedCostAfterFuelUse = realizedSale - assetAdjustedResult;
         double quoteConservatism = assetAdjustedResult - quote.netCredits();
@@ -603,7 +714,9 @@ class AsteroidBaseFreightTest {
     private OrbitalStation station(String id) { return station(id, "system"); }
 
     private OrbitalStation station(String id, String system) {
-        return new OrbitalStation(id, id, system, "", "corp", "PRIVATE_CORPORATE", 10, List.of(), Map.of(),
+        var dockingPort = freightStationModule("docking-port", StationModule.TYPE_DOCKING_PORT, 0);
+        var commerce = freightStationModule("commercial-hub", StationModule.TYPE_COMMERCE, 0);
+        return new OrbitalStation(id, id, system, "", "corp", "PRIVATE_CORPORATE", 10, List.of(dockingPort, commerce), Map.of(),
                 0, 0, 100, 100, 100, 100, "steel", 0, true);
     }
 }

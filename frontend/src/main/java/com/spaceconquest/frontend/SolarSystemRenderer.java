@@ -234,7 +234,10 @@ public class SolarSystemRenderer {
             String info = LocalizationCatalog.format("ui.map.info.planet", planetType, planetName,
                     planet.mass(), planet.gravity(), planet.distance(), planet.diameter(), planet.inclination(),
                     atmosphere, LocalizationCatalog.text(planet.hasLiquidWater() ? "ui.map.water.yes" : "ui.map.water.no"),
-                    resourceNames(planet.resources()), planet.moons().size());
+                    resourceNames(planet.resources()), planet.moons().size(),
+                    LocalizationCatalog.text(planet.activeVolcanism()
+                            ? "ui.map.volcanism.present" : "ui.map.volcanism.absent"),
+                    planet.geothermalPotentialIndex());
             registry.register(planetName, planetEntity, planetType, info);
             registerHover(planetEntity, planetName);
 
@@ -297,6 +300,7 @@ public class SolarSystemRenderer {
         globe.setStrokeWidth(Math.max(0.45, radius * 0.05));
         Group surface = new Group();
         addSurfaceDetail(surface, planet, center, radius, base);
+        if (planet.activeVolcanism()) addVolcanicHotspots(surface, planet.id(), center, radius);
         surface.setClip(new Circle(center, center, radius * 0.96));
         view.getChildren().addAll(globe, surface);
 
@@ -340,6 +344,22 @@ public class SolarSystemRenderer {
             continent.setRotate((seed >>> (patch * 4)) % 80);
             continent.setFill(land);
             surface.getChildren().add(continent);
+        }
+    }
+
+    private void addVolcanicHotspots(Group surface, String bodyId, double center, double radius) {
+        int seed = Math.abs(bodyId.hashCode());
+        Color hotspot = CelestialAppearanceCatalog.color("volcanismHotspotColor")
+                .deriveColor(0, 1, 1, CelestialAppearanceCatalog.value("volcanismHotspotOpacity", 0.7));
+        double hotspotRadius = Math.max(0.24,
+                radius * CelestialAppearanceCatalog.value("volcanismHotspotRadiusFactor", 0.14));
+        for (int index = 0; index < 2; index++) {
+            double angle = ((seed >>> (index * 7)) & 0xff) / 255.0 * Math.PI * 2;
+            double distance = radius * (0.18 + index * 0.16);
+            Circle glow = new Circle(center + Math.cos(angle) * distance,
+                    center + Math.sin(angle) * distance, hotspotRadius,
+                    radial(hotspot, Color.TRANSPARENT, 0.5, 0.5, 0.9));
+            surface.getChildren().add(glow);
         }
     }
 
@@ -481,7 +501,10 @@ public class SolarSystemRenderer {
             String info = LocalizationCatalog.format("ui.map.info.moon", moonName, planetName, moon.mass(), moon.gravity(),
                     moon.distance(), moon.diameter(), atmosphereName(moon.atmosphere()),
                     LocalizationCatalog.text(moon.hasLiquidWater() ? "ui.map.water.yes" : "ui.map.water.no"),
-                    resourceNames(moon.resources()));
+                    resourceNames(moon.resources()),
+                    LocalizationCatalog.text(moon.activeVolcanism()
+                            ? "ui.map.volcanism.present" : "ui.map.volcanism.absent"),
+                    moon.geothermalPotentialIndex());
             registry.register(moonName, moonEntity, LocalizationCatalog.text("ui.map.category.moon"), info);
             registerHover(moonEntity, moonName);
         }
@@ -516,6 +539,7 @@ public class SolarSystemRenderer {
             crater.setStrokeWidth(Math.max(0.12, radius * 0.025));
             craters.getChildren().add(crater);
         }
+        if (moon.activeVolcanism()) addVolcanicHotspots(craters, moon.id(), center, radius);
         craters.setClip(new Circle(center, center, radius * 0.96));
         view.getChildren().addAll(globe, craters);
         if (hasAtmosphere) {

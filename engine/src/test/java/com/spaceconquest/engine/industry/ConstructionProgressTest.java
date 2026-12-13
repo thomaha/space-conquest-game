@@ -176,6 +176,27 @@ class ConstructionProgressTest {
     }
 
     @Test
+    void orbitalWorkConsumesDeliveredProjectStockBeforeRequiringAMarket() {
+        Corporation owner = new Corporation("corp", "Builder", "emp", "earth", "BUILDER",
+                1_000.0, List.of(), List.of(), List.of());
+        OrbitalStation station = new OrbitalStation("station", "Dock", "sol", "earth",
+                "corp", OrbitalStation.OWNERSHIP_PRIVATE_CORPORATE, 20, List.of(), Map.of(),
+                0, 0, 0, 0, 100, 100, "steel", 1.0, true);
+        GameState state = GameState.builder().corporations(List.of(owner))
+                .orbitalStations(List.of(station)).build();
+
+        ConstructionProgress.Step step = ConstructionProgress.advanceOrbitalWithStaged(state,
+                "sol", station.id(), "corp", Map.of("steel_armor_plate", 10.0), Map.of(), Map.of(),
+                Map.of("steel_armor_plate_l4", 10.0), 0.0, 1.0, 1.0, null);
+
+        assertTrue(step.complete());
+        assertEquals(10.0, step.consumedKg().get("steel_armor_plate"), 1e-6);
+        assertEquals(Map.of("steel_armor_plate_l4", 10.0), step.consumedSourcesKg());
+        assertTrue(step.remainingStagedKg().isEmpty());
+        assertTrue(step.state().commercialHubs().isEmpty());
+    }
+
+    @Test
     void orbitalWorkCannotTakeForeignOrInTransitCargo() {
         Corporation owner = new Corporation("owner", "Owner", "emp", "earth", "BUILDER",
                 1_000.0, List.of(), List.of(), List.of());

@@ -1,0 +1,6 @@
+{
+  "annualExcessMortalityFractionAtZeroCoverage": 0.001,
+  "annualDisabilityIncidenceFractionAtZeroCoverage": 0.002,
+  "annualDisabilityIncidenceFractionAtFullCoverage": 0.0005,
+  "unobservedHealthServiceCoverage": 0.0
+}

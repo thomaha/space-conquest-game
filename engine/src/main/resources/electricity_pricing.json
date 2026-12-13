@@ -1,0 +1,5 @@
+{
+  "shortagePremiumAtFullDeficit": 1.0,
+  "dailyTariffAdjustmentFraction": 0.1,
+  "openingReserveEstimateCreditsPerKwh": 0.02
+}

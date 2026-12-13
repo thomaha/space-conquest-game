@@ -102,11 +102,17 @@ final class TradeReturnFuel {
             if (design.powerProfile() != null) design.powerProfile().fuels().values().forEach(fuel -> fuels.addAll(fuel.materials(1).keySet()));
         }
         if (freight.keySet().stream().noneMatch(fuels::contains)) return false;
-        var source = state.tradeRoutes().stream().filter(route -> route.assignedFreighterIds().contains(shipId)).findFirst().orElse(null);
+        var source = routeForReturnPlanning(state, shipId);
         if (source == null) return false;
         var route = source.atNewOrigin(origin.id()).withDestination(destination.id()).withActive(false).withRoaming(false).withLoadedManifest(freight);
         var projected = replace(state.withTurn(state.turn() + (long) Math.ceil(days)), arrival);
         return new LogisticsProcessor().deliveryFundsReturn(projected, route);
+    }
+
+    static TradeRoute routeForReturnPlanning(GameState state, String shipId) {
+        return state.tradeRoutes().stream().filter(route -> route.assignedFreighterIds().contains(shipId)
+                && !TradeRoute.LOST.equals(route.phase()) && !TradeRoute.RECOVERING.equals(route.phase())
+                && !TradeRoute.RECOVERED.equals(route.phase())).findFirst().orElse(null);
     }
 
     private static HashMap<String, Double> addedMaterials(GameState state, ShipInstance before, ShipInstance after) {

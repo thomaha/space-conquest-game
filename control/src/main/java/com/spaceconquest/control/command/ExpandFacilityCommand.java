@@ -36,6 +36,9 @@ public record ExpandFacilityCommand(
                 && com.spaceconquest.engine.technology.DevelopmentKnowledge.definition(f.applicationId()) != null)) return false;
         return state.industrialFacilities().stream().anyMatch(f ->
                 f.id().equals(facilityId) && targetTier > f.tier()
+                        && com.spaceconquest.engine.macrostructure.ConstructionAccessPolicy.canConstruct(state,
+                        f.ownerEntityId(), com.spaceconquest.engine.industry.ConstructionMaterials
+                                .systemForBody(state, f.planetId()))
                         && state.spaceElevators().stream().noneMatch(e -> e.id().equals(f.id()))
                         && ((com.spaceconquest.engine.logistics.InfrastructureService.find(f.applicationId()) == null
                         && com.spaceconquest.engine.ship.ShipyardTechnology.yard(f.applicationId()) == null)

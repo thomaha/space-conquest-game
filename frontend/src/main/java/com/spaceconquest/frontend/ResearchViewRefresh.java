@@ -20,9 +20,11 @@ final class ResearchViewRefresh {
     static String structure(Empire empire, String empireId, long capacity, List<ResearchProject> projects,
                             GameState state, List<TechnologyExchangeRoute> routes) {
         if (empire == null) return "no-empire";
-        String projectState = projects.stream().filter(project -> empireId.equals(project.empireId()))
+        String projectState = projects.stream().filter(project -> project.ownerType()
+                        == com.spaceconquest.engine.technology.ResearchOwnerType.EMPIRE
+                        && empireId.equals(project.empireId()))
                 .map(project -> project.id() + ":" + project.targetTechOrAppId() + ":"
-                        + project.requestedScientists(capacity) + ":" + project.effortPercent()
+                        + project.requestedScientistEffort(capacity) + ":" + project.effortPercent()
                         + ":" + project.decision() + ":" + project.generation())
                 .sorted().collect(java.util.stream.Collectors.joining("|"));
         String pendingOutcomes = state.applicationOptimizations().stream()
@@ -38,7 +40,7 @@ final class ResearchViewRefresh {
                        ResearchFunding funding, List<ResearchProject> projects,
                        Function<ResearchProject, String> estimate) {
         if (content.lookup("#research-scientists") instanceof Text headcount) {
-            long assigned = funding == null ? 0 : Math.min(funding.capacity(), funding.requested());
+            double assigned = funding == null ? 0 : Math.min(funding.capacity(), funding.requested());
             headcount.setText(LocalizationCatalog.format("ui.technology.scientist_counts",
                     capacity, assigned, Math.max(0, capacity - assigned)));
         }
@@ -47,7 +49,8 @@ final class ResearchViewRefresh {
         if (content.lookup("#research-workforce-productivity") instanceof Label productivity && funding != null)
             productivity.setText(LocalizationCatalog.format("ui.technology.workforce_productivity", funding.pointsPerScientist()));
         for (ResearchProject project : projects) {
-            if (!empireId.equals(project.empireId())) continue;
+            if (project.ownerType() != com.spaceconquest.engine.technology.ResearchOwnerType.EMPIRE
+                    || !empireId.equals(project.empireId())) continue;
             if (content.lookup("#research-progress-" + project.id()) instanceof ProgressBar bar)
                 bar.setProgress(Math.clamp(project.accumulatedPoints() / Math.max(1.0, project.requiredPoints()), 0, 1));
             if (content.lookup("#research-progress-text-" + project.id()) instanceof Text progress)

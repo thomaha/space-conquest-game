@@ -69,10 +69,22 @@ public final class MarketStockpilePolicy {
         double supply = Math.max(0.0, order.supplyKg());
         double base = baseTargetKg(order.resourceId());
         double totalDemand = order.demandKg();
+        double refillDays = CONFIG.refillDays();
+        double directTarget = totalDemand * refillDays;
+        if (supply >= directTarget) return Math.max(base, directTarget);
         double fixedTargetUse = Math.max(0.0, totalDemand
-                - Math.max(0.0, base - supply) / CONFIG.refillDays());
-        if (fixedTargetUse * CONFIG.refillDays() <= base) return base;
-        double replenishmentUse = (totalDemand + supply / CONFIG.refillDays()) / 2.0;
-        return Math.max(base, replenishmentUse * CONFIG.refillDays());
+                - Math.max(0.0, base - supply) / refillDays);
+        if (fixedTargetUse * refillDays <= base) return base;
+        double replenishmentUse = (totalDemand + supply / refillDays) / 2.0;
+        return Math.max(base, replenishmentUse * refillDays);
+    }
+
+    /** Extends the decoded use-based target for production or delivery lead time. */
+    public static double targetStockKg(MarketOrder order, double horizonDays) {
+        if (order == null || !Double.isFinite(horizonDays) || horizonDays <= 0) return 0.0;
+        double target = targetStockKg(order);
+        double base = baseTargetKg(order.resourceId());
+        if (target <= base) return target;
+        return target / CONFIG.refillDays() * horizonDays;
     }
 }

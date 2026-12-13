@@ -68,6 +68,9 @@ public final class LaunchServiceWork {
                         * (service.workers() * Profession.getBaseWageForProfession(service.professionId()) + policy.maintenanceCreditsPerTier())));
         state = com.spaceconquest.engine.economy.BusinessCash.change(state, elevator.ownerEntityId(), -capital);
         var accounts = new ArrayList<>(state.industryAccounts()); accounts.add(IndustryAccount.empty(elevator.id()).withOperatingCash(capital));
-        return state.toBuilder().industryAccounts(accounts).build();
+        var ledger = state.financialDebtLedger().recordCashTransfer("EMPIRE", elevator.ownerEntityId(),
+                "INDUSTRY_ACCOUNT", elevator.id(), "CASH", "OPERATING_CASH", capital, state.turn(),
+                "LAUNCH_FACILITY_WORKING_CAPITAL", elevator.id());
+        return state.toBuilder().industryAccounts(accounts).financialDebtLedger(ledger).build();
     }
 }

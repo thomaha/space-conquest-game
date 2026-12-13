@@ -1,0 +1,11 @@
+{
+  "forestProfiles": [
+    {
+      "bodyTypes": ["terrestrial", "ocean", "moon", "dwarf_planet"],
+      "atmospheres": ["nitrogen_oxygen", "oxygen-nitrogen"],
+      "requiresLiquidWater": true,
+      "minimumWaterFraction": 0.1,
+      "shareOfTemperateLand": 0.3
+    }
+  ]
+}

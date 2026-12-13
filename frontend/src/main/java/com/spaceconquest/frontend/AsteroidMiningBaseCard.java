@@ -16,6 +16,8 @@ import com.spaceconquest.engine.industry.AsteroidBeltFrontier;
 import com.spaceconquest.engine.industry.OreInventory;
 import com.spaceconquest.engine.logistics.TradeRoute;
 import com.spaceconquest.engine.macrostructure.ConstructionDeploymentProject;
+import com.spaceconquest.engine.macrostructure.OrbitalStation;
+import com.spaceconquest.engine.macrostructure.StationModule;
 import com.spaceconquest.engine.ship.*;
 import com.spaceconquest.engine.technology.AsteroidMiningBaseCatalog;
 import com.spaceconquest.engine.technology.ApplicationProduction;
@@ -69,14 +71,21 @@ final class AsteroidMiningBaseCard {
                 economicsSection(state, ownerId, context.beltId()),
                 miningSection(state, fleet, ownerId, context.beltId(), current, controller, feedback));
         var base = state.asteroidMiningBases().stream().filter(item -> context.beltId().equals(item.beltId())).findFirst().orElse(null);
+        var station = state.orbitalStations().stream().filter(item -> context.beltId().equals(item.planetOrbitId())
+                && hasMiningStationServices(item)).findFirst().orElse(null);
         var project = state.constructionProjects().stream().filter(item ->
-                ConstructionDeploymentProject.TYPE_ASTEROID_MINING_BASE.equals(item.targetStructureType())
-                        && context.beltId().equals(item.targetCelestialId())).findFirst().orElse(null);
+                context.beltId().equals(item.targetCelestialId())
+                        && ConstructionDeploymentProject.TYPE_ORBITAL_STATION.equals(item.targetStructureType())
+                        && "asteroid_mining_station".equals(item.stationBlueprintId())).findFirst().orElse(null);
         if (base != null && ownerId.equals(base.ownerEntityId())) {
             root.getChildren().add(storageSection(state, fleet, base, current, controller, feedback));
             VBox backlog = ConstructionBacklogDisplay.create(state, project, ownerId, current, controller, feedback);
             if (backlog != null && ownerId.equals(project.ownerEntityId())) root.getChildren().add(backlog);
         }
+        else if (station != null && ownerId.equals(station.ownerEntityId()))
+            root.getChildren().add(stationSummary(station));
+        else if (station != null) root.getChildren().add(line(LocalizationCatalog.format(
+                "ui.asteroid_base.foreign", ownerName(state, station.ownerEntityId())), "asteroid-base-foreign"));
         else if (base != null) root.getChildren().add(line(LocalizationCatalog.format(
                 "ui.asteroid_base.foreign", ownerName(state, base.ownerEntityId())), "asteroid-base-foreign"));
         else if (project != null) root.getChildren().add(constructionStatus(state, project));
@@ -473,13 +482,10 @@ final class AsteroidMiningBaseCard {
             requirementLines.add(line(LocalizationCatalog.text(modulePresent
                             ? "ui.asteroid_base.constructor.ready" : "ui.asteroid_base.constructor.required"),
                     "asteroid-base-constructor-requirement"));
-            var constructionBill = new HashMap<>(capability.constructionMaterialsKg());
-            if (!ShipyardTechnology.reusableConstructionModulePresentAtSite(state, ownerId,
-                    fleet.currentSystemId(), beltId)) {
-                var oneShot = ShipyardTechnology.yard(ShipyardTechnology.TEMPORARY_ORBITAL_ASSEMBLY);
-                if (oneShot != null) oneShot.materialsKg().forEach((material, kg) ->
-                        constructionBill.merge(material, kg, Double::sum));
-            }
+            var buildCommand = selected == null ? null : new BuildAsteroidMiningBaseCommand(ownerId,
+                    selected.id(), beltId, name.getText().trim(), delivery.getValue().order());
+            var constructionBill = buildCommand == null ? Map.<String, Double>of()
+                    : buildCommand.materialQuote(state);
             constructionBill.entrySet().stream().sorted(Map.Entry.comparingByKey()).map(entry -> {
                 double carried = siteCargoKg(state, fleet.currentSystemId(), beltId, entry.getKey(), ownerId);
                 double shortfall = Math.max(0, entry.getValue() - carried);
@@ -522,6 +528,7 @@ final class AsteroidMiningBaseCard {
         return section;
     }
 
+
     private static double siteCargoKg(GameState state, String systemId, String beltId,
                                       String materialId, String ownerId) {
         double fleetCargo = state.fleets().stream().filter(candidate -> ownerId.equals(candidate.ownerEntityId())
@@ -534,6 +541,27 @@ final class AsteroidMiningBaseCard {
                         && FleetPositioning.atSpaceConstructionSite(state, candidate.asFleetProxy(), systemId, beltId))
                 .mapToDouble(candidate -> candidate.ship().storedCargoKg().getOrDefault(materialId, 0.0)).sum();
         return fleetCargo + independentCargo;
+    }
+
+    private static boolean hasMiningStationServices(OrbitalStation station) {
+        return station.isOperational() && station.hasModuleType(StationModule.TYPE_CIVILIAN_HANGAR)
+                && station.cargoCapacityKg() > 0;
+    }
+
+    private static VBox stationSummary(OrbitalStation station) {
+        var section = new VBox(5);
+        section.getChildren().addAll(line(LocalizationCatalog.format("ui.asteroid_base.storage_capacity",
+                        station.name(), String.format(Locale.getDefault(), "%,.0f", station.storedCargoMassKg()),
+                        String.format(Locale.getDefault(), "%,.0f", station.cargoCapacityKg())),
+                "asteroid-base-station-capacity"),
+                line(LocalizationCatalog.format("ui.asteroid_base.station_services",
+                                station.hasModuleType(StationModule.TYPE_CIVILIAN_HANGAR)
+                                        ? LocalizationCatalog.text("ui.common.installed")
+                                        : LocalizationCatalog.text("ui.common.not_installed"),
+                                String.format(Locale.getDefault(), "%,.0f", station.fuelStorageCapacityKg())),
+                        "asteroid-base-station-services"),
+                line(LocalizationCatalog.text("ui.asteroid_base.station_manage"), "asteroid-base-station-manage"));
+        return section;
     }
 
     private static VBox storageSection(GameState state, Fleet fleet, AsteroidMiningBase base,

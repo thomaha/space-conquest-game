@@ -114,7 +114,7 @@ public final class MarketTariffPolicy {
                 ? new Empire(empire.id(), empire.name(), empire.raceId(), empire.societyStructure(),
                 empire.treasuryCredits() + credits, empire.corporateTaxRate(), empire.controlledSystemIds(),
                 empire.ministries(), empire.systemGovernorAssignments(), empire.unlockedTechIds(),
-                empire.activeShipDesignIds()) : empire).toList();
+                empire.activeShipDesignIds(), empire.corporateInterestExpenseDeductibility()) : empire).toList();
         return state.withEmpires(empires);
     }
 }

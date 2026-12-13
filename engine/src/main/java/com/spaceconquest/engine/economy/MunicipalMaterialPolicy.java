@@ -3,6 +3,7 @@ package com.spaceconquest.engine.economy;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.spaceconquest.engine.DataModelLoader;
 import com.spaceconquest.engine.GameState;
+import com.spaceconquest.engine.industry.ConstructionMaterialMaintenance;
 import com.spaceconquest.engine.industry.DevelopedFactory;
 import com.spaceconquest.engine.technology.DevelopmentKnowledge;
 import java.io.*;
@@ -21,34 +22,21 @@ public record MunicipalMaterialPolicy(Map<String, Sector> sectors, Map<String, R
                 throw new IllegalArgumentException("Invalid conditional municipal basket");
         }
     }
-    public record Sector(double materialShare, double serviceLifeDays, Map<String, Double> basketKg,
-                         List<Supplement> supplements, double serviceMaterialDependence,
-                         Map<String, Double> materialServiceLifeDays) {
-        public Sector(double materialShare, double serviceLifeDays, Map<String, Double> basketKg) {
-            this(materialShare, serviceLifeDays, basketKg, List.of(), materialShare, Map.of());
+    public record Sector(double materialShare, Map<String, Double> basketKg,
+                         List<Supplement> supplements, double serviceMaterialDependence) {
+        public Sector(double materialShare, Map<String, Double> basketKg) {
+            this(materialShare, basketKg, List.of(), materialShare);
         }
-        public Sector(double materialShare, double serviceLifeDays, Map<String, Double> basketKg, List<Supplement> supplements) {
-            this(materialShare, serviceLifeDays, basketKg, supplements, materialShare, Map.of());
-        }
-        public Sector(double materialShare, double serviceLifeDays, Map<String, Double> basketKg,
-                      List<Supplement> supplements, double serviceMaterialDependence) {
-            this(materialShare, serviceLifeDays, basketKg, supplements, serviceMaterialDependence, Map.of());
+        public Sector(double materialShare, Map<String, Double> basketKg, List<Supplement> supplements) {
+            this(materialShare, basketKg, supplements, materialShare);
         }
         public Sector {
             basketKg = Map.copyOf(basketKg);
             supplements = supplements == null ? List.of() : List.copyOf(supplements);
-            materialServiceLifeDays = materialServiceLifeDays == null ? Map.of() : Map.copyOf(materialServiceLifeDays);
             if (!Double.isFinite(materialShare) || materialShare < 0 || materialShare > 1
                     || !Double.isFinite(serviceMaterialDependence) || serviceMaterialDependence < 0 || serviceMaterialDependence > 1
-                    || !Double.isFinite(serviceLifeDays) || serviceLifeDays < 1 || basketKg.isEmpty()
-                    || !basketKg.keySet().containsAll(materialServiceLifeDays.keySet())
-                    || materialServiceLifeDays.values().stream().anyMatch(v -> !Double.isFinite(v) || v < 1)
-                    || basketKg.values().stream().anyMatch(v -> !Double.isFinite(v) || v <= 0))
+                    || basketKg.isEmpty() || basketKg.values().stream().anyMatch(v -> !Double.isFinite(v) || v <= 0))
                 throw new IllegalArgumentException("Invalid municipal sector material policy");
-        }
-
-        public double serviceLifeDays(String materialId) {
-            return materialServiceLifeDays.getOrDefault(materialId, serviceLifeDays);
         }
 
         public Map<String, Double> basket(GameState state, String empireId, String bodyId) {
@@ -93,6 +81,9 @@ public record MunicipalMaterialPolicy(Map<String, Sector> sectors, Map<String, R
         sectors = Map.copyOf(sectors); recovery = Map.copyOf(recovery);
         if (!Set.of("education", "law", "health", "infrastructure", "militia").containsAll(sectors.keySet()))
             throw new IllegalArgumentException("Unknown public budget sector");
+    }
+    public double annualReplacementRate() {
+        return ConstructionMaterialMaintenance.annualReplacementFraction();
     }
     public static MunicipalMaterialPolicy load() { return Loaded.VALUE; }
     private static final class Loaded {

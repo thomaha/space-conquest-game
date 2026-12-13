@@ -93,29 +93,31 @@ class RareEarthIndustryTest {
         }
     }
 
-    @Test void rareEarthBlendAdjustsYieldAndResidueToThePurchasedFeedAssay() throws Exception {
+    @Test void rareEarthRefiningAdjustsYieldAndResidueToTheMinedFeedAssay() throws Exception {
         var state = world("rare_earth_refining");
         var recipe = recipe("rare_earth_refining");
         var standard = AssayProcess.plan(recipe, state.commercialHubs().getFirst());
         var orders = orders(state);
-        var neodymium = orders.get("refined_neodymium");
-        var offGrade = new OreAssay(Map.of("Nd", 90.0, "Fe", 10.0));
-        orders.put("refined_neodymium", neodymium.withInventory(new OreInventory(List.of(
-                new OreLot("refined_neodymium", "off-grade feed", neodymium.supplyKg(), offGrade)))));
+        var fluorideFeed = orders.get("rare_earth_fluorides");
+        var offGrade = new OreAssay(Map.of("La", 27.0, "Ce", 27.0, "Nd", 18.0, "F", 18.0, "Fe", 10.0));
+        orders.put("rare_earth_fluorides", fluorideFeed.withInventory(new OreInventory(List.of(
+                new OreLot("rare_earth_fluorides", "off-grade feed", fluorideFeed.supplyKg(), offGrade)))));
         state = withOrders(state, orders);
+        state = state.withIndustryAccounts(List.of(state.industryAccounts().getFirst()
+                .withInputStockKg(Map.of("rare_earth_fluorides", 100_000.0))));
         var actual = AssayProcess.plan(recipe, state.commercialHubs().getFirst());
-        var account = execute(state, "rare_earth_refining", 1).industryAccounts().getFirst();
+        var turn = execute(state, "rare_earth_refining", 1);
+        var account = turn.industryAccounts().getFirst();
         assertEquals(80_000, standard.recipe().outputsKg().get("refined_rare_earths"), 1e-3);
-        assertEquals(0, standard.recipe().outputsKg().getOrDefault("rare_earth_refining_residue", 0.0), 1e-3);
+        assertEquals(20_000, standard.recipe().outputsKg().get("rare_earth_refining_residue"), 1e-3);
         assertEquals(72_000, actual.recipe().outputsKg().get("refined_rare_earths"), 1e-3);
-        assertEquals(8_000, actual.recipe().outputsKg().get("rare_earth_refining_residue"), 1e-3);
-        assertEquals(2_000, actual.outputsPerBatch().elementsKg("rare_earth_refining_residue", 8_000).get("Fe"), 1e-3);
-        assertEquals(3_000, actual.outputsPerBatch().elementsKg("rare_earth_refining_residue", 8_000).get("La"), 1e-3);
-        assertEquals(3_000, actual.outputsPerBatch().elementsKg("rare_earth_refining_residue", 8_000).get("Ce"), 1e-3);
+        assertEquals(28_000, actual.recipe().outputsKg().get("rare_earth_refining_residue"), 1e-3);
+        assertEquals(10_000, actual.outputsPerBatch().elementsKg("rare_earth_refining_residue", 28_000).get("Fe"), 1e-3);
+        assertEquals(18_000, actual.outputsPerBatch().elementsKg("rare_earth_refining_residue", 28_000).get("F"), 1e-3);
         assertEquals(Map.of("La", 37.5, "Ce", 37.5, "Nd", 25.0),
                 actual.outputsPerBatch().assay("refined_rare_earths", 72_000).massPercent());
-        assertEquals(72_000, account.producedKg().get("refined_rare_earths"), 1e-3);
-        assertEquals(8_000, account.producedKg().get("rare_earth_refining_residue"), 1e-3);
+        assertEquals(50_400, account.producedKg().getOrDefault("refined_rare_earths", 0.0), 1e-3, account.toString());
+        assertEquals(19_600, account.producedKg().getOrDefault("rare_earth_refining_residue", 0.0), 1e-3, account.toString());
         assertConserved(state, recipe, account);
     }
 
@@ -202,11 +204,14 @@ class RareEarthIndustryTest {
     private GameState world(String app) throws Exception {
         var recipe = recipe(app); var orders = new TreeMap<String, MarketOrder>();
         var stockTargets = new HashMap<String, HubStockTarget>();
-        recipe.inputsKg().forEach((id, kg) -> orders.put(id, new MarketOrder(id, kg, 0, 1, 0)));
+        recipe.inputsKg().forEach((id, kg) -> orders.put(id, new MarketOrder(id, kg, 0,
+                app.equals("rare_earth_refining") && id.equals("rare_earth_fluorides") ? 50 : 1, 0)));
         recipe.outputsKg().forEach((id, kg) -> orders.compute(id, (key, old) -> old == null
-                ? new MarketOrder(id, 0, kg, 1, 0)
+                ? new MarketOrder(id, 0, kg,
+                        app.equals("rare_earth_refining") && id.equals("refined_rare_earths") ? 250 : 1, 0)
                 : new MarketOrder(id, old.supplyKg(), Math.max(old.demandKg(), kg),
-                        old.pricePerKg(), old.shortcomingScore(), old.oreInventory())));
+                        app.equals("rare_earth_refining") && id.equals("refined_rare_earths")
+                                ? 250 : old.pricePerKg(), old.shortcomingScore(), old.oreInventory())));
         recipe.outputsKg().forEach((id, kg) -> {
             orders.putIfAbsent(id, new MarketOrder(id, 0, 0, MarketProcessor.basePricePerKg(id), 0));
             stockTargets.put(id, new HubStockTarget(0, kg * 30));

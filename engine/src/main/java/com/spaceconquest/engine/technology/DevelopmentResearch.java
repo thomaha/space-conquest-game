@@ -31,15 +31,48 @@ public final class DevelopmentResearch {
                 && (target.refinement() ? project.isApplication() && known == target.level() : known == target.level() - 1);
     }
 
+    /** Independent-corporation research eligibility uses only its own stored foundational and application knowledge. */
+    public static boolean eligible(GameState state, String ownerId, ResearchOwnerType ownerType,
+                                   ResearchProject project, List<Technology> catalog) {
+        if (state == null || ownerId == null || ownerType == null || project == null) return false;
+        if (ownerType == ResearchOwnerType.EMPIRE) {
+            var empire = state.empires().stream().filter(value -> ownerId.equals(value.id())).findFirst().orElse(null);
+            return eligible(state, empire, project, catalog);
+        }
+        if (state == null || ownerId == null || ownerType != ResearchOwnerType.CORPORATION || project == null
+                || project.ownerType() != ownerType || !ownerId.equals(project.empireId())
+                || !ApplicationProduction.canResearch(state, ownerId, ownerType, project.targetTechOrAppId(),
+                project.isApplication(), catalog)) return false;
+        if (project.isApplication() && baselineResearchFor(project.targetTechOrAppId(), catalog) != null
+                && state.developmentKnowledge().level(state, ownerId, project.targetTechOrAppId()) == 0) return false;
+        if (!project.isApplication() && !baselineRequirementsMet(state, ownerId, project.targetTechOrAppId(), catalog)) return false;
+        var definition = DevelopmentKnowledge.definition(project.targetTechOrAppId());
+        var target = project.generation();
+        if (definition == null) return target == null;
+        int known = state.developmentKnowledge().level(state, ownerId, project.targetTechOrAppId());
+        if (target == null) {
+            var initial = definition.generation(1);
+            return initial == null || known == 0 && requirementsMet(state, ownerId, initial);
+        }
+        var generation = definition.generation(target.level());
+        return generation != null && requirementsMet(state, ownerId, generation)
+                && (target.refinement() ? project.isApplication() && known == target.level()
+                : known == target.level() - 1);
+    }
+
     public static boolean baselineRequirementsMet(GameState state, Empire empire, String target, List<Technology> catalog) {
         var applications = catalog.stream().filter(technology -> technology.id().equals(target))
                 .findFirst().map(Technology::baselineApplications).orElse(List.of());
         if (applications.isEmpty()) return true;
         var pending = new LinkedHashSet<>(applications);
         var known = new LinkedHashSet<>(empire.unlockedTechIds());
+        // Baseline applications are checked as part of completing their parent technology.
+        known.add(target);
         pending.removeAll(known);
-        GameState preview = state;
-        Empire candidate = empire;
+        Empire candidate = empire.withUnlockedTechIds(List.copyOf(known));
+        Empire baselineOwner = candidate;
+        GameState preview = state.withEmpires(state.empires().stream()
+                .map(current -> empire.id().equals(current.id()) ? baselineOwner : current).toList());
         while (!pending.isEmpty()) {
             var snapshot = preview;
             var owner = candidate;
@@ -53,6 +86,30 @@ public final class DevelopmentResearch {
                 preview = state.withEmpires(state.empires().stream()
                         .map(current -> empire.id().equals(current.id()) ? replacement : current).toList());
             }
+        }
+        return true;
+    }
+
+    private static boolean baselineRequirementsMet(GameState state, String ownerId, String target,
+                                                  List<Technology> catalog) {
+        var pending = new LinkedHashSet<>(catalog.stream().filter(technology -> technology.id().equals(target))
+                .findFirst().map(Technology::baselineApplications).orElse(List.of()));
+        if (pending.isEmpty()) return true;
+        GameState preview = state.toBuilder().developmentKnowledge(
+                state.developmentKnowledge().learn(ownerId, target, 1)).build();
+        while (!pending.isEmpty()) {
+            GameState snapshot = preview;
+            var ready = pending.stream().filter(application -> {
+                if (!ApplicationProduction.canResearch(snapshot, ownerId, ResearchOwnerType.CORPORATION,
+                        application, true, catalog)) return false;
+                var definition = DevelopmentKnowledge.definition(application);
+                var initial = definition == null ? null : definition.generation(1);
+                return initial == null || requirementsMet(snapshot, ownerId, initial);
+            }).toList();
+            if (ready.isEmpty()) return false;
+            for (String application : ready) preview = preview.toBuilder().developmentKnowledge(
+                    preview.developmentKnowledge().learn(ownerId, application, 1)).build();
+            pending.removeAll(ready);
         }
         return true;
     }

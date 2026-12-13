@@ -14,6 +14,7 @@ import java.util.Map;
 /** Captures respiration exhaust through staffed orbital life-support modules into station cargo. */
 public final class OrbitalRespirationGasCaptureProcessor {
     private static final double EPSILON = 1e-8;
+    private static final double CO2_KG_PER_OXYGEN_KG = 44.0 / 64.0;
     private static final String CARBON_DIOXIDE = "carbon_dioxide_gas";
     private static final String OXYGEN = "oxygen_gas";
 
@@ -45,7 +46,19 @@ public final class OrbitalRespirationGasCaptureProcessor {
         if (dailyCapacity <= EPSILON) return station;
         double emitted = households.stream().mapToDouble(account -> emittedFor(account, races.get(account.raceId())))
                 .sum();
-        double captured = Math.min(Math.min(emitted, dailyCapacity), station.remainingCargoCapacityKg());
+        double recoveryFraction = station.modules().stream().filter(StationModule::isOnline)
+                .filter(module -> StationModule.TYPE_LIFE_SUPPORT.equalsIgnoreCase(module.type()))
+                .map(StationModule::resourceRecovery).filter(java.util.Objects::nonNull)
+                .mapToDouble(OrbitalResourceRecovery::respirationOxygenRecoveryFraction).max().orElse(0);
+        double oxygenDemand = households.stream()
+                .mapToDouble(account -> oxygenDemandAfterShortfall(account, races.get(account.raceId())))
+                .sum();
+        // Scrub only the CO2 the installed Sabatier recovery capability can process.
+        // Remaining scrubbed exhaust is vented instead of consuming the station's
+        // limited provision cargo capacity indefinitely.
+        double recoverableCarbonDioxide = oxygenDemand * recoveryFraction * CO2_KG_PER_OXYGEN_KG;
+        double captured = Math.min(Math.min(Math.min(emitted, dailyCapacity), recoverableCarbonDioxide),
+                station.remainingCargoCapacityKg());
         if (captured <= EPSILON) return station;
         var cargo = new HashMap<>(station.storedCargoKg());
         cargo.merge(CARBON_DIOXIDE, captured, Double::sum);
@@ -67,5 +80,12 @@ public final class OrbitalRespirationGasCaptureProcessor {
         double oxygenShortfall = Math.min(oxygenRequired,
                 account.unmetBasicKg().getOrDefault(OXYGEN, 0.0));
         return theoretical * (oxygenRequired - oxygenShortfall) / oxygenRequired;
+    }
+
+    private double oxygenDemandAfterShortfall(HouseholdAccount account, Race race) {
+        if (race == null || account.headcount() <= 0) return 0;
+        double required = RespirationPolicy.load().forRace(race).requiredKg(account.headcount())
+                .getOrDefault(OXYGEN, 0.0);
+        return Math.max(0, required - account.unmetBasicKg().getOrDefault(OXYGEN, 0.0));
     }
 }

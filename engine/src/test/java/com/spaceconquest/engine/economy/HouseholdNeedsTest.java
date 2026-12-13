@@ -18,10 +18,11 @@ class HouseholdNeedsTest {
             String profession = entry.getKey(); double use = entry.getValue();
             var owned = StartingHouseholdEndowment.load().possessions(profession, 1000);
             var reference = p.needs(profession, 1000); var worn = owned.retire(1, profession);
-            assertEquals(730 * use, p.serviceLifeDays("consumer_goods", profession));
+            assertEquals(1_826.25 * use, p.serviceLifeDays("consumer_goods", profession));
             assertEquals(reference.consumerKg() * 730, owned.assets().massKg("consumer_goods"), 1e-8);
-            assertEquals(reference.consumerKg() / use, worn.retiredKg().get("consumer_goods"), 1e-8);
-            assertEquals(reference.consumerKg() / use, p.purchases(profession, 1000, worn).consumerKg(), 1e-8);
+            double dailyWear = reference.consumerKg() * 730 / (1_826.25 * use);
+            assertEquals(dailyWear, worn.retiredKg().get("consumer_goods"), 1e-8);
+            assertEquals(dailyWear, p.purchases(profession, 1000, worn).consumerKg(), 1e-8);
             assertEquals(reference.consumerKg() * 730 / (365 * use),
                     p.purchases(profession, 1000, HouseholdDurables.empty()).consumerKg(), 1e-8);
             assertSame(worn, worn.retire(1, "scientist"), "Changing stratum cannot replay retirement");
@@ -38,8 +39,22 @@ class HouseholdNeedsTest {
         assertEquals(0, a.secondaryNeedsMetFraction()); assertEquals(0, a.luxuryNeedsMetFraction());
         assertEquals(0, a.welfareIncomeCredits());
         var forecast = new MarketDemandProcessor().refresh(state, DataModelLoader.loadRaces()).getFirst();
-        assertEquals(10, forecast.activeOrders().get("fine_food").demandKg());
-        assertEquals(2, forecast.activeOrders().get("exclusive_food").demandKg());
+        var human = DataModelLoader.loadRaces().stream().filter(r -> r.id().equals("human")).findFirst().orElseThrow();
+        var humanNutrients = new PopulationProcessor().calculateDailyNutrientRequirements(1000, human);
+        assertEquals(180.0, HouseholdNeedsPolicy.load().foodKg(false, "scientist", 1000, humanNutrients), 1e-9);
+        assertTrue(forecast.activeOrders().get("fine_food").demandKg() >= 180.0,
+                "The market may adjust the requested basket for price response");
+        assertEquals(1_620.0, HouseholdNeedsPolicy.load().foodKg(true, "scientist", 1000, humanNutrients), 1e-9);
+        assertTrue(forecast.activeOrders().get("exclusive_food").demandKg() >= 1_620.0,
+                "The market may adjust the requested basket for price response");
+        var foodPolicy = HouseholdNeedsPolicy.load();
+        double basicKcal = foodPolicy.foodKg(false, "scientist", 1, humanNutrients)
+                * foodPolicy.basicFood().kilocaloriesPerKg();
+        double exclusiveKcal = foodPolicy.foodKg(true, "scientist", 1, humanNutrients)
+                * foodPolicy.luxuryFood().kilocaloriesPerKg();
+        assertEquals(360, basicKcal, 1e-9);
+        assertEquals(3_240, exclusiveKcal, 1e-9);
+        assertEquals(3_600, basicKcal + exclusiveKcal, 1e-9);
         var settled = a.withElectricitySettlement(0, 0);
         assertEquals(0, settled.wellbeing().annualShortfallDays(), 1e-9,
                 "Missing quality foods must not create health mortality stress");

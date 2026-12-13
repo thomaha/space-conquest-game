@@ -69,6 +69,8 @@ public record CommercialHub(
     }
 
     public CommercialHub {
+        storageCapacityKg = PhysicalUnitRounding.kilograms(storageCapacityKg);
+        currentStoredWeightKg = PhysicalUnitRounding.kilograms(currentStoredWeightKg);
         activeOrders = activeOrders == null ? Map.of()
                 : activeOrders instanceof HubOrderBook ? activeOrders : Map.copyOf(activeOrders);
         stockTargets = stockTargets == null ? Map.of() : Map.copyOf(stockTargets);

@@ -7,6 +7,7 @@ import com.spaceconquest.engine.combat.*;
 import com.spaceconquest.engine.industry.IndustrialFacility;
 import com.spaceconquest.engine.ship.*;
 import javafx.application.Platform;
+import javafx.scene.Scene;
 import javafx.scene.control.*;
 import org.junit.jupiter.api.*;
 import java.util.*;
@@ -103,5 +104,35 @@ class PlanetBatteryPanelTest {
             view.get().hide();
         });
         assertEquals(state.auxiliaryForces(), controller.getCommandQueue().drainAndExecute(state).auxiliaryForces());
+    }
+
+    @Test void planetViewShowsGeothermalIndexFromSelectedBodySnapshot() throws Exception {
+        var state = world();
+        var system = state.solarSystems().getFirst();
+        var base = system.planets().getFirst();
+        var earth = new Planet(base.id(), base.name(), base.description(), base.mass(), base.gravity(), base.distance(),
+                base.inclination(), base.diameter(), base.type(), base.atmosphere(), base.hasLiquidWater(),
+                base.waterLevel(), base.resources(), base.moons(), base.populations(), 1.25, true);
+        var agedSystem = new SolarSystem(system.id(), system.name(), system.description(), system.x(), system.y(),
+                system.z(), system.sunMass(), system.sunDiameter(), system.sunColor(), List.of(earth),
+                system.asteroidBelts(), system.ageBillionsOfYears());
+        var stateWithGeothermalSite = state.toBuilder().solarSystems(List.of(agedSystem)).build();
+
+        fx(() -> {
+            var view = new PlanetDetailView(null);
+            view.initializeAfterConstruction();
+            view.updateData(stateWithGeothermalSite);
+            view.show();
+            new Scene(view.getRoot());
+            view.getRoot().applyCss();
+            var volcanism = (Label) view.getRoot().lookup("#planet-volcanism-status");
+            assertNotNull(volcanism);
+            assertEquals("Earth active volcanism: present", volcanism.getText());
+            var label = (Label) view.getRoot().lookup("#planet-geothermal-potential");
+            assertNotNull(label);
+            assertEquals("Earth geothermal site index: 1.25 (higher means greater potential; a geothermal plant is required to generate power).",
+                    label.getText());
+            view.hide();
+        });
     }
 }

@@ -2,7 +2,6 @@ package com.spaceconquest.control.command;
 
 import com.spaceconquest.control.ai.EmpireFleetPlanner;
 import com.spaceconquest.engine.GameState;
-import com.spaceconquest.engine.industry.PowerBillingProcessor;
 import com.spaceconquest.engine.logistics.TradeRoute;
 import com.spaceconquest.engine.ship.*;
 import java.util.*;
@@ -54,18 +53,19 @@ public record ServiceAICombatFleetCommand(String ownerEntityId, String fleetId) 
         if (FleetWeaponRecovery.active(fleet) && fleet.interceptOrder().protection().stage() == FleetProtectionAssignment.Stage.REPAIRING) return state;
         if (FleetThreatAssessment.assess(state, fleet).action() != FleetThreatAssessment.Action.NO_CONTACT) return state;
         var stations = state.orbitalStations().stream().filter(station -> station.isOperational()
+                && com.spaceconquest.engine.ship.StationDockingCapacity.hasDockingService(station)
                 && ownerEntityId.equals(station.ownerEntityId()) && fleet.currentSystemId().equals(station.systemId()))
                 .sorted(Comparator.comparingDouble((com.spaceconquest.engine.macrostructure.OrbitalStation station) ->
                         FleetThreatAssessment.distance(state, fleet, FleetLocation.at(FleetLocation.Site.docked(station.id()))))
                         .thenComparing(com.spaceconquest.engine.macrostructure.OrbitalStation::id)).toList();
         for (var station : stations) {
-            var command = new MoveFleetLocalCommand(fleetId, FleetLocation.Kind.DOCKED, station.id());
+            var command = MoveFleetLocalCommand.forStationService(fleetId, station.id());
             if (!command.validate(state)) continue;
             var site = FleetLocation.Site.docked(station.id());
             if (state.fleets().stream().filter(enemy -> FleetInterceptProcessor.contact(state, fleet, enemy))
                     .anyMatch(enemy -> FleetThreatAssessment.distance(state, enemy, FleetLocation.at(site))
                             <= FleetThreatAssessment.THREAT_RADIUS_METERS)) continue;
-            var plan = FleetReturnTravel.localPlan(state, fleet, site);
+            var plan = FleetReturnTravel.stationServicePlan(state, fleet, site);
             if (plan == null) continue;
             var arrival = LocalTravel.arrivalPreview(state, fleet, site, plan);
             var projected = FleetReturnTravel.replace(state.withTurn(state.turn() + (long) Math.ceil(plan.days())), arrival);
@@ -99,7 +99,7 @@ public record ServiceAICombatFleetCommand(String ownerEntityId, String fleetId) 
     }
 
     private ShipWeaponReadiness readiness(GameState state, ShipInstance ship) {
-        return ShipWeaponReadiness.inspect(FleetSupplySimulation.design(state, ship), ship, true);
+        return ShipWeaponReadiness.inspect(state, FleetSupplySimulation.design(state, ship), ship, true);
     }
 
     private GameState supply(GameState state, List<ShipInstance> ships) {
@@ -192,9 +192,11 @@ public record ServiceAICombatFleetCommand(String ownerEntityId, String fleetId) 
         var grid = state.powerGrids().stream().filter(item -> source.equals(item.entityId())).findFirst().orElse(null);
         if (grid == null) return state;
         double cash = state.empires().stream().filter(empire -> ownerEntityId.equals(empire.id())).findFirst().orElseThrow().treasuryCredits();
+        double tariff = grid.electricityTariffCreditsPerKwh();
+        double affordableInput = tariff <= 0 ? Double.POSITIVE_INFINITY : cash / tariff;
         double input = Math.min((profile.batteryKwh() - power.batteryChargeKwh()) / ShipPowerProcessor.CHARGING_EFFICIENCY,
                 Math.min(profile.chargeKw() * 24 - power.chargedInputKwhToday(),
-                        Math.min(grid.currentStoredKwh(), cash / PowerBillingProcessor.PRICE_PER_KWH)));
+                        Math.min(grid.currentStoredKwh(), affordableInput)));
         return new ChargeShipBatteryCommand(ship.id(), source, input).apply(state);
     }
 

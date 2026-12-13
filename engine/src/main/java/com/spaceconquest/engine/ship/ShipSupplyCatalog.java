@@ -70,11 +70,13 @@ public final class ShipSupplyCatalog {
     }
 
     private static boolean accepts(ShipModule module, String materialId) {
-        return module.operationalStats().getOrDefault("supplyAccepts." + materialId, 0.0) > 0;
+        return module.operationalStats().getOrDefault("supplyAccepts.any", 0.0) > 0
+                || module.operationalStats().getOrDefault("supplyAccepts." + materialId, 0.0) > 0;
     }
 
     private static List<String> acceptedMaterials(ShipModule module) {
         return module.operationalStats().keySet().stream().filter(key -> key.startsWith("supplyAccepts."))
+                .filter(key -> !key.equals("supplyAccepts.any"))
                 .map(key -> key.substring("supplyAccepts.".length())).toList();
     }
 }

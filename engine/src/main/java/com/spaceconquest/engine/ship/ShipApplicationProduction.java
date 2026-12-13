@@ -67,6 +67,22 @@ public final class ShipApplicationProduction {
                 .map(ShipModule::id).orElse(moduleId);
     }
 
+    /** Returns researched grades for one selected equipment family, newest first. */
+    public static List<String> researchedVariants(GameState state, String ownerId, String moduleId) {
+        if (state == null || ownerId == null || moduleId == null) return List.of();
+        String applicationId = applicationId(moduleId);
+        if (applicationId == null) return List.of(moduleId);
+        int researchedGrade = Math.max(1, state.developmentKnowledge().level(state, ownerId, applicationId));
+        String family = moduleFamily(moduleId);
+        return moduleIdsForApplication(applicationId).stream().map(ShipApplicationProduction::technologyModule)
+                .filter(java.util.Objects::nonNull)
+                .filter(candidate -> family.equals(moduleFamily(candidate.id())))
+                .filter(candidate -> candidate.manufacturingGrade() <= researchedGrade)
+                .filter(candidate -> moduleRequirementsMet(state, ownerId, List.of(candidate.id())))
+                .sorted(java.util.Comparator.comparingInt(ShipModule::manufacturingGrade).reversed())
+                .map(ShipModule::id).toList();
+    }
+
     private static String moduleFamily(String moduleId) {
         return moduleId == null ? "" : moduleId.replaceFirst("_l\\d+$", "");
     }

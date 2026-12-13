@@ -67,6 +67,27 @@ class FleetRecoveryCommandTest {
         assertSame(missingDestination, command.apply(missingDestination));
     }
 
+    @Test void disconnectedAutonomousFleetCannotRecoverThroughDirectApply() {
+        var initial = state(500, 1000, 10000);
+        var design = initial.shipDesigns().getFirst();
+        var autonomous = new ShipDesign(design.id(), design.name(), design.ownerEntityId(), design.role(),
+                design.hullMaterialId(), java.util.stream.Stream.concat(
+                        java.util.stream.Stream.of("mod_uncrewed_control_module"), design.equippedModuleIds().stream()).toList(),
+                design.armorMaterialId(), design.armorThicknessCm(), design.totalDryMassKg(), design.maxCargoMassKg(),
+                design.fuelCapacityKg(), design.powerBalanceKw(), design.calculatedStructuralIntegrity(),
+                design.minLaunchThrustRequiredN(), design.totalThrustN(), design.isValidForLaunch(),
+                design.isProprietaryCorporateDesign(), design.manufacturingProfile(), design.powerProfile(),
+                design.sensorProfile(), design.combatModules(), design.hullFrame(), design.assembly(),
+                design.missionProfile(), design.returnProtectionMaterialId(), design.hullGeometry(), design.designation());
+        var disconnected = initial.withShipDesigns(List.of(autonomous));
+        var command = new RecoverFleetTravelCommand("fleet");
+
+        assertFalse(com.spaceconquest.engine.galaxy.CommandLinkCoverage.canReceiveOrders(disconnected,
+                disconnected.fleets().getFirst()));
+        assertFalse(command.validate(disconnected));
+        assertSame(disconnected, command.apply(disconnected));
+    }
+
     @Test void changingStancePreservesDriftAndRecoveryMotion() {
         var drifting = state(500, 1000, 10000);
         var changed = new SetFleetStanceCommand("fleet", "ESCORT").apply(drifting);

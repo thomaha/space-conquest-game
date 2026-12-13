@@ -11,6 +11,9 @@ import com.spaceconquest.engine.macrostructure.MacroStructureProcessor;
 import com.spaceconquest.engine.macrostructure.ConstructionDeploymentProject;
 import com.spaceconquest.engine.macrostructure.OrbitalStation;
 import com.spaceconquest.engine.macrostructure.StationModule;
+import com.spaceconquest.engine.governance.DiplomaticParticipant;
+import com.spaceconquest.engine.governance.DiplomaticPact;
+import com.spaceconquest.engine.governance.DiplomaticProposal;
 import com.spaceconquest.engine.ship.Fleet;
 import com.spaceconquest.engine.ship.FleetLocation;
 import com.spaceconquest.engine.ship.ShipInstance;
@@ -249,6 +252,19 @@ class Phase1To5CommandsTest {
         assertEquals("mars", updated.constructionProjects().getFirst().targetCelestialId());
         assertEquals(ConstructionDeploymentProject.ConstructorDeliveryOrder.REQUIRED_MATERIALS_ONLY,
                 updated.constructionProjects().getFirst().constructorDeliveryOrder());
+
+        Empire owner = atMars.empires().getFirst();
+        Empire outsideOwner = new Empire(owner.id(), owner.name(), owner.raceId(), owner.societyStructure(),
+                owner.treasuryCredits(), owner.corporateTaxRate(), List.of(), owner.ministries(),
+                owner.systemGovernorAssignments(), owner.unlockedTechIds(), owner.activeShipDesignIds());
+        Empire foreign = new Empire("foreign", "Foreign", "human", "Individualist", 1_000_000, 0,
+                List.of("sol"), List.of(), Map.of(), List.of(), List.of());
+        GameState unlicensed = atMars.toBuilder().empires(List.of(outsideOwner, foreign)).build();
+        assertFalse(cmd.validate(unlicensed));
+        var license = new DiplomaticProposal("construction-license", DiplomaticParticipant.empire(owner.id()),
+                DiplomaticParticipant.empire(foreign.id()), DiplomaticPact.CONSTRUCTION_LICENSE, 100,
+                DiplomaticProposal.STATUS_ACCEPTED);
+        assertTrue(cmd.validate(unlicensed.toBuilder().diplomaticProposals(List.of(license)).build()));
 
         var release = new DeployConstructionShipCommand("const_ship_1", "sol", "mars", "ORBITAL_STATION", 3.0,
                 ConstructionDeploymentProject.ConstructorDeliveryOrder.UNLOAD_ALL_AND_RELEASE);

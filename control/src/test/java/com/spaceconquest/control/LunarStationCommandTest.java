@@ -13,7 +13,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class LunarStationCommandTest {
     private BuildOrbitalStationCommand command(double altitude) {
         return new BuildOrbitalStationCommand("Moon port", "sol", "moon", "owner",
-                OrbitalStation.OWNERSHIP_PUBLIC_STATE, 20, "steel", 1, altitude);
+                OrbitalStation.OWNERSHIP_PUBLIC_STATE, 30, "steel", 1, altitude);
     }
     @Test void lunarConstructionUsesMoonSphereAndRetainsChosenAltitude() throws Exception {
         var owner = new Empire("owner", "Owner", "human", "Individualist", 1e6, 0, List.of("sol"), List.of(), Map.of(),

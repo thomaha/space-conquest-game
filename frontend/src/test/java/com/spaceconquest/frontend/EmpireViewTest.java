@@ -1,6 +1,7 @@
 package com.spaceconquest.frontend;
 
 import com.spaceconquest.frontend.empire.EmpireView;
+import com.spaceconquest.frontend.empire.CorporationsTab;
 import com.spaceconquest.frontend.empire.Tab;
 import com.spaceconquest.frontend.empire.FilterCategory;
 import com.spaceconquest.frontend.empire.SortOption;
@@ -15,6 +16,7 @@ import com.spaceconquest.control.command.ColonizePlanetCommand;
 import com.spaceconquest.control.command.PlaceFacilityOnTileCommand;
 import com.spaceconquest.control.command.StartProspectingMissionCommand;
 import com.spaceconquest.control.command.StartTerraformingProjectCommand;
+import com.spaceconquest.control.command.SetCorporateMilitaryShipbuildingLicenseCommand;
 import com.spaceconquest.engine.Corporation;
 import com.spaceconquest.engine.Empire;
 import com.spaceconquest.engine.GameState;
@@ -473,6 +475,53 @@ public class EmpireViewTest {
         view.setPlayerEmpireId("vulkan_forge");
         List<Corporation> vulkanCorps = view.getCorporationsForPlayerEmpire();
         assertTrue(vulkanCorps.isEmpty());
+    }
+
+    @Test
+    public void corporationRegistryStagesParentLicenseGrantAndRevocation() {
+        Empire parent = new Empire("parent", "Parent", "human", "Individualist", 1_000_000,
+                0, List.of("home"), List.of(), Map.of(), List.of(), List.of());
+        Corporation subsidiary = new Corporation("subsidiary", "Shipbuilder", parent.id(), "home",
+                "INDUSTRY", 10_000, List.of(), List.of(), List.of());
+        GameState state = GameState.builder().empires(List.of(parent)).corporations(List.of(subsidiary)).build();
+        HumanController controller = new HumanController();
+        EmpireView view = PostConstructionInitializer.initialize(new EmpireView(null), EmpireView::initializeAfterConstruction);
+        view.setPlayerEmpireId(parent.id());
+        view.setHumanController(controller);
+        view.updateData(state);
+        javafx.scene.layout.VBox content = corporationsContent(view);
+        Button grant = buttonNamed(content, "ui.corporations.military_shipbuilding_license.grant");
+        grant.fire();
+        assertEquals(1, controller.getCommandQueue().size());
+        assertEquals(parent.id(), controller.getCommandQueue().drainAndExecute(state)
+                .corporateMilitaryShipbuildingLicenses().get(subsidiary.id()));
+
+        state = state.toBuilder().corporateMilitaryShipbuildingLicenses(Map.of(subsidiary.id(), parent.id())).build();
+        view.updateData(state);
+        content = corporationsContent(view);
+        Button revoke = buttonNamed(content, "ui.corporations.military_shipbuilding_license.revoke");
+        revoke.fire();
+        assertEquals(1, controller.getCommandQueue().size());
+        assertFalse(controller.getCommandQueue().drainAndExecute(state).corporateMilitaryShipbuildingLicenses()
+                .containsKey(subsidiary.id()));
+    }
+
+    private javafx.scene.layout.VBox corporationsContent(EmpireView view) {
+        javafx.scene.layout.VBox container = new CorporationsTab(view).buildCorporationsTabContent();
+        ScrollPane scrollPane = (ScrollPane) container.getChildren().getFirst();
+        return (javafx.scene.layout.VBox) scrollPane.getContent();
+    }
+
+    private Button buttonNamed(javafx.scene.Parent root, String labelKey) {
+        String label = LocalizationCatalog.text(labelKey);
+        var pending = new java.util.ArrayDeque<javafx.scene.Node>();
+        pending.add(root);
+        while (!pending.isEmpty()) {
+            javafx.scene.Node node = pending.removeFirst();
+            if (node instanceof Button button && label.equals(button.getText())) return button;
+            if (node instanceof javafx.scene.Parent parent) pending.addAll(parent.getChildrenUnmodifiable());
+        }
+        throw new AssertionError("Could not find button: " + label);
     }
 
     @Test
@@ -1009,6 +1058,10 @@ public class EmpireViewTest {
                 .filter(sheet -> "sol".equals(sheet.systemId()))
                 .mapToDouble(PlanetaryBalanceSheet::outstandingDebtCredits).sum(),
                 report.outstandingDebtCredits(), 0.001);
+        assertEquals(state.planetaryBalanceSheets().stream()
+                .filter(sheet -> "sol".equals(sheet.systemId()))
+                .mapToDouble(PlanetaryBalanceSheet::uncollectedLocalCredits).sum(),
+                report.municipalReserveCredits(), 0.001);
         assertNotNull(report.economy());
         assertEquals(0.20, report.economy().educationAllocation(), 0.001);
         assertEquals(0.20, report.economy().planetaryMilitiasAllocation(), 0.001);

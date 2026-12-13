@@ -63,7 +63,7 @@ public class OrbitalBombardmentProcessor {
                     system.id(), system.name(), system.description(),
                     system.x(), system.y(), system.z(),
                     system.sunMass(), system.sunDiameter(), system.sunColor(),
-                    remainingPlanets, updatedBelts
+                    remainingPlanets, updatedBelts, system.ageBillionsOfYears()
             );
 
             return new BombardmentResult(
@@ -87,7 +87,7 @@ public class OrbitalBombardmentProcessor {
                         reducedAges.put(entry.getKey(), surviving);
                     }
                 }
-                return new Population(pop.raceId(), reducedAges);
+                return pop.withAgeGroups(reducedAges);
             }).toList();
 
             Planet irradiatedPlanet = new Planet(
@@ -97,7 +97,7 @@ public class OrbitalBombardmentProcessor {
                     targetPlanet.diameter(), targetPlanet.type(),
                     targetPlanet.atmosphere(), targetPlanet.hasLiquidWater(),
                     targetPlanet.waterLevel(), targetPlanet.resources(),
-                    targetPlanet.moons(), decimatedPop
+                    targetPlanet.moons(), decimatedPop, targetPlanet.geothermalPotentialIndex(), targetPlanet.activeVolcanism()
             );
 
             List<Planet> updatedPlanets = new ArrayList<>(system.planets());
@@ -108,7 +108,7 @@ public class OrbitalBombardmentProcessor {
                     system.id(), system.name(), system.description(),
                     system.x(), system.y(), system.z(),
                     system.sunMass(), system.sunDiameter(), system.sunColor(),
-                    updatedPlanets, system.asteroidBelts()
+                    updatedPlanets, system.asteroidBelts(), system.ageBillionsOfYears()
             );
 
             return new BombardmentResult(

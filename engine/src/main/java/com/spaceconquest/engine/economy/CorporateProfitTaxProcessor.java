@@ -32,7 +32,7 @@ public class CorporateProfitTaxProcessor {
         }
         Map<String, Empire> empires = new HashMap<>();
         for (Empire empire : state.empires()) empires.put(empire.id(), empire);
-        Map<String, Set<String>> eligibleBodies = eligibleBodiesByEmpire(state);
+        Set<String> eligibleBodies = eligibleTaxBodies(state);
         List<Corporation> corporations = new ArrayList<>();
         List<CorporateTaxAccount> accounts = new ArrayList<>();
         Map<String, Double> collected = new HashMap<>();
@@ -43,7 +43,11 @@ public class CorporateProfitTaxProcessor {
                         return facility != null && IndustrialFacility.PRIVATE_CORPORATE.equals(facility.ownershipType())
                                 && corporation.id().equals(facility.ownerEntityId());
                     }).toList();
+            Empire empire = corporation.isIndependentNation() ? null : empires.get(corporation.empireId());
             double profit = BusinessEarnings.result(state, corporation.id());
+            double nondeductibleInterest = BusinessEarnings.currentInterestExpense(state, corporation.id())
+                    * (1.0 - (empire == null ? 1.0 : empire.corporateInterestExpenseDeductibility()));
+            profit += nondeductibleInterest;
             List<LaunchServiceActivity> elevators = state.launchActivities().stream()
                     .filter(activity -> corporation.id().equals(activity.providerOwnerId())
                             && !facilities.containsKey(activity.providerId())
@@ -53,31 +57,43 @@ public class CorporateProfitTaxProcessor {
             double yardProfit = state.shipyardLedger().cumulativeProfit().getOrDefault(corporation.id(), 0.0);
             double oldLoss = old == null ? 0.0 : old.lossCarryforwardCredits();
             double oldDue = old == null ? 0.0 : old.unpaidTaxCredits();
-            double taxable = Math.max(0.0, profit - oldLoss);
-            double loss = Math.max(0.0, oldLoss - profit);
-            Empire empire = corporation.isIndependentNation() ? null : empires.get(corporation.empireId());
+            double annualNetProfit = (old == null ? 0.0 : old.yearToDateNetProfitCredits()) + profit;
+            boolean yearEnd = state.turn() > 0 && Math.floorMod(state.turn(), 365) == 0;
+            double taxable = yearEnd ? Math.max(0.0, annualNetProfit - oldLoss) : 0.0;
+            double loss = yearEnd ? Math.max(0.0, oldLoss - annualNetProfit) : oldLoss;
+            double settledNetProfit = yearEnd ? 0.0 : annualNetProfit;
             double rate = empire == null ? 0.0 : Math.clamp(empire.corporateTaxRate(), 0.0, 1.0);
             double assessed = taxable * rate;
-            Set<String> recipients = corporation.isIndependentNation() ? Set.of()
-                    : eligibleBodies.getOrDefault(corporation.empireId(), Set.of());
-            double paid = recipients.isEmpty() ? 0.0
-                    : Math.min(Math.max(0.0, corporation.liquidCapitalReserves()), assessed + oldDue);
+            double miningProfit = BusinessEarnings.cumulativeMiningProfit(state, corporation.id());
+            Set<String> recipients = corporation.isIndependentNation() ? Set.of() : eligibleBodies;
+            Map<String, Double> weights = taxRecipientWeights(owned, elevators, facilities, recipients);
+            Map<String, Double> newClaims = allocateTax(assessed, weights, recipients,
+                    corporation.headquartersEntityId());
+            Map<String, Double> unpaidByBody = old == null ? new HashMap<>()
+                    : new HashMap<>(old.unpaidTaxByBody());
+            newClaims.forEach((bodyId, amount) -> unpaidByBody.merge(bodyId, amount, Double::sum));
+            double identifiedDue = sum(unpaidByBody);
+            double paid = recipients.isEmpty() ? 0.0 : Math.min(Math.max(0.0,
+                    corporation.liquidCapitalReserves()), identifiedDue);
+            Map<String, Double> paidByBody = allocateTax(paid, unpaidByBody, unpaidByBody.keySet(), "");
+            paidByBody.forEach((bodyId, amount) -> unpaidByBody.computeIfPresent(bodyId,
+                    (id, balance) -> Math.max(0.0, balance - amount)));
+            unpaidByBody.values().removeIf(amount -> amount <= 1e-9);
             double due = Math.max(0.0, assessed + oldDue - paid);
             corporations.add(new Corporation(corporation.id(), corporation.name(), corporation.empireId(),
                     corporation.headquartersEntityId(), corporation.marketOrientation(),
                     Math.max(0.0, corporation.liquidCapitalReserves() - paid), corporation.ownedFacilityIds(),
-                    corporation.ownedShipIds(), corporation.claimedVeinIds()));
-            accounts.add(new CorporateTaxAccount(corporation.id(), loss, due, taxable, assessed, paid, yardProfit));
-            distributeReceipts(corporation, owned, elevators, facilities, recipients, paid, collected);
+                    corporation.ownedShipIds(), corporation.claimedVeinIds(), corporation.controlledSystemIds()));
+            accounts.add(new CorporateTaxAccount(corporation.id(), loss, due, taxable, assessed, paid,
+                    yardProfit, miningProfit, corporation.empireId(), unpaidByBody, settledNetProfit));
+            paidByBody.forEach((bodyId, amount) -> collected.merge(bodyId, amount, Double::sum));
         }
         return new Result(List.copyOf(corporations), List.copyOf(accounts), Map.copyOf(collected));
     }
 
-    private void distributeReceipts(Corporation corporation, List<IndustryAccount> owned,
-                                    List<LaunchServiceActivity> elevators,
-                                    Map<String, IndustrialFacility> facilities, Set<String> recipients, double paid,
-                                    Map<String, Double> collected) {
-        if (paid <= 0.0) return;
+    private Map<String, Double> taxRecipientWeights(List<IndustryAccount> owned,
+            List<LaunchServiceActivity> elevators, Map<String, IndustrialFacility> facilities,
+            Set<String> recipients) {
         Map<String, Double> weights = new HashMap<>();
         for (IndustryAccount account : owned) {
             double positive = Math.max(0.0, account.realizedResultCredits());
@@ -91,43 +107,50 @@ public class CorporateProfitTaxProcessor {
             if (positive > 0.0 && recipients.contains(activity.bodyId()))
                 weights.merge(activity.bodyId(), positive, Double::sum);
         }
-        double total = weights.values().stream().mapToDouble(Double::doubleValue).sum();
-        if (total <= 0.0) {
-            String fallback = recipients.contains(corporation.headquartersEntityId())
-                    ? corporation.headquartersEntityId() : recipients.iterator().next();
-            collected.merge(fallback, paid, Double::sum);
-            return;
-        }
-        weights.forEach((bodyId, weight) -> collected.merge(bodyId, paid * weight / total, Double::sum));
+        return Map.copyOf(weights);
     }
 
-    private Map<String, Set<String>> eligibleBodiesByEmpire(GameState state) {
-        Map<String, Set<String>> bodies = new HashMap<>();
+    private Map<String, Double> allocateTax(double amount, Map<String, Double> weights,
+            Set<String> recipients, String headquartersId) {
+        if (amount <= 1e-9 || recipients.isEmpty()) return Map.of();
+        double total = weights.values().stream().mapToDouble(Double::doubleValue).sum();
+        if (total > 1e-9) {
+            Map<String, Double> allocated = new HashMap<>();
+            weights.forEach((bodyId, weight) -> allocated.put(bodyId, amount * weight / total));
+            return Map.copyOf(allocated);
+        }
+        String fallback = recipients.contains(headquartersId) ? headquartersId
+                : recipients.stream().sorted().findFirst().orElseThrow();
+        return Map.of(fallback, amount);
+    }
+
+    private double sum(Map<String, Double> amounts) {
+        return amounts.values().stream().mapToDouble(Double::doubleValue).sum();
+    }
+
+    private Set<String> eligibleTaxBodies(GameState state) {
+        Set<String> bodies = new LinkedHashSet<>();
         Map<String, String> systemOwners = new HashMap<>();
         for (Empire empire : state.empires()) {
             for (String systemId : empire.controlledSystemIds()) {
                 systemOwners.putIfAbsent(systemId, empire.id());
             }
         }
-        for (Empire empire : state.empires()) {
-            Set<String> populated = new LinkedHashSet<>();
-            for (SolarSystem system : state.solarSystems()) {
-                if (!empire.id().equals(systemOwners.get(system.id()))) continue;
-                for (Planet planet : system.planets()) {
-                    if (hasPopulation(planet.populations())) populated.add(planet.id());
-                    for (Moon moon : planet.moons()) {
-                        if (hasPopulation(moon.populations())) populated.add(moon.id());
-                    }
+        for (SolarSystem system : state.solarSystems()) {
+            if (!systemOwners.containsKey(system.id())) continue;
+            for (Planet planet : system.planets()) {
+                if (hasPopulation(planet.populations())) bodies.add(planet.id());
+                for (Moon moon : planet.moons()) {
+                    if (hasPopulation(moon.populations())) bodies.add(moon.id());
                 }
-                for (var belt : system.asteroidBelts())
-                    if (hasPopulation(belt.populations())) populated.add(belt.id());
-                for (var station : state.orbitalStations())
-                    if (system.id().equals(station.systemId()) && hasPopulation(station.populations()))
-                        populated.add(station.id());
             }
-            bodies.put(empire.id(), populated);
+            for (var belt : system.asteroidBelts())
+                if (hasPopulation(belt.populations())) bodies.add(belt.id());
+            for (var station : state.orbitalStations())
+                if (system.id().equals(station.systemId()) && hasPopulation(station.populations()))
+                    bodies.add(station.id());
         }
-        return bodies;
+        return Set.copyOf(bodies);
     }
 
     private boolean hasPopulation(List<Population> populations) {

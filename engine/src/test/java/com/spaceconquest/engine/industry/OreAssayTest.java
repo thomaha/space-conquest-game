@@ -12,6 +12,27 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class OreAssayTest {
+    @Test void elementalComparisonAllowsOnlyFloatingPointBlendNoise() {
+        var carbonDioxide = OreAssay.standard("carbon_dioxide_gas");
+        var blended = new OreAssay(Map.of("C", 27.272727110197653, "O", 72.72727288980236));
+        var contaminated = new OreAssay(Map.of("C", 27.272725, "O", 72.727275));
+
+        assertTrue(blended.sameElementalComposition(carbonDioxide));
+        assertFalse(contaminated.sameElementalComposition(carbonDioxide));
+    }
+
+    @Test void largeInventoryWithdrawalsAllowRelativeFloatingPointRoundingButRejectRealOverdraw() {
+        double bulk = 26_688_383_831.931442;
+        double tracked = 26_688_383_831.931446;
+        var inventory = new OreInventory(List.of(new OreLot("limestone", "quarry", tracked,
+                OreAssay.standard("limestone"))));
+
+        var withdrawn = inventory.take("limestone", bulk, bulk);
+        assertEquals(tracked, withdrawn.massKg("limestone"), 1e-5);
+        assertEquals(0, inventory.remove("limestone", bulk, bulk).massKg("limestone"), 1e-5);
+        assertThrows(IllegalArgumentException.class, () -> inventory.take("limestone", bulk + 1, bulk));
+    }
+
     @Test void distillationCurvesBlendAndNaphthaCutUsesDataDefinedBoilingPoints() throws Exception {
         var reference = OreAssay.standard("hydrocarbons");
         assertEquals(400000, 500000 * reference.fractionInBoilingRangeC(32, 193) * .75 / .85, 1e-4,

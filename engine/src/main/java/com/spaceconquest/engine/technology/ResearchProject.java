@@ -1,10 +1,10 @@
 package com.spaceconquest.engine.technology;
 
 /**
- * Represents an active scientific research endeavor by an empire.
+ * Represents an active scientific research endeavor by a sovereign owner.
  *
  * @param id                  unique project identifier
- * @param empireId            sovereign empire funding the research
+ * @param empireId            legacy-named owner ID funding the research
  * @param targetTechOrAppId   identifier of the technology or practical application being researched
  * @param isApplication       true if researching an application optimization, false for foundational technology
  * @param accumulatedPoints   total research points accumulated so far
@@ -23,22 +23,38 @@ public record ResearchProject(
         double speedModifier,
         ResearchDecision decision,
         ResearchGeneration generation,
-        Integer effortPercent
+        Integer effortPercent,
+        ResearchOwnerType ownerType
 ) {
+    public ResearchProject {
+        ownerType = ownerType == null ? ResearchOwnerType.EMPIRE : ownerType;
+    }
+    public ResearchProject(String id, String ownerId, String targetTechOrAppId, boolean isApplication,
+                           double accumulatedPoints, double requiredPoints, int assignedScientists, double speedModifier,
+                           ResearchDecision decision, ResearchGeneration generation, Integer effortPercent) {
+        this(id, ownerId, targetTechOrAppId, isApplication, accumulatedPoints, requiredPoints, assignedScientists,
+                speedModifier, decision, generation, effortPercent, ResearchOwnerType.EMPIRE);
+    }
     public ResearchProject(String id, String empireId, String targetTechOrAppId, boolean isApplication,
                            double accumulatedPoints, double requiredPoints, int assignedScientists, double speedModifier,
                            ResearchDecision decision, ResearchGeneration generation) {
         this(id, empireId, targetTechOrAppId, isApplication, accumulatedPoints, requiredPoints,
-                assignedScientists, speedModifier, decision, generation, null);
+                assignedScientists, speedModifier, decision, generation, null, ResearchOwnerType.EMPIRE);
     }
+    /** Whole-person projection for commands that require an integer headcount. */
     public int requestedScientists(long capacity) {
         return effortPercent == null ? Math.max(0, assignedScientists)
                 : (int) Math.min(Integer.MAX_VALUE, Math.floor(Math.max(0, capacity) * effortPercent / 100.0));
     }
+    /** Fractional scientist-equivalent effort used for research productivity and capacity. */
+    public double requestedScientistEffort(long capacity) {
+        return effortPercent == null ? Math.max(0, assignedScientists)
+                : Math.max(0, capacity) * Math.clamp(effortPercent, 0, 100) / 100.0;
+    }
     public boolean paused() { return effortPercent == null ? assignedScientists <= 0 : effortPercent <= 0; }
     public ResearchProject withEffort(Integer percent, int scientists) {
         return new ResearchProject(id, empireId, targetTechOrAppId, isApplication, accumulatedPoints,
-                requiredPoints, scientists, speedModifier, decision, generation, percent);
+                requiredPoints, scientists, speedModifier, decision, generation, percent, ownerType);
     }
     public ResearchProject(String id, String empireId, String targetTechOrAppId, boolean isApplication,
                            double accumulatedPoints, double requiredPoints, int assignedScientists, double speedModifier,

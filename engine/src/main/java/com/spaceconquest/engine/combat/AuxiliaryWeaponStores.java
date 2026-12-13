@@ -6,13 +6,17 @@ import java.util.*;
 /** Finite standalone tactical stores; callers retain the returned state after firing or loading. */
 public record AuxiliaryWeaponStores(Map<String, Double> ammunitionKg, double energyKwh) {
     public AuxiliaryWeaponStores {
-        ammunitionKg = ammunitionKg == null ? Map.of() : Map.copyOf(ammunitionKg);
+        ammunitionKg = com.spaceconquest.engine.PhysicalUnitRounding.kilograms(ammunitionKg);
+        energyKwh = com.spaceconquest.engine.PhysicalUnitRounding.kilowattHours(energyKwh);
         if (!Double.isFinite(energyKwh) || energyKwh < 0 || ammunitionKg.values().stream().anyMatch(v -> !Double.isFinite(v) || v < 0))
             throw new IllegalArgumentException("Invalid auxiliary stores");
     }
     public static AuxiliaryWeaponStores empty() { return new AuxiliaryWeaponStores(Map.of(), 0); }
     public record Fire(AuxiliaryWeaponStores stores, List<WeaponHit> hits, double spentKwh, String reason) {
-        public Fire { hits = List.copyOf(hits); }
+        public Fire {
+            spentKwh = com.spaceconquest.engine.PhysicalUnitRounding.kilowattHours(spentKwh);
+            hits = List.copyOf(hits);
+        }
     }
     public Fire fire(ShipModule weapon, int units, double meters) {
         if (units < 0 || !Double.isFinite(meters) || meters < 0) throw new IllegalArgumentException("Invalid auxiliary firing input");

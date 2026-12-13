@@ -1,14 +1,17 @@
 package com.spaceconquest.engine.ship;
 
 import com.spaceconquest.engine.DataModelLoader;
+import com.spaceconquest.engine.PhysicalUnitRounding;
 import com.spaceconquest.engine.macrostructure.StationModule;
+import com.spaceconquest.engine.macrostructure.StationServiceRates;
 import com.spaceconquest.engine.macrostructure.OrbitalStationBlueprint;
 import java.util.*;
 
 /** Application-defined yard work, construction and staffing capabilities. */
 public record ShipyardTechnology(Map<String, Yard> yards, double workMultiplier, double workerMultiplier,
                                  Map<String, OrbitalStationBlueprint> stationBlueprints,
-                                 Map<String, StationModuleTemplate> stationModuleTemplates) {
+                                 Map<String, StationModuleTemplate> stationModuleTemplates,
+                                 Map<String, String> yardUnlockApplications) {
     public static final String TEMPORARY_ORBITAL_ASSEMBLY = "TEMPORARY_COMPONENT_ASSEMBLY";
     public static final String REUSABLE_ORBITAL_ASSEMBLY = "REUSABLE_COMPONENT_ASSEMBLY";
     public static final String REUSABLE_ORBITAL_CONSTRUCTION_APPLICATION = "orbital_reusable_construction";
@@ -18,11 +21,13 @@ public record ShipyardTechnology(Map<String, Yard> yards, double workMultiplier,
                                         double industrialGasCaptureCapacityKgPerDay,
                                         boolean shedDuringBrownout, String requiredApplicationId,
                                         int minimumApplicationGeneration, double communicationsRangeKm,
-                                        double shipRefitWorkPerSlotPerDay) {
+                                        double shipRefitWorkPerSlotPerDay, StationServiceRates serviceRates) {
         public StationModuleTemplate {
-            constructionMaterialsKg = constructionMaterialsKg == null ? Map.of() : Map.copyOf(constructionMaterialsKg);
+            constructionMaterialsKg = PhysicalUnitRounding.kilograms(constructionMaterialsKg);
+            industrialGasCaptureCapacityKgPerDay = PhysicalUnitRounding.kilograms(industrialGasCaptureCapacityKgPerDay);
             requiredTechnologies = requiredTechnologies == null ? List.of() : List.copyOf(requiredTechnologies);
             requiredApplicationId = requiredApplicationId == null ? "" : requiredApplicationId;
+            serviceRates = serviceRates == null ? StationServiceRates.none() : serviceRates;
             if (module == null || constructionMaterialsKg.isEmpty()
                     || constructionMaterialsKg.values().stream().anyMatch(kg -> kg == null || !Double.isFinite(kg) || kg <= 0)
                     || !Double.isFinite(constructionWork) || constructionWork <= 0
@@ -32,6 +37,14 @@ public record ShipyardTechnology(Map<String, Yard> yards, double workMultiplier,
                     || !Double.isFinite(shipRefitWorkPerSlotPerDay) || shipRefitWorkPerSlotPerDay < 0
                     || (requiredApplicationId.isBlank() != (minimumApplicationGeneration == 0)))
                 throw new IllegalArgumentException("Invalid station module template");
+            boolean hangar = StationModule.TYPE_CIVILIAN_HANGAR.equalsIgnoreCase(module.type())
+                    || StationModule.TYPE_MILITARY_HANGAR.equalsIgnoreCase(module.type());
+            boolean dockingPort = StationModule.TYPE_DOCKING_PORT.equalsIgnoreCase(module.type());
+            if (serviceRates.fuelTransferKgPerHour() > 0 && !hangar
+                    || serviceRates.cargoTransferKgPerHour() > 0 && !hangar && !dockingPort
+                    || serviceRates.dockingHoursPerShipSlot() > 0 && !hangar && !dockingPort)
+                throw new IllegalArgumentException("Station service rate is incompatible with module type: " + module.id());
+            module = module.withServiceRates(serviceRates);
             combatModuleId = combatModuleId == null ? "" : combatModuleId;
         }
         public StationModuleTemplate(StationModule module, Map<String, Double> constructionMaterialsKg,
@@ -42,7 +55,7 @@ public record ShipyardTechnology(Map<String, Yard> yards, double workMultiplier,
                                      int minimumApplicationGeneration) {
             this(module, constructionMaterialsKg, constructionWork, combatModuleId, requiredTechnologies,
                     industrialGasCaptureCapacityKgPerDay, shedDuringBrownout, requiredApplicationId,
-                    minimumApplicationGeneration, 0, 0);
+                    minimumApplicationGeneration, 0, 0, StationServiceRates.none());
         }
         public StationModuleTemplate(StationModule module, Map<String, Double> constructionMaterialsKg,
                                      double constructionWork, String combatModuleId,
@@ -51,7 +64,17 @@ public record ShipyardTechnology(Map<String, Yard> yards, double workMultiplier,
                                      int minimumApplicationGeneration, double communicationsRangeKm) {
             this(module, constructionMaterialsKg, constructionWork, combatModuleId, requiredTechnologies,
                     industrialGasCaptureCapacityKgPerDay, shedDuringBrownout, requiredApplicationId,
-                    minimumApplicationGeneration, communicationsRangeKm, 0);
+                    minimumApplicationGeneration, communicationsRangeKm, 0, StationServiceRates.none());
+        }
+        public StationModuleTemplate(StationModule module, Map<String, Double> constructionMaterialsKg,
+                double constructionWork, String combatModuleId, List<String> requiredTechnologies,
+                double industrialGasCaptureCapacityKgPerDay, boolean shedDuringBrownout,
+                String requiredApplicationId, int minimumApplicationGeneration, double communicationsRangeKm,
+                double shipRefitWorkPerSlotPerDay) {
+            this(module, constructionMaterialsKg, constructionWork, combatModuleId, requiredTechnologies,
+                    industrialGasCaptureCapacityKgPerDay, shedDuringBrownout, requiredApplicationId,
+                    minimumApplicationGeneration, communicationsRangeKm, shipRefitWorkPerSlotPerDay,
+                    StationServiceRates.none());
         }
         public StationModuleTemplate(StationModule module, Map<String, Double> constructionMaterialsKg,
                                      double constructionWork, String combatModuleId,
@@ -131,7 +154,10 @@ public record ShipyardTechnology(Map<String, Yard> yards, double workMultiplier,
                     oneShotRecyclableMaterialFraction, "");
         }
         public Yard {
-            materialsKg = materialsKg == null ? Map.of() : Map.copyOf(materialsKg);
+            dryMassKg = PhysicalUnitRounding.kilograms(dryMassKg);
+            powerDrawKw = PhysicalUnitRounding.kilowatts(powerDrawKw);
+            materialsKg = PhysicalUnitRounding.kilograms(materialsKg);
+            debrisSalvageCapacityKgPerDay = PhysicalUnitRounding.kilograms(debrisSalvageCapacityKgPerDay);
             oneShotRecyclableMaterialId = oneShotRecyclableMaterialId == null
                     ? "" : oneShotRecyclableMaterialId.trim();
             for (double value : new double[]{workPerDay, dryMassKg, constructionWork, tierMultiplier, expansionMultiplier})
@@ -174,16 +200,22 @@ public record ShipyardTechnology(Map<String, Yard> yards, double workMultiplier,
         yards = yards == null ? Map.of() : Map.copyOf(yards);
         stationBlueprints = stationBlueprints == null ? Map.of() : Map.copyOf(stationBlueprints);
         stationModuleTemplates = stationModuleTemplates == null ? Map.of() : Map.copyOf(stationModuleTemplates);
+        yardUnlockApplications = yardUnlockApplications == null ? Map.of() : Map.copyOf(yardUnlockApplications);
         if (!Double.isFinite(workMultiplier) || workMultiplier <= 0
                 || !Double.isFinite(workerMultiplier) || workerMultiplier <= 0)
             throw new IllegalArgumentException("Invalid yard technology modifier");
     }
     public ShipyardTechnology(Map<String, Yard> yards, double workMultiplier, double workerMultiplier) {
-        this(yards, workMultiplier, workerMultiplier, Map.of(), Map.of());
+        this(yards, workMultiplier, workerMultiplier, Map.of(), Map.of(), Map.of());
     }
     public ShipyardTechnology(Map<String, Yard> yards, double workMultiplier, double workerMultiplier,
                               Map<String, OrbitalStationBlueprint> stationBlueprints) {
-        this(yards, workMultiplier, workerMultiplier, stationBlueprints, Map.of());
+        this(yards, workMultiplier, workerMultiplier, stationBlueprints, Map.of(), Map.of());
+    }
+    public ShipyardTechnology(Map<String, Yard> yards, double workMultiplier, double workerMultiplier,
+                              Map<String, OrbitalStationBlueprint> stationBlueprints,
+                              Map<String, StationModuleTemplate> stationModuleTemplates) {
+        this(yards, workMultiplier, workerMultiplier, stationBlueprints, stationModuleTemplates, Map.of());
     }
     private record Entry(String application, ShipyardTechnology capabilities) {}
     private static final class Loaded {
@@ -200,6 +232,10 @@ public record ShipyardTechnology(Map<String, Yard> yards, double workMultiplier,
             var types = new HashSet<String>();
             for (var entry : result) for (var type : entry.capabilities().yards().keySet())
                 if (!types.add(type)) throw new IllegalArgumentException("Duplicate yard capability: " + type);
+            var yardTypes = result.stream().flatMap(entry -> entry.capabilities().yards().keySet().stream())
+                    .collect(java.util.stream.Collectors.toSet());
+            for (var entry : result) for (String type : entry.capabilities().yardUnlockApplications().keySet())
+                if (!yardTypes.contains(type)) throw new IllegalArgumentException("Unknown yard unlock target: " + type);
             var blueprints = new HashSet<String>();
             for (var entry : result) for (var id : entry.capabilities().stationBlueprints().keySet())
                 if (!blueprints.add(id)) throw new IllegalArgumentException("Duplicate orbital station blueprint: " + id);
@@ -245,6 +281,29 @@ public record ShipyardTechnology(Map<String, Yard> yards, double workMultiplier,
                 .mapToDouble(StationModuleTemplate::shipRefitWorkPerSlotPerDay).max().orElse(0);
         return perSlot * module.slotSize();
     }
+
+    public static StationServiceRates stationServiceRates(StationModule module) {
+        return module == null || !module.isOnline() ? StationServiceRates.none() : module.serviceRates();
+    }
+
+    public static StationServiceRates captureStationServiceRates(StationModule module) {
+        if (module == null) return StationServiceRates.none();
+        if (module.serviceRates().fuelTransferKgPerHour() > 0 || module.serviceRates().cargoTransferKgPerHour() > 0
+                || module.serviceRates().dockingHoursPerShipSlot() > 0) return module.serviceRates();
+        return Loaded.ENTRIES.stream().flatMap(entry -> entry.capabilities().stationModuleTemplates().values().stream())
+                .filter(template -> sameServiceProfile(module, template.module()))
+                .map(StationModuleTemplate::serviceRates)
+                .filter(rates -> rates.fuelTransferKgPerHour() > 0 || rates.cargoTransferKgPerHour() > 0
+                        || rates.dockingHoursPerShipSlot() > 0)
+                .findFirst().orElseGet(StationServiceRates::none);
+    }
+
+    private static boolean sameServiceProfile(StationModule left, StationModule right) {
+        return left.type().equalsIgnoreCase(right.type()) && left.slotSize() == right.slotSize()
+                && left.shipBerthCapacitySlots() == right.shipBerthCapacitySlots()
+                && Math.abs(left.cargoCapacityKg() - right.cargoCapacityKg()) < 1e-6
+                && Math.abs(left.fuelStorageCapacityKg() - right.fuelStorageCapacityKg()) < 1e-6;
+    }
     public static boolean hasShipRefitHangar(com.spaceconquest.engine.GameState state, String systemId, String stationId) {
         return state != null && state.orbitalStations().stream().filter(station -> stationId.equals(station.id())
                 && systemId.equals(station.systemId()) && station.isOperational())
@@ -261,9 +320,9 @@ public record ShipyardTechnology(Map<String, Yard> yards, double workMultiplier,
         return capability == null || moduleId == null ? 0 : capability.materialsKg().get(moduleId);
     }
     public static boolean reusableConstructionResearched(com.spaceconquest.engine.GameState state, String ownerId) {
-        var empire = com.spaceconquest.engine.economy.EconomicOwnership.empireFor(state, ownerId);
-        return empire != null && com.spaceconquest.engine.technology.ApplicationProduction
-                .isAvailable(empire, REUSABLE_ORBITAL_CONSTRUCTION_APPLICATION);
+        return com.spaceconquest.engine.technology.ApplicationProduction.isAvailable(state, ownerId,
+                com.spaceconquest.engine.technology.ApplicationProduction.researchOwnerType(state, ownerId),
+                REUSABLE_ORBITAL_CONSTRUCTION_APPLICATION);
     }
     public static boolean reusableConstructionModulePresentAtSite(com.spaceconquest.engine.GameState state,
             String ownerId, String systemId, String siteId) {
@@ -303,19 +362,20 @@ public record ShipyardTechnology(Map<String, Yard> yards, double workMultiplier,
                         && FleetPositioning.atSpaceConstructionSite(state, fleet, systemId, siteId))
                 .flatMap(fleet -> fleet.ships().stream())
                 .filter(ship -> ownerId.equals(ship.ownerEntityId()) && cargoShip(state, ship))
-                .anyMatch(ship -> carriesPackage(ship, packageMaterials));
+                .anyMatch(ship -> carriesPackage(state, ship, packageMaterials));
         if (inFleet) return true;
         return state.independentShips().stream().filter(ship -> ownerId.equals(ship.ownerEntityId())
                         && FleetPositioning.atSpaceConstructionSite(state, ship.asFleetProxy(), systemId, siteId))
                 .map(IndependentShip::ship).filter(ship -> ownerId.equals(ship.ownerEntityId()) && cargoShip(state, ship))
-                .anyMatch(ship -> carriesPackage(ship, packageMaterials));
+                .anyMatch(ship -> carriesPackage(state, ship, packageMaterials));
     }
     private static boolean cargoShip(com.spaceconquest.engine.GameState state, ShipInstance ship) {
         return state.shipDesigns().stream().filter(design -> design.id().equals(ship.designId()))
                 .anyMatch(ShipCapabilities::cargo);
     }
-    private static boolean carriesPackage(ShipInstance ship, Map<String, Double> packageMaterials) {
-        return carriesPackage(ship.storedCargoKg(), packageMaterials);
+    private static boolean carriesPackage(com.spaceconquest.engine.GameState state, ShipInstance ship,
+                                          Map<String, Double> packageMaterials) {
+        return carriesPackage(ShipCargoAvailability.ownerCargoKg(state, ship), packageMaterials);
     }
     private static boolean carriesPackage(Map<String, Double> cargo, Map<String, Double> packageMaterials) {
         return packageMaterials.entrySet().stream().allMatch(entry -> cargo
@@ -377,6 +437,10 @@ public record ShipyardTechnology(Map<String, Yard> yards, double workMultiplier,
     }
     public static String application(String type) {
         return Loaded.ENTRIES.stream().filter(entry -> entry.capabilities().yards().containsKey(type)).map(Entry::application).findFirst().orElse(null);
+    }
+    public static String yardUnlockApplication(String type) {
+        return Loaded.ENTRIES.stream().map(entry -> entry.capabilities().yardUnlockApplications().get(type))
+                .filter(Objects::nonNull).findFirst().orElse(null);
     }
     public static double orbitalConstructionWorkMultiplier(StationModule module) {
         if (module == null || !module.isOnline() || module.requiredWorkers() <= 0) return 0.0;

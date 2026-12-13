@@ -52,6 +52,9 @@ public class HumanController implements Controller {
     public void onGameStateUpdate(GameState state) {
         this.lastObservedState = state;
         if (state != null) {
+            state.shipyardLedger().travelIntents().keySet().stream().sorted()
+                    .map(com.spaceconquest.control.command.ResumeShipyardTravelCommand::new)
+                    .filter(command -> command.validate(state)).forEach(this::dispatchCommand);
             logger.info("Human Controller received update: Turn {} [{}]", state.turn(), state.status());
         }
     }

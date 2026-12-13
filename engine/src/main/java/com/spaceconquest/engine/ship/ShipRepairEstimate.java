@@ -16,6 +16,14 @@ public record ShipRepairEstimate(double points, Map<String, Double> materialsKg,
             double hull = Math.max(0, ShipConstructionProcessor.COMMISSIONED_HULL_HEALTH - ship.currentHullHealth());
             points += hull; if (hull > 0) bill.merge(design.hullMaterialId(), hull, Double::sum);
             for (var entry : ship.moduleDamage().damageByMount().entrySet()) {
+                if (entry.getKey() == ShipModuleDamage.RETURN_PROTECTION_MOUNT) {
+                    var receipt = design.assembly() == null ? Map.<String, Double>of()
+                            : design.assembly().returnProtection().materialsKg();
+                    double damage = Math.min(ShipModuleDamage.DURABILITY, entry.getValue());
+                    points += damage;
+                    receipt.forEach((id, kg) -> bill.merge(id, kg * damage / ShipModuleDamage.DURABILITY, Double::sum));
+                    continue;
+                }
                 if (entry.getKey() >= design.equippedModuleIds().size()) continue;
                 var module = ShipModuleDamage.damageableModule(design, design.equippedModuleIds().get(entry.getKey()));
                 if (module == null || module.materialCostsKg().isEmpty()) continue;

@@ -1,0 +1,67 @@
+{
+  "MINING": {
+    "miner": 0.60,
+    "technician": 0.16,
+    "engineer": 0.08,
+    "medical_worker": 0.06,
+    "bureaucrat": 0.04,
+    "police": 0.02,
+    "service_worker": 0.03,
+    "professional_service_worker": 0.01
+  },
+  "AGRICULTURE": {
+    "farmer": 0.60,
+    "technician": 0.16,
+    "engineer": 0.08,
+    "medical_worker": 0.06,
+    "bureaucrat": 0.04,
+    "police": 0.02,
+    "service_worker": 0.03,
+    "professional_service_worker": 0.01
+  },
+  "INDUSTRIAL": {
+    "industrial_worker": 0.46,
+    "technician": 0.20,
+    "engineer": 0.12,
+    "bureaucrat": 0.08,
+    "medical_worker": 0.06,
+    "police": 0.04,
+    "service_worker": 0.03,
+    "professional_service_worker": 0.01
+  },
+  "RESEARCH": {
+    "scientist": 0.41,
+    "technician": 0.25,
+    "engineer": 0.15,
+    "bureaucrat": 0.08,
+    "medical_worker": 0.05,
+    "police": 0.02,
+    "service_worker": 0.03,
+    "professional_service_worker": 0.01
+  },
+  "MILITARY_OUTPOST": {
+    "soldier": 0.56,
+    "technician": 0.15,
+    "engineer": 0.10,
+    "medical_worker": 0.08,
+    "bureaucrat": 0.04,
+    "police": 0.03,
+    "service_worker": 0.03,
+    "professional_service_worker": 0.01
+  },
+  "BALANCED": {
+    "miner": 0.0135,
+    "farmer": 0.1945,
+    "industrial_worker": 0.2337,
+    "technician": 0.0605,
+    "engineer": 0.03,
+    "teacher": 0.025,
+    "medical_worker": 0.04,
+    "bureaucrat": 0.03,
+    "police": 0.008,
+    "scientist": 0.015,
+    "soldier": 0.007,
+    "service_worker": 0.24,
+    "professional_service_worker": 0.1028
+  }
+}

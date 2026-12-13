@@ -46,7 +46,7 @@ public record NationalizeAssetCommand(String empireId, String corporationId, Str
             ships.remove(assetId);
             corporations.add(new Corporation(corp.id(), corp.name(), corp.empireId(),
                     corp.headquartersEntityId(), corp.marketOrientation(), corp.liquidCapitalReserves(),
-                    facilities, ships, corp.claimedVeinIds()));
+                    facilities, ships, corp.claimedVeinIds(), corp.controlledSystemIds()));
         }
         List<IndustrialFacility> facilities = new ArrayList<>();
         for (IndustrialFacility facility : state.industrialFacilities()) {

@@ -31,7 +31,7 @@ public record DecommissionDevelopedFactoryCommand(String ownerId, String facilit
                 corporations.set(i, new com.spaceconquest.engine.Corporation(company.id(), company.name(), company.empireId(),
                         company.headquartersEntityId(), company.marketOrientation(), company.liquidCapitalReserves(),
                         company.ownedFacilityIds().stream().filter(id -> !facilityId.equals(id)).toList(),
-                        company.ownedShipIds(), company.claimedVeinIds()));
+                        company.ownedShipIds(), company.claimedVeinIds(), company.controlledSystemIds()));
             }
             result = result.withCorporations(corporations);
         }

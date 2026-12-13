@@ -5,24 +5,22 @@ import java.io.*;
 import java.util.*;
 
 /** Configurable, bounded system-economy decision rules rather than weapon or application balance. */
-public record EconomicPolicy(int reviewIntervalTurns, double allocationStep, double taxStep, double budgetStepFraction,
-        double minimumBudgetCredits, double maximumBudgetCredits, double budgetPerResident,
+public record EconomicPolicy(int reviewIntervalTurns, double allocationStep, double taxStep,
         double minimumTaxRate, double maximumTaxRate, double baselineTaxRate,
         double maximumTransferRate, double transferStep, double localReserveDays,
         double treasuryReserveCredits, double subsidyCashHorizonDays, double hardshipCoverageThreshold, double fiscalDeadbandFraction,
         Map<String, Double> baseWeights, Map<String, Double> needWeights) {
     public EconomicPolicy {
         baseWeights = Map.copyOf(baseWeights); needWeights = Map.copyOf(needWeights);
-        for (double value : new double[]{allocationStep, taxStep, budgetStepFraction, minimumBudgetCredits, maximumBudgetCredits,
-                budgetPerResident, minimumTaxRate, maximumTaxRate, baselineTaxRate, maximumTransferRate, transferStep,
+        for (double value : new double[]{allocationStep, taxStep, minimumTaxRate, maximumTaxRate, baselineTaxRate,
+                maximumTransferRate, transferStep,
                 localReserveDays, treasuryReserveCredits, subsidyCashHorizonDays, hardshipCoverageThreshold, fiscalDeadbandFraction})
             if (!Double.isFinite(value) || value < 0) throw new IllegalArgumentException("Invalid economic policy");
         if (reviewIntervalTurns < 1 || allocationStep <= 0 || allocationStep > 1 || taxStep <= 0 || taxStep > .5
-                || budgetStepFraction <= 0 || budgetStepFraction > 1 || maximumBudgetCredits < minimumBudgetCredits
                 || minimumTaxRate > baselineTaxRate || baselineTaxRate > maximumTaxRate || maximumTaxRate > .5
                 || maximumTransferRate > 1 || transferStep <= 0 || transferStep > 1 || localReserveDays < 1
                 || subsidyCashHorizonDays < 1 || hardshipCoverageThreshold > 1 || fiscalDeadbandFraction > 1) throw new IllegalArgumentException("Invalid economic policy bounds");
-        for (String sector : List.of("education", "law", "health", "infrastructure", "militia"))
+        for (String sector : List.of("education", "law", "health", "welfare", "services", "infrastructure", "militia"))
             if (!baseWeights.containsKey(sector) || !needWeights.containsKey(sector)
                     || !Double.isFinite(baseWeights.get(sector)) || baseWeights.get(sector) <= 0
                     || !Double.isFinite(needWeights.get(sector)) || needWeights.get(sector) < 0)

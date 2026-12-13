@@ -53,8 +53,7 @@ public class ScenarioCustomizer {
                     emp.id(), emp.name(), emp.raceId(), emp.societyStructure(),
                     initialTreasury, emp.corporateTaxRate(), emp.controlledSystemIds(),
                     emp.ministries(), emp.systemGovernorAssignments(),
-                    emp.unlockedTechIds(), emp.activeShipDesignIds()
-            ));
+                    emp.unlockedTechIds(), emp.activeShipDesignIds(), emp.corporateInterestExpenseDeductibility()));
         }
 
         // Initialize Galactic Senate Assembly if multiple empires exist

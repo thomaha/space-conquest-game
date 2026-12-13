@@ -60,9 +60,12 @@ public record DeployConstructionShipCommand(
                 == ConstructionDeploymentProject.ConstructorDeliveryOrder.REQUIRED_MATERIALS_ONLY;
         var service = com.spaceconquest.engine.logistics.InfrastructureService.find(targetStructureType);
         var empire = com.spaceconquest.engine.economy.EconomicOwnership.empireFor(state, owner);
-        return owner != null && present && !duplicateElevator
+        boolean knownSite = knownSite(state);
+        return owner != null && knownSite && present && !duplicateElevator
                 && constructorDeliveryOrder != null
                 && supportedDeliveryOrder
+                && com.spaceconquest.engine.macrostructure.ConstructionAccessPolicy
+                .canConstruct(state, owner, targetSystemId)
                 && (!elevator || service != null && com.spaceconquest.engine.technology.ApplicationProduction.isAvailable(empire, service.applicationId()))
                 && (ConstructionDeploymentProject.TYPE_ORBITAL_STATION
                 .equals(targetStructureType) || ConstructionDeploymentProject.TYPE_SPACE_ELEVATOR
@@ -119,6 +122,14 @@ public record DeployConstructionShipCommand(
         return state.toBuilder()
                 .constructionProjects(updated)
                 .build();
+    }
+
+    private boolean knownSite(GameState state) {
+        boolean systemExists = state.solarSystems().stream().anyMatch(system -> targetSystemId.equals(system.id()));
+        if (!systemExists) return false;
+        if (targetSystemId.equals(targetCelestialId)) return true;
+        return targetSystemId.equals(com.spaceconquest.engine.industry.ConstructionMaterials
+                .systemForBody(state, targetCelestialId));
     }
 
     private String owner(GameState state) {

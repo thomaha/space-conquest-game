@@ -319,6 +319,22 @@
         "job": "consumer",
         "workerDivisor": 1,
         "profession": "industrial_worker"
+      },
+      {
+        "id": "consumer_goods_recycling",
+        "application": "consumer_goods_refurbishment",
+        "ownerRole": "manufacturing",
+        "ownership": "PRIVATE_CORPORATE",
+        "workers": 100,
+        "profession": "industrial_worker"
+      },
+      {
+        "id": "consumer_material_recovery",
+        "application": "consumer_goods_scrap_sorting",
+        "ownerRole": "manufacturing",
+        "ownership": "PRIVATE_CORPORATE",
+        "workers": 900,
+        "profession": "industrial_worker"
       }
     ],
     "ADVANCED_ROCKETRY": [
@@ -361,52 +377,58 @@
   },
   "scenarioStartingTechnologies": {
     "PRE_SPACE_FLIGHT": [
-      "electricity", "solar_power", "combustion_power", "rocketry", "launch_facilities",
-      "nuclear_fission", "nuclear_power_app", "industrial_production",
+      "electricity", "solar_power", "combustion_power", "geothermal_energy", "geothermal_power", "natural_gas_energy", "natural_gas_power", "natural_gas_extraction", "rocketry", "launch_facilities",
+      "nuclear_fission", "nuclear_power_app", "industrial_production", "biofuels", "hydrocarbons_mining",
       "ship_cannons", "guided_missile_weapons", "computers",
       "electronics", "robotics", "artificial_intelligence", "batteries", "civilian_sensor_arrays",
       "machinery_manufacturing", "machine_tool_manufacturing", "electronic_computers",
-      "rocket_structural_materials", "manganese_metallurgy", "spacecraft_control_systems",
+      "rocket_structural_materials", "spacecraft_control_systems",
       "photovoltaic_panels_and_spacecraft_arrays", "space_stations", "orbital_station_assembly",
       "rocket_engines", "rocket_propellant_tanks", "pressurized_cargo_holds",
       "uncrewed_control_module_production",
       "thermal_protection_attachment_materials", "reusable_spacecraft_heat_shields",
-      "coal_and_coke_industry", "copper_and_nickel_ore_mining", "construction_material_quarrying",
-      "steel_alloy_ore_mining", "nonferrous_scrap_recovery", "cement_concrete_and_plaster", "industrial_salt_chemistry",
+      "coal_and_coke_industry", "copper_and_nickel_ore_mining", "copper_anode_slime_processing", "copper_cobalt_sulfide_processing", "nickel_laterite_cobalt_recovery", "construction_material_quarrying",
+      "steel_alloy_ore_mining", "manganese_metallurgy", "nonferrous_scrap_recovery", "cement_concrete_and_plaster", "industrial_salt_chemistry",
       "surface_residential_construction", "conventional_surface_housing",
       "glass_manufacturing_and_recycling", "surface_sulfur_industry", "ammonia_synthesis",
       "waste_management", "carbon_fiber_manufacturing", "aluminum_lithium_ship_structures",
       "methalox_propulsion", "methalox_rocket_engines",
       "hydrolox_propulsion", "hydrolox_rocket_engines", "rocket_propellant_production",
       "hydropower", "wind_power", "forestry_and_timber", "wood_chip_biomass_power", "coke_oven_gas_power",
-      "lithium_ion_cell_materials", "gas_capture_scrubbing",
+      "lithium_ion_cell_materials", "gas_capture_scrubbing", "atmospheric_gas_capture", "geological_prospecting", "superconductors", "supply_chain_automation",
       "photovoltaic_recycling", "photovoltaic_panel_recycling",
+      "photovoltaic_cell_metal_recovery", "precious_metal_production",
+      "antimatter", "gene_technology", "biological_cloning", "nanotechnology",
+      "electromagnetic_weapons", "energy_weapons", "defensive_weapons", "auxiliary_warfare", "ship_armor_materials",
       "orbital_rockets", "spacecraft", "methalox_propellant_tanks", "hydrolox_propellant_tanks",
       "aluminum_spacecraft_structures", "aluminum_lithium_spaceframe_manufacturing", "crewed_spacecraft_systems",
-      "crop_cultivation", "food_preparation_industry", "water_and_sanitation", "water_electrolysis",
-      "household_goods_industry", "commodity_plastics_industry", "conventional_iron_and_steel",
+      "crop_cultivation", "capture_fisheries", "aquaculture", "food_preparation_industry", "water_and_sanitation", "water_electrolysis",
+      "household_goods_industry", "luxury_goods_mfg", "luxury_goods_refurbishment",
+      "commodity_plastics_industry", "conventional_iron_and_steel",
       "carbon_mining", "aluminum_production", "copper_production", "industrial_silicon_production",
       "nickel_production", "alloy_and_stainless_steel", "zinc_and_galvanizing",
       "lead_production", "lead_acid_batteries", "tin_and_solder",
       "fertilizer_mineral_extraction", "industrial_lime_processing", "wet_phosphate_fertilizer_production",
+      "rare_earth_and_permanent_magnet_production", "ferrite_magnet_production",
       "hard_rock_lithium_production", "brine_lithium_production", "lithium_carbonate_purification",
       "lithium_cobalt_oxide_electrodes", "fluorite_extraction", "ferrosilicon_75_blending",
-      "titanium_feedstock_processing", "titanium_metal_production", "titanium_pigment_production",
-      "titanium_scrap_recycling", "magnesium_from_dolomite", "magnesium_from_brine",
-      "lithium_cobalt_oxide_battery_recycling", "copper_cobalt_ore_processing", "copper_cobalt_sulfide_processing",
-      "copper_cobalt_electrowinning", "nickel_laterite_cobalt_recovery"
+      "titanium_feedstock_processing", "titanium_metal_production", "titanium_pigment_production", "titanium_scrap_recycling", "vanadium_metallurgy",
+      "magnesium_from_dolomite", "magnesium_from_brine",
+      "lithium_cobalt_oxide_battery_recycling", "copper_cobalt_ore_processing",
+      "copper_cobalt_electrowinning"
     ],
     "ADVANCED_ROCKETRY": [
-      "electricity", "solar_power", "rocketry", "nuclear_fission", "industrial_production",
+      "electricity", "solar_power", "geothermal_energy", "geothermal_power", "natural_gas_energy", "natural_gas_power", "natural_gas_extraction", "rocketry", "nuclear_fission", "industrial_production",
       "ship_cannons", "guided_missile_weapons", "computers", "robotics", "supply_chain_automation",
       "methalox_propulsion", "hydrolox_propulsion", "rocket_engines", "methalox_rocket_engines", "hydrolox_rocket_engines",
       "electronics", "electronic_computers", "machinery_manufacturing", "machine_tool_manufacturing",
       "combustion_power", "nuclear_power_app", "photovoltaic_panels_and_spacecraft_arrays",
       "coal_and_coke_industry", "copper_and_nickel_ore_mining", "construction_material_quarrying",
-      "steel_alloy_ore_mining", "nonferrous_scrap_recovery", "cement_concrete_and_plaster", "industrial_salt_chemistry"
+      "steel_alloy_ore_mining", "nonferrous_scrap_recovery", "cement_concrete_and_plaster", "industrial_salt_chemistry",
+      "ferrite_magnet_production"
     ],
     "BASIC_WARP": [
-      "electricity", "solar_power", "rocketry", "nuclear_fission", "industrial_production",
+      "electricity", "solar_power", "geothermal_energy", "geothermal_power", "natural_gas_energy", "natural_gas_power", "natural_gas_extraction", "rocketry", "nuclear_fission", "industrial_production",
       "ship_cannons", "guided_missile_weapons", "computers", "robotics", "supply_chain_automation",
       "superconductors", "geological_prospecting", "nuclear_fusion", "methalox_propulsion",
       "hydrolox_propulsion", "energy_fields", "gravitational_engineering", "warp",
@@ -414,7 +436,8 @@
       "electronics", "electronic_computers", "machinery_manufacturing", "machine_tool_manufacturing",
       "combustion_power", "nuclear_power_app", "photovoltaic_panels_and_spacecraft_arrays", "fusion_power_app",
       "coal_and_coke_industry", "copper_and_nickel_ore_mining", "construction_material_quarrying",
-      "steel_alloy_ore_mining", "nonferrous_scrap_recovery", "cement_concrete_and_plaster", "industrial_salt_chemistry"
+      "steel_alloy_ore_mining", "nonferrous_scrap_recovery", "cement_concrete_and_plaster", "industrial_salt_chemistry",
+      "ferrite_magnet_production"
     ]
   },
   "scenarioStartingGenerations": {
@@ -497,14 +520,18 @@
     "BASIC_WARP": 4
   },
   "householdCreditsPerPerson": 20.0,
+  "empireTreasuryCreditsPerPerson": 0.0,
+  "householdLiquidityReserveDays": 60,
   "corporateCreditsPerPerson": 0.5,
   "minimumCorporateCapital": 20000.0,
   "maximumSupplierDepth": 32,
   "maximumWorkersPerFacility": 250000000,
-  "initialMarketDays": 60,
+  "initialMarketDays": 14,
   "liveChainReserveDays": 7,
   "materialReserveDays": {
-    "purified_water": 1
+    "purified_water": 1,
+    "refined_iron": 2,
+    "animal_source_food": 7
   },
   "liveChainMaterials": [
     "food_matrix",
@@ -520,7 +547,9 @@
     "aluminum_ore",
     "copper_ore",
     "silicates",
+    "rare_earth_fluorides",
     "carbon",
+    "refined_iron",
     "refined_aluminum",
     "refined_copper",
     "silicon",
@@ -577,9 +606,6 @@
     "purified_water": ["water", "ice_water"]
   },
   "scenarioWorkforceSupplierPriority": {},
-  "workforceThroughputProfiles": {
-    "farm": "farming"
-  },
   "excludedBasicDemandMaterials": [
     "consumer_goods",
     "luxury_goods"

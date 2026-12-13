@@ -21,12 +21,18 @@ class ShipRetirementTest {
     }
     private ShipInstance ship(GameState state) { return ShipRetirementPlan.fleet(state, "ship").ships().stream().filter(ship -> "ship".equals(ship.id())).findFirst().orElseThrow(); }
     private GameState replace(GameState state, ShipInstance ship) { return FleetReturnTravel.replace(state, ShipRetirementPlan.fleet(state, ship.id()).withShips(List.of(ship))); }
+    private int moduleIndex(ShipDesign design, String familyId) {
+        for (int index = 0; index < design.equippedModuleIds().size(); index++)
+            if (familyId.equals(ShipApplicationProduction.blueprintModuleId(design.equippedModuleIds().get(index))))
+                return index;
+        return -1;
+    }
     private GameState finish(GameState state) {
         for (int turn = 1; turn < 100 && !state.shipConstructionOrders().isEmpty(); turn++) state = new ShipConstructionProcessor().process(state.withTurn(turn));
         assertTrue(state.shipConstructionOrders().isEmpty()); return state;
     }
     private GameState ahead(GameState state, double work) {
-        var order = new ShipConstructionOrder("ahead", "owner", "old", "sol", "yard", 0, work, Map.of(), Map.of());
+        var order = new ShipConstructionOrder("ahead", "owner", state.shipDesigns().getFirst().id(), "sol", "yard", 0, work, Map.of(), Map.of());
         return state.withShipConstructionOrders(List.of(order));
     }
     @Test void cancellationKeepsPaidConsumptionAndLiveDamageThroughReloadWithoutRefundOrReplay() throws Exception {
@@ -66,7 +72,7 @@ class ShipRetirementTest {
     }
     @Test void refittedShipRetirementRecoversThePreservedGradeOfItsUnchangedFrame() throws Exception {
         var state = world();
-        var sourceDesign = state.shipDesigns().stream().filter(item -> "old".equals(item.id())).findFirst().orElseThrow();
+        var sourceDesign = state.shipDesigns().getFirst();
         var sourceBill = new HashMap<>(ShipConstructionRequirements.estimate(sourceDesign).materialsKg());
         double frameMassKg = sourceBill.remove("formed_ship_structure");
         sourceBill.put("formed_ship_structure_l10", frameMassKg);
@@ -77,15 +83,17 @@ class ShipRetirementTest {
         var queuedRefit = new QueueShipRefitCommand("owner", "ship", "laser").apply(state);
         var refitted = finish(queuedRefit);
         var currentReceipt = refitted.shipyardLedger().materialReceipts().get("ship");
-        assertEquals(capturedFrameMassKg, currentReceipt.frameMaterialsKg().get("formed_ship_structure_l10"), 0.01);
+        assertEquals(receipt.frameMaterialsKg(), currentReceipt.frameMaterialsKg());
+        assertEquals(capturedFrameMassKg, currentReceipt.frameMaterialsKg().values().stream().mapToDouble(Double::doubleValue).sum(), 0.01);
 
         var saves = new SaveGameManager(directory);
         var file = directory.resolve("refitted-materials.scsave").toFile();
         saves.save(file, refitted, 1, GameClock.START_TIME.toString());
         var restored = saves.load(file).toGameState(refitted.turn(), refitted.status());
         assertEquals(currentReceipt, restored.shipyardLedger().materialReceipts().get("ship"));
-        var currentDesign = restored.shipDesigns().stream().filter(item -> "laser".equals(item.id())).findFirst().orElseThrow();
-        var wreck = SpaceDebrisField.fromDestroyedShip(ship(restored).withHullHealth(0), currentDesign, "sol",
+        var refittedShip = ship(restored);
+        var currentDesign = restored.shipDesigns().stream().filter(item -> refittedShip.designId().equals(item.id())).findFirst().orElseThrow();
+        var wreck = SpaceDebrisField.fromDestroyedShip(refittedShip.withHullHealth(0), currentDesign, "sol",
                 "ORBITAL", "earth", 0.2, null, currentReceipt.allMaterialsKg());
         assertTrue(wreck.recoverableMaterialsKg().getOrDefault("formed_ship_structure_l10", 0.0) > 0);
 
@@ -140,7 +148,8 @@ class ShipRetirementTest {
     @Test void corporateRetirementPaysSharedYardFeesAndCreditsOnlyTheActualShipOwner() throws Exception {
         var state = world(); var fixture = new ShipRefitQuoteTest(); var original = ship(state);
         var client = new Corporation("corp", "Client", "owner", "yard", "TRANSPORT", 1000000, List.of(), List.of("ship"), List.of());
-        var corporate = new ShipInstance("ship", "old", "corp", original.currentHullHealth(), 0, 0, Map.of()).withPowerState(original.powerState()).withModuleDamage(original.moduleDamage());
+        var corporate = new ShipInstance("ship", state.shipDesigns().getFirst().id(), "corp", original.currentHullHealth(), 0, 0, Map.of())
+                .withPowerState(original.powerState()).withModuleDamage(original.moduleDamage());
         var fleet = new Fleet("fleet", "Fleet", "corp", "sol", "", 0, 0, 0, false, "PASSIVE", List.of(corporate), state.fleets().getFirst().location());
         state = state.toBuilder().corporations(List.of(client)).shipDesigns(state.shipDesigns().stream().map(fixture::corporate).toList()).fleets(List.of(fleet)).build();
         var hub = state.commercialHubs().getFirst(); state = state.withCommercialHubs(List.of(new CommercialHub(hub.id(), hub.entityId(), .25,
@@ -154,12 +163,13 @@ class ShipRetirementTest {
     @Test void cancellationDoesNotRefundEarnedCorporateServiceFeesOrConsumedMaterials() throws Exception {
         var state = world(); var fixture = new ShipRefitQuoteTest(); var original = ship(state);
         var client = new Corporation("corp", "Client", "owner", "yard", "TRANSPORT", 1000000, List.of(), List.of("ship"), List.of());
-        var corporate = new ShipInstance("ship", "old", "corp", original.currentHullHealth(), 0, 0, Map.of()).withPowerState(original.powerState()).withModuleDamage(original.moduleDamage());
+        var corporate = new ShipInstance("ship", state.shipDesigns().getFirst().id(), "corp", original.currentHullHealth(), 0, 0, Map.of())
+                .withPowerState(original.powerState()).withModuleDamage(original.moduleDamage());
         var fleet = new Fleet("fleet", "Fleet", "corp", "sol", "", 0, 0, 0, false, "PASSIVE", List.of(corporate), state.fleets().getFirst().location());
         state = state.toBuilder().corporations(List.of(client)).shipDesigns(state.shipDesigns().stream().map(fixture::corporate).toList()).fleets(List.of(fleet)).build();
         double daily = ShipyardWorkCapacity.forYard(state, "owner", "sol", "yard").workPerDay();
         var refit = ShipRefitQuote.inspect(state, "corp", "ship", "laser"); assertTrue(refit.ready());
-        var ahead = new ShipConstructionOrder("ahead", "corp", "old", "sol", "yard", 0, Math.max(1, daily - refit.comparison().total().workHours() / 2), Map.of(), Map.of(),
+        var ahead = new ShipConstructionOrder("ahead", "corp", state.shipDesigns().getFirst().id(), "sol", "yard", 0, Math.max(1, daily - refit.comparison().total().workHours() / 2), Map.of(), Map.of(),
                 new ShipyardContract("owner", ShipyardAccessPolicy.current().feeCreditsPerWorkUnit(), 0));
         var ordered = new QueueShipRefitCommand("corp", "ship", "laser").apply(state.withShipConstructionOrders(List.of(ahead)));
         var partial = new ShipConstructionProcessor().process(ordered); var order = partial.shipConstructionOrders().stream().filter(item -> item.refit() != null).findFirst().orElseThrow();
@@ -175,7 +185,7 @@ class ShipRetirementTest {
                 0, "", old.transitMode(), old.powerState(), new ShipSupplyState(Map.of("refined_copper", 20.0), null, ""), old.moduleDamage());
         state = replace(state, stored); var quote = ShipRetirementQuote.inspect(state, "owner", "ship"); assertTrue(quote.ready());
         var queued = new QueueShipRetirementCommand("owner", "ship").apply(state);
-        int weapon = state.shipDesigns().getFirst().equippedModuleIds().indexOf(CombatModuleCatalog.GUN);
+        int weapon = moduleIndex(state.shipDesigns().getFirst(), CombatModuleCatalog.GUN);
         var damage = new HashMap<>(ship(queued).moduleDamage().damageByMount()); damage.put(weapon, 100.0);
         queued = replace(queued, ship(queued).withModuleDamage(new ShipModuleDamage(damage)));
         var expected = ShipRetirementSalvage.materials(state.shipDesigns().getFirst(), ship(queued), quote.rules());
@@ -187,8 +197,12 @@ class ShipRetirementTest {
     }
     private GameState withReplacement() throws Exception {
         var state = world(); var source = state.fleets().getFirst(); var design = state.shipDesigns().getFirst();
-        var gun = CombatModuleCatalog.module(design, CombatModuleCatalog.GUN);
-        var replacement = new ShipInstance("replacement", "old", "owner", 1000, 0, 100, Map.of(gun.ammunitionId(), gun.operationalStats().get("ammunitionMassKg") * 100));
+        String gunId = design.equippedModuleIds().stream()
+                .filter(id -> CombatModuleCatalog.GUN.equals(ShipApplicationProduction.blueprintModuleId(id)))
+                .findFirst().orElseThrow();
+        var gun = CombatModuleCatalog.module(design, gunId);
+        var replacement = new ShipInstance("replacement", design.id(), "owner", 1000, 0, 100,
+                Map.of(gun.ammunitionId(), gun.operationalStats().get("ammunitionMassKg") * 100));
         var fleet = new Fleet("replacement-fleet", "Replacement", "owner", "sol", "", 0, 0, 0, false, "PASSIVE", List.of(replacement.withPowerState(ShipPowerState.empty())), source.location());
         state = state.toBuilder().fleets(List.of(source, fleet)).shipyardLedger(state.shipyardLedger().replacement("ship", "replacement")).build();
         state = ShipPowerResupply.buy(state, "replacement", "yard", "rp1", 1000);

@@ -44,10 +44,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 
-/**
- * A UI component that visualizes the technology tree, active research endeavors,
- * dual-path optimization options and reverse-engineering salvage queues with direct player command dispatching.
- */
+/** Visualizes the technology tree, active research and reverse-engineering salvage queues. */
 public class TechnologyView {
     private static final Logger logger = LogManager.getLogger(TechnologyView.class);
 
@@ -72,7 +69,7 @@ public class TechnologyView {
     private int researchPage;
     private final java.util.Map<String, Boolean> expandedResearchSections = new java.util.HashMap<>();
     private long totalScientists = 0;
-    private long unassignedScientists = 0;
+    private double unassignedScientistEffort = 0;
     private List<com.spaceconquest.engine.Race> races;
     private String renderedResearchStructure = "";
     private final ControlStateMemory controlStateMemory = new ControlStateMemory();
@@ -212,13 +209,10 @@ public class TechnologyView {
         controlStateMemory.remember("research", content);
         content.getChildren().clear();
 
-        // 0. Summary Section (Scientists headcount)
         content.getChildren().add(createScientistSummarySection());
 
-        // 1. Active Research Section
         content.getChildren().add(createActiveResearchSection());
 
-        // 4. Foundational Tech Tree Section
         addPendingResearchDecisions();
             Text techTreeHeader = new Text(LocalizationCatalog.text("ui.technology.tree_header"));
             techTreeHeader.setFill(Color.LIGHTBLUE);
@@ -226,12 +220,12 @@ public class TechnologyView {
             content.getChildren().add(techTreeHeader);
 
             var choices = new ArrayList<ResearchChoiceBrowser.Choice>();
-            boolean canStaffNewProject = scientistsForPercent(maxNewProjectEffort()) > 0;
+            boolean canStaffNewProject = totalScientists > 0
+                    && maxNewProjectEffort() >= minimumEffortPercent();
             for (Technology tech : canStaffNewProject ? technologies : List.<Technology>of()) {
                 if (researchAvailability(tech.id(), false).isEmpty()) {
                     choices.add(new ResearchChoiceBrowser.Choice(TechnologyDisplayNames.technology(tech.id()),
-                            LocalizationCatalog.text("technology." + tech.id() + ".description") + " "
-                                    + ResearchChoiceBrowser.baselineApplicationNames(tech),
+                            ResearchChoiceBrowser.searchableDescription(tech, technologies),
                             () -> createTechBox(tech), !tech.baselineApplications().isEmpty(), ResearchChoiceBrowser.group(tech.id(), tech.id())));
 
                 }
@@ -337,7 +331,9 @@ public class TechnologyView {
         sectionTitle.setFont(Font.font("Verdana", FontWeight.BOLD, 15));
         section.getChildren().add(sectionTitle);
 
-        var playerProjects = activeResearchProjects.stream().filter(project -> project.empireId().equals(playerEmpireId)).toList();
+        var playerProjects = activeResearchProjects.stream().filter(project -> project.ownerType()
+                == com.spaceconquest.engine.technology.ResearchOwnerType.EMPIRE
+                && project.empireId().equals(playerEmpireId)).toList();
         if (playerProjects.isEmpty()) {
             Text emptyText = new Text(LocalizationCatalog.text("ui.technology.no_active_projects"));
             emptyText.setFill(Color.LIGHTGRAY);
@@ -361,7 +357,7 @@ public class TechnologyView {
                 name.setFont(Font.font("Verdana", FontWeight.BOLD, 13));
 
                 Text scientists = new Text(LocalizationCatalog.format("ui.technology.project_scientists",
-                        project.requestedScientists(totalScientists), project.paused()
+                        project.requestedScientistEffort(totalScientists), project.paused()
                                 ? LocalizationCatalog.text("ui.technology.paused") : ""));
                 scientists.setFill(Color.LIGHTGREEN);
                 scientists.setFont(Font.font("Verdana", 11));
@@ -446,18 +442,18 @@ public class TechnologyView {
 
         long totalScientists = funding != null ? funding.capacity()
                 : playerEmpire == null ? 0 : com.spaceconquest.engine.technology.ResearchWorkforce.capacity(snapshot, playerEmpire);
-        long assignedScientists = funding == null ? 0 : Math.min(funding.capacity(), funding.requested());
-        long unassigned = Math.max(0, totalScientists - assignedScientists);
+        double assignedEffort = funding == null ? 0 : Math.min(funding.capacity(), funding.requested());
+        double unassignedEffort = Math.max(0, totalScientists - assignedEffort);
 
         this.totalScientists = totalScientists;
-        this.unassignedScientists = unassigned;
+        this.unassignedScientistEffort = unassignedEffort;
 
         Text summaryTitle = new Text(LocalizationCatalog.text("ui.technology.scientist_allocation"));
         summaryTitle.setFill(Color.LIGHTBLUE);
         summaryTitle.setFont(Font.font("Verdana", FontWeight.BOLD, 14));
 
         Text headcount = new Text(LocalizationCatalog.format("ui.technology.scientist_counts",
-                totalScientists, assignedScientists, unassigned));
+                totalScientists, assignedEffort, unassignedEffort));
         headcount.setId("research-scientists");
         headcount.setFill(Color.WHITE);
         headcount.setFont(Font.font("Verdana", 12));
@@ -483,7 +479,9 @@ public class TechnologyView {
     }
 
     private double committedEffort() {
-        return activeResearchProjects.stream().filter(project -> playerEmpireId.equals(project.empireId()))
+        return activeResearchProjects.stream().filter(project -> project.ownerType()
+                        == com.spaceconquest.engine.technology.ResearchOwnerType.EMPIRE
+                        && playerEmpireId.equals(project.empireId()))
                 .mapToDouble(project -> project.effortPercent() != null ? project.effortPercent()
                         : totalScientists > 0 ? 100.0 * project.assignedScientists() / totalScientists
                         : project.assignedScientists() > 0 ? 100 : 0).sum();
@@ -491,7 +489,7 @@ public class TechnologyView {
 
     private Spinner<Integer> availableEffort(String targetId) {
         int available = maxNewProjectEffort();
-        int minimum = (int) Math.ceil(100.0 / totalScientists);
+        int minimum = minimumEffortPercent();
         var effort = new Spinner<Integer>(minimum, available, available);
         effort.setId("research-new-effort-" + targetId);
         return effort;
@@ -500,13 +498,17 @@ public class TechnologyView {
     private int maxNewProjectEffort() {
         return (int) Math.floor(Math.max(0, 100 - committedEffort() + 1e-6));
     }
-    private Spinner<Integer> allocationPercent(long assigned) {
-        int percent = totalScientists <= 0 ? 0 : (int) Math.min(100, Math.floor(100.0 * assigned / totalScientists));
+    private int minimumEffortPercent() {
+        return totalScientists <= 0 ? 101 : Math.max(1, (int) Math.ceil(100.0 / totalScientists));
+    }
+    private Spinner<Integer> allocationPercent(double assignedEffort) {
+        int percent = totalScientists <= 0 ? 0
+                : Math.clamp(Math.round(100.0 * assignedEffort / totalScientists), 0, 100);
         return new Spinner<Integer>(0, 100, percent);
     }
 
-    private int scientistsForPercent(int percent) {
-        return (int) Math.min(Integer.MAX_VALUE, Math.floor(totalScientists * (double) percent / 100));
+    private double scientistEffortForPercent(int percent) {
+        return totalScientists * (double) percent / 100;
     }
 
     private VBox allocationDisplay(Spinner<Integer> percent) {
@@ -514,7 +516,7 @@ public class TechnologyView {
         percent.setAccessibleText(LocalizationCatalog.text("ui.technology.effort_percent"));
         var equivalent = new Label();
         Runnable refresh = () -> equivalent.setText(LocalizationCatalog.format(
-                "ui.technology.effort_equivalent", scientistsForPercent(percent.getValue())));
+                "ui.technology.effort_equivalent", scientistEffortForPercent(percent.getValue())));
         percent.valueProperty().addListener((observable, oldValue, value) -> refresh.run());
         refresh.run();
         var box = new VBox(4, new Label(LocalizationCatalog.text("ui.technology.effort_percent")), percent, equivalent);
@@ -544,7 +546,7 @@ public class TechnologyView {
     }
 
     private FlowPane createResearchAssignmentControls(ResearchProject project) {
-        var count = allocationPercent(project.requestedScientists(totalScientists));
+        var count = allocationPercent(project.requestedScientistEffort(totalScientists));
         if (project.effortPercent() != null) count.getValueFactory().setValue(project.effortPercent());
         count.setEditable(true); count.setPrefWidth(90);
         var assign = new Button(LocalizationCatalog.text("ui.technology.update_assignment"));
@@ -667,7 +669,6 @@ public class TechnologyView {
         title.setFont(Font.font("Verdana", FontWeight.BOLD, 14));
         section.getChildren().add(title);
 
-        // Display progress of reverse engineering missions if any (mocked for now)
         Text missionProgress = new Text(LocalizationCatalog.text("ui.technology.reverse_engineering.unavailable"));
         missionProgress.setFill(Color.LIGHTBLUE);
         missionProgress.setFont(Font.font("Verdana", 11));
@@ -718,17 +719,14 @@ public class TechnologyView {
         if (researched) researchBtn.setText(LocalizationCatalog.text("ui.technology.researched"));
         researchBtn.setStyle("-fx-background-color: #2980b9; -fx-text-fill: white; -fx-font-weight: bold; -fx-font-size: 11px;");
         researchBtn.setOnAction(e -> {
-            int count = scientistsForPercent(scientistSpinner.getValue());
-            if (count <= 0) {
+            double effort = scientistEffortForPercent(scientistSpinner.getValue());
+            if (effort <= 0) {
                 feedbackLabel.setText(LocalizationCatalog.text("ui.technology.zero_scientists"));
                 feedbackLabel.setTextFill(Color.ORANGERED);
                 return;
             }
 
-            // Check against unassigned scientists
-            // Note: if re-assigning to current project, we'd need to account for currently assigned
-            // But this UI is for starting/restarting, let's keep it simple for now.
-            if (count > unassignedScientists) {
+            if (effort > unassignedScientistEffort + 1e-9) {
                 feedbackLabel.setText(LocalizationCatalog.text("ui.technology.insufficient_scientists"));
                 feedbackLabel.setTextFill(Color.ORANGERED);
                 return;
@@ -755,11 +753,17 @@ public class TechnologyView {
         var details = new VBox(6, techDesc);
         techDesc.wrappingWidthProperty().bind(javafx.beans.binding.Bindings.max(100, details.widthProperty().subtract(20)));
         techBox.getChildren().addAll(titleRow, bonusText);
-        if (!tech.baselineApplications().isEmpty()) {
-            var unlocks = new Label(LocalizationCatalog.format("ui.technology.baseline_unlocks",
-                    ResearchChoiceBrowser.baselineApplicationNames(tech)));
-            unlocks.setWrapText(true);
-            techBox.getChildren().add(unlocks);
+        String bundlePreview = ResearchChoiceBrowser.bundlePreview(tech, technologies);
+        if (!bundlePreview.isBlank()) {
+            var preview = new Label(bundlePreview);
+            preview.setWrapText(true);
+            AccessibleUi.apply(preview);
+            techBox.getChildren().add(preview);
+        }
+        if (!tech.baselineApplications().isEmpty()
+                || !ResearchChoiceBrowser.separatelyResearchedApplications(tech, technologies).isEmpty()) {
+            techBox.getChildren().add(researchSection("technology-applications-" + tech.id(),
+                    "ui.technology.application_list.title", ResearchApplicationList.create(tech, technologies)));
         }
         techBox.getChildren().add(researchStatus(tech.id(), false));
 
@@ -870,14 +874,14 @@ public class TechnologyView {
         appResearchBtn.setDisable(humanController == null || !researchAvailability(app.id(), true).isEmpty());
         appResearchBtn.setStyle("-fx-background-color: #16a085; -fx-text-fill: white; -fx-font-size: 10px; -fx-font-weight: bold;");
         appResearchBtn.setOnAction(e -> {
-            int count = scientistsForPercent(appScientistSpinner.getValue());
-            if (count <= 0) {
+            double effort = scientistEffortForPercent(appScientistSpinner.getValue());
+            if (effort <= 0) {
                 feedbackLabel.setText(LocalizationCatalog.text("ui.technology.zero_scientists"));
                 feedbackLabel.setTextFill(Color.ORANGERED);
                 return;
             }
 
-            if (count > unassignedScientists) {
+            if (effort > unassignedScientistEffort + 1e-9) {
                 feedbackLabel.setText(LocalizationCatalog.text("ui.technology.insufficient_scientists"));
                 feedbackLabel.setTextFill(Color.ORANGERED);
                 return;

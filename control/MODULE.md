@@ -1,5 +1,7 @@
 # Control module
 
+Market hub capitalization is a validated investment order. Loan offers are quoted against the exact increase and execute as a lender transfer followed by the owner's transfer into the hub account; a corporation can borrow against a corporation-owned hub.
+
 Cargo loading and sales retain physical ore lots and settle the actual incoming grade. Partial transfers and current-format reload preserve elemental content. A focused command check covers paid loading, local access, partial sale and conserved money. See [Ore composition](../docs/industry/OreComposition.md).
 
 All material-production factories now use application-owned development definitions through shared construction and expansion commands. Focused checks cover the remaining 62 factories, machinery payment, size scaling and current-format reload. See [Factory development completion](../docs/industry/FactoryDevelopmentCompletion.md).
@@ -34,7 +36,7 @@ The repaired two-system economy test uses explicit funded buyers, finite startup
 
 Iron and steel construction and size expansion use the shared developed factory commands. Public investment budgets include the actual machinery bill. Unequipped developed factories cannot fall back to legacy tier expansion. See [Iron and steel factory development](../docs/industry/MetalFactoryDevelopment.md).
 
-BuildDevelopedFactoryCommand revalidates generation knowledge, supporting levels, controlled sites and typed physical tool stock for direct builds, added size and sophistication upgrades. Legacy construction and expansion paths route developed factories through the same quote. Research commands capture their generation and retain paid assignment rules. See [Machine-tool development](../docs/industry/MachineToolDevelopment.md).
+BuildDevelopedFactoryCommand revalidates generation knowledge, supporting levels, territorial access through control, license or total war and typed physical tool stock for direct builds, added size and sophistication upgrades. Legacy construction and expansion paths route developed factories through the same quote. Research commands capture their generation and retain paid assignment rules. See [Machine-tool development](../docs/industry/MachineToolDevelopment.md).
 
 Standing geological surveys now repeat paid fieldwork and automated orbital mapping. Research defines equipment and work, explorers use normal travel and electrical reserves and finite hidden deposits are seeded during galaxy generation. Teams, coverage and blockers survive current-format saves. See [Continuous geological surveying](../docs/industry/GeologicalProspecting.md).
 
@@ -74,7 +76,7 @@ CancelShipYardWorkCommand releases owned existing-ship reservations without refu
 
 ShipLifecyclePlanner stages bounded idle-ship repair, refit or replacement decisions for public fleets and eligible transport corporations. AIShipLifecycleQuote discards actual material and service quotes and compares condition-adjusted captured hardware. RequestAIShipLifecycleCommand recomputes the choice at the tick and uses existing repair, paid refit and build commands. Saved replacement commitments and per-review fleet reservations prevent competing assignment. See [ShipLifecycle.md](../docs/ships/ShipLifecycle.md).
 
-QueueShipRefitCommand revalidates the current quote at the simulation tick and captures a frozen paid order for the existing ship. Active missions must be released first. Reserved ships are excluded from fleet AI assignment, logistics, trade, cargo loading and nationalization. ShipRefitOrderTest covers payment, downtime, shortages, shared work, corporate ownership and saved partial completion. See [ShipRefits.md](../docs/ships/ShipRefits.md).
+QueueShipRefitCommand revalidates the current quote at the simulation tick and captures a frozen paid order for the existing ship. FinancedQueueShipRefitCommand and FinancedQueueFleetRefitCommand reserve material and service-fee amounts in saved per-order escrow; tick processing spends only those reserves and completion or cancellation returns unused funds. Active missions must be released first. Reserved ships are excluded from fleet AI assignment, logistics, trade, cargo loading and nationalization. ShipRefitOrderTest covers payment, individual and fleet escrow persistence and refunds, downtime, shortages, shared work and corporate ownership. See [ShipRefits.md](../docs/ships/ShipRefits.md).
 
 ShipRefitQuote exposes an immutable discarded current-yard estimate. It validates ownership, society, research, location, yard capacity, existing commitments, stored-resource compatibility, complete material funding and service fees. Material forecasts exclude reserved carrier cargo. Work and current operating estimates use settled yard capacity and costs. Inspection creates no order or mutation. ShipRefitQuoteTest covers changed equipment, enlargement, funding, preparation and corporate yard service. See [ShipRefits.md](../docs/ships/ShipRefits.md).
 
@@ -128,7 +130,7 @@ FleetServiceStatus combines discarded readiness, supply, repair and return quote
 
 DismantleBatteryCommand checks explicit ownership and current system control on the command tick, removes the battery and its supplies and frees occupied surface slots without a refund. Competing queued removals reject the second request. BatteryMaintenanceTest covers paid repairs, shortage rollback, construction priority, saved damage and slot reuse. See [CombatModules.md](../docs/combat/CombatModules.md#auxiliary-weapon-supplies).
 
-BuildAuxiliaryWeaponCommand gates captured chassis and weapon construction on owned research, system control, surface yard complexity and reserved hangar or defense slots. Submission grants only a saved order; paid daily assembly commissions empty hardware. Resupply checks captured storage limits atomically. See [CombatModules.md](../docs/combat/CombatModules.md#auxiliary-weapon-supplies).
+BuildAuxiliaryWeaponCommand gates captured chassis and weapon construction on owned research, territorial access through control, license or total war, a known surface site, yard complexity and reserved hangar or defense slots. Submission grants only a saved order; paid daily assembly commissions empty hardware. Resupply checks captured storage limits atomically. See [CombatModules.md](../docs/combat/CombatModules.md#auxiliary-weapon-supplies).
 
 ResupplyAuxiliaryWeaponCommand validates saved auxiliary ownership and source identity then commits finite cargo, charge and paid purchases on the command tick. Competing requests revalidate remaining stock and electricity. Missing hosts, foreign batteries, invalid surface access and insufficient supplies retain the original state. See [CombatModules.md](../docs/combat/CombatModules.md#auxiliary-weapon-supplies).
 
@@ -189,6 +191,8 @@ FleetProtectionTest checks threat-based protection decisions, coordinated paid e
 InterceptFleetCommand also accepts interrupted body-frame coasts and missed body captures. CancelOrbitalTravelCommand clears pursuit intent when stopping gravity-vector thrust. BodyFleetRendezvousTest covers paid Earth and Moon interception, persistence, cancellation, altered motion and lost shared corporate coverage through ordinary simulation ticks.
 
 ProposeDiplomaticPactCommand and ResolveDiplomaticProposalCommand support reciprocal SENSOR_DATA_SHARING between two empires or a corporation and an empire, requiring explicit receiver acceptance. RevokeSensorSharingCommand checks either signatory. Total-war transitions revoke affected sensor grants through corporate affiliation too. SensorSharingTest verifies current shared hardware and negotiation guards without granting unrelated relation tiers or blueprints. StationEphemerisTest checks actual source station state and paid rendezvous between distinct same-altitude ports.
+
+IndependentCorporationDiplomacyController resolves construction-license proposals addressed to independent corporations once per update. It accepts outside cold war and total war and submits the normal receiver-authorized resolution command. ConstructionLicenseCommandTest, IndependentCorporationDiplomacyControllerTest and LicensedSpaceConstructionTest cover license effects, the corporation response policy and licensed orbital construction.
 
 Existing queued MoveFleetLocalCommand validation includes funded orbital phasing when a direct station approach fails. OrbitalPhasingTest verifies higher Earth and Moon orbits, a lower lunar orbit, actual paid docking, forecast agreement, save/load, cancellation and empty-tank rejection. No separate command or direct frontend mutation is added.
 
@@ -279,9 +283,9 @@ RecoverOrbitalTravelCommand uses the single OrbitalRecovery planner for stellar,
 - `DeclareWarCommand`: Command formally declaring war with casus belli justification tracking.
 - `EndWarCommand`: Command ending an active bilateral war and restoring neutral relations.
 - `BuildOrbitalStationCommand`: Command deploying new orbital space stations with initial power and control modules.
-- `BuildSpaceElevatorCommand`: Command constructing planetary space elevator tethers to reduce launch costs to near zero.
+- `BuildSpaceElevatorCommand`: Command constructing planetary space elevator tethers to reduce launch costs to near zero. It uses shared territorial access checks; affiliated corporations require parent permission and use the parent's researched application.
 - `AddStationModuleCommand`: Command queuing material-backed module assembly for orbital stations.
-- `DeployConstructionShipCommand`: Command ordering construction vessels to assemble macro-structures at target coordinates.
+- `DeployConstructionShipCommand`: Command ordering construction vessels to assemble orbital structures at a known site where the owner has territorial access or an accepted license.
 - `InfiltrateAgentCommand`: Command embedding sleeper operatives in foreign colonies and corporations.
 - `LaunchCovertOperationCommand`: Command initiating covert sabotage, technology theft and false-flag operations.
 - `ExtortSupplyLineCommand`: Command directing syndicate pirate bases to extort private corporate supply lines.
@@ -300,6 +304,7 @@ RecoverOrbitalTravelCommand uses the single OrbitalRecovery planner for stellar,
 - `TargetSubsystemCommand`: Command setting the tactical subsystem target priority (warp drive, weapons, shields, engines) during fleet battles.
 - `CreateCustomEmpireCommand`: Command instantiating and registering a custom sovereign empire and species archetype into the game state.
 - `EmpireAIController`: Autonomous decision agent managing imperial cabinets, governors, corporate subsidies, diplomacy, senate votes, research and initial fleet service.
+- `IndependentCorporationDiplomacyController`: Resolves construction-license proposals addressed to independent corporations.
 - `CorporateInvestCommand`: Uses the engine investment processor to validate and create a real corporation-owned asset on a controlled body.
 - `ShadowSyndicateAIController`: Autonomous decision agent monitoring shadow capital pools and pirate operations.
 
@@ -352,4 +357,9 @@ EmpireResearchNeeds reads owned public and corporate factories, controlled-body 
 
 EmpireResearchPlanner supplies decision reasons and application goals without changing priority selection. ResearchOpportunities retains the relevant goal for prerequisite choices. Successful start, assignment, cancellation and outcome commands append receipts only after validation; unchanged assignments and rejected or repeated consumed decisions append nothing. ResearchHistoryTest verifies bounded history, actual accepted and discarded outcomes, original reasons and disk reload. No further campaign run was used for this logging change.
 
+IndependentCorporationResearchPlanner chooses applications whose declared production orientations match its market focus, otherwise choosing eligible low-cost research. It only uses corporate `DevelopmentKnowledge`, resident scientist capacity and corporate reserves. Research projects and application outcomes are tagged `CORPORATION` even when the owner ID matches an empire ID. IndependentCorporationResearchController stages those decisions before each campaign tick through `CommandQueue`; it resumes paused projects and resolves outcomes without touching same-ID empire choices. IndependentCorporationResearchPlannerTest covers research assignment, independent outcome resolution and rejection of subsidiaries.
+
 SetResearchEffortCommand validates percentage bounds and the combined reservations against 100 percent at the simulation tick. It recalculates existing percentage headcounts before applying normal research eligibility checks.
+# Player ship build financing
+
+Explicit ship-build financing quotes the complete material bill and any external yard service fee when the player queues a design. If local supply cannot cover the entire bill, financing is not quoted. A confirmed loan is held as saved order escrow and construction continues to buy inputs and pay service costs from that reserved balance over its work ticks.

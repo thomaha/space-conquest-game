@@ -40,19 +40,19 @@ class RefinementProcessorTest {
     }
 
     @Test
-    void testZeroGMagneticRefiningConstraint() {
+    void testMicrogravityNativePlatinumRefiningConstraint() {
         RefinementRecipe zeroGRecipe = refinement("zero_g_platinum");
         assertNotNull(zeroGRecipe);
 
         Map<String, Double> mats = zeroGRecipe.inputMaterialsKg();
 
-        // Fails on high gravity world (9.81 m/s² > 0.5 m/s²)
+        // The application is restricted to microgravity and fails on a high-gravity world.
         RefinementProcessor.RefinementExecutionResult failRes = processor.processRecipeExecution(
                 zeroGRecipe, mats, zeroGRecipe.powerDrawKw(), 9.81, 2
         );
         assertFalse(failRes.isSuccessful());
 
-        // Succeeds in microgravity (0.1 m/s² < 0.5 m/s²)
+        // Succeeds in microgravity (0.1 m/s² < 0.5 m/s²).
         RefinementProcessor.RefinementExecutionResult successRes = processor.processRecipeExecution(
                 zeroGRecipe, mats, zeroGRecipe.powerDrawKw(), 0.1, 2
         );

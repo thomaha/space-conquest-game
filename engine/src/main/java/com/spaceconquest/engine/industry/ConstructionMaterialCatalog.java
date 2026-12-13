@@ -13,7 +13,8 @@ public final class ConstructionMaterialCatalog {
     private ConstructionMaterialCatalog() {}
 
     public static int installedLines(IndustrialFacility facility) {
-        return facility == null || facility.productionEquipment() == null ? 1 : facility.productionEquipment().parallelLines();
+        return facility == null || facility.productionEquipment() == null ? 1
+                : (int) Math.ceil(facility.productionEquipment().effectiveLines());
     }
     public static Map<String, Double> facility(GameState state, IndustrialFacility facility, int addedTiers) {
         var bill = new LinkedHashMap<String, Double>();

@@ -6,7 +6,8 @@ import com.spaceconquest.engine.ship.*;
 import java.util.*;
 
 /** Paid transfer of goods already at the ship's docked orbital hub. */
-public record LoadDockedCargoCommand(String shipId, String stationId, String materialId, double quantityKg) implements GameCommand {
+public record LoadDockedCargoCommand(String shipId, String stationId, String materialId, double quantityKg)
+        implements InvestmentOrderCommand {
     private Fleet fleet(GameState state) { return ShipMiningProcessor.fleet(state, shipId); }
     @Override public boolean validate(GameState state) {
         if (state == null || !com.spaceconquest.engine.galaxy.CommandLinkCoverage.shipCanReceiveOrders(state, shipId)) return false;
@@ -17,10 +18,12 @@ public record LoadDockedCargoCommand(String shipId, String stationId, String mat
         if (fleet == null || station == null || fleet.hasInterstellarOrder() || fleet.location().inTransit()
                 || !fleet.location().stationaryAt(FleetLocation.Site.docked(station))
                 || state.orbitalStations().stream().noneMatch(item -> station.equals(item.id())
-                && fleet.currentSystemId().equals(item.systemId()) && item.isOperational())) return false;
+                && fleet.currentSystemId().equals(item.systemId()) && item.isOperational()
+                && StationDockingCapacity.hasDockingService(item))
+                || !StationDockingCapacity.shipHasStationBerth(state, fleet, shipId, station)) return false;
         var ship = fleet.ships().stream().filter(item -> shipId.equals(item.id())).findFirst().orElseThrow(); var design = FleetSupplySimulation.design(state, ship);
         if (!fleet.ownerEntityId().equals(ship.ownerEntityId()) || design == null || !ship.ownerEntityId().equals(design.ownerEntityId())
-                || ship.storedCargoKg().values().stream().mapToDouble(Double::doubleValue).sum() + ship.passengerCount() * 80.0 + quantityKg > design.maxCargoMassKg()) return false;
+                || ShipPayloadCapacity.remainingKg(design, ship) + 1e-6 < quantityKg) return false;
         return purchase(state, ship.ownerEntityId()).covers(Map.of(materialId, quantityKg));
     }
     @Override public GameState apply(GameState state) {
@@ -46,5 +49,9 @@ public record LoadDockedCargoCommand(String shipId, String stationId, String mat
                 Map.of(materialId, quantityKg))
                 : ConstructionMaterials.buyUpToAtHub(state, hub.id(), ownerId,
                 Map.of(materialId, quantityKg), Double.POSITIVE_INFINITY, null);
+    }
+
+    @Override public boolean belongsTo(GameState state, String ownerType, String ownerId) {
+        return InvestmentOrderPurchaseQuote.belongsToShip(state, shipId, ownerType, ownerId);
     }
 }

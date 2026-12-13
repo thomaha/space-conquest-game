@@ -33,7 +33,7 @@ All operating costs minus actual non-food receipts divided by all food physicall
 
 ## Grid provider funding
 
-The fixed electricity tariff is not proof of a cost-covering grid. These are actual generator operating-cash changes after paid fuel, wages, maintenance and electricity receipts; no capital amortization is included. They are reported separately to avoid counting both fuel and purchased farm electricity as the same farm expense.
+This report predates dynamic electricity pricing and its fixed tariff is not proof of a cost-covering grid. These are actual generator operating-cash changes after paid fuel, wages, maintenance and electricity receipts; no capital amortization is included. They are reported separately to avoid counting both fuel and purchased farm electricity as the same farm expense.
 
 | Application | Shortage | Generator fuel consumed kg | Generator operating-cash change |
 |---|---|---:|---:|

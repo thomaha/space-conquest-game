@@ -1,6 +1,7 @@
 package com.spaceconquest.control.command;
 
 import com.spaceconquest.engine.GameState;
+import com.spaceconquest.engine.ship.ShipCargoAvailability;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -17,7 +18,8 @@ public record StoreAsteroidMiningBaseFuelCommand(String ownerId, String shipId, 
         return base != null && ownerId.equals(base.ownerEntityId()) && AsteroidMiningBaseCargo.atBase(fleet, base)
                 && ship != null && ownerId.equals(ship.ownerEntityId())
                 && AsteroidMiningBaseCargo.fuelMaterials(state, ship).contains(materialId)
-                && AsteroidMiningBaseCargo.nonOreCargoKg(ship, materialId) + 1e-6 >= quantityKg
+                && Math.min(AsteroidMiningBaseCargo.nonOreCargoKg(ship, materialId),
+                ShipCargoAvailability.ownerCargoKg(state, ship, materialId)) + 1e-6 >= quantityKg
                 && base.remainingCapacityKg() + 1e-6 >= quantityKg;
     }
 

@@ -10,6 +10,8 @@ Consumed inputs and paid work remain spent. Earned service fees remain with the 
 
 ShipRetirementQuote previews dismantling at the ship's current accessible yard. QueueShipRetirementCommand reserves the actual ship using optional ShipRetirementPlan metadata in the ordinary construction queue. Dismantling shares finite paid yard capacity with construction and refits. Corporate customers pay their own service fees through the existing contract installments. Expected salvage proceeds cannot advance-fund those fees.
 
+A newly issued retirement order for an autonomous ship requires a live command link. AI retirement orders are submitted by the owning controller and follow their separate replacement and coverage checks.
+
 The ship remains vulnerable and unavailable for travel, repair, supply and weapon firing during work. Partial progress and frozen recovery rules survive version 1 saves. Lost access, unavailable workforce, unfunded fees or an unavailable market pause work. The ship is removed only after paid completion and an atomic funded recovery sale. Corporate ownership lists and completed replacement links are cleaned up; other ships and unrelated fleets are retained.
 
 Passengers must disembark. Active missions, committed trade, scheduled supply transfers, commissioning deployment and carried strike craft must finish or be released first. Prepaid return fuel must be claimed at its reserved port before retirement; automatic release or transfer of remote private reservations remains future work. Wreck salvage is separate from retirement of a surviving ship.

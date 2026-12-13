@@ -41,7 +41,7 @@ public final class ScenarioFactoryAssets {
         }
         var installedSources = new HashMap<String, Double>();
         var requested = facility.productionEquipment() == null ? equipment : facility.productionEquipment();
-        double equipmentPools = requested.parallelLines() / (double) equipment.parallelLines();
+        double equipmentPools = requested.effectiveLines() / equipment.effectiveLines();
         try {
             var catalog = DataModelLoader.loadMaterials();
             for (var need : generation.size(size).equipment()) {
@@ -86,8 +86,8 @@ public final class ScenarioFactoryAssets {
                 requested.referenceOperators(), requested.operatorProfession(), requested.autonomousFraction(), requested.operatorSkill(), requested.parallelLines(),
                 new FactoryInstallation(sophistication, size, machines, List.of(), embodied, recovery, residualRecovery,
                         MaterialGradeReceipt.byFamilyAndGrade(installedSources), installedSources,
-                        materialReceipts));
-        int workers = Math.max(facility.allocatedWorkers(), Math.toIntExact(installed.referenceCrew()));
+                        materialReceipts), requested.lineSize());
+        int workers = facility.allocatedWorkers();
         return new IndustrialFacility(facility.id(), facility.planetId(), facility.applicationId(), facility.ownerEntityId(),
                 facility.ownershipType(), facility.tier(), workers, installed.operatorProfession(), false, 0, installed);
     }

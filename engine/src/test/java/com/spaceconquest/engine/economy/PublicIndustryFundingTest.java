@@ -10,7 +10,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class PublicIndustryFundingTest {
     @Test void serviceAppropriationIsReservedBeforePayrollEvenWhenCashIsTemporarilyFull() throws Exception {
         var state = world(1e6); var economy = state.systemEconomies().getFirst();
-        assertEquals(economy.totalBudgetCredits() * economy.infrastructureAllocation() * .75,
+        assertEquals(economy.sectorBudget(state, "infrastructure") * .75,
                 PublicIndustryFunding.reserved(state, economy), 1e-9);
         assertEquals(0, PublicIndustryFunding.request(state, state.industrialFacilities().getFirst(), state.industryAccounts().getFirst()));
         var disabled = state.withIndustryAccounts(List.of(state.industryAccounts().getFirst().withPublicSubsidy(false)));
@@ -25,7 +25,7 @@ class PublicIndustryFundingTest {
         var account = result.industryAccounts().stream().filter(a -> a.facilityId().equals(facility.id())).findFirst().orElseThrow();
         var economy = state.systemEconomies().getFirst();
         assertTrue(account.subsidyCredits() > 0);
-        assertTrue(account.subsidyCredits() <= economy.totalBudgetCredits() * economy.infrastructureAllocation());
+        assertTrue(account.subsidyCredits() <= economy.sectorBudget(state, "infrastructure"));
         assertEquals(account.subsidyCredits(), account.operatingCashCredits(), 1e-9);
         assertEquals(state.empires(), result.updatedEmpires());
     }

@@ -17,6 +17,9 @@ public final class OrbitalSurveyOperations {
         if (fleet == null || !owner.equals(fleet.ownerEntityId()) || fleet.ships().size() != 1
                 || fleet.guardOrder() != null || fleet.escortOrder() != null || fleet.interceptOrder() != null
                 || !"PASSIVE".equalsIgnoreCase(fleet.fleetStance()) || ShipRefitPlan.reserved(state, fleet)) return false;
+        var currentSite = fleet.location().current();
+        if (currentSite.kind() == FleetLocation.Kind.DOCKED
+                && !StationDockingCapacity.fleetAtAccessibleStation(state, fleet, currentSite.entityId())) return false;
         var ship = fleet.ships().getFirst();
         var design = state.shipDesigns().stream().filter(d -> d.id().equals(ship.designId())).findFirst().orElse(null);
         return design != null && ShipCapabilities.survey(design) && owner.equals(ship.ownerEntityId())

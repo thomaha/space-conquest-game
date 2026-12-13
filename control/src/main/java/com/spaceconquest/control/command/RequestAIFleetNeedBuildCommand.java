@@ -13,7 +13,8 @@ public record RequestAIFleetNeedBuildCommand(String ownerId, String sourceDesign
     @Override public boolean validate(GameState state) { return quote(state) != null; }
     @Override public GameState apply(GameState state) {
         var quote = quote(state); if (quote == null) return state;
-        var built = new QueueShipBuildCommand(ownerId, quote.design().id(), yardSystemId).apply(quote.registered());
+        var built = new QueueShipBuildCommand(ownerId, quote.design().id(), yardSystemId)
+                .apply(quote.registered());
         var order = built.shipConstructionOrders().getLast();
         return built.withShipConstructionOrders(built.shipConstructionOrders().stream().map(item -> item.id().equals(order.id())
                 ? item.withDeployment(quote.need().intent(ownerId, state.turn())) : item).toList());
@@ -28,7 +29,8 @@ public record RequestAIFleetNeedBuildCommand(String ownerId, String sourceDesign
                 && EmpireFleetPlanner.combat(design)).findFirst().orElse(null);
         if (need == null || source == null) return null;
         var design = researched(state, empire, source, kind); if (design == null) return null;
-        var registered = AIShipResearchRevision.register(state, design); var command = new QueueShipBuildCommand(ownerId, design.id(), yardSystemId);
+        var registered = AIShipResearchRevision.register(state, design);
+        var command = new QueueShipBuildCommand(ownerId, design.id(), yardSystemId);
         if (!CombatModuleCatalog.researched(design.equippedModuleIds(), empire.unlockedTechIds()) || !command.validate(registered)) return null;
         var offer = command.resolveYard(registered); var estimate = ShipConstructionRequirements.estimate(design);
         var purchase = state.orbitalStations().stream().anyMatch(station -> offer.yardId().equals(station.id()))
@@ -47,17 +49,21 @@ public record RequestAIFleetNeedBuildCommand(String ownerId, String sourceDesign
             if (weapon == null) return null;
             modules.add(weapon);
         }
-        if (modules.equals(source.equippedModuleIds())) return AIShipResearchRevision.current(state, source);
+        if (modules.equals(source.equippedModuleIds()))
+            return AIShipResearchRevision.current(state, source, ShipDesignDesignation.MILITARY);
         String id = "design_ai_" + UUID.randomUUID();
         var evaluated = ShipBlueprintFactory.evaluate(state, new ShipDesignSpecification(id, source.name() + " (mission)",
                 empire.id(), ShipRole.GENERAL_PURPOSE, source.hullMaterialId(), modules, source.armorMaterialId(), source.armorThicknessCm(), source.hullFrame() == null ? null : source.hullFrame().totalSlots(),
-                ShipBlueprintAssembly.identitiesFor(source, modules, id)));
+                ShipBlueprintAssembly.identitiesFor(source, modules, id), source.missionProfile(),
+                source.returnProtectionMaterialId(), source.hullGeometry(), ShipDesignDesignation.MILITARY));
         if (!evaluated.valid()) return null;
         return state.shipDesigns().stream().filter(design -> empire.id().equals(design.ownerEntityId())
                 && !design.isRealizedEquipmentSnapshot()
                 && modules.equals(design.equippedModuleIds()) && design.manufacturingProfile().equals(evaluated.design().manufacturingProfile())
                 && design.combatModules().equals(evaluated.design().combatModules()) && design.powerProfile().equals(evaluated.design().powerProfile())
                 && source.hullMaterialId().equals(design.hullMaterialId()) && source.armorMaterialId().equals(design.armorMaterialId())
-                && source.armorThicknessCm() == design.armorThicknessCm() && Objects.equals(evaluated.design().hullFrame(), design.hullFrame())).findFirst().orElse(evaluated.design());
+                && source.armorThicknessCm() == design.armorThicknessCm()
+                && design.designation() == ShipDesignDesignation.MILITARY
+                && Objects.equals(evaluated.design().hullFrame(), design.hullFrame())).findFirst().orElse(evaluated.design());
     }
 }

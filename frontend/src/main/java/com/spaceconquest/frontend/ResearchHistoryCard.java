@@ -35,7 +35,9 @@ final class ResearchHistoryCard {
     }
     private void render(VBox detail, GameState state, String empireId, List<Technology> catalog) {
         detail.getChildren().clear();
-        state.researchProjects().stream().filter(project -> Objects.equals(empireId, project.empireId())).forEach(project -> {
+        state.researchProjects().stream().filter(project -> project.ownerType()
+                == com.spaceconquest.engine.technology.ResearchOwnerType.EMPIRE
+                && Objects.equals(empireId, project.empireId())).forEach(project -> {
             detail.getChildren().add(text(ResearchFeedback.name(project.targetTechOrAppId(), catalog)));
             detail.getChildren().add(reason(project)); detail.getChildren().add(context(state, project, catalog));
         });
@@ -62,7 +64,9 @@ final class ResearchHistoryCard {
     }
     private static VBox history(GameState state, String empireId, List<Technology> catalog) {
         var rows = new VBox(6); rows.setId("research-history-" + empireId);
-        var events = state.researchHistory().stream().filter(event -> Objects.equals(empireId, event.empireId())).toList().reversed();
+        var events = state.researchHistory().stream().filter(event -> event.ownerType()
+                == com.spaceconquest.engine.technology.ResearchOwnerType.EMPIRE
+                && Objects.equals(empireId, event.empireId())).toList().reversed();
         if (events.isEmpty()) rows.getChildren().add(text(LocalizationCatalog.text("ui.research_history.empty")));
         events.stream().limit(12).forEach(event -> rows.getChildren().add(text(LocalizationCatalog.format(
                 "ui.research_history.event", event.turn(), eventKind(event.kind()),

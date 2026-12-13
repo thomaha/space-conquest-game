@@ -27,10 +27,10 @@ public final class FleetPortReadiness {
                 // At least one kilogram probes feed availability even when current tanks are full.
                 double refill = Math.max(1, design.fuelCapacityKg() - ship.currentFuelKg());
                 add(request, drive.propellantMaterials(refill));
-                var feed = PropulsionCatalog.preferredReactorFuel(drive, ship, design);
+                var feed = PropulsionCatalog.preferredReactorFuel(state, drive, ship, design);
                 if (feed != null && feed.kgPerPropellantKg() > 0) request.merge(feed.materialId(),
                         Math.max(feed.kgPerPropellantKg(), design.fuelCapacityKg() * feed.kgPerPropellantKg()
-                        - ship.storedCargoKg().getOrDefault(feed.materialId(), 0.0)), Double::sum);
+                        - ShipCargoAvailability.ownerCargoKg(state, ship, feed.materialId())), Double::sum);
             }
             var p = design.powerProfile(ship);
             if (p == null) continue;

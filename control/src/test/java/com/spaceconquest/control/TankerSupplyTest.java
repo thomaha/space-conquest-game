@@ -552,6 +552,26 @@ class TankerSupplyTest {
                 ShipSupplyTransfer.Destination.CARGO_HOLD).validate(capacityLimited));
     }
 
+    @Test void scheduledReactorFeedAndFreightShareReceiverCapacityReservations() {
+        var initial = nuclear("mod_fusion_drive", null, 0);
+        var supplier = supplier(initial).withCargo(Map.of("steel", 500.0))
+                .withSupplyState(new ShipSupplyState(Map.of("deuterium_gas", 500.0), null, ""));
+        var receiverDesign = cargoCapacity(initial.shipDesigns().getLast(), 400);
+        var receiver = receiver(initial).withCargo(Map.of("steel", 100.0));
+        initial = initial.withShipDesigns(List.of(initial.shipDesigns().getFirst(), receiverDesign))
+                .withFleets(List.of(initial.fleets().getFirst().withShips(List.of(supplier, receiver))));
+
+        var freight = new ScheduleFleetSupplyCommand("supplier", "receiver", "steel", 200, 0,
+                ShipSupplyTransfer.Destination.CARGO_HOLD);
+        assertTrue(freight.validate(initial));
+        var scheduled = freight.apply(initial);
+        var reactorFeed = new ScheduleFleetSupplyCommand("supplier", "receiver", "deuterium_gas", 101, 1,
+                ShipSupplyTransfer.Destination.DRIVE_REACTOR);
+
+        assertFalse(reactorFeed.validate(scheduled));
+        assertSame(scheduled, reactorFeed.apply(scheduled));
+    }
+
     @Test void cargoAndFuelDeliveriesShareOneVoyageWithoutConflictingPumpIntervals() {
         var initial = cargoState();
         double treasury = initial.empires().getFirst().treasuryCredits();
@@ -895,6 +915,89 @@ class TankerSupplyTest {
         assertEquals(3000, result.commercialHubs().stream().filter(hub -> hub.id().equals(selected.id()))
                 .findFirst().orElseThrow().activeOrders().get("rp1_kerosene").supplyKg());
     }
+
+    @Test void orbitalRestockServicesAnOversizedFleetSequentiallyWithinHangarCapacity() {
+        var initial = state();
+        var prototype = supplier(initial);
+        var first = new ShipInstance("a-supplier", prototype.designId(), prototype.ownerEntityId(),
+                prototype.currentHullHealth(), prototype.currentShieldHealth(), prototype.currentFuelKg(),
+                prototype.storedCargoKg()).withPowerState(prototype.powerState())
+                .withSupplyState(prototype.supplyState());
+        var second = new ShipInstance("z-supplier", prototype.designId(), prototype.ownerEntityId(),
+                prototype.currentHullHealth(), prototype.currentShieldHealth(), prototype.currentFuelKg(),
+                prototype.storedCargoKg()).withPowerState(prototype.powerState())
+                .withSupplyState(prototype.supplyState());
+        var hangar = ShipyardTechnology.stationModuleTemplate("small_cargo_hangar").module()
+                .withPayroll(2, 0).withShipBerthCapacitySlots(6);
+        var yard = new OrbitalStation("yard", "Yard", "a", "earth", "owner",
+                OrbitalStation.OWNERSHIP_PUBLIC_STATE, 10, List.of(hangar), Map.of(), 0,
+                hangar.powerDrawKw(), 0, 0, 100, 100, "steel", 1, true);
+        var hub = new CommercialHub("hub", "yard", 0, 100000, 0, 1,
+                Map.of("rp1_kerosene", new MarketOrder("rp1_kerosene", 10000, 0, 2, 0),
+                        "liquid_oxygen", new MarketOrder("liquid_oxygen", 10000, 0, 3, 0)));
+        var otherHub = new CommercialHub("other-hub", "yard", 0, 100000, 0, 1,
+                Map.of("rp1_kerosene", new MarketOrder("rp1_kerosene", 10000, 0, 2, 0)));
+        var docked = initial.fleets().getFirst().withShips(List.of(first, second))
+                .withLocation(FleetLocation.at(FleetLocation.Site.docked("yard")));
+        var crowded = initial.withTurn(0).withOrbitalStations(List.of(yard))
+                .withCommercialHubs(List.of(otherHub, hub)).withFleets(List.of(docked));
+        var buyFirst = new BuyShipSupplyFuelCommand(first.id(), hub.id(), "rp1_kerosene", 100);
+        var buyFirstOxidizer = new BuyShipSupplyFuelCommand(first.id(), hub.id(), "liquid_oxygen", 100);
+        var buySecond = new BuyShipSupplyFuelCommand(second.id(), hub.id(), "rp1_kerosene", 100);
+
+        assertTrue(buyFirst.validate(crowded));
+        var queued = buyFirst.apply(crowded);
+        assertTrue(buyFirstOxidizer.validate(queued));
+        assertTrue(buySecond.validate(crowded));
+        queued = buyFirstOxidizer.apply(queued);
+        queued = buySecond.apply(queued);
+        var firstTurn = com.spaceconquest.engine.ship.StationServiceOrderProcessor.processDay(queued, null);
+        assertEquals(660, supplier(firstTurn).supplyState().materialsKg().get("rp1_kerosene"));
+        assertEquals(1540, supplier(firstTurn).supplyState().materialsKg().get("liquid_oxygen"));
+        assertTrue(firstTurn.launchUsageKg().isEmpty());
+        var secondTurn = firstTurn;
+        assertEquals(660, secondTurn.fleets().getFirst().ships().getLast()
+                .supplyState().materialsKg().get("rp1_kerosene"));
+        assertEquals(9800, secondTurn.commercialHubs().stream().filter(item -> item.id().equals(hub.id()))
+                .findFirst().orElseThrow().activeOrders().get("rp1_kerosene").supplyKg());
+        assertEquals(9900, secondTurn.commercialHubs().stream().filter(item -> item.id().equals(hub.id()))
+                .findFirst().orElseThrow().activeOrders().get("liquid_oxygen").supplyKg());
+        assertEquals(10000, secondTurn.commercialHubs().stream().filter(item -> item.id().equals(otherHub.id()))
+                .findFirst().orElseThrow().activeOrders().get("rp1_kerosene").supplyKg());
+        assertTrue(secondTurn.launchUsageKg().isEmpty());
+    }
+
+    @Test void mixedRestockSharesLimitedHangarTransferCapacityAcrossMaterials() {
+        var initial = state();
+        var prototype = supplier(initial);
+        var ship = new ShipInstance(prototype.id(), prototype.designId(), prototype.ownerEntityId(),
+                prototype.currentHullHealth(), prototype.currentShieldHealth(), prototype.currentFuelKg(),
+                prototype.storedCargoKg()).withPowerState(prototype.powerState())
+                .withSupplyState(prototype.supplyState());
+        var hangar = ShipyardTechnology.stationModuleTemplate("small_cargo_hangar").module()
+                .withPayroll(2, 0).withServiceRates(new com.spaceconquest.engine.macrostructure.StationServiceRates(10, 1, .1));
+        var station = new OrbitalStation("yard", "Yard", "a", "earth", "owner",
+                OrbitalStation.OWNERSHIP_PUBLIC_STATE, 10, List.of(hangar), Map.of(), 0,
+                hangar.powerDrawKw(), 0, 0, 100, 100, "steel", 1, true);
+        var hub = new CommercialHub("hub", "yard", 0, 100000, 0, 1,
+                Map.of("rp1_kerosene", new MarketOrder("rp1_kerosene", 10000, 0, 2, 0),
+                        "liquid_oxygen", new MarketOrder("liquid_oxygen", 10000, 0, 3, 0)));
+        var fleet = initial.fleets().getFirst().withShips(List.of(ship))
+                .withLocation(FleetLocation.at(FleetLocation.Site.docked(station.id())));
+        var docked = initial.withTurn(0).withOrbitalStations(List.of(station))
+                .withCommercialHubs(List.of(hub)).withFleets(List.of(fleet));
+        var queued = new BuyShipSupplyFuelCommand(ship.id(), hub.id(), "rp1_kerosene", 100).apply(docked);
+        queued = new BuyShipSupplyFuelCommand(ship.id(), hub.id(), "liquid_oxygen", 100).apply(queued);
+
+        var progressed = com.spaceconquest.engine.ship.StationServiceOrderProcessor.processDay(queued, null);
+        var order = progressed.stationServiceOrders().getFirst();
+
+        assertEquals(2, order.transferredMaterialsKg().size());
+        assertEquals(order.transferredMaterialsKg().get("rp1_kerosene"),
+                order.transferredMaterialsKg().get("liquid_oxygen"), 1e-6);
+        assertTrue(order.transferredMaterialsKg().get("rp1_kerosene") < 100);
+    }
+
     @Test void dedicatedSupplySharingConservesMixturesAndOrdersProtectTheirStores() {
         var initial = state();
         var transfer = new TransferShipSuppliesCommand("supplier", "receiver", ShipSupplyTransfer.Source.SUPPLY_TANK,

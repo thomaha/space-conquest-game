@@ -24,6 +24,23 @@ class ShipWeaponReadinessTest {
         assertEquals(original, source.storedCargoKg()); assertEquals(10, source.generatorFuelMassKg());
         assertThrows(UnsupportedOperationException.class, () -> gun.sharedMounts().add(3));
     }
+    @Test void tradeCommittedAmmunitionIsExcludedFromReadinessQuote() {
+        var design = fixture.design("owner", 10000, CombatModuleCatalog.GUN);
+        var ship = ship(design, 9);
+        var route = new com.spaceconquest.engine.logistics.TradeRoute("route", "Freight", "owner", "a", "b",
+                "cannon_round", 9, 0, 100, List.of(ship.id()), 0, true,
+                com.spaceconquest.engine.logistics.TradeRoute.DELIVERING, 9, 0, 0, 0,
+                false, "", Map.of("cannon_round", new com.spaceconquest.engine.logistics.TradeCargo(9, 90)));
+        var state = com.spaceconquest.engine.GameState.builder().tradeRoutes(List.of(route)).build();
+
+        var gun = ShipWeaponReadiness.inspect(state, design, ship, true).weapons().getFirst();
+
+        assertEquals(0, gun.cargoKg());
+        assertEquals(0, gun.wholeRounds());
+        assertEquals(0, gun.fundedShots());
+        assertTrue(gun.status().contains("Empty magazine"));
+        assertEquals(9, ship.storedCargoKg().get("cannon_round"));
+    }
     @Test void emptyPowerDisabledAndWithdrawalBlockersRemainDistinct() {
         var healthy = fixture.design("owner", 10000, CombatModuleCatalog.GUN);
         assertTrue(ShipWeaponReadiness.inspect(healthy, ship(healthy, 4), true).weapons().getFirst().status().contains("Empty magazine"));

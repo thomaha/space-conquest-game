@@ -8,7 +8,11 @@ import java.util.*;
 
 /** Paid sales of finite collected goods to local markets; unsold material stays privately owned. */
 public final class LocalMaterialSales {
-    public record Sale(OreInventory remaining, double credits) {}
+    public record HubPayment(String hubId, double cashPaid, double supplierCreditIssued) {}
+    public record Sale(OreInventory remaining, double credits, java.util.List<HubPayment> hubPayments) {
+        public Sale(OreInventory remaining, double credits) { this(remaining, credits, java.util.List.of()); }
+        public Sale { hubPayments = hubPayments == null ? java.util.List.of() : java.util.List.copyOf(hubPayments); }
+    }
     private LocalMaterialSales() {}
     public static Sale sell(long turn, String body, OreInventory stock, Map<String, CommercialHub> hubs,
                      Map<String, MarketAccount> accounts) {
@@ -24,6 +28,7 @@ public final class LocalMaterialSales {
     }
     static Sale sell(GameState state, long turn, String body, OreInventory stock,
                      Map<String, CommercialHub> hubs, Map<String, MarketAccount> accounts, boolean requireDemand) {
+        Map<String, MarketAccount> openingAccounts = new HashMap<>(accounts);
         double credits = 0;
         var materials = new TreeSet<String>(); stock.lots().forEach(l -> materials.add(l.materialId()));
         for (String material : materials) for (String id : List.copyOf(hubs.keySet())) {
@@ -54,6 +59,21 @@ public final class LocalMaterialSales {
             accounts.put(id, account.spendCash(cashPayment).borrowForDemand(payment - cashPayment));
             credits += kg * price;
         }
-        return new Sale(stock, credits);
+        return new Sale(stock, credits, hubPayments(hubs, openingAccounts, accounts));
+    }
+
+    private static java.util.List<HubPayment> hubPayments(Map<String, CommercialHub> hubs,
+            Map<String, MarketAccount> opening, Map<String, MarketAccount> closing) {
+        var payments = new java.util.ArrayList<HubPayment>();
+        for (String hubId : new TreeSet<>(hubs.keySet())) {
+            MarketAccount before = opening.getOrDefault(hubId, new MarketAccount(hubId, 0));
+            MarketAccount after = closing.getOrDefault(hubId, before);
+            double cashPaid = Math.max(0.0, before.unsettledSalesCredits() - after.unsettledSalesCredits());
+            double creditIssued = Math.max(0.0, after.demandBackedCreditDebtCredits()
+                    - before.demandBackedCreditDebtCredits());
+            if (cashPaid > 1e-9 || creditIssued > 1e-9)
+                payments.add(new HubPayment(hubId, cashPaid, creditIssued));
+        }
+        return java.util.List.copyOf(payments);
     }
 }

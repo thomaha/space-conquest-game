@@ -42,12 +42,23 @@ public final class ShipyardEconomyCard {
                     deploymentKind(intent.kind().name()),
                     locationName(state, intent.targetId()), statusText(intent.status())));
         }
-        state.corporateTaxAccounts().stream().filter(account -> {
+        var ownedTaxes = state.corporateTaxAccounts().stream().filter(account -> {
             var home = EconomicOwnership.empireFor(state, account.corporationId());
-            return home != null && empireId.equals(home.id()) && state.shipyardLedger().cumulativeProfit().containsKey(account.corporationId());
-        }).limit(6).forEach(account -> rows.add(LocalizationCatalog.format("ui.economy.shipyard.tax",
+            return home != null && empireId.equals(home.id());
+        }).sorted(Comparator.comparingDouble(
+                com.spaceconquest.engine.economy.CorporateTaxAccount::unpaidTaxCredits).reversed()
+                .thenComparing(com.spaceconquest.engine.economy.CorporateTaxAccount::corporationId)).toList();
+        if (!ownedTaxes.isEmpty()) rows.add(LocalizationCatalog.format("ui.economy.shipyard.tax_summary",
+                ownedTaxes.size(), format(ownedTaxes.stream().mapToDouble(
+                        com.spaceconquest.engine.economy.CorporateTaxAccount::assessedTaxCredits).sum()),
+                format(ownedTaxes.stream().mapToDouble(
+                        com.spaceconquest.engine.economy.CorporateTaxAccount::paidTaxCredits).sum()),
+                format(ownedTaxes.stream().mapToDouble(
+                        com.spaceconquest.engine.economy.CorporateTaxAccount::unpaidTaxCredits).sum())));
+        ownedTaxes.stream().limit(6).forEach(account -> rows.add(LocalizationCatalog.format("ui.economy.shipyard.tax",
                 organizationName(state, account.corporationId()), format(account.assessedTaxCredits()),
-                format(account.paidTaxCredits()), format(account.lossCarryforwardCredits()))));
+                format(account.paidTaxCredits()), format(account.unpaidTaxCredits()),
+                format(account.lossCarryforwardCredits()))));
         return List.copyOf(rows);
     }
     public static VBox create(GameState state, String empireId) {

@@ -1,6 +1,7 @@
 package com.spaceconquest.control.command;
 
 import com.spaceconquest.engine.GameState;
+import com.spaceconquest.engine.ship.ShipPayloadCapacity;
 import java.util.HashMap;
 
 /** Loads belt-assayed ore from a local base onto a ship for physical delivery. */
@@ -16,7 +17,7 @@ public record LoadShipFromAsteroidMiningBaseCommand(String ownerId, String shipI
         var design = ship == null ? null : com.spaceconquest.engine.ship.FleetSupplySimulation.design(state, ship);
         return base != null && ownerId.equals(base.ownerEntityId()) && AsteroidMiningBaseCargo.atBase(fleet, base)
                 && ship != null && ownerId.equals(ship.ownerEntityId()) && design != null
-                && AsteroidMiningBaseCargo.cargoMass(ship) + quantityKg <= design.maxCargoMassKg() + 1e-6
+                && ShipPayloadCapacity.remainingKg(design, ship) + 1e-6 >= quantityKg
                 && base.materialKg(materialId) + base.storedMaterialKg(materialId) + 1e-6 >= quantityKg;
     }
     @Override public GameState apply(GameState state) {

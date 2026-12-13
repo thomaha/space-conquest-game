@@ -56,6 +56,8 @@ public record ProposeDiplomaticPactCommand(
         boolean receiverExists = exists(state, new DiplomaticParticipant(receiverType, receiverEmpireId));
         boolean supportedPact = DiplomaticPact.MUTUAL_TRADE_AGREEMENT.equalsIgnoreCase(pactType)
                 || DiplomaticPact.DEFENSIVE_PACT.equalsIgnoreCase(pactType)
+                || DiplomaticPact.CIVILIAN_CONSTRUCTION_LICENSE.equalsIgnoreCase(pactType)
+                || DiplomaticPact.MILITARY_CONSTRUCTION_LICENSE.equalsIgnoreCase(pactType)
                 || DiplomacyProcessor.INTEGRATED_FEDERATION.equalsIgnoreCase(pactType);
         boolean atWar = DiplomacyProcessor.TOTAL_WAR.equalsIgnoreCase(
                 new DiplomacyProcessor().getDiplomaticTier(new DiplomaticParticipant(senderType, senderEmpireId),
@@ -67,7 +69,13 @@ public record ProposeDiplomaticPactCommand(
                         && proposal.receiver().equals(new DiplomaticParticipant(receiverType, receiverEmpireId)))
                         || (proposal.sender().equals(new DiplomaticParticipant(receiverType, receiverEmpireId))
                         && proposal.receiver().equals(new DiplomaticParticipant(senderType, senderEmpireId)))));
-        return senderExists && receiverExists && supportedPact && !atWar && !alreadyPending;
+        boolean alreadyGranted = isConstructionLicense(pactType)
+                && state.diplomaticProposals().stream().anyMatch(proposal ->
+                pactType.equalsIgnoreCase(proposal.proposalType())
+                        && DiplomaticProposal.STATUS_ACCEPTED.equals(proposal.status())
+                        && proposal.sender().equals(new DiplomaticParticipant(senderType, senderEmpireId))
+                        && proposal.receiver().equals(new DiplomaticParticipant(receiverType, receiverEmpireId)));
+        return senderExists && receiverExists && supportedPact && !atWar && !alreadyPending && !alreadyGranted;
     }
 
     @Override
@@ -95,5 +103,10 @@ public record ProposeDiplomaticPactCommand(
             case CORPORATION -> state.corporations().stream().anyMatch(corporation ->
                     corporation.id().equals(party.id()) && corporation.isIndependentNation());
         };
+    }
+
+    private static boolean isConstructionLicense(String pactType) {
+        return DiplomaticPact.CIVILIAN_CONSTRUCTION_LICENSE.equalsIgnoreCase(pactType)
+                || DiplomaticPact.MILITARY_CONSTRUCTION_LICENSE.equalsIgnoreCase(pactType);
     }
 }

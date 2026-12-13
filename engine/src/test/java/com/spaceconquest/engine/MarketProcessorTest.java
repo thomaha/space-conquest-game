@@ -98,8 +98,11 @@ public class MarketProcessorTest {
     void commodityReferencePricesUseDataDefinedValuesAndFallbacks() {
         assertEquals(0.05, MarketProcessor.basePricePerKg("copper_ore"), 1e-9);
         assertEquals(30.0, MarketProcessor.basePricePerKg("silver_ore"), 1e-9);
-        assertEquals(2.0, MarketProcessor.basePricePerKg("unlisted_ore"), 1e-9);
-        assertEquals(10.0, MarketProcessor.basePricePerKg("unlisted_commodity"), 1e-9);
+        assertEquals(0.03, MarketProcessor.basePricePerKg("limestone"), 1e-9);
+        assertEquals(0.10, MarketProcessor.basePricePerKg("nitrogen_gas"), 1e-9);
+        assertEquals(0.10, MarketProcessor.basePricePerKg("oxygen_gas"), 1e-9);
+        assertEquals(0.1, MarketProcessor.basePricePerKg("unlisted_ore"), 1e-9);
+        assertEquals(1.0, MarketProcessor.basePricePerKg("unlisted_commodity"), 1e-9);
     }
 
     @Test
@@ -252,7 +255,7 @@ public class MarketProcessorTest {
         assertNotNull(updated);
         MarketOrder updatedOrder = updated.activeOrders().get("refined_silicon");
         assertNotNull(updatedOrder);
-        assertTrue(updatedOrder.pricePerKg() > 10.0);
+        assertTrue(updatedOrder.pricePerKg() > MarketProcessor.basePricePerKg("refined_silicon"));
         assertTrue(updatedOrder.shortcomingScore() > 0.0);
     }
 }

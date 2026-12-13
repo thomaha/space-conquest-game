@@ -1,7 +1,6 @@
 package com.spaceconquest.engine.market;
 
 import com.spaceconquest.engine.CommercialHub;
-import com.spaceconquest.engine.Corporation;
 import com.spaceconquest.engine.Empire;
 import com.spaceconquest.engine.GameState;
 import com.spaceconquest.engine.technology.ApplicationProduction;
@@ -10,7 +9,6 @@ import com.spaceconquest.engine.MarketOrder;
 import com.spaceconquest.engine.Population;
 import com.spaceconquest.engine.PopulationProcessor;
 import com.spaceconquest.engine.Race;
-import com.spaceconquest.engine.AsteroidMiningBase;
 import com.spaceconquest.engine.industry.IndustrialFacility;
 import com.spaceconquest.engine.industry.IndustryRecipeCatalog;
 import com.spaceconquest.engine.industry.PowerPlantCatalog;
@@ -19,6 +17,7 @@ import com.spaceconquest.engine.ship.FleetLocation;
 import com.spaceconquest.engine.ship.PropulsionCatalog;
 import com.spaceconquest.engine.ship.ShipDesign;
 import com.spaceconquest.engine.ship.ShipInstance;
+import com.spaceconquest.engine.ship.ShipCargoAvailability;
 import com.spaceconquest.engine.macrostructure.OrbitalStation;
 import com.spaceconquest.engine.economy.HouseholdAccount;
 
@@ -30,11 +29,14 @@ import java.util.Set;
 
 /** Refreshes local desired demand from current residents and staffed production capacity. */
 public class MarketDemandProcessor {
-    private record Residents(List<Population> populations, String atmosphere, boolean hive, boolean orbital) {}
+    private record Residents(List<Population> populations, String atmosphere, boolean hive, boolean orbital,
+                             boolean planetarySurface) {}
     private record MarketWorldIndex(Map<String, String> systemsByBody, Map<String, Set<String>> bodiesBySystem,
                                     Map<String, FleetLocation.Site> hubSitesByEntity,
                                     Map<String, Residents> residentsByBody) {}
     private record ManagedGoodsCache(List<Race> races, Set<String> goods) {}
+    private record FacilityMarketDemand(Map<String, Double> inputsKgPerDay,
+                                        Set<String> primaryOutputs) {}
 
     private final PopulationProcessor populationProcessor = new PopulationProcessor();
     private volatile ManagedGoodsCache managedGoodsCache;
@@ -42,7 +44,6 @@ public class MarketDemandProcessor {
     public List<CommercialHub> refresh(GameState state, List<Race> races) {
         Map<String, OrbitalStation> stationsById = stationIndex(state.orbitalStations());
         Map<String, List<OrbitalStation>> stationsBySystem = stationsBySystem(state.orbitalStations());
-        Map<String, List<AsteroidMiningBase>> miningBasesByBelt = miningBasesByBelt(state.asteroidMiningBases());
         Map<String, Empire> ownersBySystem = ownersBySystem(state.empires());
         MarketWorldIndex world = marketWorldIndex(state, stationsBySystem, ownersBySystem);
         Map<String, String> systemsByBody = world.systemsByBody();
@@ -57,19 +58,18 @@ public class MarketDemandProcessor {
         Map<String, List<HouseholdAccount>> householdAccountsByBody = householdAccountsByBody(state.householdAccounts());
         Set<String> managedGoods = managedGoods(races);
         Map<String, IndustrialFacility> facilitiesById = facilitiesById(state.industrialFacilities());
+        var openingPopulationCounts = new HashMap<String, Long>();
+        residents.forEach((bodyId, population) -> openingPopulationCounts.put(bodyId,
+                population.populations().stream().mapToLong(Population::totalCount).sum()));
         Set<String> hubEntities = state.commercialHubs().stream().map(CommercialHub::entityId)
                 .collect(java.util.stream.Collectors.toSet());
         Map<String, Map<String, Double>> constructionDemand = constructionDemand(state, facilitiesById,
                 systemsByBody, bodiesBySystem, stationsBySystem, hubEntities);
         Map<String, Map<String, Double>> surveyDemand =
                 com.spaceconquest.engine.industry.SurveyOperations.suppliesDemandByBody(state);
-        Map<String, Corporation> corporations = new HashMap<>();
-        for (Corporation corporation : state.corporations()) corporations.put(corporation.id(), corporation);
-        Map<String, Empire> empires = new HashMap<>();
-        for (Empire empire : state.empires()) empires.put(empire.id(), empire);
-
-        var hubs = ensureIndustrialSiteHubs(state, miningBasesByBelt.keySet(), stationsById.keySet(), systemsByBody);
+        var hubs = ensureIndustrialSiteHubs(state, stationsById.keySet(), systemsByBody);
         var facilitiesByHub = MarketFacilityIndex.byHub(state, hubs);
+        var openingOutputDemandByBody = OpeningIndustryMarketDemand.byBody(state, openingPopulationCounts);
         var developmentRequestsByHub = com.spaceconquest.engine.logistics.SupplyDevelopmentDemand
                 .requestsByHub(state, systemsByBody);
         long marketTimingStart = MarketPerformanceDiagnostics.start();
@@ -82,31 +82,60 @@ public class MarketDemandProcessor {
             Map<String, Double> householdDemand = new HashMap<>();
             var localHouseholdAccounts = householdAccountsByBody.getOrDefault(hub.entityId(), List.of());
             if (local != null && !local.hive()) {
+                var foodPolicy = com.spaceconquest.engine.economy.HouseholdNeedsPolicy.load();
+                Map<String, Double> preferredFoodDemand = foodPolicy.residentFood(hub.entityId(),
+                        local.populations(), localHouseholdAccounts, raceById);
+                double availablePreferredFoodShare = availablePreferredFoodShare(hub, preferredFoodDemand);
                 for (Population population : local.populations()) {
                     Race race = raceById.get(population.raceId());
-                    Map<String, Double> basics = race == null
-                            ? Map.of("food_matrix", population.totalCount() * 0.1)
+                    Map<String, Double> basics = new HashMap<>(race == null
+                            ? com.spaceconquest.engine.economy.HouseholdNeedsPolicy.load()
+                                    .stapleFoodRequirement(population.totalCount())
                             : populationProcessor.calculateDailyMarketRequirements(
-                                    population.totalCount(), race, local.atmosphere(), local.orbital());
+                                    population.totalCount(), race, local.atmosphere(), local.orbital()));
+                    if (race != null) {
+                        String stapleId = foodPolicy.subsistenceFood().materialId();
+                        double offset = 0;
+                        long coveredPeople = 0;
+                        for (var account : localHouseholdAccounts) {
+                            if (!account.raceId().equals(population.raceId())) continue;
+                            offset += foodPolicy.expectedStapleDemandOffsetForStratum(account.incomeStratum(),
+                                    account.headcount(), basics);
+                            coveredPeople += account.headcount();
+                        }
+                        long unassignedPeople = Math.max(0, population.totalCount() - coveredPeople);
+                        offset += foodPolicy.expectedStapleDemandOffset("laborer", unassignedPeople, basics);
+                        double stapleOffset = offset * availablePreferredFoodShare;
+                        basics.computeIfPresent(stapleId, (id, kg) -> Math.max(0, kg - stapleOffset));
+                    }
                     basics.forEach((resource, kg) -> householdDemand.merge(resource, kg, Double::sum));
                 }
                 com.spaceconquest.engine.economy.HouseholdDemandPolicy.load()
                         .residents(hub.entityId(), "", local.populations(), localHouseholdAccounts).materialsKg()
                         .forEach((resource, kg) -> householdDemand.merge(resource, kg, Double::sum));
-                com.spaceconquest.engine.economy.HouseholdNeedsPolicy.load()
-                        .residentFood(hub.entityId(), local.populations(), localHouseholdAccounts, raceById)
-                        .forEach((resource, kg) -> householdDemand.merge(resource, kg, Double::sum));
+                preferredFoodDemand.forEach((resource, kg) -> householdDemand.merge(resource, kg, Double::sum));
             }
             var priceResponse = MarketDemandPriceResponsePolicy.current();
             householdDemand.replaceAll((resource, requestedKg) ->
                     priceResponse.adjustedDemand(resource, requestedKg, hub));
             householdDemand.forEach((resource, kg) -> demand.merge(resource, kg, Double::sum));
+            if (local != null && !local.hive()) {
+                long residentsOnBody = local.populations().stream().mapToLong(Population::totalCount).sum();
+                residentServiceOperatingInputDemand(state, hub.entityId(), residentsOnBody).forEach((resource, kg) ->
+                        demand.merge(resource, kg, Double::sum));
+                if (local.planetarySurface())
+                    com.spaceconquest.engine.economy.PlanetaryTransportPolicy.dailyFuelDemandKg(residentsOnBody,
+                            com.spaceconquest.engine.economy.PlanetaryTransportPolicy.biofuelShare(state, hub.entityId()))
+                            .forEach((resource, kg) -> demand.merge(resource, kg, Double::sum));
+            }
             MarketPerformanceDiagnostics.finish("household_demand_by_hub",
                     local == null ? 0 : local.populations().size(), householdTimingStart);
             long facilityTimingStart = MarketPerformanceDiagnostics.start();
             OrbitalStation station = stationsById.get(hub.entityId());
             orbitalRecoveryDemand(station, demand);
             if (station != null) {
+                com.spaceconquest.engine.macrostructure.OrbitalStationMaintenance.dailyMaterialRequirements(station)
+                        .forEach((material, kg) -> demand.merge(material, kg, Double::sum));
                 com.spaceconquest.engine.macrostructure.OrbitalReactorFuelResupply
                         .dailyFuelDemand(station).forEach((fuelId, dailyKg) -> {
                             double targetKg = Math.min(station.fuelStorageCapacityKg(), dailyKg * 30.0);
@@ -115,13 +144,32 @@ public class MarketDemandProcessor {
                             demand.merge(fuelId, dailyKg + reserveNeedKg, Double::sum);
                         });
             }
+            for (var sheet : state.planetaryBalanceSheets()) {
+                if (!hub.entityId().equals(sheet.planetId())) continue;
+                var housingMass = new HashMap<String, Double>();
+                sheet.residentialHousing().installedMaterials().lots().forEach(lot ->
+                        housingMass.merge(lot.materialId(), lot.massKg(), Double::sum));
+                com.spaceconquest.engine.industry.ConstructionMaterialMaintenance
+                        .dailyHousingReplacementRequirements(housingMass)
+                        .forEach((material, kg) -> demand.merge(material, kg, Double::sum));
+            }
+            for (var battery : state.auxiliaryForces().batteries()) {
+                if (!hub.entityId().equals(battery.battery().planetId())
+                        || !com.spaceconquest.engine.combat.BatteryMaintenance.accessible(
+                        state, battery.ownerEntityId(), battery.battery())) continue;
+                com.spaceconquest.engine.combat.BatteryMaintenance.dailyMaterialRequirements(battery.battery())
+                        .forEach((material, kg) -> demand.merge(material, kg, Double::sum));
+            }
             var localFacilities = facilitiesByHub.getOrDefault(hub.id(), List.of());
             var facilityWork = localFacilities.size() >= 4
                     ? localFacilities.parallelStream() : localFacilities.stream();
             var facilityDemands = facilityWork.map(facility ->
-                    facilityDemand(state, facility, empires, corporations)).toList();
-            for (Map<String, Double> facilityDemand : facilityDemands)
-                facilityDemand.forEach((resource, kg) -> demand.merge(resource, kg, Double::sum));
+                    facilityDemand(state, facility, hub)).toList();
+            var locallyProducedMaterials = new java.util.HashSet<String>();
+            for (FacilityMarketDemand facilityDemand : facilityDemands) {
+                facilityDemand.inputsKgPerDay().forEach((resource, kg) -> demand.merge(resource, kg, Double::sum));
+                locallyProducedMaterials.addAll(facilityDemand.primaryOutputs());
+            }
             MarketPerformanceDiagnostics.finish("facility_demand_by_hub",
                     localFacilities.size(), facilityTimingStart);
             long otherDemandTimingStart = MarketPerformanceDiagnostics.start();
@@ -129,31 +177,28 @@ public class MarketDemandProcessor {
                     demand.merge(resource, kg, Double::sum));
             surveyDemand.getOrDefault(hub.entityId(), Map.of())
                     .forEach((resource, kg) -> demand.merge(resource, kg, Double::sum));
-            shipFuelDemand(hub, demand, designsById, fleetsBySite, hubSitesByEntity);
+            shipFuelDemand(state, hub, demand, designsById, fleetsBySite, hubSitesByEntity);
             developmentRequestsByHub.getOrDefault(hub.id(), Map.of())
                     .forEach((id, kg) -> demand.merge(id, kg, Double::sum));
             MarketPerformanceDiagnostics.finish("other_demand_by_hub", 1, otherDemandTimingStart);
             long orderTimingStart = MarketPerformanceDiagnostics.start();
             var orders = new MarketOrderUpdates(hub.activeOrders());
-            addStockpileDemand(state, hub, demand);
+            var totalUseDemand = new HashMap<>(OpeningIndustryMarketDemand.withBenchmarkFloor(demand,
+                    openingOutputDemandByBody.getOrDefault(hub.entityId(), Map.of())));
+            addStockpileDemand(state, hub, totalUseDemand);
+            var orderDemand = MarketGradeDemandPolicy.routeToLocalProductionGrades(
+                    totalUseDemand, locallyProducedMaterials, com.spaceconquest.engine.industry.MaterialGradePolicy.catalog());
             Set<String> stockpileGoods = MarketStockpilePolicy.baseTargetsKg().keySet();
-            for (String resource : managedGoods) updateDemandOrder(orders, demand, resource);
+            for (String resource : managedGoods) updateDemandOrder(orders, orderDemand, resource);
             for (String resource : stockpileGoods)
-                if (!managedGoods.contains(resource)) updateDemandOrder(orders, demand, resource);
+                if (!managedGoods.contains(resource)) updateDemandOrder(orders, orderDemand, resource);
             for (String resource : hub.stockTargets().keySet())
                 if (!managedGoods.contains(resource) && !stockpileGoods.contains(resource))
-                    updateDemandOrder(orders, demand, resource);
-            for (String resource : demand.keySet())
+                    updateDemandOrder(orders, orderDemand, resource);
+            for (String resource : orderDemand.keySet())
                 if (!managedGoods.contains(resource) && !stockpileGoods.contains(resource)
                         && !hub.stockTargets().containsKey(resource))
-                    updateDemandOrder(orders, demand, resource);
-            for (var base : miningBasesByBelt.getOrDefault(hub.entityId(), List.of())) {
-                var stockedMaterials = new java.util.TreeSet<>(base.storedMaterialsKg().keySet());
-                base.oreInventory().lots().stream().map(com.spaceconquest.engine.industry.OreLot::materialId)
-                        .forEach(stockedMaterials::add);
-                stockedMaterials.forEach(material -> com.spaceconquest.engine.logistics.AsteroidBaseFreight
-                        .applyMarketStock(orders, material, base));
-            }
+                    updateDemandOrder(orders, orderDemand, resource);
             OrbitalStation cargoStation = station != null && station.marketStorageCapacityKg() > 0
                     ? station : null;
             if (cargoStation != null) cargoStation.storedCargoKg().keySet().forEach(material ->
@@ -172,6 +217,16 @@ public class MarketDemandProcessor {
         });
         MarketPerformanceDiagnostics.finish("demand_by_hub", hubs.size(), marketTimingStart);
         return result;
+    }
+
+    private double availablePreferredFoodShare(CommercialHub hub, Map<String, Double> expectedFood) {
+        double expected = expectedFood.values().stream().mapToDouble(Double::doubleValue).sum();
+        if (expected <= 0) return 0;
+        double available = expectedFood.entrySet().stream().mapToDouble(entry -> {
+            MarketOrder order = hub.activeOrders().get(entry.getKey());
+            return order == null ? 0 : Math.min(entry.getValue(), Math.max(0, order.supplyKg()));
+        }).sum();
+        return Math.clamp(available / expected, 0, 1);
     }
 
     private Map<String, OrbitalStation> stationIndex(List<OrbitalStation> stations) {
@@ -196,24 +251,14 @@ public class MarketDemandProcessor {
         return Map.copyOf(indexed);
     }
 
-    private Map<String, List<AsteroidMiningBase>> miningBasesByBelt(List<AsteroidMiningBase> bases) {
-        Map<String, List<AsteroidMiningBase>> indexed = new HashMap<>();
-        for (AsteroidMiningBase base : bases)
-            indexed.computeIfAbsent(base.beltId(), ignored -> new java.util.ArrayList<>()).add(base);
-        indexed.replaceAll((belt, local) -> List.copyOf(local));
-        return Map.copyOf(indexed);
-    }
-
-    private List<CommercialHub> ensureIndustrialSiteHubs(GameState state, Set<String> minedBelts,
-                                                          Set<String> stationIds,
+    private List<CommercialHub> ensureIndustrialSiteHubs(GameState state, Set<String> stationIds,
                                                           Map<String, String> systemsByBody) {
         List<CommercialHub> hubs = new java.util.ArrayList<>(state.commercialHubs());
         Set<String> hubBodies = new HashSet<>();
         hubs.forEach(hub -> hubBodies.add(hub.entityId()));
         for (var system : state.solarSystems()) {
             for (var belt : system.asteroidBelts()) {
-                boolean hasMiningBase = minedBelts.contains(belt.id());
-                if (belt.populations().isEmpty() && !hasMiningBase || !hubBodies.add(belt.id())) continue;
+                if (belt.populations().isEmpty() || !hubBodies.add(belt.id())) continue;
                 hubs.add(new CommercialHub("hub_" + belt.id(), belt.id(),
                         0.05, 500_000.0, 0.0, 10.0, Map.of()));
             }
@@ -240,6 +285,29 @@ public class MarketDemandProcessor {
                 .map(com.spaceconquest.engine.macrostructure.StationModule::resourceRecovery)
                 .filter(java.util.Objects::nonNull).forEach(capability -> demand.merge(
                         capability.wastewaterMaterialId(), capability.wastewaterCapacityKgPerDay(), Double::sum));
+    }
+
+    private Map<String, Double> residentServiceOperatingInputDemand(GameState state, String bodyId, long residents) {
+        if (residents <= 0) return Map.of();
+        var policy = com.spaceconquest.engine.economy.ServiceSectorPolicy.load();
+        double price = MarketProcessor.basePricePerKg(policy.operatingInputMaterialId());
+        if (price <= 0.0) return Map.of();
+        double inputCredits = settledServiceInputRequirement(state, bodyId, residents);
+        double inputKg = inputCredits / price;
+        return inputKg <= 0.0 ? Map.of() : Map.of(policy.operatingInputMaterialId(), inputKg);
+    }
+
+    private double settledServiceInputRequirement(GameState state, String bodyId, long residents) {
+        var account = state.businessLedger().serviceSectorAccount(bodyId);
+        if (account.lastSettledTurn() >= 0 && !account.categoryResults().isEmpty()) {
+            var requiredByCategory = new HashMap<String, Double>();
+            account.categoryResults().forEach((category, result) ->
+                    requiredByCategory.put(category, result.requestedUnits()));
+            return com.spaceconquest.engine.economy.ServiceCategoryPolicy.load()
+                    .operatingInputCostCredits(requiredByCategory);
+        }
+        return com.spaceconquest.engine.economy.PublicSectorBudgetRequirements
+                .residentServiceInputCostCredits(state, bodyId, residents);
     }
 
     private void addStockpileDemand(GameState state, CommercialHub hub, Map<String, Double> demand) {
@@ -275,44 +343,50 @@ public class MarketDemandProcessor {
                 old == null ? null : old.oreInventory()));
     }
 
-    private Map<String, Double> facilityDemand(GameState state, IndustrialFacility facility,
-                                               Map<String, Empire> empires,
-                                               Map<String, Corporation> corporations) {
+    private FacilityMarketDemand facilityDemand(GameState state, IndustrialFacility facility, CommercialHub hub) {
         Map<String, Double> demand = new HashMap<>();
-        Empire owner = technologyOwner(facility, empires, corporations);
+        com.spaceconquest.engine.industry.FacilityMaintenancePolicy.dailyMaterialRequirements(state, facility)
+                .forEach((material, kg) -> demand.merge(material, kg, Double::sum));
         var service = com.spaceconquest.engine.logistics.InfrastructureService.find(facility.applicationId());
         if (service != null && service.capability().driveId() != null && facility.tier() > 0)
-            return PropulsionCatalog.drive(service.capability().driveId())
-                    .propellantMaterials(service.capability().fuelStockKgPerTier() * facility.tier());
+            PropulsionCatalog.drive(service.capability().driveId())
+                    .propellantMaterials(service.capability().fuelStockKgPerTier() * facility.tier())
+                    .forEach((material, kg) -> demand.merge(material, kg, Double::sum));
+        if (service != null && service.capability().driveId() != null)
+            return new FacilityMarketDemand(Map.copyOf(demand), Set.of());
         PowerPlantCatalog.Plant plant = PowerPlantCatalog.forFacility(facility);
         if (plant != null) {
-            if (owner != null && facility.tier() > 0 && facility.allocatedWorkers() > 0
-                    && owner.unlockedTechIds().contains("electricity")
-                    && owner.unlockedTechIds().contains(plant.requiredTechnology())
+            if (com.spaceconquest.engine.industry.PowerGenerationProcessor.researchAllows(state, facility, plant)
+                    && facility.tier() > 0 && facility.allocatedWorkers() > 0
                     && FacilityManufacturingCapacity.canOperate(state, facility)
                     && plant.fuelMaterialId() != null) {
                 double scale = com.spaceconquest.engine.industry.GenerationCapacity.scale(facility, plant,
                         facility.allocatedWorkers());
                 demand.put(plant.fuelMaterialId(), plant.fuelKgPerTierDay() * scale);
             }
-            return Map.copyOf(demand);
+            return new FacilityMarketDemand(Map.copyOf(demand), Set.of());
         }
         var facilityPlan = IndustryRecipeCatalog.planForFacility(state, facility);
         IndustryRecipeCatalog.Recipe recipe = facilityPlan.recipe();
-        if (!IndustryRecipeCatalog.isUnlocked(state, facility, owner)
+        if (recipe == null || !IndustryRecipeCatalog.isUnlocked(state, facility)
                 || facility.tier() < recipe.minTier()
-                || !FacilityManufacturingCapacity.canOperate(state, facility)) return Map.of();
-        double batches = Math.max(0, facility.allocatedWorkers())
+                || !FacilityManufacturingCapacity.canOperate(state, facility))
+            return new FacilityMarketDemand(Map.copyOf(demand), Set.of());
+        int requestedWorkers = facility.allocatedWorkers();
+        double batches = Math.max(0, requestedWorkers)
                 * facility.getEffectiveThroughputMultiplier()
-                * ApplicationProduction.modifiers(state, owner.id(), facility.applicationId()).effectMultiplier()
-                * recipe.technologyMultiplier(owner) / recipe.workersPerBatch();
+                * ApplicationProduction.modifiersForFacility(state, facility).effectMultiplier()
+                * recipe.technologyMultiplier(state, facility.ownerEntityId()) / recipe.workersPerBatch();
         if (com.spaceconquest.engine.industry.ProductionWork.definition(facility.applicationId()) != null)
             batches = com.spaceconquest.engine.industry.ProductionWork.quote(state, facility,
-                    facility.allocatedWorkers(), facilityPlan).batchesPerDay();
+                    requestedWorkers, facilityPlan).batchesPerDay();
         double requestedBatches = Math.min(batches,
                 com.spaceconquest.engine.industry.FactoryOutputStorage.maximumBatches(state, facility, recipe));
-        recipe.inputsKg().forEach((resource, kg) -> demand.put(resource, requestedBatches * kg));
-        return Map.copyOf(demand);
+        final double demandBackedBatches = Math.min(requestedBatches,
+                com.spaceconquest.engine.industry.FactoryStaffing.replenishmentBatches(state, facility, recipe, hub));
+        recipe.inputsKg().forEach((resource, kg) -> demand.put(resource, demandBackedBatches * kg));
+        Set<String> primaryOutputs = demandBackedBatches <= 0 ? Set.of() : recipe.primaryOutputMaterials();
+        return new FacilityMarketDemand(Map.copyOf(demand), primaryOutputs);
     }
 
     private Map<String, IndustrialFacility> facilitiesById(List<IndustrialFacility> facilities) {
@@ -391,12 +465,16 @@ public class MarketDemandProcessor {
                                     Map<String, List<OrbitalStation>> stationsBySystem,
                                     Set<String> hubEntities) {
         if (systemId == null) return null;
+        String planetaryFallback = null;
         for (OrbitalStation station : stationsBySystem.getOrDefault(systemId, List.of())) {
             boolean matchesSite = siteId == null || siteId.equals(systemId) || siteId.equals(station.id())
                     || siteId.equals(station.planetOrbitId());
-            if (matchesSite && hubEntities.contains(station.id())) return station.id();
+            if (!matchesSite) continue;
+            if (hubEntities.contains(station.id())) return station.id();
+            if (planetaryFallback == null && hubEntities.contains(station.planetOrbitId()))
+                planetaryFallback = station.planetOrbitId();
         }
-        return null;
+        return planetaryFallback;
     }
 
     private Map<FleetLocation.Site, List<Fleet>> fleetsBySite(List<Fleet> fleets) {
@@ -409,19 +487,19 @@ public class MarketDemandProcessor {
         return Map.copyOf(indexed);
     }
 
-    private void shipFuelDemand(CommercialHub hub, Map<String, Double> demand,
+    private void shipFuelDemand(GameState state, CommercialHub hub, Map<String, Double> demand,
                                 Map<String, ShipDesign> designsById,
                                 Map<FleetLocation.Site, List<Fleet>> fleetsBySite,
                                 Map<String, FleetLocation.Site> hubSitesByEntity) {
         FleetLocation.Site hubSite = hubSitesByEntity.get(hub.entityId());
         if (hubSite == null) return;
-        addFleetFuelDemand(fleetsBySite.getOrDefault(hubSite, List.of()), designsById, demand);
+        addFleetFuelDemand(state, fleetsBySite.getOrDefault(hubSite, List.of()), designsById, demand);
         if (hubSite.kind() == FleetLocation.Kind.SURFACE)
-            addFleetFuelDemand(fleetsBySite.getOrDefault(FleetLocation.Site.orbit(hub.entityId()), List.of()),
+            addFleetFuelDemand(state, fleetsBySite.getOrDefault(FleetLocation.Site.orbit(hub.entityId()), List.of()),
                     designsById, demand);
     }
 
-    private void addFleetFuelDemand(List<Fleet> fleets, Map<String, ShipDesign> designsById,
+    private void addFleetFuelDemand(GameState state, List<Fleet> fleets, Map<String, ShipDesign> designsById,
                                     Map<String, Double> demand) {
         for (Fleet fleet : fleets) {
             for (ShipInstance ship : fleet.ships()) {
@@ -440,7 +518,7 @@ public class MarketDemandProcessor {
                 if (reactor == null || reactor.kgPerPropellantKg() <= 0.0) continue;
                 double missingReactor = Math.max(0.0,
                         design.fuelCapacityKg() * reactor.kgPerPropellantKg()
-                                - ship.storedCargoKg().getOrDefault(reactor.materialId(), 0.0));
+                                - ShipCargoAvailability.ownerCargoKg(state, ship, reactor.materialId()));
                 if (missingReactor > 0.0)
                     demand.merge(reactor.materialId(), missingReactor / 30.0, Double::sum);
             }
@@ -480,18 +558,18 @@ public class MarketDemandProcessor {
                 systems.putIfAbsent(planet.id(), system.id());
                 bodyIds.add(planet.id());
                 surfaceSites.putIfAbsent(planet.id(), FleetLocation.Site.surface(planet.id()));
-                residents.put(planet.id(), new Residents(planet.populations(), planet.atmosphere(), hive, false));
+                residents.put(planet.id(), new Residents(planet.populations(), planet.atmosphere(), hive, false, true));
                 for (var moon : planet.moons()) {
                     systems.putIfAbsent(moon.id(), system.id());
                     bodyIds.add(moon.id());
                     surfaceSites.putIfAbsent(moon.id(), FleetLocation.Site.surface(moon.id()));
-                    residents.put(moon.id(), new Residents(moon.populations(), moon.atmosphere(), hive, false));
+                    residents.put(moon.id(), new Residents(moon.populations(), moon.atmosphere(), hive, false, true));
                 }
             }
             for (var belt : system.asteroidBelts())
-                residents.put(belt.id(), new Residents(belt.populations(), "none", hive, false));
+                residents.put(belt.id(), new Residents(belt.populations(), "none", hive, false, false));
             for (var station : stationsBySystem.getOrDefault(system.id(), List.of()))
-                residents.put(station.id(), new Residents(station.populations(), "none", hive, true));
+                residents.put(station.id(), new Residents(station.populations(), "none", hive, true, false));
             bodiesBySystem.putIfAbsent(system.id(), Set.copyOf(bodyIds));
         }
         beltSites.forEach(sites::put);
@@ -529,12 +607,4 @@ public class MarketDemandProcessor {
         return Set.copyOf(resources);
     }
 
-    private Empire technologyOwner(IndustrialFacility facility, Map<String, Empire> empires,
-                                   Map<String, Corporation> corporations) {
-        if (!IndustrialFacility.PRIVATE_CORPORATE.equals(facility.ownershipType())) {
-            return empires.get(facility.ownerEntityId());
-        }
-        Corporation corporation = corporations.get(facility.ownerEntityId());
-        return corporation == null ? null : empires.get(corporation.empireId());
-    }
 }

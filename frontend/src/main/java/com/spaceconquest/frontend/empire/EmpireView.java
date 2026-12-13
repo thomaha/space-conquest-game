@@ -956,7 +956,8 @@ public class EmpireView {
             }
         }
         for (ResearchProject rp : researchProjects) {
-            if (rp.empireId().equalsIgnoreCase(playerEmpireId) &&
+            if (rp.ownerType() == com.spaceconquest.engine.technology.ResearchOwnerType.EMPIRE
+                    && rp.empireId().equalsIgnoreCase(playerEmpireId) &&
                     rp.targetTechOrAppId().equalsIgnoreCase(techId) &&
                     rp.isComplete()) {
                 return true;

@@ -12,19 +12,25 @@ public final class ShipyardDiagnostics {
         var result = new ArrayList<Order>();
         for (var order : state.shipConstructionOrders()) {
             var home = EconomicOwnership.empireFor(state, order.ownerEntityId()); var providerHome = EconomicOwnership.empireFor(state, ShipyardAccess.provider(order));
-            if (!(home != null && empireId.equals(home.id()) || providerHome != null && empireId.equals(providerHome.id()))) continue;
+            boolean visibleToOwner = home != null && empireId.equals(home.id())
+                    || providerHome != null && empireId.equals(providerHome.id())
+                    || home == null && empireId.equals(order.ownerEntityId())
+                    || providerHome == null && empireId.equals(ShipyardAccess.provider(order));
+            if (!visibleToOwner) continue;
             var receipt = state.shipyardLedger().history().reversed().stream().filter(row -> order.id().equals(row.orderId())).findFirst().orElse(null);
             String status = receipt == null ? "Awaiting construction tick" : receipt.status();
             var design = state.shipDesigns().stream().filter(item -> order.designId().equals(item.id()) && order.ownerEntityId().equals(item.ownerEntityId())).findFirst().orElse(null);
             int capability = ShipManufacturingCapacity.forYard(state, ShipyardAccess.provider(order), order.systemId(), order.yardBodyId());
-            if (order.yardContract() != null && !ShipyardAccess.permitted(state, order.ownerEntityId(), ShipyardAccess.provider(order), order.systemId())) status = "Yard access unavailable";
-            else if (design != null && home != null && (!CombatModuleCatalog.researched(design.equippedModuleIds(), home.unlockedTechIds())
+            var known = state.developmentKnowledge().knownIds(state, order.ownerEntityId()).stream().toList();
+            if (!ShipyardAccess.permitted(state, order.ownerEntityId(),
+                    ShipyardAccess.provider(order), order.systemId(), order.constructionType())) status = "Yard access unavailable";
+            else if (design != null && (!CombatModuleCatalog.researched(design.equippedModuleIds(), known)
                     || !ShipApplicationProduction.moduleRequirementsMet(state, order.ownerEntityId(), design.equippedModuleIds())
                     || design.hullFrame() != null && !design.hullFrame().applicationId().isBlank()
                     && !ShipApplicationProduction.requirementsMet(state, order.ownerEntityId(), design.hullFrame().applicationId())
-                    || !PropulsionCatalog.researched(design.equippedModuleIds(), home.unlockedTechIds())
-                    || !ShipComponentCatalog.powerResearched(design.equippedModuleIds(), home.unlockedTechIds())
-                    || !SensorModuleCatalog.researched(design.equippedModuleIds(), home.unlockedTechIds()))) status = "Missing component research";
+                    || !PropulsionCatalog.researched(design.equippedModuleIds(), known)
+                    || !ShipComponentCatalog.powerResearched(design.equippedModuleIds(), known)
+                    || !SensorModuleCatalog.researched(design.equippedModuleIds(), known))) status = "Missing component research";
             else if (design != null && ShipManufacturingCapacity.requiredComplexity(design) > capability)
                 status = "Waiting for manufacturing capability: needs " + ShipManufacturingCapacity.requiredComplexity(design) + ", yard supports " + capability;
             else if (ShipyardWorkCapacity.forYard(state, ShipyardAccess.provider(order), order.systemId(), order.yardBodyId()).workPerDay() <= 0) status = "Missing paid workforce or operational yard";

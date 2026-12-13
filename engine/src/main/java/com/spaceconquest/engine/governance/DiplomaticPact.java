@@ -26,6 +26,11 @@ public record DiplomaticPact(
     public static final String DEFENSIVE_PACT = "DEFENSIVE_PACT";
     public static final String MILITARY_ACCESS = "MILITARY_ACCESS";
     public static final String VASSALIZATION_TREATY = "VASSALIZATION_TREATY";
+    public static final String CIVILIAN_CONSTRUCTION_LICENSE = "CIVILIAN_CONSTRUCTION_LICENSE";
+    public static final String MILITARY_CONSTRUCTION_LICENSE = "MILITARY_CONSTRUCTION_LICENSE";
+    /** Compatibility name for existing code paths; this is a civilian license. */
+    @Deprecated(forRemoval = false)
+    public static final String CONSTRUCTION_LICENSE = CIVILIAN_CONSTRUCTION_LICENSE;
 
     public DiplomaticPact(String id, String initiatorEmpireId, String receiverEmpireId,
                           String pactType, double durationTurns, boolean isActive) {

@@ -93,7 +93,7 @@ public final class FacilitySupplyPricing {
         var owner = empiresById.get(ownerId);
         if (!IndustryRecipeCatalog.isUnlocked(state, facility, owner) || facility.tier() < recipe.minTier()) return List.of();
         boolean typed = ProductionWork.definition(facility.applicationId()) != null;
-        double rated = ratedBatches(state, facility, owner, facilityPlan, recipe, typed);
+        double rated = ratedBatches(state, facility, facilityPlan, recipe, typed);
         if (rated <= 0) return List.of();
         double energyPerBatch = typed ? ProductionWork.definition(facilityPlan).energyKwhPerBatch()
                 : PowerProcessor.requestedIndustryKw(facility, facility.allocatedWorkers()) * 24 / rated;
@@ -105,7 +105,8 @@ public final class FacilitySupplyPricing {
         if (batches <= 0) return List.of();
         double materials = inputs.costCredits() / inputs.batches();
         double payroll = facility.allocatedWorkers() * Profession.getBaseWageForProfession(facility.workerProfessionId());
-        double maintenance = declaredMaintenance(facility);
+        double maintenance = declaredMaintenance(facility)
+                + FacilityMaintenancePolicy.dailyMaterialCostCredits(state, facility, hub);
         double variable = materials + energyPerBatch * electricityPrice;
         double funds = cashByFacility.getOrDefault(facility.id(), 0.0);
         if (variable > 0) batches = Math.min(batches, Math.max(0, funds - payroll - maintenance) / variable);
@@ -118,13 +119,13 @@ public final class FacilitySupplyPricing {
         return offers;
     }
 
-    private static double ratedBatches(GameState state, IndustrialFacility facility, Empire owner,
+    private static double ratedBatches(GameState state, IndustrialFacility facility,
                                        IndustryRecipeCatalog.FacilityPlan facilityPlan,
                                        IndustryRecipeCatalog.Recipe recipe, boolean typed) {
         if (typed) return ProductionWork.quote(state, facility, facility.allocatedWorkers(), facilityPlan).batchesPerDay();
         return facility.allocatedWorkers() * facility.getEffectiveThroughputMultiplier()
                 * ApplicationProduction.modifiersForOwner(state, facility.ownerEntityId(), facility.applicationId()).effectMultiplier()
-                * recipe.technologyMultiplier(owner) / recipe.workersPerBatch();
+                * recipe.technologyMultiplier(state, facility.ownerEntityId()) / recipe.workersPerBatch();
     }
 
     private static double capacityBatches(GameState state, IndustrialFacility facility,
@@ -214,7 +215,7 @@ public final class FacilitySupplyPricing {
         return Map.copyOf(balances);
     }
     public static double declaredMaintenance(IndustrialFacility facility) {
-        var policy = OperatingReservePolicy.forApplication(facility.applicationId());
+        var policy = OperatingReservePolicy.forFacilityApplication(facility.applicationId());
         return policy == null ? OperatingReservePolicy.maintenance(facility) : policy.maintenanceCreditsPerTier() * facility.tier()
                 * (PowerPlantCatalog.forFacility(facility) == null ? 1 : GenerationCapacity.capacityUnits(facility));
     }

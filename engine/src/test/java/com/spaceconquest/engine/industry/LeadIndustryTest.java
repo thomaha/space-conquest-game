@@ -16,20 +16,48 @@ class LeadIndustryTest {
             "lead_acid_battery_manufacturing", "lead_battery_dismantling", "lead_battery_electrolyte_recovery",
             "secondary_lead_smelting", "lead_scrap_remelting");
 
+    @Test void leadConcentrateRoastingUsesAmbientOxygenWithoutBuyingIt() throws Exception {
+        var state = world("lead_concentrate_roasting");
+        var recipe = IndustryRecipeCatalog.forFacility(state, state.industrialFacilities().getFirst());
+        assertFalse(recipe.inputsKg().containsKey("oxygen_gas"));
+        assertTrue(recipe.inputSources().stream().anyMatch(input -> input.source() == ProcessInput.Source.AMBIENT_ATMOSPHERE
+                && input.materialId().equals("oxygen_gas")));
+        var account = execute(state, "lead_concentrate_roasting").industryAccounts().getFirst();
+        recipe.outputsKg().forEach((id, kg) -> assertEquals(kg, account.producedKg().getOrDefault(id, 0.0), 1e-3, id));
+        assertConserved(state, recipe, account);
+    }
+
+    @Test void leadDioxideRouteUsesWaterAndCapturesHydrogen() throws Exception {
+        var state = world("lead_dioxide_manufacturing");
+        var recipe = IndustryRecipeCatalog.forFacility(state, state.industrialFacilities().getFirst());
+        assertFalse(recipe.inputsKg().containsKey("oxygen_gas"));
+        assertEquals(8858.49210226348, recipe.inputsKg().get("purified_water"), 1e-6);
+        var account = execute(state, "lead_dioxide_manufacturing").industryAccounts().getFirst();
+        recipe.outputsKg().forEach((id, kg) -> assertEquals(kg, account.producedKg().getOrDefault(id, 0.0), 1e-3, id));
+        assertTrue(account.producedKg().containsKey("hydrogen_gas"));
+        assertConserved(state, recipe, account);
+    }
+
     @Test void leadRoutesConserveActualOreAndBatteryElementsWithFiniteRecovery() throws Exception {
         DevelopmentCatalogValidation.validate(DataModelLoader.loadTechnologies(), DataModelLoader.loadMaterials());
         for (String app : APPS) {
-            var state = world(app); var recipe = recipe(app); var result = execute(state, app);
+            var state = world(app); var declaredRecipe = recipe(app);
+            var recipe = IndustryRecipeCatalog.forFacility(state, state.industrialFacilities().getFirst());
+            var result = execute(state, app);
             var account = result.industryAccounts().getFirst();
             recipe.outputsKg().forEach((id, kg) -> assertEquals(kg, account.producedKg().getOrDefault(id, 0.0), 1e-3, app + "/" + id));
-            assertConserved(state, IndustryRecipeCatalog.forFacility(state, state.industrialFacilities().getFirst()), account);
+            assertConserved(state, recipe, account);
             assertEquals(recipe.work().energyKwhPerBatch(), result.productionEnergyKwh().get("earth"), 1e-3, app);
-            var generation = DevelopmentKnowledge.definition(app).generation(1); assertEquals(recipe, generation.recipe(), app);
+            var generation = DevelopmentKnowledge.definition(app).generation(1); assertEquals(declaredRecipe, generation.recipe(), app);
             assertEquals(1000, recipe.work().equipment().referenceCrew());
             generation.size(1).materialsKg().forEach((id, kg) -> assertEquals(kg * FactorySizing.multiplier(10), generation.size(10).materialsKg().get(id), .01));
             assertEquals(generation.size(1).equipment().getFirst().quantityKg() * FactorySizing.multiplier(10), generation.size(10).equipment().getFirst().quantityKg(), .01);
             if (recipe.extractsDeposit()) assertEquals(0, result.deposits().getFirst().remainingVolumeKg(), 1e-6);
         }
+        var dioxideRecipe = recipe("lead_dioxide_manufacturing");
+        assertFalse(dioxideRecipe.inputsKg().containsKey("oxygen_gas"));
+        assertEquals(8858.49210226348, dioxideRecipe.inputsKg().get("purified_water"), 1e-6);
+        assertEquals(974.43413124898, dioxideRecipe.outputsKg().get("hydrogen_gas"), 1e-6);
         assertEquals(102000, OreAssay.standard("spent_lead_acid_batteries").elementsKg(170000).get("Pb"), 1e-6);
         assertEquals(100000, recipe("secondary_lead_smelting").outputsKg().get("refined_lead"));
         verifyAssaysAndShortages();

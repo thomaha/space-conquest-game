@@ -15,6 +15,7 @@ public final class CorporatePiracyProcessor {
         if (state == null || state.pirateBases().isEmpty() || state.corporations().isEmpty()) return state;
         List<Corporation> corporations = new ArrayList<>(state.corporations());
         List<PirateBase> bases = new ArrayList<>(state.pirateBases());
+        var financialLedger = state.financialDebtLedger();
         for (int i = 0; i < bases.size(); i++) {
             PirateBase base = bases.get(i);
             if (base.dailyExtortionLimitCredits() <= 0.0 || base.pirateShipCount() <= 0) continue;
@@ -27,11 +28,15 @@ public final class CorporatePiracyProcessor {
             var result = extortion.processSupplyLineExtortion(base, target, base.dailyExtortionLimitCredits());
             if (!result.isSuccessful()) continue;
             replaceCorporation(corporations, target, result.creditsExtorted());
+            financialLedger = financialLedger.recordCashTransfer("CORPORATION", target.id(),
+                    "PIRATE_BASE", base.id(), result.creditsExtorted(), state.turn(),
+                    "PIRACY_EXTORTION", base.id() + ":" + target.id() + ":" + state.turn());
             bases.set(i, new PirateBase(base.id(), base.syndicateId(), base.systemId(), base.celestialLocationId(),
                     base.illicitCapitalStored() + result.creditsExtorted(), base.pirateShipCount(), base.isHidden(),
                     base.sponsorCorporationId(), base.targetEmpireIds(), base.dailyExtortionLimitCredits()));
         }
-        return state.toBuilder().corporations(corporations).pirateBases(bases).build();
+        return state.toBuilder().corporations(corporations).pirateBases(bases)
+                .financialDebtLedger(financialLedger).build();
     }
 
     private List<Corporation> eligibleTargets(GameState state, List<Corporation> corporations,
@@ -56,6 +61,6 @@ public final class CorporatePiracyProcessor {
         corporations.set(index, new Corporation(target.id(), target.name(), target.empireId(),
                 target.headquartersEntityId(), target.marketOrientation(),
                 Math.max(0.0, target.liquidCapitalReserves() - amount), target.ownedFacilityIds(),
-                target.ownedShipIds(), target.claimedVeinIds()));
+                target.ownedShipIds(), target.claimedVeinIds(), target.controlledSystemIds()));
     }
 }

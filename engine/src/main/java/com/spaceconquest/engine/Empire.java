@@ -17,6 +17,7 @@ import java.util.Map;
  * @param systemGovernorAssignments  mapping of solar system ID to assigned governor ID
  * @param unlockedTechIds            list of unlocked technology IDs
  * @param activeShipDesignIds        list of active spaceship design IDs
+ * @param corporateInterestExpenseDeductibility fraction of accrued corporate interest expense deductible for profit tax
  */
 public record Empire(
         String id,
@@ -29,9 +30,13 @@ public record Empire(
         List<MinistryAssignment> ministries,
         Map<String, String> systemGovernorAssignments,
         List<String> unlockedTechIds,
-        List<String> activeShipDesignIds
+        List<String> activeShipDesignIds,
+        double corporateInterestExpenseDeductibility
 ) {
     public Empire {
+        if (!Double.isFinite(corporateInterestExpenseDeductibility)
+                || corporateInterestExpenseDeductibility < 0.0 || corporateInterestExpenseDeductibility > 1.0)
+            throw new IllegalArgumentException("Corporate interest expense deductibility must be between 0 and 1");
         controlledSystemIds = controlledSystemIds == null ? List.of() : List.copyOf(controlledSystemIds);
         ministries = ministries == null ? List.of() : List.copyOf(ministries);
         systemGovernorAssignments = systemGovernorAssignments == null
@@ -40,8 +45,25 @@ public record Empire(
         activeShipDesignIds = activeShipDesignIds == null ? List.of() : List.copyOf(activeShipDesignIds);
     }
 
+    public Empire(String id, String name, String raceId, String societyStructure,
+                  double treasuryCredits, double corporateTaxRate, List<String> controlledSystemIds,
+                  List<MinistryAssignment> ministries, Map<String, String> systemGovernorAssignments,
+                  List<String> unlockedTechIds, List<String> activeShipDesignIds) {
+        this(id, name, raceId, societyStructure, treasuryCredits, corporateTaxRate, controlledSystemIds, ministries,
+                systemGovernorAssignments, unlockedTechIds, activeShipDesignIds, 1.0);
+    }
+
     public Empire withUnlockedTechIds(List<String> technologies) {
         return new Empire(id, name, raceId, societyStructure, treasuryCredits, corporateTaxRate,
-                controlledSystemIds, ministries, systemGovernorAssignments, technologies, activeShipDesignIds);
+                controlledSystemIds, ministries, systemGovernorAssignments, technologies, activeShipDesignIds,
+                corporateInterestExpenseDeductibility);
+    }
+
+    public Empire withCorporateTaxRate(double rate) {
+        if (!Double.isFinite(rate) || rate < 0 || rate > 0.50)
+            throw new IllegalArgumentException("Corporate tax rate must be between 0 and 0.5");
+        return new Empire(id, name, raceId, societyStructure, treasuryCredits, rate, controlledSystemIds,
+                ministries, systemGovernorAssignments, unlockedTechIds, activeShipDesignIds,
+                corporateInterestExpenseDeductibility);
     }
 }

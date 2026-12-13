@@ -26,10 +26,12 @@ class FactoryApplicationDataTest {
         assertEquals("TEST_PROCESS", projected.category());
         assertEquals(4, recipe.factory().capacity(3, false));
         var processor = new RefinementProcessor();
-        assertFalse(processor.processRecipeExecution(projected, recipe.inputsKg(), 9, 9.81, 1).isSuccessful());
+        var partial = processor.processRecipeExecution(projected, recipe.inputsKg(), 9, 9.81, 1);
         var actual = processor.processRecipeExecution(projected, recipe.inputsKg(), 10, 9.81, 1);
+        assertTrue(partial.isSuccessful());
         assertTrue(actual.isSuccessful());
-        assertEquals(recipe.outputsKg(), actual.producedOutputsKg());
+        assertEquals(0.9, partial.producedOutputsKg().get("crude_steel")
+                / actual.producedOutputsKg().get("crude_steel"), 1e-9);
     }
 
     @Test void declaredSiteConstraintsBlockTheSharedWorkQuote() {

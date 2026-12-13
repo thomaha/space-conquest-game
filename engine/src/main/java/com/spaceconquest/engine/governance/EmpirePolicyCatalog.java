@@ -11,8 +11,12 @@ import java.util.Set;
 
 /** Definitions and defaults for player-selectable empire policies. */
 public final class EmpirePolicyCatalog {
-    public record Option(String id, String nameFieldId, String descriptionFieldId, Map<String, Boolean> effects) {
-        public Option { effects = effects == null ? Map.of() : Map.copyOf(effects); }
+    public record Option(String id, String nameFieldId, String descriptionFieldId,
+                         Map<String, Boolean> effects, Map<String, Double> values) {
+        public Option {
+            effects = effects == null ? Map.of() : Map.copyOf(effects);
+            values = values == null ? Map.of() : Map.copyOf(values);
+        }
     }
     public record Definition(String id, String nameFieldId, String descriptionFieldId,
                              String defaultOptionId, List<Option> options) {
@@ -49,6 +53,14 @@ public final class EmpirePolicyCatalog {
         if (optionId == null || definition == null || effectId == null) return false;
         return definition.options().stream().filter(option -> option.id().equals(optionId)).findFirst()
                 .map(option -> option.effects().getOrDefault(effectId, false)).orElse(false);
+    }
+    public static double selectedValue(GameState state, String empireId, String policyId,
+                                       String valueId, double fallback) {
+        String optionId = selectedOption(state, empireId, policyId);
+        Definition definition = find(policyId);
+        if (optionId == null || definition == null || valueId == null) return fallback;
+        return definition.options().stream().filter(option -> option.id().equals(optionId)).findFirst()
+                .map(option -> option.values().getOrDefault(valueId, fallback)).orElse(fallback);
     }
     public static void validateSettings(List<EmpirePolicySetting> settings, Set<String> empireIds) {
         record PolicyKey(String empireId, String policyId) {}
@@ -88,6 +100,9 @@ public final class EmpirePolicyCatalog {
                 if (option.effects().entrySet().stream().anyMatch(effect -> effect.getKey() == null
                         || effect.getKey().isBlank() || effect.getValue() == null))
                     throw new IllegalArgumentException("Invalid empire policy effect: " + policy.id());
+                if (option.values().entrySet().stream().anyMatch(value -> value.getKey() == null
+                        || value.getKey().isBlank() || value.getValue() == null || !Double.isFinite(value.getValue())))
+                    throw new IllegalArgumentException("Invalid empire policy value: " + policy.id());
             }
             if (!optionIds.contains(policy.defaultOptionId()))
                 throw new IllegalArgumentException("Invalid default option for empire policy: " + policy.id());

@@ -1,13 +1,17 @@
 package com.spaceconquest.engine.industry;
 
 import com.spaceconquest.engine.Empire;
+import com.spaceconquest.engine.GameState;
 import com.spaceconquest.engine.DataModelLoader;
 import com.spaceconquest.engine.technology.ApplicationProduction;
+import com.spaceconquest.engine.technology.DevelopmentKnowledge;
+import com.spaceconquest.engine.technology.ResearchOwnerType;
 
 import java.util.HashMap;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /** Connects facility types to resource recipes and researched technology. */
 public final class IndustryRecipeCatalog {
@@ -117,7 +121,7 @@ public final class IndustryRecipeCatalog {
             if (inputOptions.isEmpty() != (defaultInputOptionId == null)
                     || inputOptions.stream().map(MaterialBillOption::id).distinct().count() != inputOptions.size()
                     || !inputOptions.isEmpty() && inputOptions.stream().noneMatch(option -> option.id().equals(selectedDefault))
-                    || !inputOptions.isEmpty() && (refineryProcess != null || assayProcess != null || farming != null
+                    || !inputOptions.isEmpty() && (refineryProcess != null || assayProcess != null
                     || inputSources.stream().anyMatch(input -> input.source() != ProcessInput.Source.MARKET))
                     || inputOptions.stream().anyMatch(option -> option.materialsKg().values().stream()
                     .anyMatch(amount -> !Double.isFinite(amount) || amount <= 0))
@@ -136,6 +140,22 @@ public final class IndustryRecipeCatalog {
         /** Construction and equipment constraints shared by farms and material processors. */
         public FactoryDefinition infrastructure() { return farming == null ? factory : farming.infrastructure(); }
 
+        public Map<String, Double> requiredInputsKg() {
+            if (farming == null || farming.yieldInputWeights().isEmpty()) return inputsKg;
+            var required = new HashMap<>(inputsKg);
+            farming.yieldInputWeights().keySet().forEach(required::remove);
+            return Map.copyOf(required);
+        }
+
+        /** Outputs whose market demand may trigger this process; byproducts do not drive throughput. */
+        public Set<String> primaryOutputMaterials() {
+            FactoryDefinition definition = infrastructure();
+            if (definition == null) return outputsKg.keySet();
+            return outputsKg.keySet().stream()
+                    .filter(material -> !definition.byproductMaterialIds().contains(material))
+                    .collect(java.util.stream.Collectors.toUnmodifiableSet());
+        }
+
         public Recipe withOutputs(Map<String, Double> outputs) {
             return new Recipe(applicationId, requiredTechnologies, improvements, inputsKg, outputs, workersPerBatch,
                     minTier, powerDrawKw, extractsDeposit, refineryProcess, work, factory, inputSources, farming,
@@ -144,7 +164,7 @@ public final class IndustryRecipeCatalog {
         public Recipe withFlows(Map<String, Double> inputs, Map<String, Double> outputs, List<ProcessInput> sources) {
             return new Recipe(applicationId, requiredTechnologies, improvements, inputs, outputs, workersPerBatch,
                     minTier, powerDrawKw, extractsDeposit, refineryProcess, work, factory, sources, farming,
-                    assayProcess, energyMaterialConversion);
+                    assayProcess, energyMaterialConversion, defaultInputOptionId, inputOptions, outputAssays);
         }
 
         public Recipe withInputOption(MaterialBillOption option) {
@@ -169,6 +189,16 @@ public final class IndustryRecipeCatalog {
                 if (empire.unlockedTechIds().contains(improvement.getKey())) {
                     multiplier += improvement.getValue();
                 }
+            }
+            return multiplier;
+        }
+
+        public double technologyMultiplier(GameState state, String ownerId) {
+            if (state == null || ownerId == null) return 1.0;
+            double multiplier = 1.0;
+            for (var improvement : improvements.entrySet()) {
+                if (state.developmentKnowledge().level(state, ownerId, improvement.getKey()) > 0)
+                    multiplier += improvement.getValue();
             }
             return multiplier;
         }
@@ -222,6 +252,12 @@ public final class IndustryRecipeCatalog {
 
     public static FacilityPlan planForFacility(com.spaceconquest.engine.GameState state,
                                                IndustrialFacility facility) {
+        return planForFacility(state, facility, Map.of());
+    }
+
+    public static FacilityPlan planForFacility(com.spaceconquest.engine.GameState state,
+                                               IndustrialFacility facility,
+                                               Map<String, Double> stockedInputsKg) {
         var recipe = DevelopedFactory.recipe(facility);
         RefineryProcess.Plan refining = null;
         if (recipe != null && recipe.refineryProcess() != null) {
@@ -229,21 +265,41 @@ public final class IndustryRecipeCatalog {
             if (refining != null) recipe = refining.recipe();
         }
         var hub = FacilityMarketAccess.hub(state, facility);
-        recipe = selectAvailableInputOption(recipe, hub);
+        recipe = selectAvailableInputOption(recipe, hub, stockedInputsKg);
         var assayed = AssayProcess.plan(recipe, hub);
         if (assayed != null) recipe = assayed.recipe();
         return new FacilityPlan(recipe, refining);
     }
 
     static Recipe selectAvailableInputOption(Recipe recipe, com.spaceconquest.engine.CommercialHub hub) {
+        return selectAvailableInputOption(recipe, hub, Map.of());
+    }
+
+    static Recipe selectAvailableInputOption(Recipe recipe, com.spaceconquest.engine.CommercialHub hub,
+                                             Map<String, Double> stockedInputsKg) {
         if (recipe == null || recipe.inputOptions().isEmpty() || hub == null) return recipe;
-        var stock = MaterialGradePolicy.marketStock(hub);
+        var marketStock = MaterialGradePolicy.marketStock(hub);
+        var stock = new HashMap<>(marketStock);
+        if (stockedInputsKg != null) stockedInputsKg.forEach((id, kg) -> {
+            if (kg == null || kg <= 0) return;
+            var market = stock.get(id);
+            stock.put(id, new MaterialGradePolicy.MarketStock(kg
+                    + (market == null ? 0 : market.availableKg()), market == null ? 0 : market.pricePerKg()));
+        });
+        var bufferedStock = new HashMap<String, MaterialGradePolicy.MarketStock>();
+        if (stockedInputsKg != null) stockedInputsKg.forEach((id, kg) -> {
+            if (kg != null && kg > 0) bufferedStock.put(id, new MaterialGradePolicy.MarketStock(kg, 0));
+        });
         var selected = recipe.inputOptions().stream().map(option -> {
                     var plan = MaterialGradePolicy.planMarketInputs(option.materialsKg(), 1, stock,
                             MaterialGradePolicy.catalog());
-                    return new OptionPlan(option, plan);
+                    var bufferedPlan = MaterialGradePolicy.planMarketInputs(option.materialsKg(), 1,
+                            bufferedStock, MaterialGradePolicy.catalog());
+                    return new OptionPlan(option, plan, bufferedPlan.batches());
                 }).filter(candidate -> candidate.plan().batches() > 0)
-                .sorted(java.util.Comparator.comparingDouble((OptionPlan candidate) -> candidate.plan().batches()).reversed()
+                .sorted(java.util.Comparator.comparingDouble(OptionPlan::bufferedBatches).reversed()
+                        .thenComparing(java.util.Comparator.comparingDouble(
+                                (OptionPlan candidate) -> candidate.plan().batches()).reversed())
                         .thenComparingDouble(candidate -> candidate.plan().costCredits())
                         .thenComparing(candidate -> candidate.option().id()))
                 .findFirst().orElse(null);
@@ -251,10 +307,25 @@ public final class IndustryRecipeCatalog {
         return recipe.withInputOption(selected.option());
     }
 
-    private record OptionPlan(MaterialBillOption option, MaterialGradePolicy.InputPlan plan) {}
+    private record OptionPlan(MaterialBillOption option, MaterialGradePolicy.InputPlan plan,
+                              double bufferedBatches) {}
     public static boolean isUnlocked(com.spaceconquest.engine.GameState state, IndustrialFacility facility, Empire empire) {
-        return com.spaceconquest.engine.technology.DevelopmentKnowledge.definition(facility.applicationId()) == null
-                ? isUnlocked(find(facility.applicationId()), empire) : DevelopedFactory.canOperate(state, facility);
+        return isUnlocked(state, facility);
+    }
+
+    public static boolean isUnlocked(GameState state, IndustrialFacility facility) {
+        if (state == null || facility == null) return false;
+        if (DevelopmentKnowledge.definition(facility.applicationId()) != null)
+            return DevelopedFactory.canOperate(state, facility);
+        return isUnlocked(state, find(facility.applicationId()), facility.ownerEntityId());
+    }
+
+    public static boolean isUnlocked(GameState state, Recipe recipe, String ownerId) {
+        if (state == null || recipe == null || ownerId == null) return false;
+        ResearchOwnerType ownerType = ApplicationProduction.researchOwnerType(state, ownerId);
+        return recipe.requiredTechnologies().stream()
+                .allMatch(id -> state.developmentKnowledge().level(state, ownerId, id) > 0)
+                && ApplicationProduction.isAvailable(state, ownerId, ownerType, recipe.applicationId());
     }
 
     private static Map<String, Recipe> createRecipes() {

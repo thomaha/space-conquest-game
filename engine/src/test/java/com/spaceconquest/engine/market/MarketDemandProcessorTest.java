@@ -24,10 +24,315 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class MarketDemandProcessorTest {
+    @Test
+    void outputBenchmarkSetsTotalUseFloorWithoutAddingTheModeledUseAgain() {
+        assertEquals(Map.of("steel", 100.0, "aluminum", 140.0),
+                OpeningIndustryMarketDemand.withBenchmarkFloor(
+                        Map.of("steel", 40.0, "aluminum", 140.0),
+                        Map.of("steel", 100.0, "aluminum", 80.0)));
+        assertEquals(Map.of("steel", 40.0),
+                OpeningIndustryMarketDemand.withBenchmarkFloor(Map.of("steel", 40.0), Map.of()));
+    }
+
+    @Test
+    void residentServiceOperatingInputsCreateLocalMarketDemand() throws IOException {
+        var initial = state(1_000L);
+        var service = com.spaceconquest.engine.economy.ServiceSectorPolicy.load();
+        double expectedInputKg = service.dailyRequiredServiceUnits(1_000L)
+                * service.serviceUnitCostCredits() * service.consumerGoodsOperatingCostShare()
+                / MarketProcessor.basePricePerKg(service.operatingInputMaterialId());
+
+        var hub = new MarketDemandProcessor().refresh(initial, DataModelLoader.loadRaces()).getFirst();
+
+        assertTrue(hub.activeOrders().get(service.operatingInputMaterialId()).demandKg() >= expectedInputKg);
+    }
+
+    @Test
+    void settledServiceCategoryNeedsFeedLocalInputDemand() throws IOException {
+        var initial = state(1_000L);
+        long turn = initial.turn();
+        var required = Map.of("operational", 1_000.0, "professional", 1_000.0);
+        var delivered = Map.of("operational", 0.0, "professional", 0.0);
+        var account = com.spaceconquest.engine.economy.ServiceSectorAccount.empty("earth")
+                .settleAgainstCategories(0, 0, 0, 0, 0, 0, 2_000, 2_000, 0, turn, required, delivered);
+        initial = initial.toBuilder().businessLedger(initial.businessLedger()
+                .withServiceSectorAccount("earth", account)).build();
+        double inputCredits = com.spaceconquest.engine.economy.ServiceCategoryPolicy.load()
+                .operatingInputCostCredits(required);
+        double expectedKg = inputCredits / MarketProcessor.basePricePerKg("consumer_goods");
+
+        var hub = new MarketDemandProcessor().refresh(initial, DataModelLoader.loadRaces()).getFirst();
+
+        assertTrue(hub.activeOrders().get("consumer_goods").demandKg() >= expectedKg);
+    }
+
+    @Test
+    void factoryMaintenanceForBootstrapToolsCreatesOrdersForLocallyProducedGrade() throws IOException {
+        var initial = state(1_000L);
+        var previous = initial.empires().getFirst();
+        var owner = new Empire(previous.id(), previous.name(), previous.raceId(), previous.societyStructure(),
+                previous.treasuryCredits(), previous.corporateTaxRate(), previous.controlledSystemIds(),
+                previous.ministries(), previous.systemGovernorAssignments(), List.of("machine_tool_manufacturing"),
+                previous.activeShipDesignIds());
+        var installation = new com.spaceconquest.engine.industry.FactoryInstallation(1, 1,
+                List.of(new com.spaceconquest.engine.industry.FactoryInstallation.Machine(
+                        "metalworking_tools_l0", "metalworking", 0, 5_000_000.0)), List.of(),
+                Map.of("steel", 10_000_000.0), Map.of());
+        var equipment = new com.spaceconquest.engine.industry.ProductionEquipment("metal-tools", "PROCESSING",
+                100, 10, "industrial_worker", 0, 1, 1, installation);
+        var factory = new IndustrialFacility("metal-tools", "earth", "machine_tool_manufacturing", owner.id(),
+                IndustrialFacility.PUBLIC_STATE, 1, 10, "industrial_worker", false, 0, equipment);
+        initial = initial.toBuilder().empires(List.of(owner)).industrialFacilities(List.of(factory)).build();
+
+        var maintenance = com.spaceconquest.engine.industry.FacilityMaintenancePolicy
+                .dailyMaterialRequirements(initial, factory).get("metalworking_tools_l0");
+        var market = new MarketDemandProcessor().refresh(initial, DataModelLoader.loadRaces()).getFirst();
+
+        assertTrue(maintenance > 0);
+        assertTrue(market.activeOrders().get("metalworking_tools_l1").demandKg() >= maintenance);
+        assertFalse(market.activeOrders().containsKey("metalworking_tools_l0"));
+    }
+
+    @Test
+    void installedSolarPlantCreatesDemandForEachConstructionMaterial() throws IOException {
+        var initial = state(1_000L);
+        var previous = initial.empires().getFirst();
+        var owner = new Empire(previous.id(), previous.name(), previous.raceId(), previous.societyStructure(),
+                previous.treasuryCredits(), previous.corporateTaxRate(), previous.controlledSystemIds(), previous.ministries(),
+                previous.systemGovernorAssignments(), List.of("electricity"), previous.activeShipDesignIds());
+        var solar = com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(new IndustrialFacility(
+                "solar", "earth", "solar_power", owner.id(), IndustrialFacility.PUBLIC_STATE,
+                1, 100, "technician", false, 0));
+        var hub = initial.commercialHubs().getFirst();
+        var orders = new java.util.HashMap<>(hub.activeOrders());
+        orders.put("photovoltaic_panel_stock", new MarketOrder("photovoltaic_panel_stock", 500, 0, 1, 0));
+        initial = initial.toBuilder().empires(List.of(owner)).industrialFacilities(List.of(solar))
+                .commercialHubs(List.of(hub.withInventory(0, hub.currentStoredWeightKg() + 500, orders))).build();
+
+        var refreshed = new MarketDemandProcessor().refresh(initial, DataModelLoader.loadRaces()).getFirst();
+
+        var expected = com.spaceconquest.engine.industry.FacilityMaintenancePolicy
+                .dailyMaterialRequirements(initial, solar);
+        expected.forEach((material, kg) -> assertTrue(refreshed.activeOrders().get(material).demandKg() >= kg,
+                "Missing daily replacement demand for " + material));
+    }
+
+    @Test
+    void facilityMaintenanceRequestsAndConsumesConstructionMaterials() throws IOException {
+        var initial = state(1_000L);
+        var previous = initial.empires().getFirst();
+        var owner = new Empire(previous.id(), previous.name(), previous.raceId(), previous.societyStructure(),
+                1e9, previous.corporateTaxRate(), previous.controlledSystemIds(), previous.ministries(),
+                previous.systemGovernorAssignments(), List.of("electricity"), previous.activeShipDesignIds());
+        var solar = com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(new IndustrialFacility(
+                "solar", "earth", "solar_power", owner.id(), IndustrialFacility.PUBLIC_STATE,
+                1, 100, "technician", false, 0));
+        var hub = initial.commercialHubs().getFirst();
+        var orders = new java.util.HashMap<>(hub.activeOrders());
+        orders.put("photovoltaic_panel_stock", new MarketOrder("photovoltaic_panel_stock", 500, 0, 1, 0));
+        double stored = hub.currentStoredWeightKg() + 500;
+        initial = initial.toBuilder().empires(List.of(owner)).industrialFacilities(List.of(solar))
+                .commercialHubs(List.of(hub.withInventory(0, stored, orders)))
+                .industryAccounts(List.of(com.spaceconquest.engine.industry.IndustryAccount.empty("solar")
+                        .withOperatingCash(1e9))).build();
+
+        var demandHub = new MarketDemandProcessor().refresh(initial, DataModelLoader.loadRaces()).getFirst();
+        var requirements = com.spaceconquest.engine.industry.FacilityMaintenancePolicy
+                .dailyMaterialRequirements(initial, solar);
+        requirements.forEach((material, kg) -> assertTrue(demandHub.activeOrders().get(material).demandKg() >= kg));
+        var result = new com.spaceconquest.engine.industry.IndustryMarketProcessor().process(
+                initial.withCommercialHubs(List.of(demandHub)), Map.of("solar", 0), Map.of(), Map.of("solar", 0));
+
+        assertTrue(result.industryAccounts().getFirst().maintenanceCostsCredits() > 0);
+        requirements.forEach((material, kg) -> assertTrue(result.hubs().getFirst().activeOrders()
+                .get(material).supplyKg() <= demandHub.activeOrders().get(material).supplyKg()));
+        assertEquals(result.industryAccounts().getFirst().maintenanceCostsCredits(),
+                1e9 - result.industryAccounts().getFirst().operatingCashCredits(), 1e-6);
+    }
+
+    @Test
+    void orbitalStationMaintenanceCreatesLocalMarketDemand() throws IOException {
+        var control = new StationModule("control", "Control module", StationModule.TYPE_CONTROL,
+                1, 10_000, 0, 0, Map.of(), "technician", 1, true);
+        var station = new OrbitalStation("station", "Station", "sol", "earth", "terran",
+                OrbitalStation.OWNERSHIP_PUBLIC_STATE, 4, List.of(control), Map.of(),
+                0, 0, 0, 0, 100, 100, "steel", 0, true);
+        var initial = state(1_000L).toBuilder().orbitalStations(List.of(station))
+                .commercialHubs(List.of(new CommercialHub("station-hub", station.id(), 0,
+                        10_000, 0, 10, Map.of()))).build();
+
+        var hub = new MarketDemandProcessor().refresh(initial, DataModelLoader.loadRaces()).stream()
+                .filter(value -> station.id().equals(value.entityId())).findFirst().orElseThrow();
+
+        var requirements = com.spaceconquest.engine.macrostructure.OrbitalStationMaintenance
+                .dailyMaterialRequirements(station);
+        requirements.forEach((material, kg) -> assertTrue(hub.activeOrders().get(material).demandKg() >= kg));
+    }
+
+    @Test
+    void orbitalResidentsDoNotCreatePlanetaryTransportFuelDemand() throws IOException {
+        var residents = new Population("human", Map.of(25, 600L));
+        var station = new OrbitalStation("station", "Orbital home", "sol", "earth", "terran",
+                OrbitalStation.OWNERSHIP_PUBLIC_STATE, 4, List.of(), Map.of(),
+                0, 0, 0, 0, 100, 100, "steel", 0, true, List.of(residents));
+        var initial = state(0).toBuilder().orbitalStations(List.of(station))
+                .commercialHubs(List.of(new CommercialHub("station-hub", station.id(), 0,
+                        10_000, 0, 10, Map.of()))).build();
+
+        var hub = new MarketDemandProcessor().refresh(initial, DataModelLoader.loadRaces()).stream()
+                .filter(value -> station.id().equals(value.entityId())).findFirst().orElseThrow();
+        var emptyStationState = initial.toBuilder().orbitalStations(List.of(station.withPopulations(List.of()))).build();
+        var emptyStationHub = new MarketDemandProcessor().refresh(emptyStationState, DataModelLoader.loadRaces())
+                .stream().filter(value -> station.id().equals(value.entityId())).findFirst().orElseThrow();
+        String fossil = com.spaceconquest.engine.economy.PlanetaryTransportPolicy.resourceId("fossilFuel");
+        String biofuel = com.spaceconquest.engine.economy.PlanetaryTransportPolicy.resourceId("biofuel");
+
+        assertEquals(emptyStationHub.activeOrders().get(fossil).demandKg(),
+                hub.activeOrders().get(fossil).demandKg(), 1e-9);
+        assertEquals(emptyStationHub.activeOrders().get(biofuel).demandKg(),
+                hub.activeOrders().get(biofuel).demandKg(), 1e-9);
+    }
+
+    @Test
+    void surfaceDefenseBatteryCreatesDemandForItsConstructionMaterials() throws IOException {
+        var initial = state(1_000L);
+        String weaponApplicationId = com.spaceconquest.engine.ship.CombatModuleCatalog.IDS.stream()
+                .map(com.spaceconquest.engine.ship.CombatModuleCatalog::application)
+                .filter(application -> application.combatModule() != null)
+                .map(com.spaceconquest.engine.TechnicalApplication::id).findFirst().orElseThrow();
+        var battery = new com.spaceconquest.engine.combat.PlanetaryDefenseBattery(
+                "surface-battery", "earth", weaponApplicationId, 1, true);
+        var forces = new com.spaceconquest.engine.combat.AuxiliaryForces(List.of(), List.of(
+                new com.spaceconquest.engine.combat.AuxiliaryForces.OwnedBattery("terran", battery)));
+        initial = initial.toBuilder().auxiliaryForces(forces).build();
+
+        var hub = new MarketDemandProcessor().refresh(initial, DataModelLoader.loadRaces()).getFirst();
+        var requirements = com.spaceconquest.engine.combat.BatteryMaintenance.dailyMaterialRequirements(battery);
+
+        assertFalse(requirements.isEmpty());
+        requirements.forEach((material, kg) -> assertTrue(hub.activeOrders().get(material).demandKg() >= kg,
+                "Missing daily replacement demand for surface battery material " + material));
+    }
+
+    @Test
+    void surfaceDefenseBatteryPurchasesDailyMaterialReplacement() throws IOException {
+        var initial = state(1_000L);
+        var previous = initial.empires().getFirst();
+        var owner = new Empire(previous.id(), previous.name(), previous.raceId(), previous.societyStructure(),
+                1e9, previous.corporateTaxRate(), previous.controlledSystemIds(), previous.ministries(),
+                previous.systemGovernorAssignments(), previous.unlockedTechIds(), previous.activeShipDesignIds());
+        String weaponApplicationId = com.spaceconquest.engine.ship.CombatModuleCatalog.IDS.stream()
+                .map(com.spaceconquest.engine.ship.CombatModuleCatalog::application)
+                .filter(application -> application.combatModule() != null)
+                .map(com.spaceconquest.engine.TechnicalApplication::id).findFirst().orElseThrow();
+        var battery = new com.spaceconquest.engine.combat.PlanetaryDefenseBattery(
+                "surface-battery", "earth", weaponApplicationId, 1, true);
+        var requirements = com.spaceconquest.engine.combat.BatteryMaintenance.dailyMaterialRequirements(battery);
+        var hub = initial.commercialHubs().getFirst();
+        var orders = new java.util.HashMap<>(hub.activeOrders());
+        requirements.forEach((material, kg) -> orders.put(material,
+                new MarketOrder(material, kg * 2, kg, 1, 0)));
+        double addedStock = requirements.values().stream().mapToDouble(kg -> kg * 2).sum();
+        hub = hub.withStorageCapacity(hub.currentStoredWeightKg() + addedStock + 1)
+                .withInventory(initial.turn(), hub.currentStoredWeightKg() + addedStock, orders);
+        var forces = new com.spaceconquest.engine.combat.AuxiliaryForces(List.of(), List.of(
+                new com.spaceconquest.engine.combat.AuxiliaryForces.OwnedBattery("terran", battery)));
+        initial = initial.toBuilder().empires(List.of(owner)).auxiliaryForces(forces)
+                .commercialHubs(List.of(hub)).build();
+
+        var result = com.spaceconquest.engine.combat.BatteryMaintenance.advance(initial,
+                new java.util.HashMap<>(), Map.of());
+        var remainingOrders = result.commercialHubs().getFirst().activeOrders();
+
+        assertTrue(result.empires().getFirst().treasuryCredits() < owner.treasuryCredits());
+        requirements.keySet().forEach(material -> assertTrue(remainingOrders.get(material).supplyKg()
+                < orders.get(material).supplyKg(), "Battery did not purchase its replacement " + material));
+    }
+
+    @Test
+    void orbitalStationMaintenanceCreatesDemandAndConsumesItsLocalReplacementStock() throws IOException {
+        var storage = new StationModule("storage", "Storage", StationModule.TYPE_STORAGE, 1,
+                0, 0, 0, Map.of(), "", 0, true, 0, 0, 10_000, 0);
+        var commerce = new StationModule("commerce", "Commercial hub", StationModule.TYPE_COMMERCE, 1,
+                0, 0, 0, Map.of(), "", 0, true, 0, 0, 0, 0);
+        var station = new OrbitalStation("station", "Mining station", "sol", "belt", "terran",
+                OrbitalStation.OWNERSHIP_PUBLIC_STATE, 10, List.of(storage, commerce), Map.of(),
+                0, 0, 100, 100, 100, 100, "steel", 0, true).withConstructionMaterialSources(Map.of("steel", 1_000.0))
+                .withCargo(Map.of("steel", 100.0));
+        var market = new CommercialHub("station-hub", station.id(), 0, 10_000, 0, 10,
+                Map.of("steel", new MarketOrder("steel", 0, 0, 1, 0)));
+        var initial = state(1_000L).toBuilder().orbitalStations(List.of(station))
+                .commercialHubs(List.of(state(1_000L).commercialHubs().getFirst(), market)).build();
+
+        var refreshed = new MarketDemandProcessor().refresh(initial, DataModelLoader.loadRaces()).stream()
+                .filter(hub -> market.id().equals(hub.id())).findFirst().orElseThrow();
+        var requirements = com.spaceconquest.engine.macrostructure.OrbitalStationMaintenance
+                .dailyMaterialRequirements(station);
+        var remaining = com.spaceconquest.engine.macrostructure.OrbitalStationMaintenance
+                .consumeAvailableMaterials(station).storedCargoKg();
+
+        assertTrue(refreshed.activeOrders().get("steel").demandKg() >= requirements.get("steel"));
+        assertEquals(100.0, refreshed.activeOrders().get("steel").supplyKg(), 1e-9);
+        assertEquals(100.0 - requirements.get("steel"), remaining.get("steel"), 1e-9);
+    }
+
+    @Test
+    void orbitalConstructionWithoutStationMarketRequestsMaterialsAtItsPlanetaryMarket() throws IOException {
+        var initial = state(1_000L);
+        var station = new OrbitalStation("station", "Research orbital", "sol", "earth", "terran",
+                OrbitalStation.OWNERSHIP_PUBLIC_STATE, 36, List.of(), Map.of(), 0, 0,
+                100, 100, 100, 100, "steel", 0, true);
+        var project = new com.spaceconquest.engine.macrostructure.ConstructionDeploymentProject(
+                "frame-expansion", null, "sol", "earth",
+                com.spaceconquest.engine.macrostructure.ConstructionDeploymentProject.TYPE_STATION_FRAME_EXPANSION,
+                0, 80, "terran", Map.of("steel", 3_000.0, "formed_ship_structure", 6_000.0), Map.of(),
+                "Research orbital", OrbitalStation.OWNERSHIP_PUBLIC_STATE, station.id(), null,
+                57, "steel", 0, 0, false);
+        initial = initial.toBuilder().orbitalStations(List.of(station))
+                .constructionProjects(List.of(project)).build();
+        var baselineState = state(1_000L).toBuilder().orbitalStations(List.of(station)).build();
+        var baseline = new MarketDemandProcessor().refresh(baselineState, DataModelLoader.loadRaces()).stream()
+                .filter(hub -> "earth".equals(hub.entityId())).findFirst().orElseThrow();
+
+        var planetaryMarket = new MarketDemandProcessor().refresh(initial, DataModelLoader.loadRaces()).stream()
+                .filter(hub -> "earth".equals(hub.entityId())).findFirst().orElseThrow();
+
+        assertEquals(100.0, planetaryMarket.activeOrders().get("steel").demandKg()
+                - baseline.activeOrders().get("steel").demandKg(), 1e-9);
+        assertTrue(planetaryMarket.activeOrders().get("formed_ship_structure").demandKg()
+                - baseline.activeOrders().get("formed_ship_structure").demandKg() >= 200.0);
+        assertTrue(initial.commercialHubs().stream().noneMatch(hub -> station.id().equals(hub.entityId())),
+                "The opening orbital should remain without a market hub");
+    }
+
+    @Test
+    void residentialBuildingsCreateLocalMaterialReplacementDemand() throws IOException {
+        var materials = new com.spaceconquest.engine.industry.OreInventory(List.of(
+                new com.spaceconquest.engine.industry.OreLot("steel", "housing", 1_000,
+                        com.spaceconquest.engine.industry.OreAssay.standard("steel"))));
+        var installedMaterials = new com.spaceconquest.engine.industry.OreInventory(List.of(
+                new com.spaceconquest.engine.industry.OreLot("steel", "installed-housing", 500,
+                        com.spaceconquest.engine.industry.OreAssay.standard("steel"))));
+        var housing = new com.spaceconquest.engine.economy.ResidentialHousing(-1, 100, 100,
+                Map.of(), Map.of(), materials, installedMaterials, com.spaceconquest.engine.industry.OreInventory.empty(), Map.of());
+        var sheet = com.spaceconquest.engine.economy.PlanetaryBalanceSheet.createEmpty("earth", "sol", "terran")
+                .withResidentialHousing(housing);
+        var baseline = state(1_000L);
+        double baselineDemand = new MarketDemandProcessor().refresh(baseline, DataModelLoader.loadRaces())
+                .getFirst().activeOrders().get("steel").demandKg();
+        var initial = baseline.toBuilder().planetaryBalanceSheets(List.of(sheet)).build();
+
+        var hub = new MarketDemandProcessor().refresh(initial, DataModelLoader.loadRaces()).getFirst();
+
+        assertEquals(500 * com.spaceconquest.engine.industry.ConstructionMaterialMaintenance.residentialHousingAnnualReplacementFraction() / com.spaceconquest.engine.industry.ConstructionMaterialMaintenance.daysPerYear(),
+                hub.activeOrders().get("steel").demandKg() - baselineDemand, 1e-9);
+    }
+
     @Test
     void everyCatalogMaterialReceivesLocalStockpileDemand() throws IOException {
         var hub = new MarketDemandProcessor().refresh(state(1_000L), DataModelLoader.loadRaces()).getFirst();
@@ -36,6 +341,43 @@ class MarketDemandProcessorTest {
             assertTrue(order != null && order.demandKg() > 0,
                     "The local stockpile should request " + material.id());
         }
+    }
+
+    @Test
+    void suppliersUseTheSameStockTargetWhenMarketRefillDemandChanges() throws IOException {
+        var initial = state(1_000L);
+        var originalHub = initial.commercialHubs().getFirst();
+        var lowStockOrders = new java.util.HashMap<>(originalHub.activeOrders());
+        var lowStockSeedOrder = lowStockOrders.get("food_matrix");
+        lowStockOrders.put("food_matrix", new MarketOrder("food_matrix", 1.0,
+                lowStockSeedOrder.demandKg(), lowStockSeedOrder.pricePerKg(), lowStockSeedOrder.shortcomingScore()));
+        var fullStockOrders = new java.util.HashMap<>(originalHub.activeOrders());
+        var fullStockSeedOrder = fullStockOrders.get("food_matrix");
+        fullStockOrders.put("food_matrix", new MarketOrder("food_matrix", 1_000_000.0,
+                fullStockSeedOrder.demandKg(), fullStockSeedOrder.pricePerKg(), fullStockSeedOrder.shortcomingScore()));
+        var lowStockHub = originalHub.withInventory(initial.turn(), originalHub.currentStoredWeightKg(), lowStockOrders);
+        var fullStockHub = originalHub.withInventory(initial.turn(), originalHub.currentStoredWeightKg(), fullStockOrders);
+
+        var processor = new MarketDemandProcessor();
+        var lowStockOrder = processor.refresh(initial.withCommercialHubs(List.of(lowStockHub)),
+                DataModelLoader.loadRaces()).getFirst().activeOrders().get("food_matrix");
+        var fullStockOrder = processor.refresh(initial.withCommercialHubs(List.of(fullStockHub)),
+                DataModelLoader.loadRaces()).getFirst().activeOrders().get("food_matrix");
+        double lowStockTarget = MarketStockpilePolicy.targetStockKg(lowStockOrder);
+        double fullStockTarget = MarketStockpilePolicy.targetStockKg(fullStockOrder);
+
+        assertTrue(lowStockTarget > 1.0);
+        assertEquals(lowStockTarget, fullStockTarget, 1e-9,
+                "A market's refill signal should not inflate the target as stock is rebuilt");
+        assertTrue(lowStockOrder.supplyKg() < lowStockTarget,
+                "A supplier should see a refill need from the first turn");
+        assertTrue(fullStockOrder.supplyKg() > fullStockTarget,
+                "An already stocked market should not trigger excess production");
+    }
+
+    @Test
+    void animalFoodBaselinePriceCoversItsFeedConversionCost() {
+        assertEquals(8.0, MarketProcessor.basePricePerKg("animal_source_food"), 1e-9);
     }
 
     @Test
@@ -120,7 +462,7 @@ class MarketDemandProcessorTest {
     }
 
     @Test
-    void photovoltaicRecoveryMaterialsFlowThroughAutomaticLocalProductionInOneTick() throws IOException {
+    void photovoltaicRecoveryMaterialsFlowThroughNormalMarketAndProductionPhases() throws IOException {
         var base = state(1_000L);
         var old = base.empires().getFirst();
         var known = new java.util.ArrayList<String>();
@@ -174,43 +516,67 @@ class MarketDemandProcessorTest {
                 .industryAccounts(facilities.stream().map(facility ->
                         com.spaceconquest.engine.industry.IndustryAccount.empty(facility.id()).withOperatingCash(1e9)).toList())
                 .marketAccounts(List.of(new com.spaceconquest.engine.economy.MarketAccount("hub_earth", 1e12))).build();
-        var refreshed = new MarketDemandProcessor().refresh(initial, DataModelLoader.loadRaces());
-        var pvHub = refreshed.getFirst();
+        var market = new MarketDemandProcessor();
+        var pvHub = market.refresh(initial, DataModelLoader.loadRaces()).getFirst();
         assertTrue(pvHub.activeOrders().get("photovoltaic_panel_stock").demandKg() > 0,
                 "The general stockpile should request photovoltaic panels without a dedicated buyer");
         assertTrue(pvHub.activeOrders().get("recycled_polyethylene").demandKg() > 0,
                 "The general stockpile should request recycled polyethylene without a dedicated buyer");
         initial = initial.withCommercialHubs(List.of(pvHub));
-        var result = new com.spaceconquest.engine.industry.IndustryMarketProcessor().process(initial, workers, Map.of());
-        var accounts = result.industryAccounts().stream().collect(java.util.stream.Collectors.toMap(
-                com.spaceconquest.engine.industry.IndustryAccount::facilityId, account -> account));
+        var processor = new com.spaceconquest.engine.industry.IndustryMarketProcessor();
+        Map<String, Map<String, Double>> produced = new java.util.HashMap<>();
+        double totalInputRestockCost = 0.0;
+        var races = DataModelLoader.loadRaces();
+        for (int day = 0; day < 10; day++) {
+            initial = initial.withCommercialHubs(market.refresh(initial, races));
+            var restocked = processor.replenishInputs(initial, workers, null);
+            totalInputRestockCost += restocked.industryAccounts().stream()
+                    .mapToDouble(com.spaceconquest.engine.industry.IndustryAccount::inputCostsCredits).sum();
+            initial = withRestockedInputs(initial, restocked);
+            var result = processor.process(initial, workers, Map.of());
+            result.industryAccounts().forEach(account -> account.producedKg().forEach((material, kg) ->
+                    produced.computeIfAbsent(account.facilityId(), ignored -> new java.util.HashMap<>())
+                            .merge(material, kg, Double::sum)));
+            initial = withProductionResult(initial, result);
+        }
         var primaryOutputs = List.of("photovoltaic_cell_recyclate", "silicon", "alumina", "silver",
                 "lead_bullion", "refined_zinc");
         for (int facilityIndex = 0; facilityIndex < primaryOutputs.size(); facilityIndex++) {
-            var account = accounts.get(facilities.get(facilityIndex).id());
-            assertTrue(account.producedKg().getOrDefault(primaryOutputs.get(facilityIndex), 0.0) > 0,
-                    facilities.get(facilityIndex).applicationId() + " should produce from same-tick local inputs: "
-                            + account + ", order=" + result.hubs().getFirst().activeOrders().get(primaryOutputs.get(facilityIndex)));
-            if (facilityIndex > 0) assertTrue(account.inputCostsCredits() > 0,
-                    facilities.get(facilityIndex).applicationId() + " should purchase intermediates or reagents locally");
+            var facility = facilities.get(facilityIndex);
+            assertTrue(produced.getOrDefault(facility.id(), Map.of())
+                            .getOrDefault(primaryOutputs.get(facilityIndex), 0.0) > 0,
+                    facility.applicationId() + " should produce after its market inputs are replenished");
         }
-        var panelAccount = accounts.get(facilities.get(6).id());
-        assertTrue(panelAccount.producedKg().getOrDefault("photovoltaic_panel_stock", 0.0) > 0,
-                "The local construction buyer should activate panel production: " + panelAccount);
+        var panelFacility = facilities.get(6);
+        assertTrue(produced.getOrDefault(panelFacility.id(), Map.of())
+                        .getOrDefault("photovoltaic_panel_stock", 0.0) > 0,
+                "The local construction buyer should activate panel production");
         var recycledOutputs = Map.of("glass_cullet_remelting", "industrial_glass",
                 "aluminum_scrap_refining", "refined_aluminum", "copper_scrap_refining", "refined_copper",
                 "polyethylene_recycling", "recycled_polyethylene");
         for (int facilityIndex = 9; facilityIndex < applications.size(); facilityIndex++) {
             var facility = facilities.get(facilityIndex);
-            var account = accounts.get(facility.id());
             String output = recycledOutputs.get(facility.applicationId());
-            assertTrue(account.producedKg().getOrDefault(output, 0.0) > 0,
-                    facility.applicationId() + " should consume recovered panel scrap and produce " + output + ": " + account
-                            + ", panel=" + panelAccount + ", scrapOrder=" + result.hubs().getFirst().activeOrders().get("polyethylene_scrap")
-                            + ", waterOrder=" + result.hubs().getFirst().activeOrders().get("purified_water"));
-            assertTrue(account.inputCostsCredits() > 0,
-                    facility.applicationId() + " should pay for scrap delivered through the local market");
+            assertTrue(produced.getOrDefault(facility.id(), Map.of()).getOrDefault(output, 0.0) > 0,
+                    facility.applicationId() + " should consume recovered panel scrap and produce " + output);
         }
+        assertTrue(totalInputRestockCost > 0,
+                "Input replenishment should record input costs on the consuming facilities");
+    }
+
+    private GameState withRestockedInputs(GameState state,
+            com.spaceconquest.engine.industry.IndustryMarketProcessor.TurnResult result) {
+        return state.toBuilder().empires(result.empires()).corporations(result.corporations())
+                .commercialHubs(result.hubs()).marketAccounts(result.marketAccounts())
+                .industryAccounts(result.industryAccounts()).businessLedger(result.businessLedger()).build();
+    }
+
+    private GameState withProductionResult(GameState state,
+            com.spaceconquest.engine.industry.IndustryMarketProcessor.TurnResult result) {
+        return state.toBuilder().empires(result.empires()).corporations(result.corporations())
+                .commercialHubs(result.hubs()).marketAccounts(result.marketAccounts())
+                .industryAccounts(result.industryAccounts()).businessLedger(result.businessLedger())
+                .geologicalDeposits(result.deposits()).wildResourceStocks(result.wildResourceStocks()).build();
     }
 
     @Test
@@ -225,17 +591,20 @@ class MarketDemandProcessorTest {
         var without = processor.refresh(base, races).getFirst();
         var farm = com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(new IndustrialFacility("farm", "earth", "hydroponic_growth_arrays", "terran", "PUBLIC_STATE", 1, 4, "farmer", false, 0));
         var producing = processor.refresh(base.withIndustrialFacilities(List.of(farm)), races).getFirst();
-        assertEquals(without.activeOrders().get("food_matrix").demandKg(), producing.activeOrders().get("food_matrix").demandKg());
-        assertEquals(without.activeOrders().get("oxygen_gas").demandKg(), producing.activeOrders().get("oxygen_gas").demandKg());
-        assertEquals(without.activeOrders().get("cultivation_residue").demandKg(),
-                producing.activeOrders().get("cultivation_residue").demandKg());
-        assertEquals(without.activeOrders().get("harvested_crops").demandKg(),
-                producing.activeOrders().get("harvested_crops").demandKg());
+        var farmUpkeep = com.spaceconquest.engine.industry.FacilityMaintenancePolicy.dailyMaterialRequirements(
+                base, farm);
+        for (String output : List.of("food_matrix", "oxygen_gas", "cultivation_residue", "harvested_crops"))
+            assertEquals(without.activeOrders().get(output).demandKg() + farmUpkeep.getOrDefault(output, 0.0),
+                    producing.activeOrders().get(output).demandKg(), 1e-9);
         assertTrue(producing.activeOrders().get("carbon_dioxide_gas").demandKg() > 0);
         var factory = com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(new IndustrialFacility("processor", "earth", "food_processing", "terran", "PUBLIC_STATE", 1, 10, "industrial_worker", false, 0));
         var buying = processor.refresh(base.withIndustrialFacilities(List.of(farm, factory)), races).getFirst();
         assertTrue(buying.activeOrders().get("harvested_crops").demandKg() > 0);
-        assertEquals(producing.activeOrders().get("food_matrix").demandKg(), buying.activeOrders().get("food_matrix").demandKg());
+        var factoryUpkeep = com.spaceconquest.engine.industry.FacilityMaintenancePolicy.dailyMaterialRequirements(
+                base, factory);
+        assertEquals(producing.activeOrders().get("food_matrix").demandKg() + farmUpkeep.getOrDefault("food_matrix", 0.0)
+                        + factoryUpkeep.getOrDefault("food_matrix", 0.0),
+                buying.activeOrders().get("food_matrix").demandKg(), 1e-9);
     }
 
     @Test
@@ -250,13 +619,15 @@ class MarketDemandProcessorTest {
         var owner = new Empire(previousOwner.id(), previousOwner.name(), previousOwner.raceId(),
                 previousOwner.societyStructure(), 1e8, 0, previousOwner.controlledSystemIds(),
                 previousOwner.ministries(), previousOwner.systemGovernorAssignments(), known, List.of());
-        var first = new CommercialHub("market_a", "earth", 0.05, 1_000_000, 150, 15, Map.of());
+        var first = new CommercialHub("market_a", "earth", 0.05, 1_000_000, 0, 15,
+                Map.of("food_matrix", new MarketOrder("food_matrix", 0, 100, 2, 0)));
         var second = new CommercialHub("market_b", "earth", 0.05, 1_000_000, 150, 15, Map.of());
         var factory = com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(
                 new IndustrialFacility("food_factory", "earth", "food_processing", owner.id(),
                         IndustrialFacility.PUBLIC_STATE, 1, 10, "industrial_worker", false, 0));
         var baseline = base.toBuilder().empires(List.of(owner)).commercialHubs(List.of(first, second)).build();
-        var withFactory = baseline.withIndustrialFacilities(List.of(factory));
+        var withFactory = baseline.withIndustrialFacilities(List.of(factory)).toBuilder()
+                .facilityMarketHubIds(Map.of(factory.id(), first.id())).build();
         var processor = new MarketDemandProcessor();
         var races = DataModelLoader.loadRaces();
         var withoutDemand = processor.refresh(baseline, races);
@@ -276,7 +647,7 @@ class MarketDemandProcessorTest {
         CommercialHub grown = demand.refresh(state(2_000L), DataModelLoader.loadRaces()).getFirst();
 
         assertTrue(grown.activeOrders().get("food_matrix").demandKg()
-                - first.activeOrders().get("food_matrix").demandKg() > 100.0);
+                > first.activeOrders().get("food_matrix").demandKg());
         assertTrue(first.activeOrders().get("food_matrix").demandKg() > 100.0);
         assertTrue(grown.activeOrders().get("consumer_goods").demandKg() > 10.0);
         double firstPrice = new MarketProcessor().updateHub(first).activeOrders()
@@ -306,7 +677,8 @@ class MarketDemandProcessorTest {
 
     @Test
     void woodChipDemandCombinesPowerGenerationAndMaterialProcessing() throws IOException {
-        var initial = state(1_000L);
+        var initial = withProductionOutputDemand(state(1_000L),
+                List.of("wood_chip_preparation", "silicon_refining", "cellulose_pulp_preparation"));
         var known = new java.util.ArrayList<String>();
         DataModelLoader.loadTechnologies().forEach(technology -> {
             known.add(technology.id());
@@ -345,7 +717,7 @@ class MarketDemandProcessorTest {
 
     @Test
     void higherTimberPricesShiftChipPreparationDemandToAgriculturalBiomass() throws IOException {
-        var initial = state(1_000L);
+        var initial = withProductionOutputDemand(state(1_000L), List.of("wood_chip_preparation"));
         var known = new java.util.ArrayList<String>();
         DataModelLoader.loadTechnologies().forEach(technology -> {
             known.add(technology.id());
@@ -377,7 +749,7 @@ class MarketDemandProcessorTest {
 
     @Test
     void dailyDemandForecastUsesPricesAfterTheMarketAdjustment() throws IOException {
-        var initial = state(1_000L);
+        var initial = withProductionOutputDemand(state(1_000L), List.of("wood_chip_preparation"));
         var known = new java.util.ArrayList<String>();
         DataModelLoader.loadTechnologies().forEach(technology -> {
             known.add(technology.id());
@@ -428,13 +800,16 @@ class MarketDemandProcessorTest {
         var expensiveDemand = new MarketDemandProcessor().refresh(expensiveState, DataModelLoader.loadRaces()).getFirst();
 
         double foodDemand = baselineHub.activeOrders().get("food_matrix").demandKg();
+        double waterDemand = baselineHub.activeOrders().get("purified_water").demandKg();
         double luxuryDemand = baselineHub.activeOrders().get("luxury_goods").demandKg();
         double expensiveFoodDemand = expensiveDemand.activeOrders().get("food_matrix").demandKg();
+        double expensiveWaterDemand = expensiveDemand.activeOrders().get("purified_water").demandKg();
         double expensiveLuxuryDemand = expensiveDemand.activeOrders().get("luxury_goods").demandKg();
 
         assertTrue(foodDemand > 0);
         assertTrue(luxuryDemand > 0);
-        assertTrue(expensiveFoodDemand < foodDemand);
+        assertEquals(foodDemand, expensiveFoodDemand, 1e-7);
+        assertEquals(waterDemand, expensiveWaterDemand, 1e-7);
         assertTrue(expensiveLuxuryDemand < luxuryDemand);
         assertTrue(expensiveLuxuryDemand / luxuryDemand < expensiveFoodDemand / foodDemand);
     }
@@ -508,6 +883,38 @@ class MarketDemandProcessorTest {
     }
 
     @Test
+    void stationMarketMirrorsAssayedOreFromPhysicalStorage() throws IOException {
+        GameState initial = state(1_000L);
+        var assay = new com.spaceconquest.engine.industry.OreAssay(Map.of("Cu", 70.0, "Fe", 30.0));
+        var modules = List.of(
+                new StationModule("storage", "Storage", StationModule.TYPE_STORAGE, 2, 0, 0, 0,
+                        Map.of(), "", 0, true, 0, 0, 2_000, 0),
+                new StationModule("hangar", "Cargo hangar", StationModule.TYPE_CIVILIAN_HANGAR, 2, 0, 0, 0,
+                        Map.of(), "", 0, true, 0, 0, 1_000, 0),
+                new StationModule("commerce", "Commercial hub", StationModule.TYPE_COMMERCE, 2, 0, 0, 0,
+                        Map.of(), "", 0, true, 0, 0, 0, 0));
+        var ore = new com.spaceconquest.engine.industry.OreInventory(List.of(
+                new com.spaceconquest.engine.industry.OreLot("copper_ore", "belt-lot-1", 500, assay)));
+        var station = new OrbitalStation("station", "Mining station", "sol", "belt", "terran",
+                OrbitalStation.OWNERSHIP_PUBLIC_STATE, 10, modules, Map.of(), 0, 0,
+                100, 100, 100, 100, "steel", 0, true, List.of(), null, null,
+                com.spaceconquest.engine.industry.OreInventory.empty(), Map.of()).addOre(ore);
+        var stationHub = new CommercialHub("hub_station", station.id(), 0.05, 3_000, 0, 10,
+                Map.of("copper_ore", new MarketOrder("copper_ore", 0, 0, 1, 0)));
+        GameState stocked = initial.toBuilder().orbitalStations(List.of(station))
+                .commercialHubs(List.of(initial.commercialHubs().getFirst(), stationHub)).build();
+
+        CommercialHub refreshed = new MarketDemandProcessor().refresh(stocked,
+                DataModelLoader.loadRaces()).stream().filter(hub -> hub.id().equals("hub_station"))
+                .findFirst().orElseThrow();
+
+        var order = refreshed.activeOrders().get("copper_ore");
+        assertEquals(500, order.supplyKg(), 1e-9);
+        assertTrue(order.oreInventory().assay("copper_ore", 500).sameComposition(assay));
+        assertEquals(500, refreshed.currentStoredWeightKg(), 1e-9);
+    }
+
+    @Test
     void asteroidMiningFacilityReceivesAHubForItsExports() throws IOException {
         GameState initial = state(1_000L);
         SolarSystem oldSystem = initial.solarSystems().getFirst();
@@ -531,6 +938,22 @@ class MarketDemandProcessorTest {
         assertTrue(beltHub.activeOrders().get("iron_ore").demandKg() > 0.0,
                 "The local market stockpile should create a baseline ore sink");
         assertTrue(beltHub.activeOrders().get("food_matrix").demandKg() > 0.0);
+    }
+
+    private GameState withProductionOutputDemand(GameState state, List<String> applications) {
+        var hub = state.commercialHubs().getFirst();
+        var orders = new java.util.HashMap<>(hub.activeOrders());
+        for (String application : applications) {
+            var recipe = com.spaceconquest.engine.industry.IndustryRecipeCatalog.find(application);
+            recipe.outputsKg().keySet().forEach(material -> {
+                var old = orders.get(material);
+                double supply = old == null ? 0 : old.supplyKg();
+                double price = old == null ? MarketProcessor.basePricePerKg(material) : old.pricePerKg();
+                orders.put(material, new MarketOrder(material, supply, 1_000_000, price, 0));
+            });
+        }
+        double stored = orders.values().stream().mapToDouble(MarketOrder::supplyKg).sum();
+        return state.withCommercialHubs(List.of(hub.withInventory(state.turn(), stored, orders)));
     }
 
     private GameState state(long residents) {

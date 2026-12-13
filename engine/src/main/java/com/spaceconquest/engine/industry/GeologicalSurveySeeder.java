@@ -16,7 +16,7 @@ public final class GeologicalSurveySeeder {
             add(planet.id(), planet.type(), planet.diameter(), planet.resources(), natural, existing, deposits);
             for (var moon : planet.moons()) add(moon.id(), "moon", moon.diameter(), moon.resources(), natural, existing, deposits);
         }
-        return state.toBuilder().geologicalDeposits(deposits).build();
+        return ArtisanalMinorDepositSeeder.seed(state.toBuilder().geologicalDeposits(deposits).build());
     }
     private static void add(String body, String geologyType, double diameter, List<String> resources, Map<String, Material> natural,
                             Set<String> existing, List<GeologicalDeposit> deposits) {

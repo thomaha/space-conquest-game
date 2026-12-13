@@ -34,22 +34,30 @@ public class TacticalCombatProcessor {
 
     private final Random random;
     private final java.util.Set<String> refittingShips;
+    private final java.util.Map<String, java.util.Map<String, Double>> usableCargoByShip;
 
     public TacticalCombatProcessor() {
         this(new Random());
     }
 
     public TacticalCombatProcessor(Random random) {
-        this(random, java.util.Set.of());
+        this(random, java.util.Set.of(), java.util.Map.of());
     }
-    private TacticalCombatProcessor(Random random, java.util.Set<String> refittingShips) {
+    private TacticalCombatProcessor(Random random, java.util.Set<String> refittingShips,
+                                    java.util.Map<String, java.util.Map<String, Double>> usableCargoByShip) {
         this.random = random;
         this.refittingShips = java.util.Set.copyOf(refittingShips);
+        this.usableCargoByShip = java.util.Map.copyOf(usableCargoByShip);
     }
     public TacticalCombatProcessor forState(com.spaceconquest.engine.GameState state) {
         var reserved = new java.util.HashSet<String>();
         state.shipConstructionOrders().stream().filter(order -> order.refit() != null).forEach(order -> reserved.add(order.refit().shipId()));
-        return new TacticalCombatProcessor(random, reserved);
+        var availableCargo = new java.util.HashMap<String, java.util.Map<String, Double>>();
+        state.fleets().stream().flatMap(fleet -> fleet.ships().stream()).forEach(ship ->
+                availableCargo.put(ship.id(), com.spaceconquest.engine.ship.ShipCargoAvailability.ownerCargoKg(state, ship)));
+        state.independentShips().stream().map(com.spaceconquest.engine.ship.IndependentShip::ship).forEach(ship ->
+                availableCargo.put(ship.id(), com.spaceconquest.engine.ship.ShipCargoAvailability.ownerCargoKg(state, ship)));
+        return new TacticalCombatProcessor(random, reserved, availableCargo);
     }
 
     public record VisualProjectile(
@@ -575,7 +583,8 @@ public class TacticalCombatProcessor {
             var result = ShipCombatPower.roundThreats(ship, design, SECONDS_PER_ROUND / 3600, firing,
                     policy != com.spaceconquest.engine.ship.FleetShieldPolicy.Mode.CONSERVE_ENERGY, separationMeters, threats,
                     StationCombatParticipant.isProxy(defendedFleet) && design != null && design.powerProfile() != null
-                            ? design.powerProfile().solarKw() : 0);
+                            ? design.powerProfile().solarKw() : 0,
+                    usableCargoByShip.getOrDefault(ship.id(), ship.storedCargoKg()));
             WeaponFiringReport.append(ship, design, result, firing, separationMeters, threats, eventLogs, actions);
             incoming.intercept(result.pointDefenseShots(), defendedFleet, eventLogs, actions);
             if (result.requestedWeaponKwh() > 0)

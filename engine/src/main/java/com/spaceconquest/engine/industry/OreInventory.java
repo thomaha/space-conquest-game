@@ -2,13 +2,39 @@ package com.spaceconquest.engine.industry;
 
 import java.util.*;
 
-/** Sparse assayed stock. Untracked bulk has the commodity's reference composition.
- * Withdrawals blend proportionally, so the quoted grade equals the transferred grade. */
+/** Assay and origin metadata for material already present in a general cargo manifest.
+ * This record does not add storage capacity or physical mass. Untracked cargo has the
+ * commodity's reference composition and withdrawals preserve the transferred blend. */
 public record OreInventory(List<OreLot> lots) {
+    private static final double RELATIVE_MASS_TOLERANCE = 1e-12;
+    private static final double ABSOLUTE_MASS_TOLERANCE_KG = 1e-5;
     public OreInventory {
-        lots = lots == null ? List.of() : List.copyOf(lots);
+        lots = quantize(lots == null ? List.of() : lots);
         if (!Double.isFinite(lots.stream().mapToDouble(OreLot::massKg).sum()))
             throw new IllegalArgumentException("Assayed inventory overflow");
+    }
+
+    private static List<OreLot> quantize(List<OreLot> source) {
+        var byMaterial = new LinkedHashMap<String, List<OreLot>>();
+        for (var lot : source) byMaterial.computeIfAbsent(lot.materialId(), ignored -> new ArrayList<>()).add(lot);
+        var result = new ArrayList<OreLot>();
+        for (var materialLots : byMaterial.values()) {
+            double exactTotal = materialLots.stream().mapToDouble(OreLot::massKg).sum();
+            double targetTotal = com.spaceconquest.engine.PhysicalUnitRounding.kilograms(exactTotal);
+            var masses = materialLots.stream().mapToDouble(lot -> Math.floor(lot.massKg())).toArray();
+            double wholeTotal = java.util.Arrays.stream(masses).sum();
+            int remainingUnits = Math.clamp(Math.round(targetTotal - wholeTotal), 0, masses.length);
+            var order = new ArrayList<Integer>();
+            for (int index = 0; index < masses.length; index++) order.add(index);
+            order.sort(Comparator.<Integer>comparingDouble(index ->
+                    materialLots.get(index).massKg() - masses[index]).reversed().thenComparingInt(Integer::intValue));
+            for (int index = 0; index < remainingUnits; index++) masses[order.get(index)] += 1.0;
+            for (int index = 0; index < masses.length; index++) if (masses[index] >= 1.0) {
+                OreLot lot = materialLots.get(index);
+                result.add(new OreLot(lot.materialId(), lot.originId(), masses[index], lot.assay()));
+            }
+        }
+        return List.copyOf(result);
     }
     public static OreInventory empty() { return new OreInventory(List.of()); }
     public double massKg(String material) {
@@ -28,14 +54,12 @@ public record OreInventory(List<OreLot> lots) {
         }
         return new OreInventory(new ArrayList<>(merged.values()));
     }
-    /** Reconcile a bulk withdrawal without changing the remaining grade. Additions remain reference stock. */
+    /** Reconcile assay metadata to authoritative bulk cargo without changing its remaining grade. */
     public OreInventory aligned(Map<String, Double> bulkKg) {
         var result = new ArrayList<OreLot>();
         for (var lot : lots) {
             double available = bulkKg.getOrDefault(lot.materialId(), 0.0);
             double tracked = massKg(lot.materialId());
-            if (tracked > available + Math.max(1e-6, Math.abs(available) * 1e-10))
-                throw new IllegalArgumentException("Assayed stock exceeds its bulk mass: " + lot.materialId());
             double ratio = Math.min(1, Math.max(0, available) / tracked);
             addScaledLot(result, lot, ratio);
         }
@@ -50,8 +74,10 @@ public record OreInventory(List<OreLot> lots) {
         return result.aligned(after);
     }
     public OreInventory take(String material, double kg, double bulkKg) {
-        if (!Double.isFinite(kg) || !Double.isFinite(bulkKg) || kg < 0 || bulkKg < 0 || kg > bulkKg + 1e-6
-                || massKg(material) > bulkKg + 1e-6) throw new IllegalArgumentException("Invalid assayed withdrawal for "
+        double excessKg = massKg(material) - bulkKg;
+        if (!Double.isFinite(kg) || !Double.isFinite(bulkKg) || kg < 0 || bulkKg < 0 || kg > bulkKg + massTolerance(bulkKg)
+                || (excessKg > massTolerance(bulkKg)
+                && com.spaceconquest.engine.PhysicalUnitRounding.kilograms(excessKg) > 1.0)) throw new IllegalArgumentException("Invalid assayed withdrawal for "
                 + material + ": request=" + kg + ", bulk=" + bulkKg + ", tracked=" + massKg(material));
         if (kg == 0 || bulkKg == 0) return empty();
         var result = new ArrayList<OreLot>();
@@ -65,14 +91,17 @@ public record OreInventory(List<OreLot> lots) {
         double scaledMass = lot.massKg() * fraction;
         if (scaledMass > 0) target.add(new OreLot(lot.materialId(), lot.originId(), scaledMass, lot.assay()));
     }
+    private static double massTolerance(double massKg) {
+        return Math.max(ABSOLUTE_MASS_TOLERANCE_KG, Math.abs(massKg) * RELATIVE_MASS_TOLERANCE);
+    }
     public OreInventory remove(String material, double kg, double bulkKg) {
-        if (kg < 0 || kg > bulkKg + 1e-6 || !Double.isFinite(kg) || !Double.isFinite(bulkKg))
+        if (kg < 0 || kg > bulkKg + massTolerance(bulkKg) || !Double.isFinite(kg) || !Double.isFinite(bulkKg))
             throw new IllegalArgumentException("Invalid assayed withdrawal");
         double ratio = bulkKg <= 0 ? 0 : Math.max(0, 1 - kg / bulkKg);
         var result = new ArrayList<OreLot>();
         for (var lot : lots) {
             if (!lot.materialId().equals(material)) result.add(lot);
-            else if (ratio > 0) result.add(lot.scale(ratio));
+            else if (ratio > 0) addScaledLot(result, lot, ratio);
         }
         return new OreInventory(result);
     }

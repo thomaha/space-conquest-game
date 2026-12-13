@@ -52,8 +52,23 @@ public record ShipDesign(
         ShipBlueprintAssembly assembly,
         ShipMissionProfile missionProfile,
         String returnProtectionMaterialId,
-        ShipHullGeometry hullGeometry
+        ShipHullGeometry hullGeometry,
+        ShipDesignDesignation designation
 ) {
+    public ShipDesign(String id, String name, String ownerEntityId, String role, String hullMaterialId,
+            List<String> equippedModuleIds, String armorMaterialId, double armorThicknessCm, double totalDryMassKg,
+            double maxCargoMassKg, double fuelCapacityKg, double powerBalanceKw, double calculatedStructuralIntegrity,
+            double minLaunchThrustRequiredN, double totalThrustN, boolean isValidForLaunch,
+            boolean isProprietaryCorporateDesign, ShipManufacturingProfile manufacturingProfile,
+            ShipPowerProfile powerProfile, ShipSensorProfile sensorProfile, java.util.Map<String, ShipModule> combatModules,
+            ShipHullFrame hullFrame, ShipBlueprintAssembly assembly, ShipMissionProfile missionProfile,
+            String returnProtectionMaterialId, ShipHullGeometry hullGeometry) {
+        this(id, name, ownerEntityId, role, hullMaterialId, equippedModuleIds, armorMaterialId, armorThicknessCm,
+                totalDryMassKg, maxCargoMassKg, fuelCapacityKg, powerBalanceKw, calculatedStructuralIntegrity,
+                minLaunchThrustRequiredN, totalThrustN, isValidForLaunch, isProprietaryCorporateDesign,
+                manufacturingProfile, powerProfile, sensorProfile, combatModules, hullFrame, assembly, missionProfile,
+                returnProtectionMaterialId, hullGeometry, ShipDesignDesignation.CIVILIAN);
+    }
     public ShipDesign(String id, String name, String ownerEntityId, String role, String hullMaterialId,
             List<String> equippedModuleIds, String armorMaterialId, double armorThicknessCm, double totalDryMassKg,
             double maxCargoMassKg, double fuelCapacityKg, double powerBalanceKw, double calculatedStructuralIntegrity,
@@ -93,8 +108,13 @@ public record ShipDesign(
                 ShipMissionProfile.GENERAL_PURPOSE);
     }
     public ShipDesign {
+        totalDryMassKg = com.spaceconquest.engine.PhysicalUnitRounding.kilograms(totalDryMassKg);
+        maxCargoMassKg = com.spaceconquest.engine.PhysicalUnitRounding.kilograms(maxCargoMassKg);
+        fuelCapacityKg = com.spaceconquest.engine.PhysicalUnitRounding.kilograms(fuelCapacityKg);
+        powerBalanceKw = com.spaceconquest.engine.PhysicalUnitRounding.kilowatts(powerBalanceKw);
         manufacturingProfile = manufacturingProfile == null ? ShipManufacturingProfile.baseline() : manufacturingProfile;
         missionProfile = missionProfile == null ? ShipMissionProfile.GENERAL_PURPOSE : missionProfile;
+        designation = designation == null ? ShipDesignDesignation.CIVILIAN : designation;
         if (equippedModuleIds == null) equippedModuleIds = List.of();
         equippedModuleIds = List.copyOf(equippedModuleIds);
         combatModules = combatModules == null ? CombatModuleCatalog.capture(equippedModuleIds.stream()
@@ -112,6 +132,10 @@ public record ShipDesign(
     /** Construction-time equipment snapshots are runtime ship configurations, not editable blueprints. */
     public boolean isRealizedEquipmentSnapshot() {
         return id != null && id.startsWith("built_equipment_");
+    }
+
+    public com.spaceconquest.engine.macrostructure.ConstructionAccessPolicy.ConstructionType constructionType() {
+        return designation.constructionType();
     }
 
     /** Captured resident capacity from installed modules, grouped by their declared atmosphere profile. */
@@ -221,6 +245,15 @@ public record ShipDesign(
                 calculatedStructuralIntegrity, minLaunchThrustRequiredN, totalThrustN,
                 isValidForLaunch, isProprietaryCorporateDesign);
     }
+    /** Return a copy with the selected civilian or military design designation. */
+    public ShipDesign withDesignation(ShipDesignDesignation value) {
+        return new ShipDesign(id, name, ownerEntityId, role, hullMaterialId, equippedModuleIds, armorMaterialId,
+                armorThicknessCm, totalDryMassKg, maxCargoMassKg, fuelCapacityKg, powerBalanceKw,
+                calculatedStructuralIntegrity, minLaunchThrustRequiredN, totalThrustN, isValidForLaunch,
+                isProprietaryCorporateDesign, manufacturingProfile, powerProfile, sensorProfile, combatModules,
+                hullFrame, assembly, missionProfile, returnProtectionMaterialId, hullGeometry, value);
+    }
+
     /** Condition-scaled live capability; the no-argument accessor remains the blueprint rating. */
     public ShipPowerProfile powerProfile(ShipInstance ship) {
         return ShipElectricalDamage.profile(this, ship);

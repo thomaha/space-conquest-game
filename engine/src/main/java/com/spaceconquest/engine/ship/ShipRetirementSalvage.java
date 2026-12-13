@@ -1,6 +1,7 @@
 package com.spaceconquest.engine.ship;
 
 import com.spaceconquest.engine.*;
+import com.spaceconquest.engine.PhysicalUnitRounding;
 import com.spaceconquest.engine.economy.MarketAccount;
 import com.spaceconquest.engine.industry.IndustryMarketProcessor;
 import java.util.*;
@@ -14,7 +15,7 @@ public final class ShipRetirementSalvage {
                        double buyerPaymentCredits, String tariffRecipient, double tariffCredits,
                        com.spaceconquest.engine.industry.OreInventory oreInventory, List<BlockerData> blockerData) {
         public Sale {
-            materialsKg = Map.copyOf(materialsKg); blockers = List.copyOf(blockers);
+            materialsKg = PhysicalUnitRounding.kilograms(materialsKg); blockers = List.copyOf(blockers);
             oreInventory = oreInventory == null ? com.spaceconquest.engine.industry.OreInventory.empty() : oreInventory;
             blockerData = List.copyOf(blockerData);
         }
@@ -125,6 +126,9 @@ public final class ShipRetirementSalvage {
                 inventory, blockerData);
     }
     public static GameState settle(GameState state, String owner, Sale sale) {
+        return settle(state, owner, sale, "ship-retirement");
+    }
+    public static GameState settle(GameState state, String owner, Sale sale, String referenceId) {
         if (!sale.ready()) throw new IllegalArgumentException("Unfunded salvage sale");
         var hub = state.commercialHubs().stream().filter(item -> sale.hubId().equals(item.id())).findFirst().orElseThrow();
         var orders = new HashMap<>(hub.activeOrders());
@@ -134,6 +138,13 @@ public final class ShipRetirementSalvage {
                 .withMarketAccounts(state.marketAccounts().stream().map(account -> sale.hubId().equals(account.hubId())
                         ? account.spendCash(sale.buyerPaymentCredits()) : account).toList()), owner, sale.credits());
         settled = com.spaceconquest.engine.industry.OreTransfers.addToHub(settled, sale.hubId(), sale.oreInventory());
-        return sale.tariffRecipient() == null ? settled : ShipyardPayments.change(settled, sale.tariffRecipient(), sale.tariffCredits());
+        if (sale.tariffRecipient() != null)
+            settled = ShipyardPayments.change(settled, sale.tariffRecipient(), sale.tariffCredits());
+        String ownerType = settled.corporations().stream().anyMatch(item -> owner.equals(item.id()))
+                ? "CORPORATION" : "EMPIRE";
+        var ledger = settled.financialDebtLedger().recordShipSalvageSale(ownerType, owner,
+                sale.hubId(), sale.tariffRecipient(), sale.credits(), sale.buyerPaymentCredits(),
+                sale.tariffCredits(), settled.turn(), referenceId);
+        return settled.toBuilder().financialDebtLedger(ledger).build();
     }
 }

@@ -88,6 +88,7 @@ public final class SupplyChainNeeds {
     }
     public static IndustryRecipeCatalog.Recipe recipe(GameState state, Empire empire, CommercialHub hub, String material) {
         return IndustryRecipeCatalog.all().stream().filter(r -> r.outputsKg().containsKey(material) && r.infrastructure() != null
+                        && !populationInitiated(r.applicationId())
                         && r.infrastructure().permitsSite(state, hub.entityId())
                         && ProcessInput.environmentAvailable(state, hub.entityId(), r.inputSources())
                         && ProcessInput.maximumBatches(state, hub.entityId(), r.inputSources(), state.geologicalDeposits()) > 0
@@ -106,10 +107,15 @@ public final class SupplyChainNeeds {
     private static boolean sourcePath(GameState state, CommercialHub hub, String material, Set<String> path, int depth) {
         if (depth >= 8 || !path.add(material)) return false;
         return IndustryRecipeCatalog.all().stream().anyMatch(r -> r.outputsKg().containsKey(material) && r.infrastructure() != null
+                && !populationInitiated(r.applicationId())
                 && r.infrastructure().permitsSite(state, hub.entityId())
                 && ProcessInput.maximumBatches(state, hub.entityId(), r.inputSources(), state.geologicalDeposits()) > 0
                 && r.inputsKg().entrySet().stream().allMatch(e -> stock(hub, e.getKey()) >= e.getValue()
                 || sourcePath(state, hub, e.getKey(), new HashSet<>(path), depth + 1)));
+    }
+    private static boolean populationInitiated(String applicationId) {
+        var work = com.spaceconquest.engine.industry.ProductionWork.definition(applicationId);
+        return work != null && work.populationInitiated();
     }
     public static double stock(CommercialHub hub, String material) {
         var order = hub.activeOrders().get(material);

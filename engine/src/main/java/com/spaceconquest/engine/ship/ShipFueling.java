@@ -67,23 +67,21 @@ public final class ShipFueling {
                 || ship.currentFuelKg() + quantityKg > design.fuelCapacityKg() + 0.000001)
             return state;
         PropulsionCatalog.ReactorFuel reactorFuel = reactorFuelId == null
-                ? PropulsionCatalog.preferredReactorFuel(drive, ship, design)
+                ? PropulsionCatalog.preferredReactorFuel(state, drive, ship, design)
                 : PropulsionCatalog.reactorFuel(drive.moduleId(), reactorFuelId, design);
         if (reactorFuelId != null && reactorFuel == null) return state;
         double reactorKg = reactorFuel == null ? 0.0 : Math.max(0.0,
                 (ship.currentFuelKg() + quantityKg) * reactorFuel.kgPerPropellantKg()
-                        - ship.storedCargoKg().getOrDefault(reactorFuel.materialId(), 0.0));
-        double cargoKg = ship.storedCargoKg().values().stream()
-                .mapToDouble(Double::doubleValue).sum();
-        if (cargoKg + reactorKg > design.maxCargoMassKg() + 0.000001) return state;
+                        - ShipCargoAvailability.ownerCargoKg(state, ship, reactorFuel.materialId()));
+        if (reactorKg > ShipPayloadCapacity.remainingKg(design, ship) + 0.000001) return state;
         boolean surface = fleet.location().stationaryAt(FleetLocation.Site.surface(locationBodyId));
-        boolean stationHub = fleet.location().stationaryAt(FleetLocation.Site.docked(locationBodyId));
+        boolean stationHub = StationDockingCapacity.shipAtHangarStation(state, locationBodyId, ship.id())
+                || StationServiceOrderProcessor.hasServiceBerth(state, ship.id(), StationServiceOrder.ServiceType.MARKET_REFUEL);
         boolean deepSpaceHub = fleet.location().stationaryAt(FleetLocation.Site.deepSpace(locationBodyId))
                 && state.commercialHubs().stream().anyMatch(hub -> locationBodyId.equals(hub.entityId()));
-        boolean orbit = fleet.location().stationaryAt(FleetLocation.Site.orbit(locationBodyId))
-                || state.orbitalStations().stream().anyMatch(station ->
-                locationBodyId.equals(station.planetOrbitId())
-                        && fleet.location().stationaryAt(FleetLocation.Site.docked(station.id())));
+        boolean docked = fleet.location().current().kind() == FleetLocation.Kind.DOCKED;
+        if (docked && !stationHub) return state;
+        boolean orbit = fleet.location().stationaryAt(FleetLocation.Site.orbit(locationBodyId));
         if (!surface && !orbit && !stationHub && !deepSpaceHub) return state;
         Map<String, Double> request = new HashMap<>();
         request.putAll(drive.propellantMaterials(quantityKg));
@@ -99,7 +97,7 @@ public final class ShipFueling {
                             sharedPurchases);
         if (!purchase.covers(request)) return state;
         GameState paid = purchase.state();
-        if (orbit) {
+        if (orbit && !stationHub) {
             LaunchService.Plan launch = LaunchService.choose(paid, locationBodyId,
                     ship.ownerEntityId(), quantityKg + reactorKg, false, false, 0.0);
             if (launch == null) return state;
@@ -124,6 +122,11 @@ public final class ShipFueling {
 
     public static GameState refuelUpTo(GameState state, String shipId, String hubBodyId,
                                        double maximumQuantityKg, MarketPurchaseQueue sharedPurchases) {
+        return refuelUpTo(state, shipId, hubBodyId, maximumQuantityKg, null, sharedPurchases);
+    }
+
+    public static GameState refuelUpTo(GameState state, String shipId, String hubBodyId,
+            double maximumQuantityKg, String reactorFuelId, MarketPurchaseQueue sharedPurchases) {
         Fleet fleet = ShipMiningProcessor.fleet(state, shipId);
         ShipInstance ship = fleet == null ? null : fleet.ships().stream()
                 .filter(item -> shipId.equals(item.id())).findFirst().orElse(null);
@@ -132,9 +135,9 @@ public final class ShipFueling {
         double low = 0, high = Math.min(maximumQuantityKg, design.fuelCapacityKg() - ship.currentFuelKg());
         for (int attempt = 0; attempt < 32 && high - low > 1e-6; attempt++) {
             double middle = (low + high) / 2;
-            if (canRefuel(state, shipId, hubBodyId, middle)) low = middle;
+            if (canRefuel(state, shipId, hubBodyId, middle, reactorFuelId)) low = middle;
             else high = middle;
         }
-        return low <= 1e-6 ? state : refuel(state, shipId, hubBodyId, low, null, sharedPurchases);
+        return low <= 1e-6 ? state : refuel(state, shipId, hubBodyId, low, reactorFuelId, sharedPurchases);
     }
 }

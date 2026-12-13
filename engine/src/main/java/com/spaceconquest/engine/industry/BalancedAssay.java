@@ -129,7 +129,7 @@ public record BalancedAssay(List<String> feedstocks, Map<String, ScaleRule> scal
             if (rule != null) {
                 double actual = 0, reference = 0;
                 for (String basis : rule.basisMaterials()) {
-                    double kg = recipe.inputsKg().get(basis);
+                    double kg = inputKg(recipe, basis);
                     actual += kg * assays.get(basis).fraction(rule.element());
                     reference += kg * OreAssay.standard(basis).fraction(rule.element());
                 }
@@ -137,7 +137,8 @@ public record BalancedAssay(List<String> feedstocks, Map<String, ScaleRule> scal
             }
             double kg = input.kgPerBatch() * factor;
             if (!Double.isFinite(kg) || kg < 0) throw new IllegalArgumentException("Invalid scaled consumable");
-            if (kg > 0) result.add(new ProcessInput(input.source(), input.materialId(), kg));
+            if (kg > 0) result.add(new ProcessInput(input.source(), input.materialId(), kg,
+                    input.minimumPartialPressureAtm()));
         }
         return List.copyOf(result);
     }
@@ -189,7 +190,7 @@ public record BalancedAssay(List<String> feedstocks, Map<String, ScaleRule> scal
 
     private void validate(IndustryRecipeCatalog.Recipe recipe, AssayProcess process) {
         var inputs = recipe.inputSources().stream().map(ProcessInput::materialId).collect(java.util.stream.Collectors.toSet());
-        if (!feedstocks.contains(process.feedstock()) || !recipe.inputsKg().keySet().containsAll(feedstocks)
+        if (!feedstocks.contains(process.feedstock()) || !inputs.containsAll(feedstocks)
                 || !inputs.containsAll(scaledInputs.keySet()) || !recipe.outputsKg().keySet().containsAll(standardProducts)
                 || !feedstocks.containsAll(capturedInputFractions.keySet())
                 || !standardProducts.containsAll(familyYieldResponses.keySet())
@@ -202,13 +203,18 @@ public record BalancedAssay(List<String> feedstocks, Map<String, ScaleRule> scal
         OreAssay.standard(process.residue());
         for (var rule : scaledInputs.values()) {
             if (!feedstocks.containsAll(rule.basisMaterials()) || rule.basisMaterials().stream().anyMatch(scaledInputs::containsKey)
-                    || rule.basisMaterials().stream().mapToDouble(id -> recipe.inputsKg().get(id) * OreAssay.standard(id).fraction(rule.element())).sum() <= 0)
+                    || rule.basisMaterials().stream().mapToDouble(id -> inputKg(recipe, id) * OreAssay.standard(id).fraction(rule.element())).sum() <= 0)
                 throw new IllegalArgumentException("Invalid consumable scaling reference");
         }
         for (var response : familyYieldResponses.values())
             if (!response.matchesReference(OreAssay.standard(response.feedstock())))
                 throw new IllegalArgumentException("Family yield response disagrees with the feedstock reference assay");
         validateResponseRouting(process);
+    }
+
+    private double inputKg(IndustryRecipeCatalog.Recipe recipe, String materialId) {
+        return recipe.inputSources().stream().filter(input -> input.materialId().equals(materialId))
+                .mapToDouble(ProcessInput::kgPerBatch).sum();
     }
 
     private void validateResponseRouting(AssayProcess process) {

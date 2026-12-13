@@ -1,0 +1,42 @@
+{
+  "outputMaterialId": "consumer_goods",
+  "fallbackOutputKgPerWorkerDay": 0.01,
+  "formalInputOutputKgPerWorkerDay": 0.03,
+  "fallbackInputsKgPerOutputKg": {
+    "sawn_timber": 0.45,
+    "steel_scrap": 0.3,
+    "glass_cullet": 0.1,
+    "polypropylene_scrap": 0.1,
+    "copper_scrap": 0.05
+  },
+  "formalInputsKgPerOutputKg": {
+    "bio_polymers": 0.4,
+    "steel": 0.25,
+    "refined_aluminum": 0.08,
+    "industrial_glass": 0.12,
+    "polypropylene": 0.08,
+    "refined_copper": 0.049,
+    "silicon": 0.02,
+    "tin_copper_solder": 0.001
+  },
+  "fallbackAlternativeInputsKgPerOutputKg": {
+    "grain_beverage_inputs": {"harvested_crops": 1.0},
+    "woodcraft_inputs": {"sawn_timber": 1.0},
+    "woodcraft_logs_inputs": {"industrial_roundwood": 1.0},
+    "hide_craft_inputs": {"raw_hide": 1.0},
+    "gold_craft_inputs": {"gold_ore": 1.0},
+    "copper_cobalt_craft_inputs": {"copper_cobalt_ore": 1.0},
+    "tin_craft_inputs": {"tin_ore": 1.0}
+  },
+  "inputSeasonProfiles": {
+    "harvested_crops": {"collectionDaysPerYear": 45, "craftingDaysPerYear": 330},
+    "sawn_timber": {"collectionDaysPerYear": 365, "craftingDaysPerYear": 300},
+    "industrial_roundwood": {"collectionDaysPerYear": 365, "craftingDaysPerYear": 300},
+    "raw_hide": {"collectionDaysPerYear": 365, "craftingDaysPerYear": 300},
+    "gold_ore": {"collectionDaysPerYear": 365, "craftingDaysPerYear": 365},
+    "copper_cobalt_ore": {"collectionDaysPerYear": 365, "craftingDaysPerYear": 365},
+    "tin_ore": {"collectionDaysPerYear": 365, "craftingDaysPerYear": 365}
+  },
+  "minimumInputReserveDays": 30,
+  "consumerGoodsWorkerShare": 0.1
+}

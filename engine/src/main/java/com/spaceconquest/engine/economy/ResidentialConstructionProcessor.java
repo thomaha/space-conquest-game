@@ -38,10 +38,12 @@ public final class ResidentialConstructionProcessor {
                 if (materialOption == null) continue;
                 var step = ConstructionProgress.advance(current, sheet.planetId(), sheet.empireId(),
                         materialOption.materialsKg(), quantities(project.reservedMaterials()),
+                        project.reservedMaterialSourcesKg(),
                         project.completedWork(), capability.requiredWorkHours(),
                         capability.constructionWorkHoursPerDay(), sharedPurchases);
                 current = step.state();
-                var progressed = project.withProgress(step.workHours(), addAcquired(project.reservedMaterials(), step.consumedKg()));
+                var progressed = project.withProgress(step.workHours(),
+                        addAcquired(project.reservedMaterials(), step.consumedKg()), step.consumedSourcesKg());
                 housing = housing.updateProject(progressed);
                 if (step.complete()) housing = housing.completeProject(project.id());
             }

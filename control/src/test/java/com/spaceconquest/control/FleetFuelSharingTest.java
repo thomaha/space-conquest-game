@@ -135,6 +135,27 @@ class FleetFuelSharingTest {
         assertEquals(.1, ship(next, "one").storedCargoKg().get("refined_uranium"), 1e-7);
         assertEquals(900, ship(next, "donor").currentFuelKg());
     }
+    @Test void tradeManifestReactorFuelCannotFeedAShipsDriveOrFleetTransfer() {
+        var initial = state();
+        var base = initial.shipDesigns().getFirst();
+        var nuclear = new ShipDesign(base.id(), base.name(), base.ownerEntityId(), base.role(), base.hullMaterialId(),
+                List.of("mod_fission_thruster"), base.armorMaterialId(), 0, base.totalDryMassKg(),
+                base.maxCargoMassKg(), base.fuelCapacityKg(), base.powerBalanceKw(), base.calculatedStructuralIntegrity(),
+                base.minLaunchThrustRequiredN(), base.totalThrustN(), base.isValidForLaunch(), false,
+                base.manufacturingProfile(), base.powerProfile());
+        String feed = PropulsionCatalog.reactorFuels("mod_fission_thruster", nuclear).getFirst().materialId();
+        initial = initial.withShipDesigns(List.of(nuclear));
+        initial = ShipPowerResupply.replace(initial, new ShipInstance("donor", "design", "owner", 100, 0, 900,
+                Map.of(feed, 10.0)).withPowerState(power(1000, 10)));
+        var route = new TradeRoute("route", "Fuel shipment", "owner", "a", "b", feed, 1, 0, 1000,
+                List.of("donor"), 0, true).withLoadedCargo(10, 10);
+        initial = initial.withTradeRoutes(List.of(route));
+
+        assertNull(PropulsionCatalog.availableReactorFuel(initial, PropulsionCatalog.mainDrive(nuclear.equippedModuleIds()),
+                ship(initial, "donor"), nuclear));
+        var request = request(CARGO, DRIVE_REACTOR, feed, 1, .25);
+        assertFalse(FleetFuelSharing.preview(initial, request).available());
+    }
     @Test void changedStockRejectsEntireReviewedAllocationAndTrackedReceiptReportsRejection() {
         var initial = state();
         var request = request(CARGO, PROPELLANT, "mod_chemical_rocket", 1, .25);
@@ -149,7 +170,7 @@ class FleetFuelSharingTest {
         assertEquals(100, ship(changed, "one").currentFuelKg());
         assertEquals(100, ship(changed, "two").currentFuelKg());
     }
-    @Test void invalidSelectionsOwnershipMovementLegacySuppliersAndTradeFreightReject() {
+    @Test void invalidSelectionsOwnershipMovementAndLegacySuppliersReject() {
         var initial = state();
         for (var bad : List.of(new FleetFuelSharing.Request("other", "fleet", List.of("donor"), List.of("one"), CARGO, PROPELLANT,
                         "mod_chemical_rocket", 1, .25), request(CARGO, PROPELLANT, "mod_chemical_rocket", Double.NaN, .25),
@@ -160,8 +181,12 @@ class FleetFuelSharingTest {
         var moving = initial.withFleets(List.of(initial.fleets().getFirst().withLocation(
                 initial.fleets().getFirst().location().depart(FleetLocation.Site.orbit("body"), 2))));
         assertFalse(FleetFuelSharing.preview(moving, request).available());
-        var route = new TradeRoute("route", "Freight", "owner", "a", "b", "rp1_kerosene", 1, 0, 20000, List.of("donor"), 0, true);
-        assertFalse(FleetFuelSharing.preview(initial.withTradeRoutes(List.of(route)), request).available());
+        var route = new TradeRoute("route", "Freight", "owner", "a", "b", "rp1_kerosene", 1, 0, 20000,
+                List.of("donor"), 0, true).withLoadedCargo(2750, 2750);
+        var protectedFreight = initial.withTradeRoutes(List.of(route));
+        var plan = FleetFuelSharing.preview(protectedFreight, request);
+        assertTrue(plan.available());
+        assertTrue(plan.totalKg() < FleetFuelSharing.preview(initial, request).totalKg());
         var d = initial.shipDesigns().getFirst();
         var legacy = initial.withShipDesigns(List.of(new ShipDesign(d.id(), d.name(), "owner", d.role(), "steel", d.equippedModuleIds(),
                 "steel", 0, 1000, 20000, 1000, 100, 1, 0, 2000, false, false)));

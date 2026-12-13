@@ -157,17 +157,29 @@ public final class LaunchService {
     }
 
     public static GameState settle(GameState state, String payerId, Plan plan) {
+        return settle(state, payerId, plan, false);
+    }
+
+    private static GameState settle(GameState state, String payerId, Plan plan, boolean sharedMarketQueue) {
         if (plan == null || !resourcesAvailable(state, plan)
                 || balance(state, payerId) + 0.000001 < payerCost(plan, payerId)
                 || !providerCanPayPower(state, plan, payerId)
                 || !fuelPurchaseSettles(state, payerId, plan))
             return state;
         GameState current = adjustOwner(state, payerId, -payerCost(plan, payerId));
-        if (!payerId.equals(plan.providerOwnerId()))
+        if (!payerId.equals(plan.providerOwnerId())) {
             current = payProvider(current, plan);
-        if (plan.powerCostCredits() > 0.0)
+            current = recordServiceFee(current, payerId, plan);
+        }
+        if (plan.powerCostCredits() > 0.0) {
             current = adjustProvider(current, plan, -plan.powerCostCredits());
-        if (plan.fuelKg() > 0.0) current = consumeFuel(current, payerId, plan);
+            current = recordPowerReservation(current, plan);
+        }
+        if (plan.fuelKg() > 0.0) {
+            GameState beforeFuelPurchase = current;
+            current = consumeFuel(current, payerId, plan);
+            if (!sharedMarketQueue) current = recordDirectFuelPurchase(beforeFuelPurchase, current, payerId, plan);
+        }
         if (plan.powerKw() > 0.0) current = consumePower(current, plan);
         Map<String, Double> usage = new HashMap<>(current.launchUsageKg());
         usage.merge(plan.providerId(), plan.payloadKg(), Double::sum);
@@ -179,11 +191,42 @@ public final class LaunchService {
                 .launchActivities(List.copyOf(activities)).build();
     }
 
+    private static GameState recordServiceFee(GameState state, String payerId, Plan plan) {
+        IndustrialFacility facility = state.industrialFacilities().stream()
+                .filter(item -> plan.providerId().equals(item.id())).findFirst().orElse(null);
+        var ledger = facility != null && IndustrialFacility.PUBLIC_STATE.equals(facility.ownershipType())
+                ? state.financialDebtLedger().recordCashTransfer(ownerType(state, payerId), payerId, "CASH",
+                "INDUSTRY_ACCOUNT", facility.id(), "OPERATING_CASH", plan.serviceFeeCredits(), state.turn(),
+                "LAUNCH_SERVICE_FEE", payerId + ":" + plan.providerId())
+                : state.financialDebtLedger().recordCashTransfer(ownerType(state, payerId), payerId,
+                ownerType(state, plan.providerOwnerId()), plan.providerOwnerId(), plan.serviceFeeCredits(),
+                state.turn(), "LAUNCH_SERVICE_FEE", payerId + ":" + plan.providerId());
+        return state.toBuilder().financialDebtLedger(ledger).build();
+    }
+
+    private static GameState recordPowerReservation(GameState state, Plan plan) {
+        IndustrialFacility facility = state.industrialFacilities().stream()
+                .filter(item -> plan.providerId().equals(item.id())).findFirst().orElse(null);
+        boolean publicFacility = facility != null
+                && IndustrialFacility.PUBLIC_STATE.equals(facility.ownershipType());
+        String providerType = publicFacility ? "INDUSTRY_ACCOUNT" : ownerType(state, plan.providerOwnerId());
+        String providerId = publicFacility ? facility.id() : plan.providerOwnerId();
+        String cashClass = publicFacility ? "OPERATING_CASH" : "CASH";
+        var ledger = state.financialDebtLedger().recordLaunchPowerReservation(providerType, providerId,
+                cashClass, plan.powerCostCredits(), state.turn(), plan.providerId() + ":" + plan.bodyId());
+        return state.toBuilder().financialDebtLedger(ledger).build();
+    }
+
+    private static String ownerType(GameState state, String ownerId) {
+        return state.corporations().stream().anyMatch(item -> ownerId.equals(item.id()))
+                ? "CORPORATION" : "EMPIRE";
+    }
+
     /** Settles launch fuel and keeps an active daily purchase queue in sync with the transaction. */
     public static GameState settle(GameState state, String payerId, Plan plan,
                                    MarketPurchaseQueue sharedPurchases) {
         if (sharedPurchases == null) return settle(state, payerId, plan);
-        GameState settled = settle(state, payerId, plan);
+        GameState settled = settle(state, payerId, plan, true);
         if (settled == state || plan.fuelKg() <= 0.0) return settled;
         CommercialHub hub = state.commercialHubs().stream()
                 .filter(item -> plan.hubId().equals(item.id())).findFirst().orElse(null);
@@ -212,6 +255,45 @@ public final class LaunchService {
         sharedPurchases.reconcileBuyerCredits(buyerId,
                 Math.max(0.0, balance(settled, payerId)));
         return settled;
+    }
+
+    private static GameState recordDirectFuelPurchase(GameState before, GameState after,
+                                                      String payerId, Plan plan) {
+        CommercialHub hub = before.commercialHubs().stream()
+                .filter(item -> plan.hubId().equals(item.id())).findFirst().orElse(null);
+        if (hub == null) throw new IllegalStateException("Settled launch fuel has no market hub");
+        String buyerId = MarketPurchaseQueue.entityBuyerId(before, payerId);
+        List<MarketPurchaseQueue.Receipt> receipts = new ArrayList<>();
+        long sequence = 0;
+        double total = 0.0;
+        for (var fuel : new java.util.TreeMap<>(plan.fuelMaterialsKg()).entrySet()) {
+            MarketOrder order = hub.activeOrders().get(fuel.getKey());
+            if (order == null) throw new IllegalStateException("Settled launch fuel is missing its market order");
+            var quote = com.spaceconquest.engine.market.MarketTariffPolicy.quote(
+                    before, hub, payerId, order.pricePerKg());
+            double amount = fuel.getValue() * quote.totalPricePerKg();
+            receipts.add(new MarketPurchaseQueue.Receipt(sequence++,
+                    "direct_launch_fuel:" + plan.providerId() + ":" + fuel.getKey(), buyerId,
+                    hub.id(), fuel.getKey(), quote.totalPricePerKg(), fuel.getValue(), amount,
+                    fuel.getValue() * quote.hubPricePerKg(), quote.governmentId(),
+                    fuel.getValue() * quote.tariffPerKg()));
+            total += amount;
+        }
+        if (!receiptsMatchPlan(receipts, total, plan))
+            throw new IllegalStateException("Settled launch fuel does not match its purchase quote");
+        double hubDebt = before.marketAccounts().stream().filter(account -> hub.id().equals(account.hubId()))
+                .mapToDouble(com.spaceconquest.engine.economy.MarketAccount::demandBackedCreditDebtCredits)
+                .findFirst().orElse(0.0);
+        var settlement = new MarketPurchaseQueue.Settlement(receipts, Map.of(), Map.of(), Map.of(hub.id(), hubDebt));
+        var ledger = after.financialDebtLedger().recordMarketSettlement(settlement, after.marketAccounts(), before.turn());
+        return after.toBuilder().financialDebtLedger(ledger).build();
+    }
+
+    private static boolean receiptsMatchPlan(List<MarketPurchaseQueue.Receipt> receipts, double total, Plan plan) {
+        double purchased = receipts.stream().mapToDouble(MarketPurchaseQueue.Receipt::purchasedKg).sum();
+        return !receipts.isEmpty() && Math.abs(total - plan.fuelCostCredits())
+                <= Math.max(0.000001, total * 1e-10)
+                && Math.abs(purchased - plan.fuelKg()) <= Math.max(0.000001, plan.fuelKg() * 1e-10);
     }
 
     private static boolean queueCanPurchaseFuel(GameState state, MarketPurchaseQueue purchases,
@@ -345,7 +427,8 @@ public final class LaunchService {
                         grid.totalGenerationKw(), grid.totalDemandKw() + plan.powerKw(),
                         grid.netBalanceKw() - plan.powerKw(), grid.batteryCapacityKwh(),
                         grid.currentStoredKwh(), grid.isDeficitBrownoutActive(),
-                        grid.lastCombatBatteryDrawKwh(), grid.combatIndustrySuspended()) : grid).toList();
+                        grid.lastCombatBatteryDrawKwh(), grid.combatIndustrySuspended(),
+                        grid.combatPowerDispatchActive(), grid.electricityTariffCreditsPerKwh()) : grid).toList();
         return state.withPowerGrids(grids);
     }
 
@@ -402,12 +485,12 @@ public final class LaunchService {
                 ownerId.equals(item.id()) ? new Corporation(item.id(), item.name(), item.empireId(),
                         item.headquartersEntityId(), item.marketOrientation(),
                         item.liquidCapitalReserves() + delta, item.ownedFacilityIds(),
-                        item.ownedShipIds(), item.claimedVeinIds()) : item).toList();
+                        item.ownedShipIds(), item.claimedVeinIds(), item.controlledSystemIds()) : item).toList();
         List<Empire> empires = state.empires().stream().map(item -> ownerId.equals(item.id())
                 ? new Empire(item.id(), item.name(), item.raceId(), item.societyStructure(),
                 item.treasuryCredits() + delta, item.corporateTaxRate(),
                 item.controlledSystemIds(), item.ministries(), item.systemGovernorAssignments(),
-                item.unlockedTechIds(), item.activeShipDesignIds()) : item).toList();
+                item.unlockedTechIds(), item.activeShipDesignIds(), item.corporateInterestExpenseDeductibility()) : item).toList();
         return state.toBuilder().corporations(corporations).empires(empires).build();
     }
 }

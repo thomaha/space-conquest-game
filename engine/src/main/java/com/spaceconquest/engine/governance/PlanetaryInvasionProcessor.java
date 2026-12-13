@@ -119,11 +119,15 @@ public final class PlanetaryInvasionProcessor {
         return new HouseholdAccount(account.bodyId(), account.systemId(), account.empireId(), account.raceId(),
                 account.professionId(), account.headcount() - count, account.savingsCredits(),
                 account.wageIncomeCredits(), account.welfareIncomeCredits(), account.incomeTaxPaidCredits(),
-                account.marketSpendingCredits(), account.unmetBasicKg(), account.secondaryNeedsMetFraction(),
+                account.marketSpendingCredits(), account.serviceSpendingCredits(), account.unmetBasicKg(), account.secondaryNeedsMetFraction(),
                 account.luxuryNeedsMetFraction(), account.electricitySpendingCredits(),
                 account.unmetBasicElectricityKwh(), account.wellbeing(), new HouseholdEmployment(
-                employment.workingAge() - count, Math.max(0, employment.publicWorkers() - count),
-                employment.industryWorkers(), employment.unemploymentPressure()), account.durables(), account.water(), account.skills());
+                employment.workingAge() - count, employment.publicWorkers() - count,
+                employment.industryWorkers(), employment.serviceWorkers(), employment.artisanWorkers(),
+                employment.unemploymentPressure()),
+                account.durables(), account.water(), account.skills(), account.welfareClaimCredits(),
+                account.transportSpendingCredits(), account.selfEmploymentIncomeCredits(), account.foodPantry(),
+                account.artisanInventory(), account.incomeStatus());
     }
 
     private GameState removeDeployment(GameState state, Fleet fleet, ShipInstance transport,
@@ -153,7 +157,7 @@ public final class PlanetaryInvasionProcessor {
     private Empire withControlledSystems(Empire empire, List<String> systems) {
         return new Empire(empire.id(), empire.name(), empire.raceId(), empire.societyStructure(),
                 empire.treasuryCredits(), empire.corporateTaxRate(), systems, empire.ministries(),
-                empire.systemGovernorAssignments(), empire.unlockedTechIds(), empire.activeShipDesignIds());
+                empire.systemGovernorAssignments(), empire.unlockedTechIds(), empire.activeShipDesignIds(), empire.corporateInterestExpenseDeductibility());
     }
 
     private SystemEconomy withEconomyOwner(SystemEconomy e, String ownerId) {
@@ -161,9 +165,11 @@ public final class PlanetaryInvasionProcessor {
                 e.healthAndWelfareAllocation(), e.infrastructureAllocation(), e.planetaryMilitiasAllocation(),
                 e.totalBudgetCredits(), e.accumulatedMilitiaInvestment(), e.educationLevel(), e.lawAndOrderLevel(),
                 e.healthAndWelfareLevel(), e.infrastructureLevel(), e.planetaryMilitiaLevel(), e.employedTeachers(),
-                e.employedScientists(), e.employedPolice(), e.employedMedics(), e.employedEngineers(),
+                e.employedScientists(), e.employedPolice(), e.employedMedicalWorkers(), e.employedEngineers(),
                 e.employedTechnicians(), e.employedSoldiers(), e.recruitableSoldiers(), e.taxRate(),
-                e.empireContributionRate(), e.budgetCreditsPerResident());
+                e.middleTaxRate(), e.highTaxRate(),
+                e.empireContributionRate(), e.budgetCreditsPerResident(), e.householdServiceRequirementShare(),
+                e.welfareAllocation(), e.publicServicesAllocation(), e.publicTransportShare(), e.transportBiofuelShare());
     }
 
     private GameState addPopulation(GameState state, String systemId, String planetId,
@@ -179,9 +185,11 @@ public final class PlanetaryInvasionProcessor {
                     ? current : updatePlanetPopulation(current, raceId, ageDelta, sign)).toList();
             return new SolarSystem(system.id(), system.name(), system.description(), system.x(),
                     system.y(), system.z(), system.sunMass(), system.sunDiameter(), system.sunColor(),
-                    planets, system.asteroidBelts());
+                    planets, system.asteroidBelts(), system.ageBillionsOfYears());
         }).toList();
-        return state.toBuilder().solarSystems(systems).build();
+        GameState updated = state.toBuilder().solarSystems(systems).build();
+        return sign > 0 ? com.spaceconquest.engine.ecology.WildResourceStockSeeder
+                .seedBody(updated, planetId) : updated;
     }
 
     private Planet updatePlanetPopulation(Planet planet, String raceId, Map<Integer, Long> delta, int sign) {
@@ -197,7 +205,7 @@ public final class PlanetaryInvasionProcessor {
             groups.putAll(population.ageGroups());
             applyAgeDelta(groups, delta, sign);
             if (groups.values().stream().mapToLong(Long::longValue).sum() > 0) {
-                populations.add(new Population(population.raceId(), groups));
+                populations.add(population.withAgeGroups(groups));
             }
         }
         if (!found && sign > 0) {
@@ -206,7 +214,8 @@ public final class PlanetaryInvasionProcessor {
         }
         return new Planet(planet.id(), planet.name(), planet.description(), planet.mass(), planet.gravity(),
                 planet.distance(), planet.inclination(), planet.diameter(), planet.type(), planet.atmosphere(),
-                planet.hasLiquidWater(), planet.waterLevel(), planet.resources(), planet.moons(), populations);
+                planet.hasLiquidWater(), planet.waterLevel(), planet.resources(), planet.moons(), populations,
+                planet.geothermalPotentialIndex(), planet.activeVolcanism());
     }
 
     private void applyAgeDelta(Map<Integer, Long> groups, Map<Integer, Long> delta, int sign) {

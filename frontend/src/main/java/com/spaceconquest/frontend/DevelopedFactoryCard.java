@@ -92,6 +92,7 @@ final class DevelopedFactoryCard {
             feedback.setText(LocalizationCatalog.text("ui.industry.factory_card.machinery_stock_requested"));
         });
         var pending = new BuildDevelopedFactoryCommand[1];
+        feedback.setId("factory-generation-feedback");
         Runnable invalidate = () -> { pending[0] = null; build.setDisable(true); box.setUserData(new Object()); };
         Runnable levels = () -> {
             level.getItems().setAll(applications.stream().filter(a -> a.id().equals(app.getValue())).findFirst().orElseThrow()
@@ -130,9 +131,14 @@ final class DevelopedFactoryCard {
             FrontendWorkPool.supplyAsync(() -> command.quote(state)).whenComplete((quote, failure) -> Platform.runLater(() -> {
                 if (current.get() != state || box.getUserData() != request) return;
                 if (failure != null) { feedback.setText(LocalizationCatalog.text("ui.industry.factory_card.preview_unavailable")); return; }
-                feedback.setText(quote.valid() ? LocalizationCatalog.format("ui.industry.factory_card.preview_ready",
-                        MaterialDisplayNames.quantitiesKg(quote.materialsKg()), quote.work())
-                        : FactoryQuoteBlockerDisplay.text(quote));
+                if (quote.valid()) {
+                    double maintenance = estimatedDailyMaintenanceCredits(state, owner, body.getValue(), app.getValue(),
+                            target.getValue(), quote.equipment());
+                    feedback.setText(LocalizationCatalog.format("ui.industry.factory_card.preview_ready",
+                            MaterialDisplayNames.quantitiesKg(quote.materialsKg()), quote.work()) + "\n"
+                            + LocalizationCatalog.format("ui.industry.factory_card.daily_maintenance_estimate",
+                            String.format(Locale.getDefault(), "%.2f", maintenance)));
+                } else feedback.setText(FactoryQuoteBlockerDisplay.text(quote));
                 pending[0] = quote.valid() ? command : null; build.setDisable(pending[0] == null);
             }));
         });
@@ -192,6 +198,26 @@ final class DevelopedFactoryCard {
     }
     static String facilityChoiceName(GameState state, String facilityId) {
         return IndustrialFacilityDisplayNames.name(state, facilityId);
+    }
+
+    static double estimatedDailyMaintenanceCredits(GameState state, String owner, String site, String application,
+            String targetId, ProductionEquipment equipment) {
+        if (state == null || equipment == null) return 0;
+        var existing = state.industrialFacilities().stream().filter(f -> f.id().equals(targetId)).findFirst().orElse(null);
+        String body = existing == null ? site : existing.planetId();
+        var hubId = existing == null ? null : state.facilityMarketHubIds().get(existing.id());
+        var hub = hubId == null
+                ? state.commercialHubs().stream().filter(candidate -> candidate.entityId().equals(body)).findFirst().orElse(null)
+                : state.commercialHubs().stream().filter(candidate -> candidate.id().equals(hubId)).findFirst().orElse(null);
+        if (hub == null) return 0;
+        String ownership = state.corporations().stream().anyMatch(corporation -> corporation.id().equals(owner))
+                ? IndustrialFacility.PRIVATE_CORPORATE : IndustrialFacility.PUBLIC_STATE;
+        var empire = state.empires().stream().filter(candidate -> candidate.id().equals(owner)).findFirst().orElse(null);
+        if (empire != null && empire.societyStructure() != null
+                && empire.societyStructure().toLowerCase(Locale.ROOT).contains("hive")) ownership = IndustrialFacility.HIVE_GRID;
+        var preview = new IndustrialFacility("factory-maintenance-preview", body, application, owner, ownership,
+                1, 0, equipment.operatorProfession(), false, 0, equipment);
+        return FacilityMaintenancePolicy.dailyMaterialCostCredits(state, preview, hub);
     }
     private static void previewDecommission(GameState state, String owner, Supplier<GameState> current, ComboBox<String> target,
                                             DecommissionDevelopedFactoryCommand[] pending, Button decommission,

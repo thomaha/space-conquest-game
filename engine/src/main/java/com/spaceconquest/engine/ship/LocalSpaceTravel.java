@@ -126,7 +126,7 @@ public final class LocalSpaceTravel {
             var feed = capability.reactor();
             if (feed != null && feed.kgPerPropellantKg() > 0) {
                 double required = kg * feed.kgPerPropellantKg();
-                if (required > capability.ship().storedCargoKg().getOrDefault(feed.materialId(), 0.0) + EPSILON_KG) return null;
+                if (required > ShipCargoAvailability.ownerCargoKg(state, capability.ship(), feed.materialId()) + EPSILON_KG) return null;
                 reactor.put(capability.ship().id(), new InterstellarTravel.ReactorFuelUse(feed.materialId(), required));
             }
             propulsion.put(capability.ship().id(), JourneyPropulsion.capture(
@@ -181,11 +181,12 @@ public final class LocalSpaceTravel {
         double thrust = ShipPowerProcessor.poweredThrust(design, ship, ShipSolarEnvironment.journey(state, fleet, destination));
         if (!Double.isFinite(mass) || mass <= ship.currentFuelKg() || !Double.isFinite(thrust) || thrust <= 0) return null;
         var feeds = PropulsionCatalog.reactorFuels(drive.moduleId(), design);
+        var usableCargo = ShipCargoAvailability.ownerCargoKg(state, ship);
         double contingencyKg = fleet.fuelPolicy().reserveKg(state, fleet, ship);
-        if (feeds.isEmpty()) return supported(ship, drive, null, mass, thrust, reserveKg, contingencyKg);
+        if (feeds.isEmpty()) return supported(ship, drive, null, mass, thrust, reserveKg, contingencyKg, usableCargo);
         Capability best = null;
         for (var feed : feeds) {
-            var candidate = supported(ship, drive, feed, mass, thrust, reserveKg, contingencyKg);
+            var candidate = supported(ship, drive, feed, mass, thrust, reserveKg, contingencyKg, usableCargo);
             if (candidate != null && (best == null || candidate.deltaVMps() > best.deltaVMps())) best = candidate;
         }
         return best;
@@ -193,11 +194,11 @@ public final class LocalSpaceTravel {
 
     private static Capability supported(ShipInstance ship, PropulsionCatalog.Drive drive,
                                         PropulsionCatalog.ReactorFuel reactor, double mass, double thrust,
-                                        double reserveKg, double contingencyKg) {
+                                        double reserveKg, double contingencyKg, Map<String, Double> usableCargo) {
         if (!Double.isFinite(reserveKg) || reserveKg < 0) return null;
         double usable = Math.max(0, ship.currentFuelKg() - reserveKg);
         if (reactor != null && reactor.kgPerPropellantKg() > 0)
-            usable = Math.min(usable, ship.storedCargoKg().getOrDefault(reactor.materialId(), 0.0)
+            usable = Math.min(usable, usableCargo.getOrDefault(reactor.materialId(), 0.0)
                     / reactor.kgPerPropellantKg() - contingencyKg);
         usable = Math.max(0, usable - Math.max(EPSILON_KG, usable * 1e-9));
         double exhaust = drive.exhaustVelocityMps() * (reactor == null ? 1 : reactor.exhaustMultiplier());

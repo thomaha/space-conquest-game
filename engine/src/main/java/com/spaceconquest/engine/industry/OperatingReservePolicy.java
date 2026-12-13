@@ -1,12 +1,18 @@
 package com.spaceconquest.engine.industry;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import com.spaceconquest.engine.DataModelLoader;
 
 /** Application-defined operating reserve targets and public maintenance. */
 public record OperatingReservePolicy(double targetDays, double refillBelowDays, double maximumCashCredits,
-                                     double treasuryReserveCredits, double maintenanceCreditsPerTier, double infrastructureFundingShare,
+                                     double treasuryReserveCredits, double maintenanceCreditsPerTier,
+                                     @JsonProperty("infrastructureFundingShare") double infrastructureFundingShare,
                                      boolean automaticFunding) {
-    private static final java.util.Map<String, OperatingReservePolicy> BY_APPLICATION = loadPolicies();
+    private static final OperatingReservePolicy STANDARD_PLANT_RESERVE =
+            new OperatingReservePolicy(10, 10, 1_000_000_000_000_000.0, 0, 0, 0, true);
+    private static final class PolicyCatalog {
+        private static final java.util.Map<String, OperatingReservePolicy> BY_APPLICATION = loadPolicies();
+    }
     public OperatingReservePolicy(double targetDays, double refillBelowDays, double maximumCashCredits,
                                   double treasuryReserveCredits, double maintenanceCreditsPerTier) {
         this(targetDays, refillBelowDays, maximumCashCredits, treasuryReserveCredits, maintenanceCreditsPerTier, 0, false);
@@ -25,7 +31,11 @@ public record OperatingReservePolicy(double targetDays, double refillBelowDays, 
     }
     public static OperatingReservePolicy forApplication(String id) {
         String applicationId = com.spaceconquest.engine.technology.ApplicationProduction.capabilityApplication(id);
-        return BY_APPLICATION.get(applicationId);
+        return PolicyCatalog.BY_APPLICATION.get(applicationId);
+    }
+    public static OperatingReservePolicy forFacilityApplication(String id) {
+        OperatingReservePolicy policy = forApplication(id);
+        return policy == null ? STANDARD_PLANT_RESERVE : policy;
     }
     private static java.util.Map<String, OperatingReservePolicy> loadPolicies() {
         try {

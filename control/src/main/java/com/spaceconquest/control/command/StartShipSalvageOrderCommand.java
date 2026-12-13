@@ -12,6 +12,7 @@ import com.spaceconquest.engine.ship.IndependentShip;
 import com.spaceconquest.engine.ship.ShipMiningProcessor;
 import com.spaceconquest.engine.ship.ShipRefitPlan;
 import com.spaceconquest.engine.ship.ShipReplacementPlan;
+import com.spaceconquest.engine.ship.StationDockingCapacity;
 
 import java.util.ArrayList;
 
@@ -29,6 +30,7 @@ public record StartShipSalvageOrderCommand(String ownerId, String shipId, String
                 && !fleet.location().inTransit()
                 && !fleet.hasInterstellarOrder() && field != null && field.systemId().equals(fleet.currentSystemId())
                 && atWreck(fleet, field) && station != null && station.isOperational()
+                && StationDockingCapacity.hasDockingService(station)
                 && ownerId.equals(station.ownerEntityId()) && station.systemId().equals(field.systemId())
                 && station.cargoCapacityKg() > 0
                 && SpaceDebrisSalvageProcessor.hasSalvageCapability(state, shipId, debrisFieldId)

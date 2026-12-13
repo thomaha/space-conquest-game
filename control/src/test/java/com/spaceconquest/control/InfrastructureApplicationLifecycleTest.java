@@ -4,6 +4,9 @@ import com.spaceconquest.control.command.*;
 import com.spaceconquest.engine.*;
 import com.spaceconquest.engine.economy.MarketAccount;
 import com.spaceconquest.engine.industry.*;
+import com.spaceconquest.engine.governance.DiplomaticParticipant;
+import com.spaceconquest.engine.governance.DiplomaticPact;
+import com.spaceconquest.engine.governance.DiplomaticProposal;
 import com.spaceconquest.engine.logistics.*;
 import com.spaceconquest.engine.macrostructure.MacroStructureProcessor;
 import com.spaceconquest.engine.technology.*;
@@ -56,6 +59,18 @@ class InfrastructureApplicationLifecycleTest {
         assertFalse(build.validate(state));
         state = research(state, "mass_driver_launch_tracks");
         assertTrue(build.validate(state));
+        var owner = state.empires().getFirst();
+        var outsideOwner = new Empire(owner.id(), owner.name(), owner.raceId(), owner.societyStructure(),
+                owner.treasuryCredits(), owner.corporateTaxRate(), List.of(), owner.ministries(),
+                owner.systemGovernorAssignments(), owner.unlockedTechIds(), owner.activeShipDesignIds());
+        var foreign = new Empire("foreign", "Foreign", "human", "Individualist", 1e6, 0,
+                List.of("sol"), List.of(), Map.of(), List.of(), List.of());
+        var unlicensed = state.toBuilder().empires(List.of(outsideOwner, foreign)).build();
+        assertFalse(build.validate(unlicensed));
+        var license = new DiplomaticProposal("construction-license", DiplomaticParticipant.empire(owner.id()),
+                DiplomaticParticipant.empire(foreign.id()), DiplomaticPact.CONSTRUCTION_LICENSE, 100,
+                DiplomaticProposal.STATUS_ACCEPTED);
+        assertTrue(build.validate(unlicensed.toBuilder().diplomaticProposals(List.of(license)).build()));
         state = build.apply(state);
         for (int day = 0; day < 10 && !state.expansionProjects().isEmpty(); day++)
             state = new IndustryProcessor().processIndustrialProduction(state);
@@ -86,6 +101,18 @@ class InfrastructureApplicationLifecycleTest {
         assertEquals(service.liftDiscount(), state.spaceElevators().getFirst().surfaceToOrbitCostDiscount());
         assertEquals(service.capacityKgPerTier(), state.spaceElevators().getFirst().transitThroughputCapacityKgPerTurn());
         assertEquals(state.spaceElevators(), reload(state).spaceElevators());
+    }
+
+    @Test void affiliatedCorporationCanBuildAnElevatorUsingParentResearch() throws Exception {
+        var state = research(world("space_elevators"), "space_elevators");
+        var corporation = new Corporation("builder", "Builder", "owner", "research-world", "INDUSTRY",
+                1_000_000, List.of(), List.of(), List.of());
+        state = state.toBuilder().corporations(List.of(corporation)).build();
+        var service = InfrastructureService.find("SPACE_ELEVATOR").capability();
+        var build = new BuildSpaceElevatorCommand("research-world", corporation.id(), service.capacityKgPerTier());
+
+        assertTrue(build.validate(state));
+        assertEquals(corporation.id(), build.apply(state).constructionProjects().getFirst().ownerEntityId());
     }
 
     @Test void yardConstructionRequiresOwningApplicationAndUnknownFacilitiesHaveNoInventedBill() throws Exception {

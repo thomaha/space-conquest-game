@@ -6,6 +6,7 @@ import com.spaceconquest.engine.macrostructure.OrbitalStation;
 import com.spaceconquest.engine.macrostructure.StationModule;
 import com.spaceconquest.engine.ship.*;
 import com.spaceconquest.engine.ship.ShipyardTechnology;
+import com.spaceconquest.engine.logistics.TradeRoute;
 import com.spaceconquest.engine.technology.ResearchProject;
 import com.spaceconquest.engine.technology.ResearchInsightBank;
 
@@ -47,7 +48,10 @@ public final class SpaceDebrisSalvageProcessor {
         Operation operation = operation(state, shipId, fieldId);
         if (operation == null) return state;
         GameState loaded = loadCargo(state, shipId, operation);
-        GameState hinted = addForeignResearchHints(loaded, operation);
+        GameState accounted = accountRecoveredFreight(loaded, operation.field(), operation.ship().ownerEntityId(),
+                operation.workedFraction() * capability(operation.design()).recovery(),
+                operation.workedFraction() >= 1.0 - 1e-9);
+        GameState hinted = addForeignResearchHints(accounted, operation);
         return updateWreck(hinted, fieldId, operation);
     }
 
@@ -68,6 +72,9 @@ public final class SpaceDebrisSalvageProcessor {
                 station = operation.station().withCargoAndOre(merge(operation.station().storedCargoKg(),
                         operation.materials()), operation.oreInventory());
                 current = replaceStation(current, station);
+                current = accountRecoveredFreight(current, operation.field(), station.ownerEntityId(),
+                        operation.workedFraction() * capability.recovery(),
+                        operation.workedFraction() >= 1.0 - 1e-9);
                 current = addForeignResearchHints(current, station.ownerEntityId(), operation.field(),
                         operation.workedFraction(), operation.hintPoints());
                 current = updateWreck(current, fieldId, operation.workedFraction());
@@ -124,6 +131,26 @@ public final class SpaceDebrisSalvageProcessor {
                 .map(item -> item.id().equals(updated.id()) ? updated : item).toList());
     }
 
+    private static GameState accountRecoveredFreight(GameState state, SpaceDebrisField field,
+            String salvagerOwnerId, double recoveredFraction, boolean wreckCleared) {
+        if (field == null || !field.id().startsWith("wreck:") || field.id().startsWith("wreck:station:")
+                || !field.ownerEntityId().equals(salvagerOwnerId)
+                || !Double.isFinite(recoveredFraction) || recoveredFraction <= 0) return state;
+        String wreckedShipId = field.id().substring("wreck:".length());
+        List<TradeRoute> routes = new ArrayList<>(state.tradeRoutes());
+        boolean changed = false;
+        for (int i = 0; i < routes.size(); i++) {
+            TradeRoute route = routes.get(i);
+            if ((!TradeRoute.LOST.equals(route.phase()) && !TradeRoute.RECOVERING.equals(route.phase()))
+                    || !route.ownerEntityId().equals(field.ownerEntityId())
+                    || !route.assignedFreighterIds().contains(wreckedShipId)) continue;
+            routes.set(i, route.withWreckRecovery(Math.clamp(recoveredFraction, 0, 1),
+                    1.0 - field.destructionSeverity(), wreckCleared));
+            changed = true;
+        }
+        return changed ? state.withTradeRoutes(routes) : state;
+    }
+
     private static Map<String, Double> merge(Map<String, Double> first, Map<String, Double> second) {
         var result = new HashMap<>(first);
         second.forEach((id, kg) -> result.merge(id, kg, Double::sum));
@@ -150,9 +177,7 @@ public final class SpaceDebrisSalvageProcessor {
         if (capability.capacity() <= 0 || capability.recovery() <= 0 || capability.hints() <= 0) return null;
         double workedFraction = Math.min(1.0, capability.capacity() / Math.max(1.0, field.debrisMassKg()));
         double potentialRecoveredKg = materialMass(field) * workedFraction * capability.recovery();
-        double occupiedKg = ship.storedCargoKg().values().stream().mapToDouble(Double::doubleValue).sum()
-                + ship.passengerCount() * 80.0;
-        double freeCargoKg = Math.max(0, design.maxCargoMassKg() - occupiedKg);
+        double freeCargoKg = com.spaceconquest.engine.ship.ShipPayloadCapacity.remainingKg(design, ship);
         if (potentialRecoveredKg > freeCargoKg && potentialRecoveredKg > 0)
             workedFraction *= freeCargoKg / potentialRecoveredKg;
         if (workedFraction <= 1e-9) return null;
@@ -236,7 +261,8 @@ public final class SpaceDebrisSalvageProcessor {
                     double progress = Math.min(project.requiredPoints() - 1e-6, project.accumulatedPoints() + insight);
                     projects.set(projectIndex, new ResearchProject(project.id(), project.empireId(),
                             project.targetTechOrAppId(), project.isApplication(), progress, project.requiredPoints(),
-                            project.assignedScientists(), project.speedModifier(), project.decision(), project.generation(), project.effortPercent()));
+                            project.assignedScientists(), project.speedModifier(), project.decision(), project.generation(),
+                            project.effortPercent(), project.ownerType()));
                 }
             } else if (empire != null && !empire.unlockedTechIds().contains(target)) {
                 double insight = hintPoints * workedFraction * (1.0 - field.destructionSeverity());

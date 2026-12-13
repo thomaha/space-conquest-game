@@ -1,6 +1,9 @@
 package com.spaceconquest.engine.economy;
 
 import com.spaceconquest.engine.industry.OreInventory;
+import com.spaceconquest.engine.industry.OreAssay;
+import com.spaceconquest.engine.industry.OreLot;
+import com.spaceconquest.engine.PhysicalUnitRounding;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -28,11 +31,17 @@ public record ResidentialHousing(long lastProcessedTurn, long capacityResidents,
     public record ConstructionProject(String id, String applicationId, long capacityResidents,
                                       double requiredWork, double completedWork,
                                       OreInventory reservedMaterials, double reservedCredits,
-                                      String materialOptionId) {
+                                      String materialOptionId, Map<String, Double> reservedMaterialSourcesKg) {
         public ConstructionProject(String id, String applicationId, long capacityResidents,
                 double requiredWork, double completedWork, OreInventory reservedMaterials, double reservedCredits) {
             this(id, applicationId, capacityResidents, requiredWork, completedWork, reservedMaterials,
-                    reservedCredits, null);
+                    reservedCredits, null, Map.of());
+        }
+        public ConstructionProject(String id, String applicationId, long capacityResidents,
+                double requiredWork, double completedWork, OreInventory reservedMaterials,
+                double reservedCredits, String materialOptionId) {
+            this(id, applicationId, capacityResidents, requiredWork, completedWork, reservedMaterials,
+                    reservedCredits, materialOptionId, Map.of());
         }
         public ConstructionProject {
             if (id == null || id.isBlank() || applicationId == null || applicationId.isBlank()
@@ -42,16 +51,25 @@ public record ResidentialHousing(long lastProcessedTurn, long capacityResidents,
                 throw new IllegalArgumentException("Invalid residential construction project");
             reservedMaterials = reservedMaterials == null ? OreInventory.empty() : reservedMaterials;
             materialOptionId = materialOptionId == null || materialOptionId.isBlank() ? null : materialOptionId;
+            reservedMaterialSourcesKg = PhysicalUnitRounding.kilograms(reservedMaterialSourcesKg);
+            if (reservedMaterialSourcesKg.values().stream().anyMatch(amount -> amount == null
+                    || !Double.isFinite(amount) || amount < 0))
+                throw new IllegalArgumentException("Invalid residential construction material sources");
         }
 
         public ConstructionProject withCompletedWork(double work) {
             return new ConstructionProject(id, applicationId, capacityResidents, requiredWork, work,
-                    reservedMaterials, reservedCredits, materialOptionId);
+                    reservedMaterials, reservedCredits, materialOptionId, reservedMaterialSourcesKg);
+        }
+
+        public ConstructionProject withProgress(double work, OreInventory materials,
+                                                Map<String, Double> materialSourcesKg) {
+            return new ConstructionProject(id, applicationId, capacityResidents, requiredWork, work,
+                    materials, reservedCredits, materialOptionId, materialSourcesKg);
         }
 
         public ConstructionProject withProgress(double work, OreInventory materials) {
-            return new ConstructionProject(id, applicationId, capacityResidents, requiredWork, work,
-                    materials, reservedCredits, materialOptionId);
+            return withProgress(work, materials, reservedMaterialSourcesKg);
         }
     }
 
@@ -68,7 +86,7 @@ public record ResidentialHousing(long lastProcessedTurn, long capacityResidents,
         designedMaterials = designedMaterials == null ? OreInventory.empty() : designedMaterials;
         installedMaterials = installedMaterials == null ? OreInventory.empty() : installedMaterials;
         recoveredMaterials = recoveredMaterials == null ? OreInventory.empty() : recoveredMaterials;
-        maintenanceWasteElementsKg = maintenanceWasteElementsKg == null ? Map.of() : Map.copyOf(maintenanceWasteElementsKg);
+        maintenanceWasteElementsKg = PhysicalUnitRounding.kilograms(maintenanceWasteElementsKg);
         if (maintenanceWasteElementsKg.values().stream().anyMatch(amount -> amount == null
                 || !Double.isFinite(amount) || amount < 0))
             throw new IllegalArgumentException("Invalid residential maintenance waste");
@@ -119,9 +137,19 @@ public record ResidentialHousing(long lastProcessedTurn, long capacityResidents,
         updated.remove(projectId);
         var capacity = new HashMap<>(capacityByApplicationId);
         capacity.merge(project.applicationId(), project.capacityResidents(), Math::addExact);
+        var installed = project.reservedMaterialSourcesKg().isEmpty()
+                ? project.reservedMaterials() : inventory(project.reservedMaterialSourcesKg());
         return new ResidentialHousing(lastProcessedTurn, Math.addExact(capacityResidents, project.capacityResidents()),
-                occupiedResidents, capacity, updated, designedMaterials.plus(project.reservedMaterials()),
-                installedMaterials.plus(project.reservedMaterials()), recoveredMaterials, maintenanceWasteElementsKg);
+                occupiedResidents, capacity, updated, designedMaterials.plus(installed),
+                installedMaterials.plus(installed), recoveredMaterials, maintenanceWasteElementsKg);
+    }
+
+    private static OreInventory inventory(Map<String, Double> materials) {
+        return new OreInventory(materials.entrySet().stream().filter(entry -> entry.getValue() != null
+                        && Double.isFinite(entry.getValue()) && entry.getValue() > 1e-8)
+                .map(entry -> new OreLot(entry.getKey(), "residential-construction:" + entry.getKey(),
+                        entry.getValue(), OreAssay.standard(entry.getKey())))
+                .toList());
     }
 
     public ResidentialHousing withMaintainedMaterials(OreInventory installed, OreInventory recovered,

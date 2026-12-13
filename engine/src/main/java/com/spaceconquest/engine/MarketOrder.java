@@ -18,6 +18,8 @@ public record MarketOrder(
         com.spaceconquest.engine.industry.OreInventory oreInventory
 ) {
     public MarketOrder {
+        supplyKg = PhysicalUnitRounding.kilograms(supplyKg);
+        demandKg = PhysicalUnitRounding.kilograms(demandKg);
         oreInventory = oreInventory == null ? com.spaceconquest.engine.industry.OreInventory.empty() : oreInventory;
         oreInventory = oreInventory.aligned(java.util.Map.of(resourceId, Math.max(0, supplyKg)));
     }

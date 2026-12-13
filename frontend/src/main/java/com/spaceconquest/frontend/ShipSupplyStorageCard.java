@@ -22,13 +22,19 @@ final class ShipSupplyStorageCard {
     static VBox create(GameState state, Fleet fleet, ShipInstance ship, ShipDesign design,
                        HumanController controller, Label feedback, boolean allowScheduledTransfers) {
         VBox box = new VBox(5);
-        if (design == null || ShipSupplyCatalog.totalCapacity(design) <= 0) return box;
-        Label stock = new Label(LocalizationCatalog.format("ui.ship_supply_storage.inventory",
-                String.format("%,.0f", ShipSupplyCatalog.totalCapacity(design)), MaterialDisplayNames.quantitiesKg(ship.supplyState().materialsKg()),
-                String.format("%,.1f", ShipSupplyCatalog.transferKgPerHour(design))));
-        stock.setWrapText(true);
-        stock.setId("supply-inventory");
-        box.getChildren().add(stock);
+        if (design == null) return box;
+        double supplyCapacity = ShipSupplyCatalog.totalCapacity(design);
+        boolean hasStationService = state.stationServiceOrders().stream()
+                .anyMatch(order -> ship.id().equals(order.shipId()));
+        if (supplyCapacity <= 0 && !hasStationService) return box;
+        if (supplyCapacity > 0) {
+            Label stock = new Label(LocalizationCatalog.format("ui.ship_supply_storage.inventory",
+                    String.format("%,.0f", supplyCapacity), MaterialDisplayNames.quantitiesKg(ship.supplyState().materialsKg()),
+                    String.format("%,.1f", ShipSupplyCatalog.transferKgPerHour(design))));
+            stock.setWrapText(true);
+            stock.setId("supply-inventory");
+            box.getChildren().add(stock);
+        }
         if (!ship.supplyState().preservation().lostKgToday().isEmpty()) box.getChildren().add(new Label(
                 LocalizationCatalog.format("ui.ship_supply_storage.boiloff",
                         MaterialDisplayNames.quantitiesKg(ship.supplyState().preservation().lostKgToday()))));
@@ -38,7 +44,13 @@ final class ShipSupplyStorageCard {
             status.setWrapText(true);
             box.getChildren().add(status);
         }
-        if (controller == null) return box;
+        state.stationServiceOrders().stream().filter(order -> ship.id().equals(order.shipId())).forEach(order -> {
+            Label service = new Label(StationServiceOrderDisplay.text(state, order));
+            service.setWrapText(true);
+            service.setId("station-service-" + order.id());
+            box.getChildren().add(service);
+        });
+        if (controller == null || supplyCapacity <= 0) return box;
         if (ship.supplyState().order() != null) {
             for (var order : ship.supplyState().orders()) {
                 Button remove = new Button(LocalizationCatalog.text("ui.ship_supply_storage.cancel_delivery"));
@@ -84,7 +96,8 @@ final class ShipSupplyStorageCard {
         buy.setId("buy-supply-fuel");
         buy.setDisable(hub.getValue() == null || ship.supplyState().order() != null);
         hub.valueProperty().addListener((observable, old, selected) -> buy.setDisable(selected == null || ship.supplyState().order() != null));
-        buy.setOnAction(event -> stage(new BuyShipSupplyFuelCommand(ship.id(), hub.getValue(), material.getValue(), kg.getValue()), box, controller, feedback));
+        buy.setOnAction(event -> buySupply(state, ship, hub.getValue(), material.getValue(), kg.getValue(),
+                box, controller, feedback));
         box.getChildren().add(new HBox(6, hub, material, kg, buy));
         if (allowScheduledTransfers && fleet.location().isAt(FleetLocation.Site.deepSpace()) && ShipSupplyCatalog.transferKgPerHour(design) > 0)
             box.getChildren().add(schedule(fleet, ship, state, controller, feedback));
@@ -112,6 +125,35 @@ final class ShipSupplyStorageCard {
         return FleetDisplayNames.body(state, selected.entityId()) + " · "
                 + LocalizationCatalog.format("ui.ship.power.market_number", ordinal);
     }
+
+    private static void buySupply(GameState state, ShipInstance ship, String hubId, String materialId,
+                                  double quantityKg, VBox box, HumanController controller, Label feedback) {
+        var command = new BuyShipSupplyFuelCommand(ship.id(), hubId, materialId, quantityKg);
+        if (command.validate(state)) {
+            stage(command, box, controller, feedback);
+            return;
+        }
+        var quote = BuyShipSupplyFuelQuote.totalCost(state, command);
+        if (quote.isEmpty()) {
+            feedback.setText(LocalizationCatalog.text("ui.ship_supply_storage.rejected"));
+            return;
+        }
+        String borrowerId = ship.ownerEntityId();
+        String borrowerType = InvestmentOrderPurchaseQuote.ownerType(state, borrowerId);
+        double shortfall = quote.getAsDouble()
+                - com.spaceconquest.engine.economy.EconomicOwnership.cash(state, borrowerId);
+        if (borrowerType == null || shortfall <= 0.000001) {
+            feedback.setText(LocalizationCatalog.text("ui.ship_supply_storage.rejected"));
+            return;
+        }
+        var result = InvestmentLoanConfirmation.offer(controller, state, borrowerType, borrowerId,
+                "ship_supply_purchase", shortfall, command);
+        if (result == InvestmentLoanConfirmation.Result.STAGED)
+            feedback.setText(LocalizationCatalog.text("ui.finance.loan.confirmed"));
+        else if (result == InvestmentLoanConfirmation.Result.NO_OFFER)
+            feedback.setText(LocalizationCatalog.text("ui.finance.loan.unavailable"));
+    }
+
     private static VBox schedule(Fleet fleet, ShipInstance ship, GameState state, HumanController controller, Label feedback) {
         VBox box = new VBox(5);
         ComboBox<String> receiver = new ComboBox<>();

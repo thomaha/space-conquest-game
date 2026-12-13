@@ -97,6 +97,40 @@ class OrbitalSurveyCampaignTest {
         assertFalse(EmpireFleetPlanner.needsShip(state, owner, state.shipDesigns().getFirst()));
         assertTrue(EmpireFleetPlanner.needsShip(state.withFleets(List.of()), owner, state.shipDesigns().getFirst()));
     }
+    @Test void surveyKitCannotBePurchasedFromStationWithoutDockingService() throws Exception {
+        var state = world(); var port = state.orbitalStations().stream()
+                .filter(station -> station.id().equals("port-a")).findFirst().orElseThrow();
+        var inaccessible = new com.spaceconquest.engine.macrostructure.OrbitalStation(port.id(), port.name(),
+                port.systemId(), port.planetOrbitId(), port.ownerEntityId(), port.ownershipType(), port.totalSlots(),
+                List.of(), port.storedCargoKg(), port.currentPowerGenerationKw(), port.currentPowerDemandKw(),
+                port.currentShieldHealth(), port.maxShieldHealth(), port.currentHullHealth(), port.maxHullHealth(),
+                port.armorMaterialId(), port.armorThicknessCm(), port.isOperational(), port.populations(), port.parkingAltitudeKm());
+        state = state.toBuilder().orbitalStations(state.orbitalStations().stream()
+                .map(station -> station.id().equals(port.id()) ? inaccessible : station).toList()).build();
+        assertFalse(new AdvanceOrbitalSurveyCommand("owner", "fleet").validate(state));
+    }
+    @Test void disconnectedSurveyFleetCannotReceiveNewSurveyOrdersThroughDirectApply() throws Exception {
+        var opening = world(true);
+        var state = opening.withOrbitalStations(opening.orbitalStations().stream()
+                .map(station -> station.withPopulations(List.of())).toList());
+        var design = state.shipDesigns().getFirst();
+        var autonomous = new ShipDesign(design.id(), design.name(), design.ownerEntityId(), design.role(),
+                design.hullMaterialId(), java.util.stream.Stream.concat(
+                        java.util.stream.Stream.of("mod_uncrewed_control_module"), design.equippedModuleIds().stream()).toList(),
+                design.armorMaterialId(), design.armorThicknessCm(), design.totalDryMassKg(), design.maxCargoMassKg(),
+                design.fuelCapacityKg(), design.powerBalanceKw(), design.calculatedStructuralIntegrity(),
+                design.minLaunchThrustRequiredN(), design.totalThrustN(), design.isValidForLaunch(),
+                design.isProprietaryCorporateDesign(), design.manufacturingProfile(), design.powerProfile(),
+                design.sensorProfile(), design.combatModules(), design.hullFrame(), design.assembly(),
+                design.missionProfile(), design.returnProtectionMaterialId(), design.hullGeometry(), design.designation());
+        state = state.withShipDesigns(List.of(autonomous));
+        var command = new AdvanceOrbitalSurveyCommand("owner", "fleet");
+
+        assertFalse(com.spaceconquest.engine.galaxy.CommandLinkCoverage.canReceiveOrders(state,
+                state.fleets().getFirst()));
+        assertFalse(command.validate(state));
+        assertSame(state, command.apply(state));
+    }
     private GameState world() throws Exception { return world(false); }
     private GameState world(boolean withMoon) throws Exception {
         var state = new AIFacilityLogisticsTest().world(); var old = state.empires().getFirst();
@@ -115,11 +149,17 @@ class OrbitalSurveyCampaignTest {
         var power = new ShipPowerState(Map.of(), "rp1", "uranium", 10000, true, 1, 1, 0, 0, 0, 0, 0);
         var ship = new ShipInstance("explorer-ship", design.id(), "owner", 100, 0, 1000000, Map.of()).withPowerState(power);
         var fleet = state.fleets().getFirst().withShips(List.of(ship));
-        var stations = state.orbitalStations().stream().map(st -> new com.spaceconquest.engine.macrostructure.OrbitalStation(
-                st.id(), st.name(), st.systemId(), st.systemId().equals("a") ? "planet-a" : "planet-b", st.ownerEntityId(),
-                st.ownershipType(), st.totalSlots(), st.modules(), st.storedCargoKg(), st.currentPowerGenerationKw(), st.currentPowerDemandKw(),
-                st.currentShieldHealth(), st.maxShieldHealth(), st.currentHullHealth(), st.maxHullHealth(), st.armorMaterialId(),
-                st.armorThicknessCm(), st.isOperational(), st.populations(), 500.0, st.orbitalPhaseRadians())).toList();
+        var stations = state.orbitalStations().stream().map(st -> {
+            var modules = new ArrayList<>(st.modules());
+            if (st.id().equals("port-a")) modules.add(new com.spaceconquest.engine.macrostructure.StationModule(
+                    "port-a-docking", "Docking port", com.spaceconquest.engine.macrostructure.StationModule.TYPE_DOCKING_PORT,
+                    1, 0, 0, 0, Map.of(), "", 0, true));
+            return new com.spaceconquest.engine.macrostructure.OrbitalStation(st.id(), st.name(), st.systemId(),
+                    st.systemId().equals("a") ? "planet-a" : "planet-b", st.ownerEntityId(), st.ownershipType(),
+                    st.totalSlots(), modules, st.storedCargoKg(), st.currentPowerGenerationKw(), st.currentPowerDemandKw(),
+                    st.currentShieldHealth(), st.maxShieldHealth(), st.currentHullHealth(), st.maxHullHealth(), st.armorMaterialId(),
+                    st.armorThicknessCm(), st.isOperational(), st.populations(), 500.0, st.orbitalPhaseRadians());
+        }).toList();
         var hub = state.commercialHubs().getFirst(); var orders = new HashMap<>(hub.activeOrders());
         for (String material : List.of("silicon", "industrial_ceramics", "silicates")) orders.put(material, new MarketOrder(material, 100, 0, 1, 0));
         return state.toBuilder().solarSystems(systems).empires(List.of(owner)).industrialFacilities(List.of()).industryAccounts(List.of())

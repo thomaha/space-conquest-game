@@ -77,15 +77,18 @@ public record BuildOrbitalStationCommand(
         if (!com.spaceconquest.engine.ArmorRating.hasPhysicalArmorProperties(armorMaterialId == null
                 ? com.spaceconquest.engine.ArmorRating.defaultMaterialId() : armorMaterialId)
                 || !Double.isFinite(armorThicknessCm) || armorThicknessCm < 0) return false;
-        boolean stateOwned = state.empires().stream().anyMatch(empire -> empire.id().equals(ownerEntityId)
-                && empire.controlledSystemIds().contains(systemId)
+        boolean siteAccess = com.spaceconquest.engine.macrostructure.ConstructionAccessPolicy
+                .canConstruct(state, ownerEntityId, systemId);
+        boolean stateOwned = siteAccess && state.empires().stream().anyMatch(empire -> empire.id().equals(ownerEntityId)
                 && empire.unlockedTechIds().contains("space_stations")
                 && empire.unlockedTechIds().contains("rocketry")
                 && empire.unlockedTechIds().contains("orbital_station_assembly"));
         boolean corporateOwned = state.corporations().stream().anyMatch(corporation ->
-                ownerEntityId.equals(corporation.id()) && state.empires().stream()
+                ownerEntityId.equals(corporation.id()) && siteAccess
+                        && com.spaceconquest.engine.economy.EconomicOwnership.corporationsAllowed(
+                        com.spaceconquest.engine.economy.EconomicOwnership.empireFor(state, corporation.id()))
+                        && state.empires().stream()
                         .anyMatch(empire -> empire.id().equals(corporation.empireId())
-                                && empire.controlledSystemIds().contains(systemId)
                                 && empire.unlockedTechIds().contains("space_stations")
                                 && empire.unlockedTechIds().contains("rocketry")
                                 && empire.unlockedTechIds().contains("orbital_station_assembly")));

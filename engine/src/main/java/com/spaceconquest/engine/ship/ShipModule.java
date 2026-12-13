@@ -46,12 +46,16 @@ public record ShipModule(
         long lifeSupportCapacityResidents
 ) {
     public ShipModule {
-        materialCostsKg = materialCostsKg == null ? Map.of() : Map.copyOf(materialCostsKg);
+        dryMassKg = com.spaceconquest.engine.PhysicalUnitRounding.kilograms(dryMassKg);
+        powerDrawKw = com.spaceconquest.engine.PhysicalUnitRounding.kilowatts(powerDrawKw);
+        powerOutputKw = com.spaceconquest.engine.PhysicalUnitRounding.kilowatts(powerOutputKw);
+        materialCostsKg = com.spaceconquest.engine.PhysicalUnitRounding.kilograms(materialCostsKg);
         operationalStats = operationalStats == null ? Map.of() : Map.copyOf(operationalStats);
         powerOutputMaterialGradeFamilyId = powerOutputMaterialGradeFamilyId == null
                 || powerOutputMaterialGradeFamilyId.isBlank() ? null : powerOutputMaterialGradeFamilyId;
-        powerOutputKwByMaterialGrade = powerOutputKwByMaterialGrade == null
-                ? Map.of() : Map.copyOf(powerOutputKwByMaterialGrade);
+        powerOutputKwByMaterialGrade = powerOutputKwByMaterialGrade == null ? Map.of()
+                : powerOutputKwByMaterialGrade.entrySet().stream().collect(java.util.stream.Collectors.toUnmodifiableMap(
+                Map.Entry::getKey, entry -> com.spaceconquest.engine.PhysicalUnitRounding.kilowatts(entry.getValue())));
         ammunitionId = ammunitionId == null ? "" : ammunitionId;
         retirementFeedstockId = retirementFeedstockId == null ? "" : retirementFeedstockId;
         habitationAtmosphereProfileId = habitationAtmosphereProfileId == null

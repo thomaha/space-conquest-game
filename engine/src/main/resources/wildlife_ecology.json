@@ -1,0 +1,10 @@
+{
+  "resourceId": "wild_game_biomass",
+  "biomassKgPerHabitatSquareKm": 20000,
+  "initialBiomassFraction": 0.5,
+  "dailyGrowthRate": 0.00004,
+  "dailyHarvestLimitFraction": 0.00002,
+  "bodyTypes": ["terrestrial", "ocean", "moon", "dwarf_planet"],
+  "atmospheres": ["nitrogen_oxygen", "oxygen-nitrogen", "BREATHABLE"],
+  "habitatBiomes": ["FOREST", "TEMPERATE_PLAINS", "MOUNTAIN_RANGE"]
+}

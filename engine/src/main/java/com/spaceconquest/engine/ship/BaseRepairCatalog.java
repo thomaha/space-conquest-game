@@ -19,12 +19,15 @@ public final class BaseRepairCatalog {
                 || technologies.containsAll(List.of("electricity", "industrial_production", "space_stations"));
     }
     public static double capacity(GameState state, OrbitalStation station) {
-        if (!station.isOperational() || station.currentHullHealth() <= 0
-                || station.currentPowerGenerationKw() + 1e-9 < station.currentPowerDemandKw()) return 0;
+        if (!station.isOperational() || !StationDockingCapacity.hasDockingService(station)
+                || station.currentHullHealth() <= 0) return 0;
+        double powerFraction = StationPowerAvailability.operatingFraction(state, station);
+        if (powerFraction <= 1e-9) return 0;
         return station.modules().stream().filter(module -> StationModule.TYPE_REPAIR_WORKSHOP.equals(module.type()) && module.isOnline())
-                .mapToDouble(module -> POINTS_PER_DAY * Math.min(1, (double) module.paidWorkers()
+                .mapToDouble(module -> POINTS_PER_DAY * powerFraction * Math.min(1, (double) module.paidWorkers()
                         / Math.max(1, ShipyardWorkCapacity.requiredWorkers(state, station.ownerEntityId(), module)))).sum();
     }
+
     public static boolean accessible(GameState state, OrbitalStation station, String owner) {
         if (owner.equals(station.ownerEntityId())) return true;
         String buyer = empire(state, owner), provider = empire(state, station.ownerEntityId());

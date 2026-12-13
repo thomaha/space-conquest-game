@@ -12,7 +12,7 @@ public final class GridSupplyPricing {
         var local = state.toBuilder().industrialFacilities(state.industrialFacilities().stream().filter(f -> f.planetId().equals(body)).toList())
                 .commercialHubs(state.commercialHubs().stream().filter(h -> h.entityId().equals(body)).toList())
                 .powerGrids(state.powerGrids().stream().filter(g -> g.entityId().equals(body)).toList()).build();
-        return prices(local).getOrDefault(body, PowerBillingProcessor.PRICE_PER_KWH);
+        return prices(local).getOrDefault(body, 0.0);
     }
     /** Discarded restart quote includes the prospective funded load rather than only idle demand. */
     public static double priceWithOperatingCash(GameState state, IndustrialFacility facility, double cash) {
@@ -31,6 +31,14 @@ public final class GridSupplyPricing {
     }
     public static Map<String, Double> prices(GameState state) {
         return forecast(state).tariffs();
+    }
+
+    /** Current posted rates saved on local grids, used to settle same-day transfers. */
+    public static Map<String, Double> postedTariffs(GameState state) {
+        var result = new HashMap<String, Double>();
+        state.powerGrids().forEach(grid -> result.putIfAbsent(grid.entityId(),
+                grid.electricityTariffCreditsPerKwh()));
+        return Map.copyOf(result);
     }
     public static Forecast forecast(GameState state) {
         long payrollTimingStart = MarketPerformanceDiagnostics.start();
@@ -69,35 +77,63 @@ public final class GridSupplyPricing {
                 generatorsByBody.computeIfAbsent(facility.planetId(), ignored -> new ArrayList<>()).add(account);
         }
         var taxRateByOwner = SupplyPricingPolicy.taxRatesByOwner(state);
+        var hubsByBody = new HashMap<String, CommercialHub>();
+        state.commercialHubs().forEach(hub -> hubsByBody.putIfAbsent(hub.entityId(), hub));
+        var previousTariffByBody = new HashMap<String, Double>();
+        state.powerGrids().forEach(grid -> previousTariffByBody.putIfAbsent(grid.entityId(),
+                grid.electricityTariffCreditsPerKwh()));
+        var policy = ElectricityPricingPolicy.current();
         for (var grid : balance.grids()) {
             var participants = generatorsByBody.getOrDefault(grid.entityId(), List.of());
             double generated = participants.stream().mapToDouble(IndustryAccount::generatedKwh).sum();
             double sold = Math.min(generated, grid.totalDemandKw() * 24);
-            double price = PowerBillingProcessor.PRICE_PER_KWH;
-            if (sold <= 0 || generated <= 0) continue;
+            double targetPrice = 0.0;
             var costsByOwner = new HashMap<String, Double>();
             var reservesByOwner = new HashMap<String, Double>();
             var generationByOwner = new HashMap<String, Double>();
-            for (var account : participants) {
-                var f = facilities.get(account.facilityId());
-                if (IndustrialFacility.HIVE_GRID.equals(f.ownershipType())) continue;
-                double upkeep = FacilitySupplyPricing.declaredMaintenance(f);
-                double cost = account.inputCostsCredits() + account.wageCostsCredits() + upkeep;
-                double capital = FacilitySupplyPricing.capital(state, f)
-                        / SupplyPricingPolicy.current().capitalRecoveryDays();
-                costsByOwner.merge(f.ownerEntityId(), cost, Double::sum);
-                reservesByOwner.merge(f.ownerEntityId(), capital, Double::sum);
-                generationByOwner.merge(f.ownerEntityId(), account.generatedKwh(), Double::sum);
+            if (sold > 0 && generated > 0) {
+                collectOwnerCosts(state, participants, facilities, hubsByBody, costsByOwner,
+                        reservesByOwner, generationByOwner);
+                targetPrice = requiredCostPrice(generated, costsByOwner, reservesByOwner,
+                        generationByOwner, taxRateByOwner);
+                targetPrice *= policy.scarcityMultiplier(grid.totalDemandKw() * 24, generated);
             }
-            for (var owner : costsByOwner.keySet()) {
-                double receipts = SupplyPricingPolicy.current().requiredReceipts(costsByOwner.get(owner), reservesByOwner.get(owner),
-                        taxRateByOwner.getOrDefault(owner, 0.0));
-                double required = receipts / (sold * generationByOwner.get(owner) / generated);
-                if (Double.isFinite(required)) price = Math.max(price, required);
-            }
-            result.put(grid.entityId(), price);
+            result.put(grid.entityId(), policy.adjustTariff(
+                    previousTariffByBody.getOrDefault(grid.entityId(), 0.0), targetPrice));
         }
         MarketPerformanceDiagnostics.finish("grid_tariff_calculation", balance.grids().size(), timingStart);
         return Map.copyOf(result);
+    }
+
+    private static void collectOwnerCosts(GameState state, List<IndustryAccount> participants,
+            Map<String, IndustrialFacility> facilities, Map<String, CommercialHub> hubsByBody,
+            Map<String, Double> costsByOwner, Map<String, Double> reservesByOwner,
+            Map<String, Double> generationByOwner) {
+        for (var account : participants) {
+            var facility = facilities.get(account.facilityId());
+            if (IndustrialFacility.HIVE_GRID.equals(facility.ownershipType())) continue;
+            double maintenance = FacilitySupplyPricing.declaredMaintenance(facility)
+                    + FacilityMaintenancePolicy.dailyMaterialCostCredits(state, facility,
+                    hubsByBody.get(facility.planetId()));
+            double costs = account.inputCostsCredits() + account.wageCostsCredits() + maintenance;
+            double reserve = FacilitySupplyPricing.capital(state, facility)
+                    / SupplyPricingPolicy.current().capitalRecoveryDays();
+            costsByOwner.merge(facility.ownerEntityId(), costs, Double::sum);
+            reservesByOwner.merge(facility.ownerEntityId(), reserve, Double::sum);
+            generationByOwner.merge(facility.ownerEntityId(), account.generatedKwh(), Double::sum);
+        }
+    }
+
+    private static double requiredCostPrice(double generated,
+            Map<String, Double> costsByOwner, Map<String, Double> reservesByOwner,
+            Map<String, Double> generationByOwner, Map<String, Double> taxRateByOwner) {
+        double price = 0.0;
+        for (var owner : costsByOwner.keySet()) {
+            double receipts = SupplyPricingPolicy.current().requiredReceipts(costsByOwner.get(owner),
+                    reservesByOwner.get(owner), taxRateByOwner.getOrDefault(owner, 0.0));
+            double required = receipts / generationByOwner.get(owner);
+            if (Double.isFinite(required)) price = Math.max(price, required);
+        }
+        return price;
     }
 }

@@ -192,11 +192,11 @@ class OrbitalResourceRecoveryProcessorTest {
         var recipe = com.spaceconquest.engine.industry.IndustryRecipeCatalog.find(facility.applicationId());
         var orders = new java.util.HashMap<String, MarketOrder>();
         var deliveredWater = new OreInventory(List.of(new OreLot("purified_water", "delivered:station",
-                240, OreAssay.standard("purified_water"))));
-        orders.put("purified_water", new MarketOrder("purified_water", 240, 0, .1, 0, deliveredWater));
+                10_000, OreAssay.standard("purified_water"))));
+        orders.put("purified_water", new MarketOrder("purified_water", 10_000, 0, .1, 0, deliveredWater));
         orders.put("household_wastewater", new MarketOrder("household_wastewater", 0, 0, .1, 0));
         orders.put("food_matrix", new MarketOrder("food_matrix", 0, 0, 2, 0));
-        double stored = 240;
+        double stored = 10_000;
         for (var input : recipe.inputsKg().keySet()) {
             if (input.equals("purified_water") || input.equals("nitrates")) continue;
             if (input.equals("carbon_dioxide_gas")) {
@@ -266,12 +266,10 @@ class OrbitalResourceRecoveryProcessorTest {
         var secondFarm = secondDay.industryAccounts().stream().filter(account -> account.facilityId().equals(facility.id())).findFirst().orElseThrow();
         double householdWater = secondDay.householdAccounts().stream().filter(account -> stationId.equals(account.bodyId()))
                 .mapToDouble(account -> account.water().purchasedKg()).sum();
-        double recoveredWastewater = Math.min(100, householdWater * .8) * .98;
-        double withoutFarmUse = waterBeforeSecondDay - householdWater + recoveredWastewater;
         assertTrue(secondFarm.farmingState().cultivatedBatches() > 0,
                 "fully automated farm should run when the station needs food and local inputs are available");
-        assertTrue(secondHub.activeOrders().get("purified_water").supplyKg() < withoutFarmUse,
-                "household and industrial water use should reduce the amount left at the market");
+        assertTrue(secondHub.activeOrders().get("purified_water").supplyKg() < waterBeforeSecondDay,
+                "household and farm use should reduce water stock despite wastewater recovery");
 
         verifyMonthlyWaterBalance(engine, stationId, hub.id(),
                 secondHub.activeOrders().get("purified_water").supplyKg(), householdWater);

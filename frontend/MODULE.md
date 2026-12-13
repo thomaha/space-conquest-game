@@ -2,6 +2,8 @@
 
 Planet navigation labels, filters, sort options, selector accessibility strings, body and system names, material names and technology/application names resolve through the JSON localization catalog using stable field IDs. See [UI localization](../docs/ui/Localization.md).
 
+The diplomacy view lets the player request a construction license from an independent corporation and shows its effective sovereign systems from the current snapshot. Pending requests appear in the shared proposal list and the corporate AI resolves them through the normal command queue.
+
 Read-only frontend previews and diagnostics use a dedicated worker pool rather than the engine common pool. Workers consume immutable game-state snapshots and return data; fleet and independent-ship map coordinates are projected off-thread and coalesced to the latest viewport. All JavaFX control and canvas updates remain on the application thread. The pool is sized to leave processor capacity for simulation and rendering. Set `-Dspaceconquest.frontend.parallelism=N` to tune its worker count for the host.
 
 The normal star-system map renders each currently visible orbital station and individual spacecraft from the immutable game-state snapshot. Live markers are removed when the corresponding asset leaves the snapshot. A destruction effect is shown only when a matching wreck record is known to the player, while the debris marker uses the wreck's saved origin.
@@ -12,6 +14,8 @@ Celestial map palette, atmosphere colors, surface styles and detail strengths ar
 
 The selected body's People panel separates subsistence, basic and luxury fulfillment, finer and exclusive food and daily subsistence deaths. Durable ownership remains independently visible. It reads immutable household wellbeing snapshots through existing shared accessible styling and adds no commands or direct state mutation. Missing food-fulfillment snapshots show as not recorded rather than fully met. Unemployment percentages are omitted when no working-age population exists. See [Household requirement groups](../docs/economy/HouseholdNeeds.md).
 
+Industry line summaries show factory installation size separately from production-equipment line scale. Standard line scale is linear from 1 to 100; scenario aggregates can exceed that standard range when representing world-scale capacity.
+
 The People panel shows attained education and job proficiency for each recorded household group. Average attained education is weighted by household headcount and appears once every populated group has a skills record. Local teaching capacity shows paid teachers, the population requirement and coverage adjusted for teacher qualifications.
 
 Household water, sanitation and durable summaries require saved settlement markers for every household group. The panel does not interpret unprocessed defaults as 100% fulfillment or zero inventory.
@@ -19,6 +23,8 @@ Household water, sanitation and durable summaries require saved settlement marke
 Planet surface maps assign and label mineral veins from discovered deposits only. Tiles without a known deposit are labelled as unmapped rather than asserted to have no vein.
 
 The empire treasury overview shows treasury credits from the empire record and only shows net flow and debt when an imperial balance sheet exists. Missing ledger values are stated as unrecorded instead of rendered as zero.
+
+The market hub capital card offers a confirmed loan when an owner increases working capital beyond available cash. Lenders are limited to eligible empire and corporation accounts with enough funds and proceeds transfer directly into the selected hub account.
 
 System economy summaries state how many saved municipal body balance sheets their financial totals aggregate. This keeps the scope of a partial set of recorded body ledgers visible beside the totals.
 
@@ -41,6 +47,8 @@ Imperial and system economy contrast checks resolve the card backgrounds and tex
 Planet overview and People page contrast checks use rendered JavaFX colors on their composited surfaces. The selected-body system name and unmapped surface-vein labels use white text to maintain contrast on highlighted backgrounds.
 
 Planet detail rows allocate label width proportionally to their available row width and allow long labels and values to wrap at narrow view sizes.
+
+Planet and orbital station power summaries display the saved posted electricity tariff from each grid snapshot, so the UI reports the rate used by settlements rather than a separate estimate. Stations without a saved grid show the localized unrecorded state.
 
 The system economy body ledger links each planet or moon to its matching entry on the planet view. Navigation selects the body from the same system before opening the detail page.
 
@@ -150,7 +158,7 @@ Empire industry cards render captured process capacity, baseline recipe work and
 
 ShipRefitCard now exposes the Ship upgrades and retirement panel with tracked cancellation and saved consumed-input and fee details. ShipRetirementCard computes guarded background recovery quotes and stages paid retirement through the command queue. Rendering uses immutable snapshots and rejects stale selections, snapshots and completion results. See [ShipRetirement.md](../docs/ships/ShipRetirement.md).
 
-ShipRefitCard now stages Start paid refit through HumanController's tracked command queue after a feasible background quote. Snapshot and selection guards invalidate outdated actions. The card renders saved refit progress and keeps all mutation in tick-owned commands. See [ShipRefits.md](../docs/ships/ShipRefits.md).
+ShipRefitCard stages individual or fleet refits through HumanController's tracked command queue after a background quote. When an explicit preview finds an unaffordable refit, it computes eligible lender offers in the background and presents the existing loan confirmation on Start. Fleet loans cover the aggregate bill and save escrow separately on each ship's order. Snapshot and selection guards invalidate outdated actions. The card renders saved escrow progress and cancellation returns unused funds. See [ShipRefits.md](../docs/ships/ShipRefits.md).
 
 ShipRefitCard adds a current-yard upgrade preview to the fleet view with owned ship/model selectors, component changes, separate work and cost estimates and preparation requirements. Quotes run off the JavaFX thread and reject stale requests or snapshots. ShipRefitCardTest covers rendering, ownership and asynchronous result guards. See [ShipRefits.md](../docs/ships/ShipRefits.md).
 
@@ -296,6 +304,8 @@ All assignments made must be backed by actual data in the game world. Example: y
 - `FleetManagementView`: UI panel showing live empire designs by name and role in the ship construction selector, selected-yard material stock and price readiness, estimated bill cost and minimum work time, ship construction progress, paid cargo loading, drive-specific propellant and reactor-fuel choices and explicit offworld passenger bookings on surface ships. Yard status includes actual paid workers, technology-adjusted orbital worker requirements and daily wage costs. Newly registered or edited designs are available for construction immediately. During total war it can also load public soldiers onto troop transports and stage an invasion after arrival.
 - `PlanetDetailView`: UI panel displaying celestial prospecting data, mineral veins, power grid balances and local megastructures.
 - `IndustryView`: UI panel displaying facilities, tier scaling work and consumed construction materials, active recipes and the refinement catalog. Surface shipyard cards include allocated jobs, actual payroll hires and wage costs, local staffing capacity and controls for changing the persistent allocation.
+
+Planetary industry entry and transport-facility construction choices use the shared territorial-access policy, so accepted construction licenses and declared total war expose the same options as direct system control. Market assignment and terraforming remain governed by their own access rules. ConstructionSiteAccessTest covers the factory browser's license and wartime site filters.
 - `ColonyManagementView`: UI panel displaying planetary demographics and a snapshot-backed mass-driver freight form for real orbital ships and local market stock.
 - `CampaignManagerView`: UI panel providing campaign initialization, galaxy size customization, live file saving, quick-saving and save/load management.
 - `CombatResolutionView`: UI panel displaying tactical space battle after-action reports, orbital bombardment logs and ground siege outcomes.
@@ -461,6 +471,8 @@ Make a property file based on the Hertzsprung–Russell diagram to specify the r
 ## Current integration gaps
 
 - `MenubarClockController` emits a real-time pulse once per second and displays the engine clock. Daily turns and save/load IO are serialized on the simulation worker, then JavaFX receives a world snapshot for rendering. High speed can create a processing backlog if daily turns take longer than the requested real-time rate.
+
+Before each daily turn, `Menubar` stages empire AI, independent-corporation research and diplomacy decisions through the shared `CommandQueue`. Corporate research planning runs on the simulation worker; JavaFX only renders the resulting immutable snapshot.
 - The FXGL entity map and `GalaxyCanvasView` are parallel map implementations. Standalone corporate, industry, refinement, orbital station and megastructure views also coexist with corresponding `EmpireView` tabs; some standalone views are instantiated but are not reached through normal navigation.
 - Tick refresh reaches only part of the UI. `CorporateView` reads corporation data from the current snapshot and `DiplomacyView` reads diplomatic tiers and tariff discounts from its current relations. `EmpireEconomyCalculator` uses authoritative local sheets for system reports and the imperial balance sheet for central cash flow. Corporate registry tariff figures remain estimates.
 - `Main` restores the saved calendar and speed, then applies the complete persisted `SaveGame` snapshot including system economies, courier ships and local and imperial balance sheets. Other live fields may still be missing from the save format.
@@ -510,7 +522,7 @@ Planetary facility recipe controls list data-defined recipes supported by the se
 
 Facility product summaries now show recipe outputs from the application catalog. Legacy applications without a production definition display an unavailable state instead of a code-owned output list.
 
-The system map opens planet details for its selected planet. Planet details link to the selected controlled body's industry builder; quick actions no longer submit a fixed fusion reactor, and tile-facility placement reports construction validation failures instead of claiming every click succeeded.
+The system map opens planet details for its selected planet. Planet details link to the selected body's industry builder when the player has construction access through control, an accepted license or total war; quick actions no longer submit a fixed fusion reactor, and tile-facility placement reports construction validation failures instead of claiming every click succeeded.
 
 Map colonization selects an owned, linked fleet that already carries a colony ship and is orbiting the selected uninhabited planet. It stages the real system, planet and fleet IDs. The legacy colony panel with fixed planet/race choices and a no-op martial-law action is removed.
 Research projects save percentage allocations and funding recalculates their scientist equivalent from current funded workforce. The UI restores saved percentages. Fixed headcount assignments remain supported for existing AI callers. Total allocations are validated by the command at the simulation tick.
@@ -539,3 +551,6 @@ Research choice cards keep allocation controls, costs and application benefits v
 Research choice headers, allocation actions, optimization choices and outcome decisions wrap into additional rows as space narrows. Technology and application names wrap with the viewport, progress bars expand to their card width and the main scroll area grows with the view.
 
 Selectable research is grouped by subject and sorted by localized name within each group. The research-groups.properties resource defines technology groups and application overrides. Search and category filters omit empty groups.
+# Ship-build financing interaction
+
+The shipyard queue runs a full-cost and lender preview only after the player requests a build. Readiness may validate against a temporary cash buffer so an unaffordable external-yard fee does not disable the button before financing can be offered; this check does not price the material bill. The full preview runs on the frontend worker pool and a confirmed investment loan reserves its funds in the saved construction order.

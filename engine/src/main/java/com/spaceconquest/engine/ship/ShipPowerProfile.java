@@ -1,5 +1,7 @@
 package com.spaceconquest.engine.ship;
 
+import com.spaceconquest.engine.GameState;
+import com.spaceconquest.engine.PhysicalUnitRounding;
 import java.util.List;
 import java.util.Map;
 
@@ -23,8 +25,19 @@ public record ShipPowerProfile(double solarKw, double chemicalKw, double fission
     }
 
     public ShipPowerProfile {
+        solarKw = PhysicalUnitRounding.kilowatts(solarKw);
+        chemicalKw = PhysicalUnitRounding.kilowatts(chemicalKw);
+        fissionKw = PhysicalUnitRounding.kilowatts(fissionKw);
+        batteryKwh = PhysicalUnitRounding.kilowattHours(batteryKwh);
+        chargeKw = PhysicalUnitRounding.kilowatts(chargeKw);
+        dischargeKw = PhysicalUnitRounding.kilowatts(dischargeKw);
+        generatorTankKg = PhysicalUnitRounding.kilograms(generatorTankKg);
+        reactorTankKg = PhysicalUnitRounding.kilograms(reactorTankKg);
+        hotelKw = PhysicalUnitRounding.kilowatts(hotelKw);
+        driveKw = PhysicalUnitRounding.kilowatts(driveKw);
+        cargoKw = PhysicalUnitRounding.kilowatts(cargoKw);
         fuels = Map.copyOf(fuels);
-        serviceLoadsKw = serviceLoadsKw == null ? Map.of() : Map.copyOf(serviceLoadsKw);
+        serviceLoadsKw = PhysicalUnitRounding.kilowatts(serviceLoadsKw);
         if (serviceLoadsKw.entrySet().stream().anyMatch(entry -> !ShipServicePower.PRIORITY.contains(entry.getKey())
                 || !Double.isFinite(entry.getValue()) || entry.getValue() < 0)
                 || serviceLoadsKw.values().stream().mapToDouble(Double::doubleValue).sum() > hotelKw + 1e-6)
@@ -82,6 +95,16 @@ public record ShipPowerProfile(double solarKw, double chemicalKw, double fission
         var base = capture(modules);
         var fuels = new java.util.HashMap<>(base.fuels());
         ShipFuelCapability.capture(modules, owner).forEach(capability -> fuels.put(capability.powerFuelId(), capability.electricalFuel()));
+        return new ShipPowerProfile(base.solarKw(), base.chemicalKw(), base.fissionKw(), base.batteryKwh(),
+                base.chargeKw(), base.dischargeKw(), base.generatorTankKg(), base.reactorTankKg(), base.hotelKw(),
+                base.driveKw(), base.cargoKw(), base.electricDriveEfficiency(), fuels, base.serviceLoadsKw());
+    }
+
+    public static ShipPowerProfile capture(GameState state, String ownerId, List<ShipModule> modules) {
+        var base = capture(modules);
+        var fuels = new java.util.HashMap<>(base.fuels());
+        ShipFuelCapability.capture(state, ownerId, modules)
+                .forEach(capability -> fuels.put(capability.powerFuelId(), capability.electricalFuel()));
         return new ShipPowerProfile(base.solarKw(), base.chemicalKw(), base.fissionKw(), base.batteryKwh(),
                 base.chargeKw(), base.dischargeKw(), base.generatorTankKg(), base.reactorTankKg(), base.hotelKw(),
                 base.driveKw(), base.cargoKw(), base.electricDriveEfficiency(), fuels, base.serviceLoadsKw());

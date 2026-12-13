@@ -78,7 +78,7 @@ final class StationCombatParticipant {
         var combatGrid = new com.spaceconquest.engine.industry.PowerGridState(stationId,
                 generationKw, demandKw, generationKw - demandKw, storageCapacity,
                 Math.min(storageCapacity, priorGrid == null ? 0 : priorGrid.currentStoredKwh()), true,
-                priorGrid == null ? 0 : priorGrid.lastCombatBatteryDrawKwh(), suspended);
+                priorGrid == null ? 0 : priorGrid.lastCombatBatteryDrawKwh(), suspended, true);
         if (priorGrid == null) grids.add(combatGrid);
         else grids.replaceAll(grid -> grid.entityId().equals(stationId) ? combatGrid : grid);
         GameState shedState = state.toBuilder().orbitalStations(state.orbitalStations().stream()
@@ -101,7 +101,7 @@ final class StationCombatParticipant {
             return new com.spaceconquest.engine.industry.PowerGridState(grid.entityId(),
                     current.currentPowerGenerationKw(), current.currentPowerDemandKw(),
                     current.currentPowerGenerationKw() - current.currentPowerDemandKw(), capacity, stored,
-                    active, grid.lastCombatBatteryDrawKwh(), grid.combatIndustrySuspended());
+                    active, grid.lastCombatBatteryDrawKwh(), grid.combatIndustrySuspended(), active);
         }).toList();
         return grids.equals(state.powerGrids()) ? state : state.toBuilder().powerGrids(grids).build();
     }
@@ -135,7 +135,7 @@ final class StationCombatParticipant {
                 ? new com.spaceconquest.engine.industry.PowerGridState(grid.entityId(),
                 station.currentPowerGenerationKw(), demandKw, station.currentPowerGenerationKw() - demandKw,
                 grid.batteryCapacityKwh(), grid.currentStoredKwh(), false,
-                grid.lastCombatBatteryDrawKwh(), grid.combatIndustrySuspended()) : grid).toList();
+                grid.lastCombatBatteryDrawKwh(), grid.combatIndustrySuspended(), grid.combatPowerDispatchActive()) : grid).toList();
         return state.toBuilder().orbitalStations(state.orbitalStations().stream()
                 .map(item -> item.id().equals(station.id()) ? updated : item).toList()).powerGrids(grids).build();
     }
@@ -195,7 +195,7 @@ final class StationCombatParticipant {
                 item.entityId().equals(stationId) ? new com.spaceconquest.engine.industry.PowerGridState(
                         item.entityId(), item.totalGenerationKw(), item.totalDemandKw(), item.netBalanceKw(),
                         item.batteryCapacityKwh(), item.currentStoredKwh(), item.isDeficitBrownoutActive(),
-                        item.lastCombatBatteryDrawKwh(), false) : item).toList()).build();
+                        item.lastCombatBatteryDrawKwh(), false, false) : item).toList()).build();
     }
 
     static GameState restore(GameState state, List<Fleet> participants) {
@@ -238,7 +238,7 @@ final class StationCombatParticipant {
                         original.currentPowerGenerationKw(), original.currentPowerDemandKw(),
                         original.currentPowerGenerationKw() - original.currentPowerDemandKw(), capacity,
                         storedKwh, grid != null && grid.isDeficitBrownoutActive(), accumulatedDrawKwh,
-                        grid != null && grid.combatIndustrySuspended());
+                        grid != null && grid.combatIndustrySuspended(), true);
                 if (grid == null) grids.add(updatedGrid);
                 else grids.replaceAll(item -> item.entityId().equals(original.id()) ? updatedGrid : item);
             }
@@ -271,7 +271,8 @@ final class StationCombatParticipant {
                 module.productionApplicationId(), module.powerStorageChargeKw(), module.powerStorageDischargeKw(),
                 module.powerOutputMaterialGradeFamilyId(), module.powerOutputKwByMaterialGrade(),
                 module.installedMaterialGradeMassKg(), module.installedMaterialSourcesKg(), module.constructionApplicationIds(),
-                module.productionSophistication(), module.productionSize(), module.habitationAtmosphereProfileId());
+                module.productionSophistication(), module.productionSize(), module.habitationAtmosphereProfileId())
+                .withShipBerthCapacitySlots(module.shipBerthCapacitySlots()).withServiceRates(module.serviceRates());
     }
 
     private static boolean armed(OrbitalStation station) {

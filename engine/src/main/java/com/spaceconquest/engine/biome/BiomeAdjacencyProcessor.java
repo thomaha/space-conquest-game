@@ -88,6 +88,7 @@ public class BiomeAdjacencyProcessor {
 
         int totalCells = dims.totalTiles();
         List<SurfaceTile> tiles = new ArrayList<>(totalCells);
+        SurfaceBiomeGenerationPolicy habitatPolicy = SurfaceBiomeGenerationPolicy.load();
         boolean hasWater = planet.hasLiquidWater();
         String atmosphere = planet.atmosphere() != null ? planet.atmosphere().trim() : "";
         boolean isAirless = isAirlessBody(atmosphere, pType);
@@ -102,6 +103,7 @@ public class BiomeAdjacencyProcessor {
             for (int c = 0; c < colsInRow; c++) {
                 int index = tileIndex++;
                 BiomeResolution res = resolveBiome(pType, isAirless, hasWater, r, c, rows, colsInRow, index);
+                String biome = habitatPolicy.biomeFor(planet, index, res.biome());
 
                 String assignedDepositId = null;
                 if (!res.isLocked() && depositCursor < planetDepositIds.size()) {
@@ -110,7 +112,7 @@ public class BiomeAdjacencyProcessor {
                     }
                 }
 
-                tiles.add(new SurfaceTile(index, r, c, res.biome(), assignedDepositId, null, res.isWater(), res.isLocked()));
+                tiles.add(new SurfaceTile(index, r, c, biome, assignedDepositId, null, res.isWater(), res.isLocked()));
             }
         }
 

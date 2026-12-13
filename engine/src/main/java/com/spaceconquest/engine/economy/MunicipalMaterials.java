@@ -1,6 +1,7 @@
 package com.spaceconquest.engine.economy;
 
 import com.spaceconquest.engine.industry.OreInventory;
+import com.spaceconquest.engine.PhysicalUnitRounding;
 import java.util.Map;
 
 /** Durable local public assets, recoverable stock and retained waste, all independent of fiscal estimates. */
@@ -32,7 +33,7 @@ public record MunicipalMaterials(long lastProcessedTurn, Map<String, OreInventor
             throw new IllegalArgumentException("Invalid municipal material settlement");
     }
     private static Map<String, Double> amounts(Map<String, Double> values) {
-        var result = values == null ? Map.<String, Double>of() : Map.copyOf(values);
+        var result = PhysicalUnitRounding.kilograms(values);
         if (result.values().stream().anyMatch(v -> !Double.isFinite(v) || v < 0))
             throw new IllegalArgumentException("Invalid municipal material quantity");
         return result;

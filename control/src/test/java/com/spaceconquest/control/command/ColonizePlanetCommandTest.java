@@ -25,6 +25,23 @@ class ColonizePlanetCommandTest {
         assertFalse(new ColonizePlanetCommand("owner", "sol", "missing", "fleet").validate(unsettled));
     }
 
+    @Test
+    void colonizationSeedsRenewableFishForAnInhabitedWaterWorld() {
+        GameState initial = state(RESEARCHED, List.of());
+        Planet dry = initial.solarSystems().getFirst().planets().getFirst();
+        Planet watery = new Planet(dry.id(), dry.name(), dry.description(), dry.mass(), dry.gravity(),
+                dry.distance(), dry.inclination(), dry.diameter(), dry.type(), "Oxygen-Nitrogen",
+                true, 0.35, dry.resources(), dry.moons(), dry.populations());
+        SolarSystem system = new SolarSystem("sol", "Sol", "", 0, 0, 0,
+                1, 1, "Yellow", List.of(watery), List.of());
+        GameState waterWorld = initial.toBuilder().solarSystems(List.of(system)).build();
+
+        GameState colonized = new ColonizePlanetCommand("owner", "sol", "mars", "fleet").apply(waterWorld);
+
+        assertTrue(colonized.wildResourceStocks().stream().anyMatch(stock ->
+                stock.bodyId().equals("mars") && stock.resourceId().equals("wild_fish_biomass")));
+    }
+
     private GameState state(List<String> unlocked, List<Population> populations) {
         var empire = new Empire("owner", "Owner", "human", "Individualist", 1000, 0,
                 List.of("sol"), List.of(), Map.of(), unlocked, List.of());

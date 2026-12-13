@@ -53,20 +53,25 @@ public class SpaceConquestEngineTest {
     }
 
     @Test
-    public void landlessIndependentCorporationSurvivesANormalDailySimulationTick() {
+    public void independentCorporationTerritorySurvivesANormalDailySimulationTick() {
         SpaceConquestEngine engine = SpaceConquestEngine.fromSolScenario();
         GameState opening = engine.getGameState();
         Corporation independent = new Corporation("independent_company", "Independent Company", "",
-                "deep_space", "TRANSPORT", 10_000, List.of(), List.of(), List.of());
+                "deep_space", "TRANSPORT", 10_000, List.of(), List.of(), List.of(), List.of("independent_system"));
         List<Corporation> corporations = new ArrayList<>(opening.corporations());
         corporations.add(independent);
-        engine.applyGameState(opening.toBuilder().corporations(corporations).build());
+        SolarSystem corporateSystem = new SolarSystem("independent_system", "Independent system", "",
+                0, 0, 0, 1.989e30, 1_392_700, "yellow", List.of(), List.of());
+        List<SolarSystem> systems = new ArrayList<>(opening.solarSystems());
+        systems.add(corporateSystem);
+        engine.applyGameState(opening.toBuilder().solarSystems(systems).corporations(corporations).build());
 
         engine.stepTurn();
 
         Corporation persisted = engine.getGameState().corporations().stream()
                 .filter(corporation -> corporation.id().equals(independent.id())).findFirst().orElseThrow();
         assertTrue(persisted.isIndependentNation());
+        assertEquals(List.of("independent_system"), persisted.controlledSystemIds());
         assertEquals(10_000, persisted.liquidCapitalReserves(), 0.001);
     }
 
@@ -221,6 +226,28 @@ public class SpaceConquestEngineTest {
         assertTrue(opening.planetaryBalanceSheets().stream().allMatch(sheet ->
                 sheet.totalRevenueCredits() == 0.0 && sheet.totalExpenditureCredits() == 0.0
                         && sheet.outstandingDebtCredits() == 0.0));
+    }
+
+    @Test
+    public void orbitalPowerPassRemovesProductionWorkersFromAnOfflineFactory() {
+        var engine = new SpaceConquestEngine();
+        var module = new StationModule("factory-module", "Orbital processor", "ORBITAL_FACTORY",
+                4, 5_000, 20, 0, 0, Map.of(), "industrial_worker", 40,
+                false, 0, 0, 0, 0, 0, 0, 0, null, null, null,
+                null, 0, "copper_flotation");
+        var station = new OrbitalStation("station", "Orbital base", "sol", "orbit", "empire",
+                OrbitalStation.OWNERSHIP_PUBLIC_STATE, 12, List.of(module), Map.of(),
+                0, 0, 0, 0, 100, 100, "steel", 0, true);
+        var staleFacility = new com.spaceconquest.engine.industry.IndustrialFacility(
+                com.spaceconquest.engine.macrostructure.OrbitalFactoryFacilityProcessor.facilityId(module.id()),
+                station.id(), "copper_flotation", "empire", com.spaceconquest.engine.industry.IndustrialFacility.PUBLIC_STATE,
+                1, 40, "industrial_worker", false, 0);
+        engine.applyGameState(GameState.builder().orbitalStations(List.of(station))
+                .industrialFacilities(List.of(staleFacility)).build());
+
+        engine.updateOrbitalStationPower();
+
+        assertEquals(0, engine.getGameState().industrialFacilities().getFirst().allocatedWorkers());
     }
 
     @Test

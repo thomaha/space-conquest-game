@@ -13,7 +13,7 @@ public final class ShipFuelPurchasePolicy {
         if (design == null || drive == null) return Map.of();
         double refillKg = Math.max(0, design.fuelCapacityKg() - ship.currentFuelKg());
         var requirements = new HashMap<>(drive.propellantMaterials(refillKg));
-        var reactor = PropulsionCatalog.preferredReactorFuel(drive, ship, design);
+        var reactor = PropulsionCatalog.preferredReactorFuel(state, drive, ship, design);
         if (reactor != null && refillKg > 0)
             requirements.merge(reactor.materialId(), refillKg * reactor.kgPerPropellantKg(), Double::sum);
         requirements.values().removeIf(value -> value <= 1e-6);

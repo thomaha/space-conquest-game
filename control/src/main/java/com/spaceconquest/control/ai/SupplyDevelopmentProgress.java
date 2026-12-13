@@ -51,13 +51,14 @@ public final class SupplyDevelopmentProgress {
         }
         var ship = fleet.ships().getFirst();
         var design = state.shipDesigns().stream().filter(d -> d.id().equals(ship.designId())).findFirst().orElse(null);
-        if (design == null || ship.storedCargoKg().values().stream().anyMatch(kg -> kg > 1e-6)) return blocked(state, "Carrier design or empty cargo hold is unavailable");
+        if (design == null) return blocked(state, "Carrier design is unavailable");
         var sourceOrder = source.activeOrders().get(plan.materialId());
         double localDemand = Math.max(0, sourceOrder.demandKg() - SupplyDevelopmentDemand.requests(state, source.id()).getOrDefault(plan.materialId(), 0.0));
         double keep = Math.max(localDemand * policy.sourceReserveDays(), source.stockTargets().containsKey(plan.materialId()) ? source.stockTargets().get(plan.materialId()).targetStockKg() : 0);
-        double amount = Math.min(Math.max(0, stock - keep), Math.min(design.maxCargoMassKg(), plan.quantityKg() - (oldRoute == null ? 0 : oldRoute.totalVolumeMovedKg())));
-        if (amount <= 1e-6) return blocked(state, "Source stock is reserved for local consumption");
-        if (amount + 1e-6 < Math.min(design.maxCargoMassKg(), plan.quantityKg() - (oldRoute == null ? 0 : oldRoute.totalVolumeMovedKg())))
+        double holdRoom = ShipPayloadCapacity.remainingKg(design, ship);
+        double amount = Math.min(Math.max(0, stock - keep), Math.min(holdRoom, plan.quantityKg() - (oldRoute == null ? 0 : oldRoute.totalVolumeMovedKg())));
+        if (amount <= 1e-6) return blocked(state, "Source stock is reserved for local consumption or the carrier hold is full");
+        if (amount + 1e-6 < Math.min(holdRoom, plan.quantityKg() - (oldRoute == null ? 0 : oldRoute.totalVolumeMovedKg())))
             return blocked(state, "Waiting for the next planned cargo lot");
         if (FleetPositioning.hubSite(state, destination).kind() == FleetLocation.Kind.SURFACE
                 && LocalTravel.surfaceLaunchPlan(state, fleet.withLocation(FleetLocation.at(FleetLocation.Site.surface(destination.entityId())))) == null)

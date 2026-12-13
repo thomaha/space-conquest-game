@@ -230,8 +230,7 @@ class OrbitalStationPowerProcessorTest {
                 com.spaceconquest.engine.SolarRadiation.SOLAR_MASS_KG, 1_392_700, "yellow", List.of(), List.of());
         var grid = new PowerGridState(station.id(), 0, 0, 0, 100, 0, false);
 
-        var result = new OrbitalStationPowerProcessor().process(List.of(station), List.of(grid), List.of(system),
-                new MacroStructureProcessor(), ignored -> false);
+        var result = process(station, grid, List.of(system));
 
         assertTrue(result.stations().getFirst().isOperational());
         assertEquals(20, result.stations().getFirst().currentPowerGenerationKw(), 1e-9);
@@ -291,8 +290,7 @@ class OrbitalStationPowerProcessorTest {
                 com.spaceconquest.engine.SolarRadiation.SOLAR_MASS_KG, 1_392_700, "yellow", List.of(), List.of());
         var grid = new PowerGridState(station.id(), 0, 10, -10, 100, 0, false);
 
-        var result = new OrbitalStationPowerProcessor().process(List.of(station), List.of(grid), List.of(system),
-                new MacroStructureProcessor(), ignored -> false);
+        var result = process(station, grid, List.of(system));
 
         assertEquals(20, result.stations().getFirst().currentPowerGenerationKw(), 1e-9);
         assertEquals(21.6, result.powerGrids().getFirst().currentStoredKwh(), 1e-9,
@@ -313,8 +311,7 @@ class OrbitalStationPowerProcessorTest {
                 com.spaceconquest.engine.SolarRadiation.SOLAR_MASS_KG, 1_392_700, "yellow", List.of(), List.of());
         var grid = new PowerGridState(station.id(), 20, 10, 10, 100, 100, false);
 
-        var result = new OrbitalStationPowerProcessor().process(List.of(station), List.of(grid), List.of(system),
-                new MacroStructureProcessor(), ignored -> false);
+        var result = process(station, grid, List.of(system));
 
         assertEquals(0, result.stations().getFirst().currentPowerGenerationKw(), 1e-9);
         assertEquals(4, result.powerGrids().getFirst().currentStoredKwh(), 1e-9,
@@ -339,8 +336,7 @@ class OrbitalStationPowerProcessorTest {
                 com.spaceconquest.engine.SolarRadiation.SOLAR_MASS_KG, 1_392_700, "yellow", List.of(planet), List.of());
         var grid = new PowerGridState(station.id(), 0, 10, -10, 100, 100, false);
 
-        var result = new OrbitalStationPowerProcessor().process(List.of(station), List.of(grid), List.of(system),
-                new MacroStructureProcessor(), ignored -> false);
+        var result = process(station, grid, List.of(system));
 
         assertEquals(5, result.stations().getFirst().currentPowerGenerationKw(), 1e-9,
                 "a panel at 2 AU produces one quarter of its 1 AU output");
@@ -361,8 +357,7 @@ class OrbitalStationPowerProcessorTest {
                 0, 10_000, 0, 0, 100, 100, "steel", 1, true).addFuel(Map.of("refined_uranium", 5.0));
         var grid = new PowerGridState(station.id(), 0, 10_000, -10_000, 100_000, 100_000, false);
 
-        var result = new OrbitalStationPowerProcessor().process(List.of(station), List.of(grid), List.of(),
-                new MacroStructureProcessor(), ignored -> false);
+        var result = process(station, grid);
 
         assertEquals(5_000, result.stations().getFirst().currentPowerGenerationKw(), 1e-9);
         assertEquals(52_000, result.powerGrids().getFirst().currentStoredKwh(), 1e-9,
@@ -399,6 +394,7 @@ class OrbitalStationPowerProcessorTest {
                 "minute combat dispatch owns battery use while the daily pass advances");
         assertEquals(1.75, result.powerGrids().getFirst().lastCombatBatteryDrawKwh(), 1e-9,
                 "the daily station pass should preserve the latest measured combat draw");
+        assertTrue(result.powerGrids().getFirst().combatPowerDispatchActive());
     }
 
     @Test
@@ -422,8 +418,20 @@ class OrbitalStationPowerProcessorTest {
     }
 
     private OrbitalStationPowerProcessor.Result process(OrbitalStation station, PowerGridState grid) {
-        return new OrbitalStationPowerProcessor().process(List.of(station), List.of(grid), List.of(),
+        return process(station, grid, List.of());
+    }
+
+    private OrbitalStationPowerProcessor.Result process(OrbitalStation station, PowerGridState grid,
+                                                         List<com.spaceconquest.engine.SolarSystem> systems) {
+        var dispatch = new OrbitalStationPowerProcessor().process(List.of(station), List.of(grid), systems,
                 new MacroStructureProcessor(), ignored -> false);
+        var state = com.spaceconquest.engine.GameState.builder().orbitalStations(dispatch.stations())
+                .powerGrids(dispatch.powerGrids()).build();
+        var generation = Map.of(station.id(), dispatch.stations().getFirst().currentPowerGenerationKw());
+        var balance = new com.spaceconquest.engine.industry.PowerProcessor().balanceDay(state, generation, Map.of());
+        var billing = new com.spaceconquest.engine.industry.PowerBillingProcessor().process(state, balance,
+                List.of(), Map.of(), Map.of());
+        return new OrbitalStationPowerProcessor.Result(dispatch.stations(), billing.grids());
     }
 
     private OrbitalStation station(double generationKw, boolean industryOnline) {

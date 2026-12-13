@@ -23,7 +23,7 @@ The default ore assay is bulk rock rather than almost-pure cassiterite. Deposits
 
 Concentration routes each feed element into actual concentrate and tailings. Lean feed cannot manufacture the reference concentrate grade. Smelting uses the resulting assay and only recovers tin that is physically present. Feed impurities remain in owned smelter residue; the crude metal's pure-Sn proxy does not certify real crude purity or electronics-grade qualification. Finishing retains a further tin loss.
 
-Existing generic ore valuation follows the concentration and refinery chain, so richer tin feed receives a higher grade factor. No tin-specific pricing branch is added. Absolute prices, reagent treatment charges and net smelter returns remain uncalibrated.
+Existing generic ore valuation follows the concentration and refinery chain, so richer tin feed receives a higher grade factor. No tin-specific pricing branch is added. Absolute tin prices, reagent treatment charges and net smelter returns remain uncalibrated. The opening-economy audit found local solder supply below its nameplate demand, but this alone does not justify changing tin prices: production was constrained by input availability and the global reference-price table also contained duplicate keys for limestone, oxygen and nitrogen that are now removed.
 
 ## Primary reference route
 

@@ -55,6 +55,35 @@ class ShipCrewLifeSupportTest {
     }
 
     @Test
+    void journeySupplyForecastIncludesCabinAtmosphereLeakage() throws Exception {
+        Race human = DataModelLoader.loadRaces().stream().filter(race -> race.id().equals("human"))
+                .findFirst().orElseThrow();
+        ShipDesign design = new ShipDesign("leak_test_design", "Crewed capsule", "owner",
+                ShipRole.CARGO_TRANSPORT, "steel", List.of("mod_crewed_command_capsule"), "steel", 0,
+                3_000, 10_000, 0, 0, 1, 0, 0, true, false);
+        var targetAtmosphere = com.spaceconquest.engine.ship.CabinAtmospherePolicy
+                .targetGasKg(design, human, 2);
+        var leakage = com.spaceconquest.engine.ship.CabinAtmospherePolicy
+                .dailyLeakageKg(design, human, 2);
+        assertTrue(leakage.values().stream().mapToDouble(Double::doubleValue).sum() > 0);
+        Map<String, Double> cargo = new HashMap<>(com.spaceconquest.engine.economy.HouseholdProvisionPolicy
+                .dailyRequirements(2, human, true));
+        com.spaceconquest.engine.RespirationPolicy.load().forRace(human).requiredKg(2)
+                .forEach((material, amount) -> cargo.merge(material, amount, Double::sum));
+        ShipInstance ship = new ShipInstance("leak_test_ship", design.id(), "owner", 100, 0, 0,
+                cargo, 2, human.id(), ShipInstance.MODE_CONSCIOUS, null, null)
+                .withSupplyState(com.spaceconquest.engine.ship.ShipSupplyState.empty()
+                        .withCabinAtmosphere(new com.spaceconquest.engine.ship.CabinAtmosphereState(targetAtmosphere)));
+        Fleet fleet = new Fleet("leak_test_fleet", "Crewed capsule", "owner", "sol", "",
+                0, 0, 0, false, "PASSIVE", List.of(ship));
+        var manifest = new PassengerManifest(ship.id(), "earth", "mars", human.id(), Map.of(25, 2L));
+        GameState state = GameState.builder().shipDesigns(List.of(design)).fleets(List.of(fleet))
+                .passengerManifests(List.of(manifest)).build();
+
+        assertFalse(PassengerTransitProcessor.canSustainJourney(state, fleet, List.of(human), 1));
+    }
+
+    @Test
     void crewAreTakenFromPopulationStayAboardAndUseApolloCapsuleRecovery() throws Exception {
         Race human = DataModelLoader.loadRaces().stream().filter(race -> race.id().equals("human"))
                 .findFirst().orElseThrow();
@@ -78,6 +107,7 @@ class ShipCrewLifeSupportTest {
         assertTrue(crewed.passengerManifests().getFirst().permanentCrew());
         assertEquals(5.0, crewed.fleets().getFirst().ships().getFirst().cabinAtmosphereMassKg(), 1e-9);
         ShipInstance crewedShip = crewed.fleets().getFirst().ships().getFirst();
+        double availableWater = crewedShip.storedCargoKg().get("purified_water");
         var gasOutlook = com.spaceconquest.engine.ship.CabinAtmospherePolicy
                 .resupplyStatus(design, crewedShip, human);
         var oxygenReserve = gasOutlook.stream().filter(item -> item.materialId().equals("oxygen_gas"))
@@ -103,10 +133,46 @@ class ShipCrewLifeSupportTest {
         assertFalse(outageShip.storedCargoKg().containsKey("methane_gas"));
         assertTrue(outageShip.storedCargoKg().get("purified_water") < cargo.get("purified_water"));
 
+        var waterShipment = new com.spaceconquest.engine.logistics.TradeRoute("water-route", "Water cargo", "owner",
+                "earth", "mars", "purified_water", 1, 0, 1000, List.of("capsule"), 0, true)
+                .withLoadedCargo(availableWater, availableWater);
+        GameState carryingFreight = crewed.withTradeRoutes(List.of(waterShipment));
+        assertFalse(PassengerTransitProcessor.canSustainJourney(carryingFreight,
+                carryingFreight.fleets().getFirst(), List.of(human), 1));
+        GameState freightProtectedDay = PassengerTransitProcessor.advanceDayWithLifeSupportRecovery(
+                carryingFreight, List.of(human));
+        assertEquals(availableWater, freightProtectedDay.fleets().getFirst().ships().getFirst()
+                .storedCargoKg().get("purified_water"), 1e-9);
+
         GameState disembarked = PassengerTransitProcessor.disembarkCrew(oneDayLater, "fleet", "capsule");
         assertEquals(4, population(disembarked, "earth").totalCount());
         assertEquals(0, disembarked.fleets().getFirst().ships().getFirst().passengerCount());
         assertFalse(disembarked.passengerManifests().stream().anyMatch(PassengerManifest::permanentCrew));
+    }
+
+    @Test
+    void committedAtmosphereFreightCannotBeUsedToBoardCrew() throws Exception {
+        Race human = DataModelLoader.loadRaces().stream().filter(race -> race.id().equals("human"))
+                .findFirst().orElseThrow();
+        ShipDesign design = new ShipDesign("crewed_capsule_design", "Crewed capsule", "owner",
+                ShipRole.CARGO_TRANSPORT, "steel", List.of("mod_crewed_command_capsule"), "steel", 0,
+                3_000, 10_000, 0, 0, 1, 0, 0, true, false);
+        Map<String, Double> cargo = provisions(human, 2);
+        ShipInstance ship = new ShipInstance("capsule", design.id(), "owner", 100, 0, 0,
+                cargo, 0, "", ShipInstance.MODE_CONSCIOUS, null, null);
+        Fleet fleet = new Fleet("fleet", "Crewed capsule", "owner", "sol", "", 0, 0, 0,
+                false, "PASSIVE", List.of(ship)).withLocation(FleetLocation.at(FleetLocation.Site.surface("earth")));
+        GameState opening = GameState.builder().solarSystems(List.of(system(planet())))
+                .shipDesigns(List.of(design)).fleets(List.of(fleet)).build();
+        String gas = com.spaceconquest.engine.ship.CabinAtmospherePolicy.targetGasKg(design, human, 2)
+                .keySet().iterator().next();
+        double committedKg = cargo.get(gas);
+        var route = new com.spaceconquest.engine.logistics.TradeRoute("gas-route", "Committed gas", "owner",
+                "earth", "mars", gas, 1, 0, 1_000, List.of(ship.id()), 0, true)
+                .withLoadedCargo(committedKg, committedKg);
+        GameState carryingFreight = opening.withTradeRoutes(List.of(route));
+
+        assertFalse(PassengerTransitProcessor.canAssignCrew(carryingFreight, fleet.id(), ship.id(), human.id(), 2));
     }
 
     private GameState withEssentialPowerShortfall(GameState state) {

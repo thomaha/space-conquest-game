@@ -11,10 +11,12 @@ The current role vocabulary describes mission examples rather than exclusive shi
 - **Mining:** installed extraction equipment enables asteroid mining.
 - **Hangar host:** hangar capacity allows a station or larger ship to host smaller craft.
 - **Colonization:** a researched and installed colonization module enables colonization on an otherwise suitable ship.
-- **Construction logistics:** a ship with enough cargo capacity can deliver construction materials. A one-shot orbital construction package is consumed to establish a temporary yard for one project. With reusable construction research, a carrier must bring the complete reusable module and remain at the project site while work proceeds in orbit, at an asteroid belt or in deep space; another ship may carry it, so the material freighters can come and go independently. The reusable module stays aboard the carrier or installed at the station and is not consumed by each project. Project materials remain a separate bill and can arrive in partial deliveries from multiple freighters.
+- **Construction logistics:** a ship with enough cargo capacity can deliver construction materials. A one-shot orbital construction package is consumed to establish a temporary yard for one project. With reusable construction research, a carrier must bring the complete reusable module and remain at the project site while work proceeds in orbit, at an asteroid belt or in deep space; another ship may carry it, so the material freighters can come and go independently. The reusable module stays aboard the carrier or installed at the station and is not consumed by each project. Freighters unload qualifying owner cargo into the active project itself, so a construction yard can accept materials without a commercial hub or station cargo capacity. Construction consumes staged stock as the matching bill items are needed, before purchasing any remaining inputs locally. Orbital freight manifests can contain multiple material types and share one cargo capacity and one launch settlement.
 - **Passenger transport:** habitation, life support and cargo capacity support passenger movement. The passenger mission is distinct from troop deployment but does not require a role label.
 
 The current capability inventory includes cargo, combat, troop transport, mining, survey, hangar, colonization and fuel storage. Construction logistics use cargo capacity and the actual project materials. Ship blueprints are registered with a neutral internal classification; most mission and logistics checks read installed capabilities. The saved design record still contains that internal field for now, and it should be removed after remaining serialization and fixture uses have been migrated.
+
+Autonomous ships need a live communications path to receive new remote orders; when disconnected they continue their existing orders and behavior. A ship physically docked at an operational, staffed friendly station can receive local service and logistics orders through the docking connection without requiring a radio relay.
 #### Ship modules
 ##### Baseline fission propulsion drive
 - **Description:** Utilizes controlled nuclear fission to superheat a gas propellant, providing steady, long-range propulsion for early interstellar vessels.
@@ -76,7 +78,7 @@ The current capability inventory includes cargo, combat, troop transport, mining
 - **Primary material inputs:** `bio_polymers`, `lead` (for radiation safety during deep-space transit) and `water_ice`.
 - **Capacity:** 5,000 active ground units (`soldier` or `police` professions) held in biometric stasis.
 - **Systemic factors:** Allows the ship to transport planetary invasion or colony defense forces. Because troops are held in stasis chambers, their biological needs are frozen: they consume 0 food, 0 water and require 0 luxury consumer goods during transit, removing any weight-scaling life support bottlenecks.
-- **Workforce requirement:** Monitored and calibrated by the `medic` profession.
+- **Workforce requirement:** Monitored and calibrated by the `medical_worker` profession.
 
 ##### Planetary colonization module
 - **Production application:** `planetary_colonization_module_production`, requiring `rocketry` and `rocket_structural_materials`.
@@ -94,7 +96,7 @@ The current capability inventory includes cargo, combat, troop transport, mining
 - **Primary material inputs:** `bio_polymers`, `refined_aluminum` and `oxygen_gas`.
 - **Capacity:** 1,200 conscious population cohorts (active workforce, migrants or specialists).
 - **Systemic factors:** Used to ferry active workers between established colonies, space bases or space stations. Because passengers are fully conscious, they remain active economic consumers: they continuously deplete the ship's stored food and oxygen supplies every transit turn, requiring matching storage arrays for long trips.
-- **Workforce requirement:** Managed by the `quartermaster` or `medic` professions.
+- **Workforce requirement:** Managed by the `quartermaster` or `medical_worker` professions.
 
 ##### Electromagnetic RCS thruster array
 - **Size profile:** 2 slots (Light Utility)
@@ -230,7 +232,7 @@ Every module constructed on a space station requires a specific combination of r
 - **Dry mass:** 24,000 kg
 - **Primary material inputs:** `bio_polymers`, `silver` and high-complexity electronic nanofabrication matrices.
 - **Systemic factors:** A high-complexity module (Level 7+) that can be researched and re-tuned via *Xenobiologist* rules to print complex diets for *any* compatible race, maximizing nutrient spread requirements.
-- **Workforce requirement:** Requires a highly trained headcount of the `medic` or `scientist` professions to prevent cellular breakdown.
+- **Workforce requirement:** Requires a highly trained headcount of the `medical_worker` or `scientist` professions to prevent cellular breakdown.
 
 #### Metallurgy foundry module
 - **Size profile:** 16 slots (Heavy Macro-Industrial)
@@ -309,7 +311,7 @@ Every module constructed on a space station requires a specific combination of r
 - **Size profile:** 12 slots (Heavy Research Array)
 - **Dry mass:** 24,500 kg
 - **Primary material inputs:** `bio_polymers`, `silver` and advanced environmental simulation capsules.
-- **Systemic factors:** Unlocks multi-race nutrient spread formulas and alternative agricultural modules. Directs food trade translation through international trade treaties. Directly raises the overall effectiveness of the `medic` profession.
+- **Systemic factors:** Unlocks multi-race nutrient spread formulas and alternative agricultural modules. Directs food trade translation through international trade treaties. Directly raises the overall effectiveness of the `medical_worker` profession.
 - **Workforce requirement:** Requires the highest intelligence tier of the `scientist` profession to prevent dangerous biological containment failures.
 
 #### Shield generator grid module

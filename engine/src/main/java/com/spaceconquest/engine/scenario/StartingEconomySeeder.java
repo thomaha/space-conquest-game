@@ -18,6 +18,7 @@ import com.spaceconquest.engine.economy.HouseholdEmployment;
 import com.spaceconquest.engine.economy.HouseholdWellbeing;
 import com.spaceconquest.engine.industry.IndustrialFacility;
 import com.spaceconquest.engine.industry.GeologicalDeposit;
+import com.spaceconquest.engine.industry.ProcessInput;
 import com.spaceconquest.engine.industry.PowerBillingProcessor;
 import com.spaceconquest.engine.industry.PowerProcessor;
 import com.spaceconquest.engine.market.MarketProcessor;
@@ -94,7 +95,7 @@ public class StartingEconomySeeder {
         var retained = facilities.stream().map(IndustrialFacility::id).collect(java.util.stream.Collectors.toSet());
         return corporations.stream().map(c -> new Corporation(c.id(), c.name(), c.empireId(),
                 c.headquartersEntityId(), c.marketOrientation(), c.liquidCapitalReserves(),
-                c.ownedFacilityIds().stream().filter(retained::contains).toList(), c.ownedShipIds(), c.claimedVeinIds())).toList();
+                c.ownedFacilityIds().stream().filter(retained::contains).toList(), c.ownedShipIds(), c.claimedVeinIds(), c.controlledSystemIds())).toList();
     }
 
     private String corporationId(String role, String corporatePrefix) { return corporatePrefix + role; }
@@ -162,14 +163,15 @@ public class StartingEconomySeeder {
         var definition = DevelopmentKnowledge.definition(application);
         if (definition == null || definition.generation(1) == null || definition.generation(1).recipe() == null) return true;
         var generation = definition.generation(1);
+        if (!ProcessInput.environmentAvailable(home.hasLiquidWater(), home.atmosphere(),
+                generation.recipe().inputSources())) return false;
         for (var input : generation.recipe().inputSources()) {
             boolean available = switch (input.source()) {
                 case MARKET -> true;
                 case DEPOSIT -> deposits.stream().anyMatch(deposit -> deposit.planetId().equals(home.id())
                         && deposit.materialId().equals(input.materialId()) && deposit.remainingVolumeKg() > 0);
-                case SURFACE_LIQUID_WATER -> home.hasLiquidWater();
-                case AMBIENT_ATMOSPHERE -> home.atmosphere() != null && !home.atmosphere().isBlank()
-                        && !java.util.Set.of("none", "vacuum").contains(home.atmosphere().toLowerCase(java.util.Locale.ROOT));
+                case WILD_RESOURCE_STOCK -> false;
+                case SURFACE_LIQUID_WATER, AMBIENT_ATMOSPHERE -> true;
             };
             if (!available) return false;
         }
@@ -225,10 +227,12 @@ public class StartingEconomySeeder {
             if (equipment == null || equipment.referenceOperators() <= 0 || facility.allocatedWorkers() <= equipment.referenceOperators()) {
                 result.add(ScenarioFactoryAssets.commission(facility)); continue;
             }
-            int lines = Math.max(equipment.parallelLines(), Math.ceilDiv(facility.allocatedWorkers(), equipment.referenceOperators()));
+            int equivalentLines = Math.max(equipment.parallelLines(), Math.ceilDiv(facility.allocatedWorkers(), equipment.referenceOperators()));
+            int lines = Math.min(equivalentLines, com.spaceconquest.engine.industry.ProductionEquipment.MAX_PRODUCTION_LINES);
+            int lineSize = Math.max(1, (int) Math.ceil(equivalentLines / (double) lines));
             var installed = new com.spaceconquest.engine.industry.ProductionEquipment(equipment.id(), equipment.processType(),
                     equipment.workUnitsPerDay(), equipment.referenceOperators(), equipment.operatorProfession(),
-                    equipment.autonomousFraction(), equipment.operatorSkill(), lines);
+                    equipment.autonomousFraction(), equipment.operatorSkill(), lines, null, lineSize);
             result.add(ScenarioFactoryAssets.commission(new IndustrialFacility(facility.id(), facility.planetId(), facility.applicationId(), facility.ownerEntityId(),
                     facility.ownershipType(), facility.tier(), facility.allocatedWorkers(), installed.operatorProfession(), false, 0, installed)));
         }
@@ -249,6 +253,11 @@ public class StartingEconomySeeder {
 
     public CommercialHub createOpeningHub(String id, String bodyId, String atmosphere, List<Population> populations,
                                           double logisticsRange, List<String> knowledge) {
+        return createOpeningHub(id, bodyId, atmosphere, populations, logisticsRange, knowledge, false);
+    }
+
+    public CommercialHub createOpeningHub(String id, String bodyId, String atmosphere, List<Population> populations,
+                                          double logisticsRange, List<String> knowledge, boolean hive) {
         Map<String, Double> dailyNeeds = new HashMap<>();
         long population = 0;
         for (Population group : populations) {
@@ -261,7 +270,8 @@ public class StartingEconomySeeder {
             needs.forEach((resource, quantity) -> dailyNeeds.merge(resource, quantity, Double::sum));
         }
         var openingHouseholds = new ArrayList<HouseholdAccount>();
-        addBodyHouseholds(openingHouseholds, bodyId, "", StartingEconomySetup.load().openingHouseholdOwnerId(), populations);
+        addBodyHouseholds(openingHouseholds, bodyId, "", StartingEconomySetup.load().openingHouseholdOwnerId(),
+                atmosphere, populations, knowledge, hive);
         var goods = HouseholdDemandPolicy.load().residents(bodyId, "", populations, openingHouseholds);
         goods.materialsKg().forEach((material, kg) -> dailyNeeds.merge(material, kg, Double::sum));
         com.spaceconquest.engine.economy.HouseholdNeedsPolicy.load().residentFood(bodyId, populations, openingHouseholds, races)
@@ -296,9 +306,11 @@ public class StartingEconomySeeder {
                     .findFirst().orElse(null);
             if (owner == null || isHive(owner, StartingEconomySetup.load())) continue;
             for (Planet planet : system.planets()) {
-                addBodyHouseholds(accounts, planet.id(), system.id(), owner.id(), planet.populations());
+                addBodyHouseholds(accounts, planet.id(), system.id(), owner.id(), planet.atmosphere(), planet.populations(),
+                        owner.unlockedTechIds(), isHive(owner, StartingEconomySetup.load()));
                 for (Moon moon : planet.moons()) {
-                    addBodyHouseholds(accounts, moon.id(), system.id(), owner.id(), moon.populations());
+                    addBodyHouseholds(accounts, moon.id(), system.id(), owner.id(), moon.atmosphere(), moon.populations(),
+                            owner.unlockedTechIds(), isHive(owner, StartingEconomySetup.load()));
                 }
             }
         }
@@ -311,14 +323,17 @@ public class StartingEconomySeeder {
     }
 
     private void addBodyHouseholds(List<HouseholdAccount> accounts, String bodyId, String systemId,
-                                   String empireId, List<Population> populations) {
+                                   String empireId, String atmosphere, List<Population> populations,
+                                   List<String> knowledge, boolean hive) {
         for (Population population : populations) {
             Map<String, Long> byProfession = new TreeMap<>();
             population.toDemographics(bodyId, systemId, ColonyFocus.BALANCED).cohorts().forEach(cohort ->
                     byProfession.merge(cohort.professionId(), cohort.headcount(), Long::sum));
             byProfession.forEach((profession, count) -> accounts.add(new HouseholdAccount(
                     bodyId, systemId, empireId, population.raceId(), profession, count,
-                    count * StartingEconomySetup.load().householdCreditsPerPerson(), 0.0, 0.0, 0.0, 0.0,
+                    openingHouseholdLiquidity(profession, races.get(population.raceId()), atmosphere, count,
+                            knowledge, hive),
+                    0.0, 0.0, 0.0, 0.0,
                     Map.of(), StartingHouseholdEndowment.load().ownershipFractions()
                             .get(StartingEconomySetup.load().householdConsumerGoodsMaterial()),
                     HouseholdDemandPolicy.load().needs(profession, count).luxuryKg() == 0 ? 1.0
@@ -327,5 +342,38 @@ public class StartingEconomySeeder {
                     0.0, 0.0, HouseholdWellbeing.healthy(),
                     HouseholdEmployment.none(), StartingHouseholdEndowment.load().possessions(profession, count))));
         }
+    }
+
+    private double openingHouseholdLiquidity(String profession, Race race, String atmosphere, long headcount,
+                                             List<String> knowledge, boolean hive) {
+        var setup = StartingEconomySetup.load();
+        double minimum = headcount * setup.householdCreditsPerPerson();
+        if (race == null || headcount <= 0) return minimum;
+        double dailyBasketCost = populationProcessor.calculateDailyMarketRequirements(headcount, race, atmosphere)
+                .entrySet().stream().mapToDouble(entry -> entry.getValue()
+                        * MarketProcessor.basePricePerKg(entry.getKey())).sum();
+        var needs = com.spaceconquest.engine.economy.HouseholdNeedsPolicy.load();
+        var nutrients = populationProcessor.calculateDailyNutrientRequirements(headcount, race);
+        for (boolean luxury : List.of(false, true)) {
+            var food = luxury ? needs.luxuryFood() : needs.basicFood();
+            double kilograms = needs.foodKg(luxury, profession, headcount, nutrients);
+            dailyBasketCost += kilograms * MarketProcessor.basePricePerKg(food.materialId());
+        }
+        var durablePolicy = HouseholdDemandPolicy.load();
+        var startingGoods = StartingHouseholdEndowment.load().possessions(profession, headcount)
+                .retire(1, profession);
+        var durablePurchases = durablePolicy.purchases(profession, headcount, startingGoods);
+        dailyBasketCost += durablePurchases.consumerKg() * MarketProcessor.basePricePerKg("consumer_goods")
+                + durablePurchases.luxuryKg() * MarketProcessor.basePricePerKg("luxury_goods");
+        var serviceCategories = com.spaceconquest.engine.economy.ServiceCategoryPolicy.load();
+        var servicePolicy = com.spaceconquest.engine.economy.ServiceSectorPolicy.load();
+        double residentServiceCost = serviceCategories.residentRequirementCredits(headcount,
+                HouseholdDemandPolicy.load().stratum(profession));
+        dailyBasketCost += residentServiceCost * servicePolicy.householdServiceRequirementShare();
+        double householdKwh = com.spaceconquest.engine.industry.PowerBillingProcessor
+                .householdDemandKwh(knowledge, hive, headcount);
+        dailyBasketCost += householdKwh * com.spaceconquest.engine.industry.ElectricityPricingPolicy.current()
+                .openingReserveEstimateCreditsPerKwh();
+        return Math.max(minimum, dailyBasketCost * setup.householdLiquidityReserveDays());
     }
 }

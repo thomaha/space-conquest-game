@@ -30,7 +30,7 @@ public final class StartingApplicationKnowledge {
     private static Empire withKnowledge(Empire empire, Collection<String> knowledge) {
         return new Empire(empire.id(), empire.name(), empire.raceId(), empire.societyStructure(), empire.treasuryCredits(),
                 empire.corporateTaxRate(), empire.controlledSystemIds(), empire.ministries(), empire.systemGovernorAssignments(),
-                List.copyOf(knowledge), empire.activeShipDesignIds());
+                List.copyOf(knowledge), empire.activeShipDesignIds(), empire.corporateInterestExpenseDeductibility());
     }
     public static Empire forAssets(Empire empire, List<IndustrialFacility> facilities, List<Corporation> corporations) {
         Set<String> owners = new HashSet<>(); owners.add(empire.id());
@@ -54,11 +54,11 @@ public final class StartingApplicationKnowledge {
                 knowledge.addAll(available); pending.removeAll(available);
                 current = new Empire(empire.id(), empire.name(), empire.raceId(), empire.societyStructure(), empire.treasuryCredits(),
                         empire.corporateTaxRate(), empire.controlledSystemIds(), empire.ministries(), empire.systemGovernorAssignments(),
-                        List.copyOf(knowledge), empire.activeShipDesignIds());
+                        List.copyOf(knowledge), empire.activeShipDesignIds(), empire.corporateInterestExpenseDeductibility());
             }
             return new Empire(empire.id(), empire.name(), empire.raceId(), empire.societyStructure(), empire.treasuryCredits(),
                     empire.corporateTaxRate(), empire.controlledSystemIds(), empire.ministries(), empire.systemGovernorAssignments(),
-                    List.copyOf(knowledge), empire.activeShipDesignIds());
+                    List.copyOf(knowledge), empire.activeShipDesignIds(), empire.corporateInterestExpenseDeductibility());
         } catch (java.io.IOException failure) { throw new java.io.UncheckedIOException(failure); }
     }
 }

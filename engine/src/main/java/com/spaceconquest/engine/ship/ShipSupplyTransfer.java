@@ -14,16 +14,71 @@ public final class ShipSupplyTransfer {
             case CARGO -> "Cargo stock"; case TANK -> "Working fuel tank"; case SUPPLY_TANK -> "Dedicated supply tanks";
         }; }
     }
-    public enum Destination { ELECTRICAL_FUEL, PROPELLANT, DRIVE_REACTOR, CARGO_HOLD }
+    public enum Destination { ELECTRICAL_FUEL, PROPELLANT, DRIVE_REACTOR, CARGO_HOLD, SUPPLY_STORAGE }
 
     private ShipSupplyTransfer() {}
 
     public static GameState transfer(GameState state, String donorId, String receiverId, Source source,
                                      Destination destination, String fuelId, double kg) {
         if (state == null) return null;
+        if (donorId != null && donorId.equals(receiverId)) {
+            if (source != Source.CARGO || destination == Destination.CARGO_HOLD || destination == Destination.DRIVE_REACTOR)
+                return state;
+            GameState operation = withIndependentFleetProxies(state);
+            GameState stored = storeOwnCargo(operation, donorId, destination, fuelId, kg);
+            return stored == operation ? state : restoreIndependentShips(stored);
+        }
         GameState operation = withIndependentFleetProxies(state);
         GameState transferred = transferFleetShips(operation, donorId, receiverId, source, destination, fuelId, kg);
         return transferred == operation ? state : restoreIndependentShips(transferred);
+    }
+
+    private static GameState storeOwnCargo(GameState state, String shipId, Destination destination, String fuelId, double kg) {
+        if (shipId == null || destination == null || fuelId == null || !Double.isFinite(kg) || kg <= 0) return state;
+        Fleet fleet = fleet(state, shipId);
+        if (fleet == null) return state;
+        ShipInstance ship = ship(fleet, shipId);
+        ShipDesign design = design(state, ship);
+        if (design == null || !Objects.equals(ship.ownerEntityId(), fleet.ownerEntityId())
+                || !ship.supplyState().orders().isEmpty()) return state;
+        Map<String, Double> materials;
+        ShipInstance loaded;
+        if (destination == Destination.SUPPLY_STORAGE) {
+            if (ShipSupplyCatalog.transferKgPerHour(design) <= 0) return state;
+            var stock = add(ship.supplyState().materialsKg(), Map.of(fuelId, kg));
+            if (!ShipSupplyCatalog.fits(design, stock)) return state;
+            materials = Map.of(fuelId, kg);
+            loaded = ship.withSupplyState(ship.supplyState().withMaterials(stock));
+        } else if (destination == Destination.PROPELLANT) {
+            var drive = PropulsionCatalog.mainDrive(design.equippedModuleIds());
+            if (drive == null || !drive.moduleId().equals(fuelId) || !validFuel(ship)
+                    || ship.currentFuelKg() + kg > design.fuelCapacityKg()) return state;
+            materials = drive.propellantMaterials(kg);
+            loaded = copy(ship, ship.currentFuelKg() + kg, ship.storedCargoKg());
+        } else if (destination == Destination.ELECTRICAL_FUEL) {
+            var profile = design.powerProfile();
+            var fuel = profile == null ? null : profile.fuels().get(fuelId);
+            if (fuel == null) return state;
+            boolean reactor = fuel.oxidizerId() == null;
+            if (reactor ? profile.fissionKw() <= 0 : profile.chemicalKw() <= 0) return state;
+            var power = ShipPowerProcessor.reserves(ship);
+            double occupied = compartmentMass(profile, power, reactor);
+            String selected = reactor ? power.reactorFuel() : power.chemicalMixture();
+            double capacity = reactor ? profile.reactorTankKg() : profile.generatorTankKg();
+            if (!selected.equals(fuelId) && occupied > 0 || occupied + kg > capacity) return state;
+            materials = fuel.materials(kg);
+            var stored = add(power.generatorMaterialsKg(), materials);
+            loaded = ship.withPowerState(withMaterials(power, stored,
+                    reactor ? power.chemicalMixture() : fuelId, reactor ? fuelId : power.reactorFuel()));
+        } else return state;
+        if (materials.entrySet().stream().anyMatch(entry -> ShipCargoAvailability.ownerCargoKg(
+                state, ship, entry.getKey()) + 1e-8 < entry.getValue())) return state;
+        var cargo = subtract(ship.storedCargoKg(), materials);
+        if (cargo == null) return state;
+        ShipInstance updated = copy(loaded, loaded.currentFuelKg(), cargo);
+        return state.withFleets(state.fleets().stream().map(item -> item.id().equals(fleet.id())
+                ? item.withShips(item.ships().stream().map(member -> member.id().equals(shipId) ? updated : member).toList())
+                : item).toList());
     }
 
     private static GameState transferFleetShips(GameState state, String donorId, String receiverId, Source source,
@@ -70,19 +125,28 @@ public final class ShipSupplyTransfer {
                 var drive = PropulsionCatalog.mainDrive(receiverDesign.equippedModuleIds());
                 if (drive == null || PropulsionCatalog.reactorFuel(drive.moduleId(), fuelId, receiverDesign) == null
                         || source == Source.TANK || !validStock(receiver.storedCargoKg())
-                        || mass(receiver.storedCargoKg()) + kg > receiverDesign.maxCargoMassKg()) return state;
+                        || ShipPayloadCapacity.remainingKg(receiverDesign, receiver) + 1e-8 < kg) return state;
                 materials = Map.of(fuelId, kg);
                 supplied = copy(receiver, receiver.currentFuelKg(), add(receiver.storedCargoKg(), materials));
             }
             case CARGO_HOLD -> {
                 if (source != Source.CARGO || !validStock(receiver.storedCargoKg())
-                        || mass(receiver.storedCargoKg()) + kg > receiverDesign.maxCargoMassKg()) return state;
+                        || ShipPayloadCapacity.remainingKg(receiverDesign, receiver) + 1e-8 < kg) return state;
                 materials = Map.of(fuelId, kg);
                 supplied = copy(receiver, receiver.currentFuelKg(), add(receiver.storedCargoKg(), materials));
             }
+            case SUPPLY_STORAGE -> {
+                if (source == Source.TANK || ShipSupplyCatalog.transferKgPerHour(receiverDesign) <= 0
+                        || !validStock(receiver.supplyState().materialsKg())
+                        || ShipPayloadCapacity.remainingKg(receiverDesign, receiver) + 1e-8 < kg) return state;
+                var stock = add(receiver.supplyState().materialsKg(), Map.of(fuelId, kg));
+                if (!ShipSupplyCatalog.fits(receiverDesign, stock)) return state;
+                materials = Map.of(fuelId, kg);
+                supplied = receiver.withSupplyState(receiver.supplyState().withMaterials(stock));
+            }
             default -> throw new IllegalStateException("Unknown supply destination");
         }
-        ShipInstance depleted = withdraw(donor, donorDesign, source, destination, fuelId, kg, materials);
+        ShipInstance depleted = withdraw(state, donor, donorDesign, source, destination, fuelId, kg, materials);
         if (depleted == null) return state;
         return state.withFleets(state.fleets().stream().map(fleet -> fleet.withShips(fleet.ships().stream()
                 .map(item -> item.id().equals(donorId) ? depleted : item.id().equals(receiverId) ? supplied : item)
@@ -153,11 +217,13 @@ public final class ShipSupplyTransfer {
                         .anyMatch(belt -> belt.id().equals(deposit.planetId())));
     }
 
-    private static ShipInstance withdraw(ShipInstance donor, ShipDesign design, Source source,
+    private static ShipInstance withdraw(GameState state, ShipInstance donor, ShipDesign design, Source source,
                                           Destination destination, String fuelId, double kg,
                                           Map<String, Double> materials) {
         if (source == Source.SUPPLY_TANK) return ShipSupplyStorage.withdraw(donor, design, materials);
         if (source == Source.CARGO) {
+            if (materials.entrySet().stream().anyMatch(entry -> ShipCargoAvailability.ownerCargoKg(
+                    state, donor.id(), entry.getKey()) + 1e-8 < entry.getValue())) return null;
             var cargo = subtract(donor.storedCargoKg(), materials);
             return cargo == null ? null : copy(donor, donor.currentFuelKg(), cargo);
         }
@@ -216,7 +282,6 @@ public final class ShipSupplyTransfer {
     private static boolean validFuel(ShipInstance ship) {
         return Double.isFinite(ship.currentFuelKg()) && ship.currentFuelKg() >= 0;
     }
-    private static double mass(Map<String, Double> stock) { return stock.values().stream().mapToDouble(Double::doubleValue).sum(); }
     private static ShipInstance copy(ShipInstance ship, double fuel, Map<String, Double> cargo) {
         return new ShipInstance(ship.id(), ship.designId(), ship.ownerEntityId(), ship.currentHullHealth(),
                 ship.currentShieldHealth(), fuel, cargo, ship.passengerCount(), ship.passengerRaceId(),

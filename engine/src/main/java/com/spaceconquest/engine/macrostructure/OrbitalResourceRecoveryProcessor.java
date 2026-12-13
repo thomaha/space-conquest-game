@@ -192,7 +192,11 @@ public final class OrbitalResourceRecoveryProcessor {
                 source.tariffCredits(), source.generatedKwh(), source.powerCostsCredits(),
                 source.operatingCashCredits(), source.publicSubsidyEnabled(), source.subsidyCredits(),
                 source.maintenanceCostsCredits(), source.paidWorkers(), source.refineryState(),
-                source.farmingState(), ore, source.pendingProduction(), source.capturedKg());
+                source.farmingState(), ore, source.pendingProduction(), source.capturedKg())
+                .withInputStockKg(source.inputStockKg())
+                .withInputAssayInventory(source.inputOreInventory())
+                .withHouseholdRetainedKg(source.householdRetainedKg())
+                .withAssetConditionFraction(source.assetConditionFraction());
     }
 
     private CommercialHub removeFromHub(long turn, CommercialHub hub, String material, double amount) {

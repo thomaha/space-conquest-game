@@ -45,19 +45,22 @@ final class OrbitalStationConstructionCard {
         var box = new VBox(5);
         AccessibleUi.apply(box);
         if (state == null || owner == null) return box;
-        var systems = state.empires().stream().filter(empire -> owner.equals(empire.id()))
-                .flatMap(empire -> empire.controlledSystemIds().stream()).toList();
-        var bodies = new ComboBox<Body>(); bodies.setId("station-parking-body");
-        state.solarSystems().stream().filter(system -> systems.contains(system.id()))
-                .filter(system -> systemFilter == null || systemFilter.equals(system.id())).forEach(system -> {
-            system.planets().forEach(body -> bodies.getItems().add(new Body(system.id(), body.id(),
-                    LocalizationCatalog.format("ui.stations.location_choice", FleetDisplayNames.body(state, body.id()),
-                            FleetDisplayNames.system(state, system.id())))));
-            system.planets().forEach(parent -> parent.moons().forEach(moon ->
-                    bodies.getItems().add(new Body(system.id(), moon.id(),
-                            LocalizationCatalog.format("ui.stations.location_choice",
-                                    FleetDisplayNames.body(state, moon.id()), FleetDisplayNames.body(state, parent.id()))))));
+        String[] constructionOwner = {owner};
+        var ownerChoice = new ComboBox<String>(); ownerChoice.setId("station-construction-owner");
+        ownerChoice.getItems().add(owner);
+        var parentEmpire = com.spaceconquest.engine.economy.EconomicOwnership.empireFor(state, owner);
+        if (com.spaceconquest.engine.economy.EconomicOwnership.corporationsAllowed(parentEmpire)) {
+            state.corporations().stream().filter(corporation -> owner.equals(corporation.empireId()))
+                    .map(com.spaceconquest.engine.Corporation::id).sorted().forEach(ownerChoice.getItems()::add);
+        }
+        ownerChoice.setConverter(new javafx.util.StringConverter<>() {
+            @Override public String toString(String id) { return FacilityOwnerDisplayNames.name(state, id); }
+            @Override public String fromString(String value) { return ownerChoice.getItems().stream()
+                    .filter(id -> FacilityOwnerDisplayNames.name(state, id).equals(value)).findFirst().orElse(null); }
         });
+        ownerChoice.setValue(owner);
+        var bodies = new ComboBox<Body>(); bodies.setId("station-parking-body");
+        loadAccessibleBodies(state, constructionOwner[0], systemFilter).forEach(bodies.getItems()::add);
         var altitude = new Spinner<Double>(1, 1e9, 500, 500); altitude.setId("station-parking-altitude");
         altitude.setEditable(true);
         var blueprints = new ComboBox<BlueprintChoice>(); blueprints.setId("station-blueprint");
@@ -90,8 +93,7 @@ final class OrbitalStationConstructionCard {
         var feedback = new Label(LocalizationCatalog.text("ui.stations.construction.instructions"));
         feedback.setWrapText(true);
         if (bodies.getItems().isEmpty()) {
-            feedback.setText(LocalizationCatalog.text(systemFilter == null
-                    ? "ui.stations.no_owned_bodies" : "ui.stations.no_owned_bodies_in_system"));
+            feedback.setText(LocalizationCatalog.text("ui.stations.no_accessible_bodies"));
         }
         var slotLimit = new Label();
         slotLimit.setWrapText(true);
@@ -109,8 +111,8 @@ final class OrbitalStationConstructionCard {
             var selectedArmor = armor.getValue();
             var selectedStructure = structure.getValue();
             updateArmorDetails(armorDetails, selectedArmor, blueprint, frameSlots.getValue(), thickness.getValue());
-            constructionSupport.setText(constructionSupportText(state, owner, body));
-            updateMaterialBill(materialBill, state, owner, body, name.getText(), frameSlots.getValue(),
+            constructionSupport.setText(constructionSupportText(state, constructionOwner[0], body));
+            updateMaterialBill(materialBill, state, constructionOwner[0], body, name.getText(), frameSlots.getValue(),
                     altitude.getValue(), blueprint, selectedArmor, thickness.getValue(), selectedStructure,
                     constructors.getValue(), delivery.getValue());
             if (blueprint != null && selectedStructure != null) {
@@ -118,11 +120,11 @@ final class OrbitalStationConstructionCard {
                 preview.setText(LocalizationCatalog.format("ui.stations.construction.frame_preview",
                         selectedStructure.name(), definition.structuralMaterialKgPerSlot() * frameSlots.getValue(),
                         frameSlots.getValue(), com.spaceconquest.engine.ship.ShipyardTechnology.maximumStationFrameSlots(
-                                state, owner, blueprint.id(), selectedStructure.id())));
+                                state, constructionOwner[0], blueprint.id(), selectedStructure.id())));
             } else preview.setText(LocalizationCatalog.text("ui.stations.construction.no_qualifying_material"));
             build.setDisable(controller == null || body == null || blueprint == null || selectedArmor == null
                     || selectedStructure == null
-                    || !command(owner, body, name.getText(), frameSlots.getValue(), altitude.getValue(), blueprint.id(),
+                    || !command(constructionOwner[0], body, name.getText(), frameSlots.getValue(), altitude.getValue(), blueprint.id(),
                     selectedArmor.id(), thickness.getValue(), selectedStructure.id(), constructors.getValue(),
                     delivery.getValue()).validate(state));
         };
@@ -130,7 +132,7 @@ final class OrbitalStationConstructionCard {
             BlueprintChoice selected = blueprints.getValue();
             if (selected == null) return;
             var definition = com.spaceconquest.engine.ship.ShipyardTechnology.stationBlueprint(selected.id());
-            int technologyLevel = Math.max(1, assemblyLevel(state, owner, selected.id()));
+            int technologyLevel = Math.max(1, assemblyLevel(state, constructionOwner[0], selected.id()));
             int technologyLimit = definition.maximumFrameSlots(technologyLevel);
             var armorRange = (javafx.scene.control.SpinnerValueFactory.DoubleSpinnerValueFactory) thickness.getValueFactory();
             double maxArmor = definition.maximumArmorThicknessCm(technologyLevel);
@@ -151,11 +153,11 @@ final class OrbitalStationConstructionCard {
             BlueprintChoice selected = blueprints.getValue();
             if (selected == null) return;
             var definition = com.spaceconquest.engine.ship.ShipyardTechnology.stationBlueprint(selected.id());
-            int level = assemblyLevel(state, owner, selected.id());
+            int level = assemblyLevel(state, constructionOwner[0], selected.id());
             updateStructureChoices(definition, level, frameSlots.getValue(), structure, refresh);
         };
         bodies.valueProperty().addListener((observable, old, selected) -> {
-            updateConstructors(state, owner, selected, constructors);
+            updateConstructors(state, constructionOwner[0], selected, constructors);
             refresh.run();
         });
         altitude.valueProperty().addListener((observable, old, selected) -> refresh.run());
@@ -173,7 +175,7 @@ final class OrbitalStationConstructionCard {
         });
         delivery.valueProperty().addListener((observable, old, selected) -> refresh.run());
         build.setOnAction(event -> {
-            controller.stageTrackedCommand(command(owner, bodies.getValue(), name.getText(), frameSlots.getValue(), altitude.getValue(),
+            controller.stageTrackedCommand(command(constructionOwner[0], bodies.getValue(), name.getText(), frameSlots.getValue(), altitude.getValue(),
                             blueprints.getValue().id(), armor.getValue().id(), thickness.getValue(), structure.getValue().id(),
                             constructors.getValue(), delivery.getValue()))
                     .whenComplete((outcome, failure) -> Platform.runLater(() -> feedback.setText(failure == null
@@ -181,8 +183,17 @@ final class OrbitalStationConstructionCard {
                             : LocalizationCatalog.text("ui.stations.construction.failed"))));
             build.setDisable(true);
         });
+        ownerChoice.valueProperty().addListener((observable, old, selected) -> {
+            if (selected == null) return;
+            constructionOwner[0] = selected;
+            bodies.getItems().setAll(loadAccessibleBodies(state, selected, systemFilter));
+            bodies.setValue(bodies.getItems().stream().findFirst().orElse(null));
+            updateConstructors(state, selected, bodies.getValue(), constructors);
+            if (blueprints.getValue() != null) updateSlotRange.run(); else refresh.run();
+        });
         box.getChildren().addAll(new Label(LocalizationCatalog.text("ui.stations.construction.heading")),
-                new FlowPane(12, 6, field(LocalizationCatalog.text("ui.stations.field.station_name"), name),
+                new FlowPane(12, 6, field(LocalizationCatalog.text("ui.stations.field.construction_owner"), ownerChoice),
+                        field(LocalizationCatalog.text("ui.stations.field.station_name"), name),
                         field(LocalizationCatalog.text("ui.stations.field.blueprint"), blueprints),
                         field(LocalizationCatalog.text("ui.stations.field.orbit"), bodies),
                         field(LocalizationCatalog.text("ui.stations.field.parking_altitude"), altitude)),
@@ -196,7 +207,7 @@ final class OrbitalStationConstructionCard {
                 slotLimit, constructionSupport, materialBill, preview, build, feedback);
         if (!bodies.getItems().isEmpty()) {
             bodies.setValue(bodies.getItems().getFirst());
-            updateConstructors(state, owner, bodies.getValue(), constructors);
+            updateConstructors(state, constructionOwner[0], bodies.getValue(), constructors);
         }
         blueprints.getItems().stream().filter(choice -> "standard_orbital_station".equals(choice.id()))
                 .findFirst().ifPresent(blueprints::setValue);
@@ -208,6 +219,21 @@ final class OrbitalStationConstructionCard {
         if (armor.getValue() == null && !armor.getItems().isEmpty()) armor.setValue(armor.getItems().getFirst());
         refresh.run();
         return box;
+    }
+
+    private static java.util.List<Body> loadAccessibleBodies(GameState state, String owner, String systemFilter) {
+        return state.solarSystems().stream()
+                .filter(system -> systemFilter == null || systemFilter.equals(system.id()))
+                .filter(system -> com.spaceconquest.engine.macrostructure.ConstructionAccessPolicy
+                        .canConstruct(state, owner, system.id()))
+                .flatMap(system -> java.util.stream.Stream.concat(
+                        system.planets().stream().map(body -> new Body(system.id(), body.id(),
+                                LocalizationCatalog.format("ui.stations.location_choice",
+                                        FleetDisplayNames.body(state, body.id()), FleetDisplayNames.system(state, system.id())))),
+                        system.planets().stream().flatMap(parent -> parent.moons().stream().map(moon ->
+                                new Body(system.id(), moon.id(), LocalizationCatalog.format("ui.stations.location_choice",
+                                        FleetDisplayNames.body(state, moon.id()), FleetDisplayNames.body(state, parent.id())))))))
+                .toList();
     }
 
     private static void updateArmorDetails(Label details, ArmorChoice armor, BlueprintChoice blueprint,

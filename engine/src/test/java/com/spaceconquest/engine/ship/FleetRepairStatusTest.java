@@ -54,4 +54,22 @@ class FleetRepairStatusTest {
         assertEquals("Guard earth", status.savedMission());
         assertEquals(saved, initial.fleets().getFirst().interceptOrder().protection());
     }
+
+    @Test void tradeCarrierRepairsFromOwnerStockBeforeFreightLoadsAndProtectsLoadedFreight() {
+        var initial = world(100, false);
+        var route = new com.spaceconquest.engine.logistics.TradeRoute("route", "Route", "owner", "source", "target",
+                "steel", 20, 0, 100, List.of("ship"), 0, true);
+        var loading = initial.withTradeRoutes(List.of(route));
+        var ship = loading.fleets().getFirst().ships().getFirst();
+        assertEquals(20, ShipRepairProcessor.capacity(loading, loading.fleets().getFirst(), ship));
+        var repaired = ShipRepairProcessor.repair(loading, loading.fleets().getFirst());
+        assertTrue(repaired.ships().getFirst().moduleDamage().damageByMount().getOrDefault(1, 0.0) < 20);
+
+        var committedRoute = route.withLoadedCargo(1, 1);
+        var carrying = initial.withTradeRoutes(List.of(committedRoute));
+        var carrier = carrying.fleets().getFirst();
+        assertEquals(0, ShipRepairProcessor.capacity(carrying, carrier, carrier.ships().getFirst()));
+        assertTrue(FleetRepairStatus.inspect(carrying, carrier).providers().getFirst().blockers()
+                .contains("Repair cargo protected for trade delivery"));
+    }
 }

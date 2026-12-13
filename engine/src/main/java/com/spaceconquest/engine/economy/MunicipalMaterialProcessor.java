@@ -11,13 +11,26 @@ import java.util.*;
 /** Converts a funded part of the already-charged public budget into physical local assets. */
 public final class MunicipalMaterialProcessor {
     public record Result(List<PlanetaryBalanceSheet> balanceSheets, List<CommercialHub> commercialHubs,
-                         List<MarketAccount> marketAccounts) {}
+                         List<MarketAccount> marketAccounts, List<PublicSale> publicSales) {
+        public Result(List<PlanetaryBalanceSheet> balanceSheets, List<CommercialHub> commercialHubs,
+                      List<MarketAccount> marketAccounts) {
+            this(balanceSheets, commercialHubs, marketAccounts, List.of());
+        }
+        public Result { publicSales = publicSales == null ? List.of() : List.copyOf(publicSales); }
+    }
+    public record PublicSale(String bodyId, String hubId, double cashPaidCredits,
+                             double supplierCreditIssuedCredits) {}
 
     public Result process(GameState state) {
-        return process(state, null);
+        return process(state, null, Map.of());
     }
 
     public Result process(GameState state, MarketPurchaseQueue sharedPurchases) {
+        return process(state, sharedPurchases, Map.of());
+    }
+
+    public Result process(GameState state, MarketPurchaseQueue sharedPurchases,
+                          Map<String, Double> reservedPublicServiceCreditsByBody) {
         var hubs = new TreeMap<String, CommercialHub>(); state.commercialHubs().forEach(h -> hubs.put(h.id(), h));
         var accounts = new TreeMap<String, MarketAccount>(); state.marketAccounts().forEach(a -> accounts.put(a.hubId(), a));
         var economiesBySystem = new HashMap<String, Map<String, SystemEconomy>>();
@@ -27,6 +40,7 @@ public final class MunicipalMaterialProcessor {
         var empiresById = new HashMap<String, Empire>();
         state.empires().forEach(empire -> empiresById.put(empire.id(), empire));
         var sheets = new ArrayList<PlanetaryBalanceSheet>();
+        var publicSales = new ArrayList<PublicSale>();
         var activeBodies = new HashSet<String>();
         for (var system : state.solarSystems()) {
             for (var planet : system.planets()) {
@@ -39,43 +53,29 @@ public final class MunicipalMaterialProcessor {
         }
         for (var station : state.orbitalStations())
             if (station.populations().stream().anyMatch(p -> p.totalCount() > 0)) activeBodies.add(station.id());
-        var subsidiesByBody = new HashMap<String, Map<String, Double>>();
-        var facilities = new HashMap<String, IndustrialFacility>(); state.industrialFacilities().forEach(f -> facilities.put(f.id(), f));
-        state.industryAccounts().forEach(a -> {
-            var f = facilities.get(a.facilityId());
-            if (f != null && IndustrialFacility.PUBLIC_STATE.equals(f.ownershipType()))
-                subsidiesByBody.computeIfAbsent(f.planetId(), ignored -> new HashMap<>())
-                        .merge(f.ownerEntityId(), a.subsidyCredits(), Double::sum);
-        });
         for (var sheet : state.planetaryBalanceSheets()) {
             var economy = economiesBySystem.getOrDefault(sheet.systemId(), Map.of()).get(sheet.empireId());
             var owner = empiresById.get(sheet.empireId());
             if (economy == null || owner == null || !activeBodies.contains(sheet.planetId()) || owner.societyStructure() != null
                     && owner.societyStructure().toLowerCase(Locale.ROOT).contains("hive")
                     || sheet.municipalMaterials().lastProcessedTurn() >= state.turn()) { sheets.add(sheet); continue; }
-            double subsidies = subsidiesByBody.getOrDefault(sheet.planetId(), Map.of())
-                    .getOrDefault(sheet.empireId(), 0.0);
-            // Debt is not spendable money. Industry grants already use part of this same allocation.
-            double desired = Math.max(0, sheet.publicSectorFundingCredits() - subsidies);
+            double requestedServiceReservation = reservedPublicServiceCreditsByBody == null ? 0.0
+                    : reservedPublicServiceCreditsByBody.getOrDefault(sheet.planetId(), 0.0);
+            double serviceReservation = Double.isFinite(requestedServiceReservation)
+                    ? Math.max(0.0, requestedServiceReservation) : 0.0;
+            // Subsidies and service transfers share the already-charged non-payroll budget.
+            double desired = Math.max(0, sheet.publicSectorFundingCredits()
+                    - sheet.publicIndustrySubsidiesCredits() - serviceReservation);
             double funded = Math.max(0, desired - sheet.outstandingDebtCredits());
-            var ledger = new Body(state, sheet, hubs, accounts, sharedPurchases, owner);
+            var ledger = new Body(state, sheet, hubs, accounts, sharedPurchases);
             ledger.retireAssets();
             ledger.sellRecovered();
-            ledger.purchase(economy, desired, funded);
+            publicSales.addAll(ledger.publicSales());
+            ledger.purchase(economy, funded);
             sheets.add(sheet.withMunicipalMaterials(ledger.snapshot(), ledger.sales, Math.max(0, ledger.purchaseBudget - ledger.spent)));
         }
-        return new Result(List.copyOf(sheets), List.copyOf(hubs.values()), List.copyOf(accounts.values()));
-    }
-
-    private static double allocation(SystemEconomy economy, String sector) {
-        return Math.max(0, switch (sector) {
-            case "education" -> economy.educationAllocation();
-            case "law" -> economy.lawAndOrderAllocation();
-            case "health" -> economy.healthAndWelfareAllocation();
-            case "infrastructure" -> economy.infrastructureAllocation();
-            case "militia" -> economy.planetaryMilitiasAllocation();
-            default -> throw new IllegalArgumentException("Unknown municipal sector");
-        });
+        return new Result(List.copyOf(sheets), List.copyOf(hubs.values()), List.copyOf(accounts.values()),
+                List.copyOf(publicSales));
     }
 
     private static final class Body {
@@ -86,23 +86,21 @@ public final class MunicipalMaterialProcessor {
         final Map<String, CommercialHub> hubs;
         final List<String> localHubIds;
         final Map<String, MarketAccount> accounts;
-        final List<String> unlockedTechnologies;
-        final Set<String> installedMaterials;
         final MarketPurchaseQueue purchaseQueue;
         final boolean ownsPurchaseQueue;
         final MunicipalMaterialPolicy policy = MunicipalMaterialPolicy.load();
         final Map<String, OreInventory> assets = new TreeMap<>();
+        final Map<String, Map<String, Double>> replacementNeeds;
         final Map<String, Double> waste = new TreeMap<>(), purchases = new TreeMap<>(), recovered = new TreeMap<>();
         final Map<String, MunicipalMaterials.ServiceCoverage> coverage = new TreeMap<>();
+        final Map<String, Double> saleCashPaid = new TreeMap<>(), saleCreditIssued = new TreeMap<>();
         OreInventory scrap;
         double spent, sales, purchaseBudget;
 
         Body(GameState state, PlanetaryBalanceSheet sheet, Map<String, CommercialHub> hubs,
-             Map<String, MarketAccount> accounts, MarketPurchaseQueue sharedPurchases, Empire owner) {
+             Map<String, MarketAccount> accounts, MarketPurchaseQueue sharedPurchases) {
             this.state = state; turn = state.turn(); empireId = sheet.empireId();
             body = sheet.planetId(); this.hubs = hubs; this.accounts = accounts;
-            unlockedTechnologies = owner.unlockedTechIds();
-            installedMaterials = MunicipalMaterialPolicy.installedMaterials(state, empireId, body);
             localHubIds = hubs.values().stream().filter(hub -> body.equals(hub.entityId()))
                     .map(CommercialHub::id).toList();
             ownsPurchaseQueue = sharedPurchases == null;
@@ -113,6 +111,7 @@ public final class MunicipalMaterialProcessor {
                 purchaseQueue = new MarketPurchaseQueue(openingStock, Map.of());
             } else purchaseQueue = sharedPurchases;
             assets.putAll(sheet.municipalMaterials().sectorAssets());
+            replacementNeeds = MunicipalAssetReplacementDemand.bySector(assets);
             waste.putAll(sheet.municipalMaterials().wasteElementsKg());
             scrap = sheet.municipalMaterials().recoveredStock();
         }
@@ -123,7 +122,8 @@ public final class MunicipalMaterialProcessor {
                 if (rule == null) continue;
                 var retained = new ArrayList<OreLot>();
                 for (var lot : assets.get(sector).lots()) {
-                    double wear = 1 / rule.serviceLifeDays(lot.materialId());
+                    double wear = policy.annualReplacementRate()
+                            / com.spaceconquest.engine.industry.ConstructionMaterialMaintenance.daysPerYear();
                     if (wear < 1) retained.add(lot.scale(1 - wear));
                     var recovery = policy.recovery().get(lot.materialId());
                     double fraction = recovery == null ? 0 : recovery.fraction();
@@ -161,26 +161,40 @@ public final class MunicipalMaterialProcessor {
                 double payment = kg * price;
                 double cashPayment = Math.min(payment, account.unsettledSalesCredits());
                 accounts.put(id, account.spendCash(cashPayment).borrowForDemand(payment - cashPayment));
+                saleCashPaid.merge(id, cashPayment, Double::sum);
+                saleCreditIssued.merge(id, payment - cashPayment, Double::sum);
                 sales += kg * price;
             }
         }
 
-        void purchase(SystemEconomy economy, double desiredFunding, double funding) {
-            double totalAllocation = policy.sectors().keySet().stream().mapToDouble(s -> allocation(economy, s)).sum();
-            if (totalAllocation <= 0) return;
-            double fundedShare = desiredFunding <= 0 ? 0 : Math.clamp(funding / desiredFunding, 0, 1);
+        List<PublicSale> publicSales() {
+            return saleCashPaid.keySet().stream().sorted()
+                    .map(hubId -> new PublicSale(body, hubId, saleCashPaid.getOrDefault(hubId, 0.0),
+                            saleCreditIssued.getOrDefault(hubId, 0.0))).toList();
+        }
+
+        void purchase(SystemEconomy economy, double funding) {
+            double desiredMaterialFunding = 0;
             for (String sector : new TreeSet<>(policy.sectors().keySet())) {
-                var rule = policy.sectors().get(sector);
-                double desired = desiredFunding * allocation(economy, sector) / totalAllocation * rule.materialShare();
-                double budget = desired * fundedShare;
-                purchaseBudget += budget;
-                var basket = rule.basket(unlockedTechnologies, installedMaterials);
-                double cost = basket.entrySet().stream().mapToDouble(e -> e.getValue() * price(e.getKey())).sum();
+                var replacement = replacementNeeds.getOrDefault(sector, Map.of());
+                desiredMaterialFunding += MunicipalAssetReplacementDemand.cost(state, body, replacement)
+                        * economy.allocationForSector(sector);
+            }
+            double fundedShare = desiredMaterialFunding <= 0 ? 0
+                    : Math.clamp(funding / desiredMaterialFunding, 0, 1);
+            for (String sector : new TreeSet<>(policy.sectors().keySet())) {
+                var materials = replacementNeeds.getOrDefault(sector, Map.of());
+                double fullReplacementNeed = MunicipalAssetReplacementDemand.cost(state, body, materials);
+                double allocation = economy.allocationForSector(sector);
+                double replacementBudget = fullReplacementNeed * allocation * fundedShare;
+                double required = fullReplacementNeed * allocation;
+                purchaseBudget += replacementBudget;
                 double before = spent;
-                if (cost > 0 && Double.isFinite(cost) && budget > 0)
-                    for (var entry : new TreeMap<>(basket).entrySet())
-                        buy(sector, entry.getKey(), entry.getValue() * budget / cost);
-                coverage.put(sector, new MunicipalMaterials.ServiceCoverage(desired, Math.min(desired, Math.max(0, spent - before))));
+                if (fullReplacementNeed > 0 && Double.isFinite(fullReplacementNeed) && replacementBudget > 0)
+                    for (var entry : new TreeMap<>(materials).entrySet()) buy(sector, entry.getKey(),
+                            entry.getValue() * allocation * fundedShare);
+                coverage.put(sector, new MunicipalMaterials.ServiceCoverage(required,
+                        Math.min(required, Math.max(0, spent - before))));
             }
         }
 

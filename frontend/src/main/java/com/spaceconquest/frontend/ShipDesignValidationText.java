@@ -14,6 +14,7 @@ final class ShipDesignValidationText {
     private static final Pattern UNKNOWN_COMPONENT = Pattern.compile("Unknown component: (.+)");
     private static final Pattern HULL_CAPACITY = Pattern.compile("Hull capacity exceeds researched structural engineering limit of (\\d+)");
     private static final Pattern ARMOR_THICKNESS = Pattern.compile("Armor thickness exceeds the selected hull technology limit of ([0-9.]+) cm");
+    private static final Pattern CIVILIAN_WEAPON_LIMIT = Pattern.compile("Civilian designs may install at most (\\d+) weapon modules");
     private static final Map<String, String> FIELDS = Map.ofEntries(
             Map.entry("A blueprint and realized design ID are required", "ui.ship_designer.validation.design_id_required"),
             Map.entry("A game state and design specification are required", "ui.ship_designer.validation.design_input_required"),
@@ -59,7 +60,10 @@ final class ShipDesignValidationText {
         if (field != null) return LocalizationCatalog.text(field);
         if (error.equals("A recognized main drive needs one drive and a positive propellant tank capacity"))
             return LocalizationCatalog.text("ui.ship_designer.validation.main_drive");
-        Matcher matcher = UNKNOWN_COMPONENT.matcher(error);
+        Matcher matcher = CIVILIAN_WEAPON_LIMIT.matcher(error);
+        if (matcher.matches()) return LocalizationCatalog.format(
+                "ui.ship_designer.validation.civilian_weapon_limit", matcher.group(1));
+        matcher = UNKNOWN_COMPONENT.matcher(error);
         if (matcher.matches()) return LocalizationCatalog.format("ui.ship_designer.validation.unknown_component",
                 ShipModuleDisplayNames.name(matcher.group(1)));
         matcher = HULL_CAPACITY.matcher(error);

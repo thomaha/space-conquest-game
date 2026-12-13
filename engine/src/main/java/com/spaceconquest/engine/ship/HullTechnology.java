@@ -99,7 +99,9 @@ public record HullTechnology(boolean baseline, int defaultCapacity, int maximumC
                         : specific.returnProtectionAttachmentMaterialsKgPerSquareMeter(),
                 specific.returnProtectionAttachmentApplicationIds().isEmpty()
                         ? baseline.returnProtectionAttachmentApplicationIds()
-                        : specific.returnProtectionAttachmentApplicationIds());
+                        : specific.returnProtectionAttachmentApplicationIds(),
+                specific.returnProtectionWearFractionPerEntry() > 0 ? specific.returnProtectionWearFractionPerEntry()
+                        : baseline.returnProtectionWearFractionPerEntry());
     }
     private static double positive(double selected, double fallback) { return selected > 0 ? selected : fallback; }
     public static ShipHullGeometry defaultGeometry(ShipHullFrame frame) {
@@ -144,11 +146,13 @@ public record HullTechnology(boolean baseline, int defaultCapacity, int maximumC
         return specific;
     }
     private static List<Entry> available(GameState state, String ownerId) {
-        var owner = state == null ? null : com.spaceconquest.engine.economy.EconomicOwnership.empireFor(state, ownerId);
-        if (owner == null) return List.of();
+        if (state == null || ownerId == null) return List.of();
+        var known = state.developmentKnowledge().knownIds(state, ownerId);
         return Loaded.ENTRIES.stream().filter(entry -> entry.application().hullTechnology().baseline()
-                || owner.unlockedTechIds().contains(entry.foundation()) && owner.unlockedTechIds().contains(entry.application().id())
-                && owner.unlockedTechIds().containsAll(entry.application().requiredTechnologies())).toList();
+                || known.contains(entry.foundation()) && known.contains(entry.application().id())
+                && known.containsAll(entry.application().requiredTechnologies()))
+                .filter(entry -> ShipApplicationProduction.requirementsMet(state, ownerId, entry.application().id()))
+                .toList();
     }
     private static int limit(GameState state, String ownerId, Entry entry) {
         double effect = ApplicationProduction.modifiersForOwner(state, ownerId, entry.application().id()).effectMultiplier();

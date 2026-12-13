@@ -20,9 +20,10 @@ public final class FleetPositioning {
     public static FleetLocation.Site hubSite(GameState state, CommercialHub hub) {
         if (isAsteroidBelt(state, hub.entityId()))
             return FleetLocation.Site.deepSpace(hub.entityId());
-        if (state.orbitalStations().stream().anyMatch(station ->
-                station.id().equals(hub.entityId())))
-            return FleetLocation.Site.docked(hub.entityId());
+        OrbitalStation station = state.orbitalStations().stream()
+                .filter(item -> item.id().equals(hub.entityId())).findFirst().orElse(null);
+        if (station != null) return StationDockingCapacity.hasDockingService(station)
+                ? FleetLocation.Site.docked(hub.entityId()) : null;
         if (ConstructionMaterials.systemForBody(state, hub.entityId()) != null)
             return FleetLocation.Site.surface(hub.entityId());
         return null;
@@ -38,7 +39,9 @@ public final class FleetPositioning {
         String systemId = systemForHub(state, hub);
         return site != null && !fleet.hasInterstellarOrder()
                 && systemId != null && systemId.equals(fleet.currentSystemId())
-                && fleet.location().stationaryAt(site);
+                && fleet.location().stationaryAt(site)
+                && (site.kind() != FleetLocation.Kind.DOCKED
+                || StationDockingCapacity.fleetHasStationBerths(state, fleet, site.entityId()));
     }
 
     public static boolean atSpaceConstructionSite(GameState state, Fleet fleet, String systemId,
@@ -48,7 +51,8 @@ public final class FleetPositioning {
         OrbitalStation station = state.orbitalStations().stream()
                 .filter(item -> item.id().equals(siteId)).findFirst().orElse(null);
         if (station != null) return systemId.equals(station.systemId())
-                && fleet.location().isAt(FleetLocation.Site.docked(station.id()));
+                && StationDockingCapacity.hasDockingService(station)
+                && StationDockingCapacity.fleetHasStationBerths(state, fleet, station.id());
         if (com.spaceconquest.engine.industry.AsteroidBeltFrontier.belt(state, siteId) != null)
             return fleet.location().isAt(FleetLocation.Site.deepSpace(siteId));
         if (siteId == null || siteId.equals(systemId))

@@ -16,6 +16,30 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class IndustryRecipeCatalogTest {
     @Test
+    void everyFactoryBatchUsesWholeKilogramInputs() {
+        for (IndustryRecipeCatalog.Recipe recipe : IndustryRecipeCatalog.all()) {
+            recipe.inputsKg().forEach((material, kg) -> assertTrue(kg >= 1,
+                    recipe.applicationId() + " input " + material + " is below one kg per batch: " + kg));
+            recipe.inputOptions().forEach(option -> option.materialsKg().forEach((material, kg) ->
+                    assertTrue(kg >= 1, recipe.applicationId() + "/" + option.id() + " input "
+                            + material + " is below one kg per batch: " + kg)));
+        }
+    }
+
+    @Test
+    void managedForestryConsumesSharedRenewableForestBiomass() {
+        var forestry = IndustryRecipeCatalog.find("managed_forestry");
+
+        assertEquals(90000, forestry.inputSources().stream()
+                .filter(input -> input.source() == ProcessInput.Source.WILD_RESOURCE_STOCK
+                        && input.materialId().equals("wild_forest_biomass"))
+                .mapToDouble(ProcessInput::kgPerBatch).sum());
+        assertEquals(60000, forestry.outputsKg().get("industrial_roundwood"));
+        assertEquals(30000, forestry.outputsKg().get("wood_chips"));
+        assertFalse(forestry.outputsKg().containsKey("oxygen_gas"));
+    }
+
+    @Test
     void liveRecipeGoodsAndPlantFuelsExistInMaterialCatalog() throws IOException {
         Set<String> materials = new HashSet<>(DataModelLoader.loadMaterials().stream()
                 .map(Material::id).toList());
@@ -41,9 +65,31 @@ class IndustryRecipeCatalogTest {
         assertFalse(consumer.inputsKg().containsKey("refined_rare_earths"));
         assertTrue(consumer.inputsKg().containsKey("bio_polymers"));
         assertEquals(80000.0, refinery.outputsKg().get("refined_rare_earths"));
-        assertTrue(refinery.inputsKg().containsKey("refined_neodymium"));
+        assertTrue(refinery.inputsKg().containsKey("rare_earth_fluorides"));
+        assertEquals(100000.0, refinery.inputsKg().get("rare_earth_fluorides"));
         assertEquals(25.0, mine.outputsKg().get("rare_earth_fluorides"));
         assertTrue(mine.extractsDeposit());
+    }
+
+    @Test
+    void bulkGoodsDefaultToFerriteAndLuxuryGoodsKeepRareEarthMagnetOptions() {
+        var machinery = IndustryRecipeCatalog.find("machinery_manufacturing");
+        var consumer = IndustryRecipeCatalog.find("consumer_goods_mfg");
+        var luxury = IndustryRecipeCatalog.find("luxury_goods_mfg");
+
+        assertEquals(6.0, machinery.inputsKg().get("ferrite_magnets"));
+        assertEquals(9.0, machinery.inputsKg().get("polypropylene"));
+        assertEquals(1.0, consumer.inputsKg().get("ferrite_magnets"));
+        assertEquals(399.0, consumer.inputsKg().get("bio_polymers"));
+        assertEquals(1.0, luxury.inputsKg().get("refined_rare_earths"));
+        assertTrue(machinery.inputOptions().stream().anyMatch(option -> option.id().equals("magnet_free")));
+        assertTrue(luxury.inputOptions().stream().anyMatch(option -> option.id().equals("ferrite_magnet_component")));
+        assertTrue(luxury.inputOptions().stream().anyMatch(option -> option.id().equals("ndfeb_magnet_component")));
+
+        assertTrue(IndustryRecipeCatalog.find("scanners").inputsKg().containsKey("la_rare_earth_oxide"));
+        assertTrue(IndustryRecipeCatalog.find("laser_weapons").inputsKg().containsKey("nd_rare_earth_oxide"));
+        assertTrue(IndustryRecipeCatalog.find("radiation_hardened_semiconductor_fabrication")
+                .inputsKg().containsKey("ce_rare_earth_oxide"));
     }
 
     @Test
@@ -90,8 +136,10 @@ class IndustryRecipeCatalogTest {
         assertFalse(orbital.factory().permitsGravity(0.1));
         assertEquals(230000.0, IndustryRecipeCatalog.find("chromate_roasting_leaching")
                 .inputsKg().get("chromium_ore"));
-        assertEquals(IndustryRecipeCatalog.find("chromate_roasting_leaching").inputsKg(),
-                orbitalDownstream.inputsKg());
+        var planetaryRoastInputs = IndustryRecipeCatalog.find("chromate_roasting_leaching").inputsKg();
+        planetaryRoastInputs.forEach((material, kg) ->
+                assertEquals(kg, orbitalDownstream.inputsKg().get(material)));
+        assertEquals(90000.0, orbitalDownstream.inputsKg().get("oxygen_gas"));
         var planetaryRoast = IndustryRecipeCatalog.find("chromate_roasting_leaching");
         assertEquals(planetaryRoast.outputsKg().get("sodium_chromate"),
                 orbitalDownstream.outputsKg().get("sodium_chromate"));

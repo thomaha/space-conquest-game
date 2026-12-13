@@ -10,7 +10,7 @@ This is a design draft. No micro-industry applications, population changes or ne
 
 A few residents must cover life support, operations, maintenance, construction and emergencies. A package cannot assign one full-time worker independently to every machine. Several automated units should share a small technical crew, with meaningful service work, skills and interruptions. Resident health, rest, absence and backup coverage matter when the whole settlement has only a handful of people.
 
-High automation shifts part of the burden into imported capital: controllers, sensors, actuators, filters, tools, spare parts and reliable power. Small units have limited process capability and throughput. A colony can make useful repairs and simple components while continuing to import chips, precision assemblies and replacement machinery from established industry.
+High automation shifts part of the burden into imported capital: controllers, sensors, actuators, filters, tools, construction materials for replacements and reliable power. Small units have limited process capability and throughput. A colony can make useful repairs and simple components while continuing to import chips, precision assemblies and replacement machinery from established industry.
 
 Support capacity should derive from the selected population's actual needs, the site's resources and a declared reserve margin. It should not inherit a 1,000-person industrial plant's operator requirement or construction team. Its power, feedstock, working fluids, wear and waste remain physical constraints.
 
@@ -36,7 +36,7 @@ A provisional 90–99% autonomous operating share is worth evaluating for select
 The first implementation should support:
 
 - A shared finite operator/service budget so one colonist is not counted as working full time in several places.
-- Scheduled maintenance using actual work, tools, consumables and spare parts.
+- Scheduled maintenance using actual work, tools, consumables and replacement materials.
 - A bounded unattended interval while maintenance is current, with defined failure or degraded-operation behavior afterward.
 - Standby and working energy requirements, reserve stock and clear operational priority for life support.
 - Local operation during communications loss; remote assistance must not supply physical repairs or replacement parts.
@@ -56,7 +56,7 @@ Imported kits are manufactured and transported assets. Their production and spar
 
 1. Deploy an imported habitat and support kit with finite reserves and a small actual resident cohort.
 2. Use local water, gases or other suitable resources to replace specific recurring shipments.
-3. Add repair capacity and simple local processing while maintaining a spare-parts supply route.
+3. Add repair capacity and simple local processing while maintaining a replacement-material supply route.
 4. Establish a specialized pilot industry justified by local resources or strategic demand.
 5. Develop larger production, supporting services and workforce as population and transport permit.
 

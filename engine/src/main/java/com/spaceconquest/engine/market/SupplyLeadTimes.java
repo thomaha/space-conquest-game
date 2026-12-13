@@ -1,7 +1,6 @@
 package com.spaceconquest.engine.market;
 
 import com.spaceconquest.engine.*;
-import com.spaceconquest.engine.economy.EconomicOwnership;
 import com.spaceconquest.engine.industry.*;
 import java.util.*;
 
@@ -22,14 +21,14 @@ public final class SupplyLeadTimes {
         var facilities = hubFacilities.stream().filter(f -> f.planetId().equals(hub.entityId())
                 && hub.id().equals(state.facilityMarketHubIds().get(f.id())) && f.tier() > 0
                 && !f.isUndergoingExpansion() && FacilityManufacturingCapacity.canOperate(state, f))
-                .filter(f -> IndustryRecipeCatalog.isUnlocked(IndustryRecipeCatalog.forFacility(state, f),
-                        EconomicOwnership.empireFor(state, f.ownerEntityId()))).toList();
+                .filter(f -> IndustryRecipeCatalog.isUnlocked(state, f)).toList();
         var times = new HashMap<String, Double>();
         // Eight upstream stages bound cycles and ordinary tick cost. Missing suppliers add no invented capability.
         for (int pass = 0; pass < 8; pass++) {
             var previous = times; var next = new HashMap<String, Double>();
             for (var facility : facilities) {
                 var recipe = IndustryRecipeCatalog.forFacility(state, facility);
+                if (recipe == null) continue;
                 double upstream = recipe.inputsKg().keySet().stream().mapToDouble(id -> previous.getOrDefault(id, 0.0)).max().orElse(0);
                 double own = recipe.farming() == null ? recipe.work() == null ? 1 : Math.max(1, recipe.work().minimumProcessingDays())
                         : recipe.farming().growingDays();

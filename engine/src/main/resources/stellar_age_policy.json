@@ -1,0 +1,6 @@
+{
+  "maximumUniverseAgeGyr": 13.8,
+  "minimumGeneratedAgeGyr": 0.00001,
+  "solarMassMainSequenceLifetimeGyr": 10.0,
+  "mainSequenceLifetimeMassExponent": 2.5
+}

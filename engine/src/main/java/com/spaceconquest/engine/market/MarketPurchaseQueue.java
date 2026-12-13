@@ -28,11 +28,19 @@ public final class MarketPurchaseQueue {
                           double tariffCredits) {}
 
     public record Settlement(List<Receipt> receipts, Map<StockKey, Double> remainingStockKg,
-                              Map<String, Double> remainingBuyerCredits) {
+                              Map<String, Double> remainingBuyerCredits,
+                              Map<String, Double> openingHubCreditDebtCredits) {
         public Settlement {
             receipts = List.copyOf(receipts);
             remainingStockKg = Map.copyOf(remainingStockKg);
             remainingBuyerCredits = Map.copyOf(remainingBuyerCredits);
+            openingHubCreditDebtCredits = openingHubCreditDebtCredits == null
+                    ? Map.of() : Map.copyOf(openingHubCreditDebtCredits);
+        }
+
+        public Settlement(List<Receipt> receipts, Map<StockKey, Double> remainingStockKg,
+                          Map<String, Double> remainingBuyerCredits) {
+            this(receipts, remainingStockKg, remainingBuyerCredits, Map.of());
         }
     }
 
@@ -43,6 +51,7 @@ public final class MarketPurchaseQueue {
 
     private final Map<StockKey, Double> remainingStockKg;
     private final Map<String, Double> remainingBuyerCredits;
+    private final Map<String, Double> openingHubCreditDebtCredits;
     private final List<Request> pendingRequests = new ArrayList<>();
     private final List<Receipt> allReceipts = new ArrayList<>();
     private final java.util.Set<String> requestIds = new HashSet<>();
@@ -51,8 +60,15 @@ public final class MarketPurchaseQueue {
 
     public MarketPurchaseQueue(Map<StockKey, Double> openingStockKg,
                               Map<String, Double> openingBuyerCredits) {
+        this(openingStockKg, openingBuyerCredits, Map.of());
+    }
+
+    private MarketPurchaseQueue(Map<StockKey, Double> openingStockKg,
+                               Map<String, Double> openingBuyerCredits,
+                               Map<String, Double> openingHubCreditDebtCredits) {
         this.remainingStockKg = validatedStock(openingStockKg);
         this.remainingBuyerCredits = validatedCredits(openingBuyerCredits);
+        this.openingHubCreditDebtCredits = validatedCredits(openingHubCreditDebtCredits);
     }
 
     /** Opens one live market-clearing session from current hub stock and facility funding. */
@@ -61,6 +77,9 @@ public final class MarketPurchaseQueue {
         for (CommercialHub hub : state.commercialHubs()) for (var order : hub.activeOrders().values())
             stock.put(new StockKey(hub.id(), order.resourceId()), order.supplyKg());
         Map<String, Double> credits = new HashMap<>();
+        Map<String, Double> hubCreditDebt = new HashMap<>();
+        state.marketAccounts().forEach(account -> hubCreditDebt.put(account.hubId(),
+                account.demandBackedCreditDebtCredits()));
         Map<String, IndustryAccount> accounts = new HashMap<>();
         state.industryAccounts().forEach(account -> accounts.put(account.facilityId(), account));
         Map<String, Corporation> corporations = new HashMap<>();
@@ -77,7 +96,7 @@ public final class MarketPurchaseQueue {
                 Math.max(0.0, owner.liquidCapitalReserves())));
         state.empires().forEach(owner -> credits.put(entityBuyerId(corporationIds, owner.id()),
                 Math.max(0.0, owner.treasuryCredits())));
-        return new MarketPurchaseQueue(stock, credits);
+        return new MarketPurchaseQueue(stock, credits, hubCreditDebt);
     }
 
     public static String entityBuyerId(GameState state, String entityId) {
@@ -143,6 +162,7 @@ public final class MarketPurchaseQueue {
                 && blank(tariffRecipientId))) {
             throw new IllegalArgumentException("Invalid market purchase request");
         }
+        requestedKg = com.spaceconquest.engine.PhysicalUnitRounding.kilograms(requestedKg);
         if (!remainingBuyerCredits.containsKey(buyerId) || !requestIds.add(requestId))
             throw new IllegalArgumentException("Unknown buyer funds or duplicate market request ID");
         long sequence = nextSequence++;
@@ -247,7 +267,8 @@ public final class MarketPurchaseQueue {
         if (closed) throw new IllegalStateException("Market purchase queue has been closed");
         settlePending();
         closed = true;
-        return new Settlement(allReceipts, remainingStockKg, remainingBuyerCredits);
+        return new Settlement(allReceipts, remainingStockKg, remainingBuyerCredits,
+                openingHubCreditDebtCredits);
     }
 
     private static Map<StockKey, Double> validatedStock(Map<StockKey, Double> stock) {

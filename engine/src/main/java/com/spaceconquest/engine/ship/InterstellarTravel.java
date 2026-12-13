@@ -132,7 +132,7 @@ public final class InterstellarTravel {
                 double available = ship.currentFuelKg() - protectedKg.getOrDefault(ship.id(), 0.0);
                 if (!Double.isFinite(available) || available <= 0.0 || mass <= available) return null;
                 PropulsionCatalog.ReactorFuel reactorFuel =
-                        PropulsionCatalog.availableReactorFuel(drive, ship, design);
+                        PropulsionCatalog.availableReactorFuel(state, drive, ship, design);
                 if (!PropulsionCatalog.reactorFuels(drive.moduleId(), design).isEmpty()
                         && reactorFuel == null) return null;
                 double exhaust = drive.exhaustVelocityMps()

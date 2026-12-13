@@ -1,5 +1,7 @@
 package com.spaceconquest.engine.ship;
 
+import com.spaceconquest.engine.GameState;
+
 import java.util.List;
 import java.util.Map;
 import com.spaceconquest.engine.DataModelLoader;
@@ -109,8 +111,15 @@ public final class PropulsionCatalog {
         return preferredReactorFuel(drive, ship, null);
     }
     public static ReactorFuel preferredReactorFuel(Drive drive, ShipInstance ship, ShipDesign design) {
+        return preferredReactorFuel(drive, ship, design, ship.storedCargoKg());
+    }
+    public static ReactorFuel preferredReactorFuel(GameState state, Drive drive, ShipInstance ship, ShipDesign design) {
+        return preferredReactorFuel(drive, ship, design, ShipCargoAvailability.ownerCargoKg(state, ship));
+    }
+    public static ReactorFuel preferredReactorFuel(Drive drive, ShipInstance ship, ShipDesign design,
+                                                    java.util.Map<String, Double> usableCargoKg) {
         List<ReactorFuel> fuels = reactorFuels(drive.moduleId(), design);
-        return fuels.stream().filter(fuel -> ship.storedCargoKg()
+        return fuels.stream().filter(fuel -> usableCargoKg
                         .getOrDefault(fuel.materialId(), 0.0) > 0.000001)
                 .max(java.util.Comparator.comparingDouble(ReactorFuel::exhaustMultiplier))
                 .orElse(fuels.isEmpty() ? null : fuels.getFirst());
@@ -121,9 +130,16 @@ public final class PropulsionCatalog {
         return availableReactorFuel(drive, ship, null);
     }
     public static ReactorFuel availableReactorFuel(Drive drive, ShipInstance ship, ShipDesign design) {
+        return availableReactorFuel(drive, ship, design, ship.storedCargoKg());
+    }
+    public static ReactorFuel availableReactorFuel(GameState state, Drive drive, ShipInstance ship, ShipDesign design) {
+        return availableReactorFuel(drive, ship, design, ShipCargoAvailability.ownerCargoKg(state, ship));
+    }
+    public static ReactorFuel availableReactorFuel(Drive drive, ShipInstance ship, ShipDesign design,
+                                                    java.util.Map<String, Double> usableCargoKg) {
         return reactorFuels(drive.moduleId(), design).stream()
                 .filter(fuel -> fuel.kgPerPropellantKg() == 0.0
-                        || ship.storedCargoKg().getOrDefault(fuel.materialId(), 0.0)
+                        || usableCargoKg.getOrDefault(fuel.materialId(), 0.0)
                         + 0.000001 >= ship.currentFuelKg() * fuel.kgPerPropellantKg())
                 .max(java.util.Comparator.comparingDouble(ReactorFuel::exhaustMultiplier))
                 .orElse(null);

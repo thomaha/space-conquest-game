@@ -5,7 +5,7 @@ import com.spaceconquest.engine.*;
 import java.util.*;
 
 /** Requotes dependency need, physical resources and cash at execution on the simulation tick. */
-public record RequestAISupplyInvestmentCommand(String empireId, String bodyId, String applicationId) implements GameCommand {
+public record RequestAISupplyInvestmentCommand(String empireId, String bodyId, String applicationId) implements InvestmentOrderCommand {
     private SupplyInvestmentQuote quote(GameState state) {
         if (state == null || empireId == null || bodyId == null || applicationId == null) return null;
         var empire = state.empires().stream().filter(e -> e.id().equals(empireId)).findFirst().orElse(null);
@@ -24,6 +24,12 @@ public record RequestAISupplyInvestmentCommand(String empireId, String bodyId, S
         built = com.spaceconquest.engine.economy.BusinessCash.change(built, empireId, -extra);
         var accounts = new ArrayList<>(built.industryAccounts()); accounts.removeIf(a -> a.facilityId().equals(facility.id()));
         accounts.add(account.withOperatingCash(account.operatingCashCredits() + extra));
-        return built.toBuilder().industryAccounts(accounts).build();
+        var ledger = built.financialDebtLedger().recordCashTransfer("EMPIRE", empireId, "CASH",
+                "INDUSTRY_ACCOUNT", facility.id(), "OPERATING_CASH", extra, state.turn(),
+                "SUPPLY_FACILITY_WORKING_CAPITAL", facility.id());
+        return built.toBuilder().industryAccounts(accounts).financialDebtLedger(ledger).build();
+    }
+    @Override public boolean belongsTo(GameState state, String ownerType, String ownerId) {
+        return "EMPIRE".equals(ownerType) && empireId != null && empireId.equals(ownerId);
     }
 }

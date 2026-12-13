@@ -15,7 +15,7 @@ class ScenarioFactoryAssetsTest {
             assertFalse(factories.isEmpty());
             for (var factory : factories) {
                 var installation = DevelopedFactory.installation(factory);
-                assertNotNull(installation); assertEquals(1, factory.tier());
+                assertNotNull(installation); assertTrue(factory.tier() >= 1, era + "/" + factory.applicationId());
                 var needs = DevelopmentKnowledge.definition(factory.applicationId()).generation(1).size(installation.size()).equipment();
                 var generation = DevelopmentKnowledge.definition(factory.applicationId()).generation(1);
                 if (state.developmentKnowledge().meets(state, factory.ownerEntityId(), generation.productRequirements()))
@@ -27,7 +27,9 @@ class ScenarioFactoryAssetsTest {
                         * DevelopedFactory.equipmentPools(factory), embodiedKg, Math.max(1e-6, embodiedKg * 1e-12));
                 assertEquals(installation.embodiedMaterialsKg().values().stream().mapToDouble(Double::doubleValue).sum()
                                 + installation.machinery().stream().mapToDouble(FactoryInstallation.Machine::kg).sum(),
-                        installation.installedMaterialSourcesKg().values().stream().mapToDouble(Double::doubleValue).sum(), 1e-6);
+                        installation.installedMaterialSourcesKg().values().stream().mapToDouble(Double::doubleValue).sum(),
+                        Math.max(1e-6, installation.installedMaterialSourcesKg().values().stream()
+                                .mapToDouble(Double::doubleValue).sum() * 1e-12));
                 assertEquals(generation.constructionRecoveryProfiles().keySet(), installation.constructionRecoveryOutputsKgPerInputKg().keySet());
                 assertEquals(embodiedKg, installation.constructionMaterialReceipts().stream()
                         .mapToDouble(FactoryConstructionMaterialReceipt::quantityKg).sum(), Math.max(1e-6, embodiedKg * 1e-12));

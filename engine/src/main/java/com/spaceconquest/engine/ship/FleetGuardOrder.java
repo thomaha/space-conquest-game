@@ -17,7 +17,8 @@ public record FleetGuardOrder(TargetType targetType, String targetId, String sys
         return switch (targetType) {
             case STATION -> state.orbitalStations().stream().anyMatch(station -> targetId.equals(station.id())
                     && guard.ownerEntityId().equals(station.ownerEntityId()) && systemId.equals(station.systemId())
-                    && station.isOperational() && site.equals(FleetLocation.Site.docked(targetId)));
+                    && StationDockingCapacity.hasDockingService(station)
+                    && site.equals(FleetLocation.Site.docked(targetId)));
             case BODY -> targetId.equals(site.entityId())
                     && (site.kind() == FleetLocation.Kind.ORBIT || site.kind() == FleetLocation.Kind.SURFACE)
                     && systemId.equals(ConstructionMaterials.systemForBody(state, targetId))

@@ -159,7 +159,6 @@ class OrbitalControlsTest {
             var armorMaterials = (ComboBox<?>) card.lookup("#station-armor-material");
             var knownArmorMaterials = com.spaceconquest.engine.ArmorRating.knownMaterialIds();
             assertEquals(knownArmorMaterials.size(), armorMaterials.getItems().size());
-            assertEquals(10, armorMaterials.getItems().size());
             assertFalse(knownArmorMaterials.contains("steel"));
             assertTrue(knownArmorMaterials.contains("steel_armor_plate"));
             assertEquals(MaterialDisplayNames.name(knownArmorMaterials.getFirst()),

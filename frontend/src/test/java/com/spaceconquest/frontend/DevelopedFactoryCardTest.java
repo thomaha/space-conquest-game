@@ -67,6 +67,30 @@ class DevelopedFactoryCardTest {
         assertTrue(rows.stream().noneMatch(row -> row.contains("⟦")));
     }
 
+    @Test void maintenanceEstimateUsesTheQuotedLineBillAndCurrentSiteMarketPrices() {
+        var installation = new FactoryInstallation(1, 1,
+                List.of(new FactoryInstallation.Machine("metalworking_tools_l0", "MACHINING", 0, 100)),
+                List.of(), Map.of("steel", 900.0), Map.of(), Map.of(), Map.of(), Map.of(), List.of());
+        var equipment = new ProductionEquipment("preview-line", "PROCESSING", 100, 10,
+                "industrial_worker", 0, 1, 1, installation);
+        var cheapOrders = Map.of("steel", new MarketOrder("steel", 1_000, 0, 2, 0),
+                "metalworking_tools_l0", new MarketOrder("metalworking_tools_l0", 1_000, 0, 5, 0));
+        var cheapHub = new CommercialHub("earth-market", "earth", 0, 10_000, 1_000, 10, cheapOrders);
+        var state = GameState.builder().commercialHubs(List.of(cheapHub)).build();
+        var estimate = DevelopedFactoryCard.estimatedDailyMaintenanceCredits(state, "owner", "earth", "alloy_steel",
+                DevelopedFactoryCard.NEW_FACILITY, equipment);
+        var preview = new IndustrialFacility("expected-maintenance", "earth", "alloy_steel", "owner",
+                IndustrialFacility.PUBLIC_STATE, 1, 0, "industrial_worker", false, 0, equipment);
+        assertEquals(FacilityMaintenancePolicy.dailyMaterialCostCredits(state, preview, cheapHub), estimate, 1e-9);
+
+        var expensiveOrders = Map.of("steel", new MarketOrder("steel", 1_000, 0, 4, 0),
+                "metalworking_tools_l0", new MarketOrder("metalworking_tools_l0", 1_000, 0, 10, 0));
+        var expensiveHub = new CommercialHub("earth-market", "earth", 0, 10_000, 1_000, 10, expensiveOrders);
+        var expensiveState = state.withCommercialHubs(List.of(expensiveHub));
+        assertTrue(DevelopedFactoryCard.estimatedDailyMaintenanceCredits(expensiveState, "owner", "earth", "alloy_steel",
+                DevelopedFactoryCard.NEW_FACILITY, equipment) > estimate);
+    }
+
     private void fx(Runnable action) throws Exception {
         var done = new CompletableFuture<Void>();
         Platform.runLater(() -> { try { action.run(); done.complete(null); } catch (Throwable failure) { done.completeExceptionally(failure); } });
@@ -90,6 +114,8 @@ class DevelopedFactoryCardTest {
         });
         ready.get(10, TimeUnit.SECONDS);
         fx(() -> {
+            var feedback = (Label) box.get().lookup("#factory-generation-feedback");
+            assertTrue(feedback.getText().contains("Estimated daily line maintenance at current local prices:"));
             ((Button) box.get().lookup("#factory-generation-build")).fire();
             assertEquals(1, submitted.size());
             var command = assertInstanceOf(BuildDevelopedFactoryCommand.class, submitted.getFirst());

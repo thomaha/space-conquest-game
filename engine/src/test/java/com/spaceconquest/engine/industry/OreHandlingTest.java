@@ -11,6 +11,13 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class OreHandlingTest {
+    @Test void removingAllButAnUnrepresentablySmallAssayedRemainderDropsThatRemainder() {
+        var inventory = new OreInventory(List.of(new OreLot("copper_ore", "tiny", 1e-323,
+                OreAssay.standard("copper_ore"))));
+
+        assertTrue(inventory.remove("copper_ore", 0.9, 1.0).lots().isEmpty());
+    }
+
     @Test void splitMixPricingAndSaveRetainValuableContent() throws Exception {
         var rich = assay(25);
         var inventory = new OreInventory(List.of(new OreLot("copper_ore", "offworld", 1000, rich)));
@@ -98,28 +105,31 @@ class OreHandlingTest {
                 .geologicalDeposits(List.of(new GeologicalDeposit("offworld", "earth", "copper_ore", ore, ore, 1, true, "owner", assay(25))))
                 .industryAccounts(List.of(IndustryAccount.empty("mine").withOperatingCash(1e12), IndustryAccount.empty("float").withOperatingCash(1e12)))
                 .marketAccounts(List.of(new MarketAccount("hub", 1e12))).build();
-        var workers = Map.of("mine", 1000, "float", 1000);
+        var workers = Map.of("mine", Math.toIntExact(mining.productionEquipment().referenceCrew()), "float", 1000);
         var budgets = Map.of("mine", new ProductionWork.EnergyBudget(120000, 0), "float", new ProductionWork.EnergyBudget(250000, 0));
         var result = new IndustryMarketProcessor().process(state, workers, Map.of(), workers, budgets);
-        assertEquals(0, result.deposits().getFirst().remainingVolumeKg(), 1e-8);
+        double minedOre = ore - result.deposits().getFirst().remainingVolumeKg();
+        assertTrue(minedOre > 0);
         var market = result.hubs().getFirst();
         var concentrate = market.activeOrders().get("copper_concentrate");
         var flotationRecipe = IndustryRecipeCatalog.find("copper_flotation");
         var reference = flotationRecipe.assayProcess().outputs(flotationRecipe, OreAssay.standard("copper_ore"));
         double referenceCopperPerBatch = reference.get("copper_concentrate").get("Cu");
         double actualCopper = concentrate.oreInventory().elementsKg("copper_concentrate", concentrate.supplyKg()).get("Cu");
-        assertTrue(actualCopper > referenceCopperPerBatch * (ore / flotationRecipe.inputsKg().get("copper_ore")) * 20,
+        assertTrue(actualCopper > referenceCopperPerBatch * (minedOre / flotationRecipe.inputsKg().get("copper_ore")) * 20,
                 "25% ore should yield much more concentrate copper than the 1% reference assay");
         var dry = state.toBuilder().marketAccounts(List.of(new MarketAccount("hub", 0))).industrialFacilities(List.of(mining)).build();
         var retained = new IndustryMarketProcessor().process(dry, workers, Map.of(), workers, budgets);
         var marketStock = retained.hubs().getFirst().activeOrders().get("copper_ore");
-        assertEquals(ore, marketStock.supplyKg(), 1e-6);
-        assertEquals(.25, marketStock.oreInventory().assay("copper_ore", ore).fraction("Cu"), 1e-10);
+        assertEquals(minedOre, marketStock.supplyKg(), 1e-6);
+        assertEquals(.25, marketStock.oreInventory().assay("copper_ore", minedOre).fraction("Cu"), 1e-10);
     }
 
     private IndustrialFacility facility(String id, String app) {
         return ScenarioFactoryAssets.commission(new IndustrialFacility(id, "earth", app, "owner", IndustrialFacility.PUBLIC_STATE,
-                1, 1000, app.equals("copper_ore_mining") ? "miner" : "industrial_worker", false, 0));
+                1, app.equals("copper_ore_mining")
+                        ? (int) ProductionWork.initialEquipment(app).referenceCrew() : 1000,
+                app.equals("copper_ore_mining") ? "miner" : "industrial_worker", false, 0));
     }
     private CommercialHub hub(Map<String, MarketOrder> orders) {
         return new CommercialHub("hub", "earth", 0, 1e14, orders.values().stream().mapToDouble(MarketOrder::supplyKg).sum(), 10, orders);

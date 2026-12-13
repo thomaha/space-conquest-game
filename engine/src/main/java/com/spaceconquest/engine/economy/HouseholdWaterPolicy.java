@@ -10,7 +10,30 @@ public record HouseholdWaterPolicy(String potableMaterialId, String wastewaterMa
         Map<String, Double> nutrientKgPerPersonDay, Map<String, Double> raceKgPerPersonDay,
         double wastewaterFraction, double orbitalWastewaterFraction, double orbitalWaterKgPerPersonDay,
         double backlogBufferDays, double sanitationWellbeingPenalty,
-        double sanitationHealthStress) {
+        double sanitationHealthStress, double orbitalSanitationWellbeingPenalty,
+        double orbitalSanitationHealthStress, double monthlySanitationBurdenRecoveryFraction,
+        double monthlyUnmanagedWastewaterDisposalFraction) {
+    public HouseholdWaterPolicy(String potableMaterialId, String wastewaterMaterialId,
+            Map<String, Double> nutrientKgPerPersonDay, Map<String, Double> raceKgPerPersonDay,
+            double wastewaterFraction, double orbitalWastewaterFraction, double orbitalWaterKgPerPersonDay,
+            double backlogBufferDays, double sanitationWellbeingPenalty, double sanitationHealthStress) {
+        this(potableMaterialId, wastewaterMaterialId, nutrientKgPerPersonDay, raceKgPerPersonDay,
+                wastewaterFraction, orbitalWastewaterFraction, orbitalWaterKgPerPersonDay, backlogBufferDays,
+                sanitationWellbeingPenalty, sanitationHealthStress,
+                sanitationWellbeingPenalty, sanitationHealthStress, 0.05, 0.05);
+    }
+
+    public HouseholdWaterPolicy(String potableMaterialId, String wastewaterMaterialId,
+            Map<String, Double> nutrientKgPerPersonDay, Map<String, Double> raceKgPerPersonDay,
+            double wastewaterFraction, double orbitalWastewaterFraction, double orbitalWaterKgPerPersonDay,
+            double backlogBufferDays, double sanitationWellbeingPenalty, double sanitationHealthStress,
+            double orbitalSanitationWellbeingPenalty, double orbitalSanitationHealthStress) {
+        this(potableMaterialId, wastewaterMaterialId, nutrientKgPerPersonDay, raceKgPerPersonDay,
+                wastewaterFraction, orbitalWastewaterFraction, orbitalWaterKgPerPersonDay, backlogBufferDays,
+                sanitationWellbeingPenalty, sanitationHealthStress, orbitalSanitationWellbeingPenalty,
+                orbitalSanitationHealthStress, 0.05, 0.05);
+    }
+
     public HouseholdWaterPolicy {
         nutrientKgPerPersonDay = Map.copyOf(nutrientKgPerPersonDay); raceKgPerPersonDay = Map.copyOf(raceKgPerPersonDay);
         if (potableMaterialId == null || wastewaterMaterialId == null
@@ -20,7 +43,10 @@ public record HouseholdWaterPolicy(String potableMaterialId, String wastewaterMa
                 || !fraction(orbitalWastewaterFraction) || orbitalWastewaterFraction == 0
                 || !Double.isFinite(orbitalWaterKgPerPersonDay) || orbitalWaterKgPerPersonDay < 0
                 || !Double.isFinite(backlogBufferDays) || backlogBufferDays <= 0
-                || !fraction(sanitationWellbeingPenalty) || !fraction(sanitationHealthStress))
+                || !fraction(sanitationWellbeingPenalty) || !fraction(sanitationHealthStress)
+                || !fraction(orbitalSanitationWellbeingPenalty) || !fraction(orbitalSanitationHealthStress)
+                || !fraction(monthlySanitationBurdenRecoveryFraction)
+                || !fraction(monthlyUnmanagedWastewaterDisposalFraction))
             throw new IllegalArgumentException("Invalid household water policy");
     }
     private static boolean fraction(double v) { return Double.isFinite(v) && v >= 0 && v <= 1; }

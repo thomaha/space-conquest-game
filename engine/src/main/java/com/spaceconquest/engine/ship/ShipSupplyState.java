@@ -3,13 +3,14 @@ package com.spaceconquest.engine.ship;
 import java.util.Map;
 import java.util.List;
 import java.util.ArrayList;
+import com.spaceconquest.engine.PhysicalUnitRounding;
 
 /** Physical supply inventory, timed deliveries and voyage clock, independent of cargo and working tanks. */
 public record ShipSupplyState(Map<String, Double> materialsKg, FleetSupplyOrder order, String outcome,
                               CargoPreservationState preservation, List<FleetSupplyOrder> additionalOrders,
                               FleetSupplyTimeline timeline, CabinAtmosphereState cabinAtmosphere) {
     public ShipSupplyState {
-        materialsKg = materialsKg == null ? Map.of() : Map.copyOf(materialsKg);
+        materialsKg = PhysicalUnitRounding.kilograms(materialsKg);
         if (materialsKg.values().stream().anyMatch(value -> !Double.isFinite(value) || value < 0))
             throw new IllegalArgumentException("Invalid supply inventory");
         outcome = outcome == null ? "" : outcome;

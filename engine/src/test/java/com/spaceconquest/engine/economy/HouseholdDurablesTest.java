@@ -25,36 +25,53 @@ class HouseholdDurablesTest {
         assertTrue(goods.wasteElementsKg().isEmpty());
         var after = state.withHouseholdAccounts(result.householdAccounts()).withCommercialHubs(result.commercialHubs());
         assertElements(before, durableElements(after));
-        assertEquals(10_000, account.savingsCredits() + result.marketAccounts().stream()
-                .mapToDouble(MarketAccount::unsettledSalesCredits).sum(), 1e-8);
+        assertEquals(100_000_000, account.savingsCredits() + account.serviceSpendingCredits()
+                + result.marketAccounts().stream().mapToDouble(MarketAccount::unsettledSalesCredits).sum(), 1e-8);
         assertSame(goods, goods.retire(state.turn(), account.professionId()));
     }
 
     @Test void retirementIsFiniteConservesActualAssaysAndCannotRepeatInTheSameTurn() {
-        var original = new HouseholdDurables(0, stock("luxury_goods", 1_095), null, Map.of(), Map.of(), 0);
-        var retired = original.retire(1, "scientist");
-        assertEquals(1, retired.retiredKg().get("luxury_goods"), 1e-9);
-        assertEquals(.85, retired.collected().massKg("discarded_luxury_goods"), 1e-9);
-        assertEquals(.15, retired.wasteElementsKg().values().stream().mapToDouble(Double::doubleValue).sum(), 1e-9);
+        var policy = HouseholdDemandPolicy.load();
+        assertEquals(.22, policy.durables().get("luxury_goods").collectionFraction(), 1e-9);
+        assertEquals(.04, policy.durables().get("luxury_goods").embeddedComponents()
+                .get("ndfeb_magnets").collectionFraction(), 1e-9);
+        assertEquals(.04, policy.durables().get("luxury_goods").embeddedComponents()
+                .get("ndfeb_magnets").collectionFractionPerLevel(), 1e-9);
+        var original = new HouseholdDurables(0, stock("luxury_goods", 43_800_000), null, Map.of(), Map.of(), 0);
+        assertEquals(0, original.retire(1, "scientist").collected()
+                .massKg("discarded_ndfeb_magnet_assemblies"), 1e-9);
+        assertEquals(4, original.retire(1, "scientist", Map.of("household_ndfeb_magnet_preparation", 2))
+                .collected().massKg("discarded_ndfeb_magnet_assemblies"), 1e-9);
+        var retired = original.retire(1, "scientist", Map.of("household_ndfeb_magnet_preparation", 1));
+        assertEquals(40_000, retired.retiredKg().get("luxury_goods"), 1e-9);
+        assertEquals(8_789, retired.collected().massKg("discarded_luxury_goods"), 1e-9);
+        assertEquals(2, retired.collected().massKg("discarded_ndfeb_magnet_assemblies"), 1e-9);
+        assertEquals(31_210, retired.wasteElementsKg().values().stream().mapToDouble(Double::doubleValue).sum(), 1e-9);
         assertSame(retired, retired.retire(1, "scientist"));
         assertSame(retired, retired.retire(0, "scientist"));
-        assertElements(elements(original), elements(retired));
-        assertElements(elements(original), elements(retired.retire(2, "scientist")));
-        assertTrue(retired.collected().assay("discarded_luxury_goods", .85).massPercent().containsKey("Au"));
+        assertElementsRounded(elements(original), elements(retired));
+        assertElementsRounded(elements(original), elements(retired.retire(2, "scientist",
+                Map.of("household_ndfeb_magnet_preparation", 1))));
+        assertTrue(retired.collected().assay("discarded_luxury_goods", 8_789).massPercent().containsKey("Au"));
+        assertTrue(retired.collected().assay("discarded_luxury_goods", 8_789).massPercent().containsKey("La"));
+        assertFalse(retired.collected().assay("discarded_luxury_goods", 8_789).massPercent().containsKey("Nd"));
+        assertEquals(Map.of("B", 1.0, "Dy", 2.0, "Fe", 68.0, "Nd", 25.0, "Pr", 4.0),
+                retired.collected().assay("discarded_ndfeb_magnet_assemblies", 2).massPercent());
         assertTrue(HouseholdDurables.empty().retire(1, "scientist").collected().lots().isEmpty());
     }
 
     @Test void replacementAndGrowthDemandUseOwnedAssetsAndShrinkageDoesNotDestroyPossessions() {
         var policy = HouseholdDemandPolicy.load();
-        var owned = new HouseholdDurables(0, stock("consumer_goods", 7_300).plus(stock("luxury_goods", 3_285)),
+        var owned = new HouseholdDurables(0, stock("consumer_goods", 365_000).plus(stock("luxury_goods", 3_285)),
                 null, Map.of(), Map.of(), 0).retire(1, "scientist");
         var replacement = policy.purchases("scientist", 1_000, owned);
-        assertEquals(10, replacement.consumerKg(), 1e-8);
+        double consumerReplacement = PhysicalUnitRounding.kilograms(500 * 730 / 1_826.25);
+        assertEquals(consumerReplacement, replacement.consumerKg(), 1e-8);
         assertEquals(3, replacement.luxuryKg(), 1e-8);
         assertTrue(policy.purchases("scientist", 2_000, owned).consumerKg() > replacement.consumerKg());
         assertEquals(0, policy.purchases("scientist", 500, owned).consumerKg());
         assertEquals(0, policy.purchases("scientist", 500, owned).luxuryKg());
-        assertEquals(7_290, owned.assets().massKg("consumer_goods"), 1e-8);
+        assertEquals(365_000 - consumerReplacement, owned.assets().massKg("consumer_goods"), 1e-8);
         assertTrue(policy.purchases("scientist", 1_000, HouseholdDurables.empty().retire(1, "scientist")).consumerKg() > replacement.consumerKg());
     }
 
@@ -111,7 +128,7 @@ class HouseholdDurablesTest {
     }
 
     private HouseholdAccount account(String profession, long count) {
-        return new HouseholdAccount("earth", "sol", "owner", "human", profession, count, 10_000, 0, 0, 0, 0,
+        return new HouseholdAccount("earth", "sol", "owner", "human", profession, count, 100_000_000, 0, 0, 0, 0,
                 Map.of(), 1, 1, 0, 0, HouseholdWellbeing.healthy(), HouseholdEmployment.none());
     }
     private OreInventory stock(String material, double kg) {
@@ -135,6 +152,10 @@ class HouseholdDurablesTest {
     private void assertElements(Map<String, Double> before, Map<String, Double> after) {
         var elements = new HashSet<>(before.keySet()); elements.addAll(after.keySet());
         elements.forEach(e -> assertEquals(before.getOrDefault(e, 0.0), after.getOrDefault(e, 0.0), 1e-7, e));
+    }
+    private void assertElementsRounded(Map<String, Double> before, Map<String, Double> after) {
+        var elements = new HashSet<>(before.keySet()); elements.addAll(after.keySet());
+        elements.forEach(e -> assertEquals(before.getOrDefault(e, 0.0), after.getOrDefault(e, 0.0), 1.0, e));
     }
     private GameState world() {
         var people = List.of(new Population("human", Map.of(25, 1_000L)));

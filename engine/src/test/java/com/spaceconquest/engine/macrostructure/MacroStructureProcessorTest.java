@@ -47,6 +47,23 @@ class MacroStructureProcessorTest {
     }
 
     @Test
+    void stationConsumesEachConstructionMaterialInItsMaintenanceReserve() {
+        var control = new StationModule("control", "Control module", StationModule.TYPE_CONTROL,
+                1, 1_000, 0, 0, Map.of(), "technician", 1, false);
+        var empty = new OrbitalStation("station", "Station", "sol", "earth", "owner",
+                OrbitalStation.OWNERSHIP_PUBLIC_STATE, 4, List.of(control), Map.of(),
+                0, 0, 0, 0, 100, 100, "steel", 0, false);
+        var requirements = OrbitalStationMaintenance.dailyMaterialRequirements(empty);
+        var cargo = new java.util.HashMap<String, Double>();
+        requirements.forEach((material, kg) -> cargo.put(material, kg * 2));
+        var station = empty.withCargo(cargo);
+
+        var result = processor.processOrbitalStation(station, 0);
+
+        requirements.forEach((material, kg) -> assertEquals(kg, result.updatedStation().storedCargoKg().get(material), 1e-9));
+    }
+
+    @Test
     void testStationPowerDeficitShedsNonEssentialLoads() {
         StationModule control = new StationModule(
                 "mod_ctrl_1", "Control Room", StationModule.TYPE_CONTROL,
@@ -371,7 +388,7 @@ class MacroStructureProcessorTest {
         assertEquals(new com.spaceconquest.engine.ship.FleetGuardOrder(
                         com.spaceconquest.engine.ship.FleetGuardOrder.TargetType.BODY, "earth", "sol",
                         FleetLocation.Site.orbit("earth")), result.fleets().getFirst().guardOrder());
-        assertEquals(500.0, result.orbitalStations().getFirst().storedCargoKg().get("spare_parts"), 1e-9);
+        assertEquals(500.0, result.orbitalStations().getFirst().storedCargoKg().get("sawn_timber"), 1e-9);
     }
 
     @Test
@@ -393,8 +410,42 @@ class MacroStructureProcessorTest {
 
         assertTrue(result.fleets().isEmpty());
         assertTrue(result.constructionProjects().isEmpty(), result.constructionProjects().toString());
-        assertEquals(500.0, result.orbitalStations().getFirst().storedCargoKg().get("spare_parts"), 1e-9);
+        assertEquals(500.0, result.orbitalStations().getFirst().storedCargoKg().get("sawn_timber"), 1e-9);
         assertTrue(result.orbitalStations().getFirst().storedCargoKg().get("steel") >= 10_000.0);
+    }
+
+    @Test
+    void constructorDispositionWaitsUntilCommittedFreightIsDelivered() {
+        var yard = ShipyardTechnology.yard(ShipyardTechnology.TEMPORARY_ORBITAL_ASSEMBLY);
+        var ship = new ShipInstance("constructor", "constructor_design", "emp", 100, 0, 0,
+                Map.of("sawn_timber", 500.0, "cannon_round", 9.0));
+        var fleet = new Fleet("builder-fleet", "Builder", "emp", "sol", "", 0, 0, 0,
+                false, "PASSIVE", List.of(ship), FleetLocation.at(FleetLocation.Site.orbit("earth")));
+        var design = new ShipDesign("constructor_design", "Construction carrier", "emp",
+                ShipRole.CARGO_TRANSPORT, "steel", List.of(), "steel", 0, 10_000, 250_000,
+                0, 1, 0, 0, true, false);
+        var project = new ConstructionDeploymentProject("constructor-project", "constructor", "sol", "earth",
+                ConstructionDeploymentProject.TYPE_ORBITAL_STATION, 0, 1, "emp", yard.materialsKg(), yard.materialsKg(),
+                "Mining base", OrbitalStation.OWNERSHIP_PUBLIC_STATE, null, null, 100, "steel", 5,
+                0, false, 500.0, "asteroid_mining_station", Map.of(), "formed_ship_structure")
+                .withDeliveryOrder(ConstructionDeploymentProject.ConstructorDeliveryOrder.UNLOAD_ALL_AND_CONSUME);
+        var route = new com.spaceconquest.engine.logistics.TradeRoute("route", "Freight", "emp", "a", "b",
+                "cannon_round", 9, 0, 100, List.of(ship.id()), 0, true,
+                com.spaceconquest.engine.logistics.TradeRoute.DELIVERING, 9, 0, 0, 0,
+                false, "", Map.of("cannon_round", new com.spaceconquest.engine.logistics.TradeCargo(9, 90)));
+        var earth = new Planet("earth", "Earth", "", 5.972e24, 9.81, 149_597_870, 0, 12_742,
+                "terrestrial", "breathable", true, 1, List.of(), List.of(), List.of());
+        var system = new SolarSystem("sol", "Sol", "", 0, 0, 0, 1.98847e30, 1.3927e6,
+                "Yellow", List.of(earth), List.of());
+        var state = GameState.builder().solarSystems(List.of(system)).fleets(List.of(fleet))
+                .shipDesigns(List.of(design)).constructionProjects(List.of(project)).tradeRoutes(List.of(route)).build();
+
+        var result = processor.advanceConstructionProjects(state);
+
+        assertEquals(1, result.fleets().size());
+        assertEquals(9, result.fleets().getFirst().ships().getFirst().storedCargoKg().get("cannon_round"));
+        assertEquals(1, result.constructionProjects().size());
+        assertTrue(result.orbitalStations().getFirst().storedCargoKg().isEmpty());
     }
 
     @Test
@@ -414,27 +465,20 @@ class MacroStructureProcessorTest {
     }
 
     @Test
-    void completedMiningBaseStoresRecoveredOreWithoutDoubleCountingIt() {
+    void completedMiningStationStoresRecoveredOreWithoutDoubleCountingIt() {
         var ore = new com.spaceconquest.engine.industry.OreInventory(List.of(
                 new com.spaceconquest.engine.industry.OreLot("nickel_ore", "belt-vein", 100,
                         new com.spaceconquest.engine.industry.OreAssay(Map.of("Ni", 75.0, "Fe", 25.0)))));
-        var base = new com.spaceconquest.engine.AsteroidMiningBase("base", "Mining base", "belt", "sol",
-                "emp", 10_000, com.spaceconquest.engine.industry.OreInventory.empty());
-        var project = new ConstructionDeploymentProject("base-project", "", "sol", "belt",
-                ConstructionDeploymentProject.TYPE_ASTEROID_MINING_BASE, 1, 1, "emp", Map.of(), Map.of(),
-                "Mining base", "PRIVATE", null, null, 0, "steel", 0, 0, true)
-                .withDeliveryState(true, Map.of("nickel_ore", 100.0), Map.of(), ore);
-        var state = GameState.builder().asteroidMiningBases(List.of(base))
-                .constructionProjects(List.of(project)).build();
+        GameState result = completeConstructorProject(
+                ConstructionDeploymentProject.ConstructorDeliveryOrder.UNLOAD_ALL_AND_RELEASE,
+                "asteroid_mining_station", ore);
 
-        GameState result = processor.advanceConstructionProjects(state);
-
-        var stored = result.asteroidMiningBases().getFirst();
+        var stored = result.orbitalStations().getFirst();
         assertTrue(result.constructionProjects().isEmpty());
-        assertEquals(100.0, stored.storedKg(), 1e-9);
-        assertEquals(100.0, stored.materialKg("nickel_ore"), 1e-9);
-        assertTrue(stored.storedMaterialsKg().isEmpty());
-        assertEquals(75.0, stored.oreInventory().assay("nickel_ore", 100).massPercent().get("Ni"), 1e-9);
+        assertEquals(100.0, stored.storedCargoKg().get("nickel_ore"), 1e-9);
+        assertEquals(100.0, stored.storedOreInventory().massKg("nickel_ore"), 1e-9);
+        assertEquals(75.0, stored.storedOreInventory().assay("nickel_ore", 100)
+                .massPercent().get("Ni"), 1e-9);
     }
 
     @Test
@@ -443,7 +487,7 @@ class MacroStructureProcessorTest {
                 ConstructionDeploymentProject.ConstructorDeliveryOrder.REQUIRED_MATERIALS_ONLY);
 
         assertTrue(result.constructionProjects().isEmpty());
-        assertEquals(500.0, result.fleets().getFirst().ships().getFirst().storedCargoKg().get("spare_parts"), 1e-9);
+        assertEquals(500.0, result.fleets().getFirst().ships().getFirst().storedCargoKg().get("sawn_timber"), 1e-9);
         assertTrue(result.orbitalStations().getFirst().storedCargoKg().isEmpty());
     }
 
@@ -454,7 +498,7 @@ class MacroStructureProcessorTest {
                 "standard_orbital_station");
 
         assertEquals(500.0, result.constructionProjects().getFirst().stagedMaterialsKg()
-                .get("spare_parts"), 1e-9);
+                .get("sawn_timber"), 1e-9);
         assertTrue(result.orbitalStations().getFirst().storedCargoKg().isEmpty());
         assertTrue(result.fleets().getFirst().ships().getFirst().storedCargoKg().isEmpty());
     }
@@ -465,7 +509,7 @@ class MacroStructureProcessorTest {
                 new com.spaceconquest.engine.industry.OreLot("nickel_ore", "belt-vein", 12,
                         new com.spaceconquest.engine.industry.OreAssay(Map.of("Ni", 80.0, "Fe", 20.0)))));
         var project = new ConstructionDeploymentProject("backlog", "", "sol", "belt",
-                ConstructionDeploymentProject.TYPE_ASTEROID_MINING_BASE, 1, 1, "emp",
+                ConstructionDeploymentProject.TYPE_ORBITAL_STATION, 1, 1, "emp",
                 Map.of(), Map.of(), "Mining base", "PRIVATE", null, null, 0,
                 "steel", 0, 0, true).withDeliveryOrder(
                 ConstructionDeploymentProject.ConstructorDeliveryOrder.UNLOAD_ALL_AND_CONSUME)
@@ -523,7 +567,7 @@ class MacroStructureProcessorTest {
             boolean carriesReusableConstructionModule) {
         var yard = ShipyardTechnology.yard(ShipyardTechnology.TEMPORARY_ORBITAL_ASSEMBLY);
         var cargo = new java.util.HashMap<String, Double>();
-        cargo.put("spare_parts", 500.0);
+        cargo.put("sawn_timber", 500.0);
         if (carriesReusableConstructionModule)
             cargo.put(ShipyardTechnology.reusableConstructionModuleId(),
                     ShipyardTechnology.reusableConstructionModuleMassKg());

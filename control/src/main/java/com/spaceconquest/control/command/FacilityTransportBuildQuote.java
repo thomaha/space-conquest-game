@@ -51,14 +51,28 @@ public record FacilityTransportBuildQuote(GameState registered, QueueShipBuildCo
         var fleet = new Fleet("ai_transport_preview_fleet", "Preview", ownerId, systemId, "", 0, 0, 0, false, "PASSIVE", List.of(ship),
                 FleetLocation.at(orbital ? FleetLocation.Site.docked(yard) : FleetLocation.Site.surface(yard)));
         var fleets = new ArrayList<>(purchase.state().fleets()); fleets.add(fleet); var projected = purchase.state().withFleets(fleets);
-        var futureEmpire = EconomicOwnership.empireFor(projected, ownerId);
-        var service = FacilitySupplyShipment.quote(projected, futureEmpire, need, ship.id(), "ai_transport_preview_route", LogisticsPolicy.current());
+        var fuelHub = projected.commercialHubs().stream().filter(hub -> yard.equals(hub.entityId())).findFirst().orElse(null);
+        var fuelPreview = refuelForFirstDeployment(projected, ship, fuelHub, yard);
+        double fuelCost = EconomicOwnership.cash(projected, ownerId) - EconomicOwnership.cash(fuelPreview, ownerId);
+        if (fuelCost < 0 || !Double.isFinite(fuelCost)) return null;
+        double investmentCost = cost + fuelCost;
+        var futureEmpire = EconomicOwnership.empireFor(fuelPreview, ownerId);
+        var service = FacilitySupplyShipment.quote(fuelPreview, futureEmpire, need, ship.id(), "ai_transport_preview_route", LogisticsPolicy.current());
         if (service == null || EconomicOwnership.cash(service.state(), ownerId) < floor) return null;
         if (!ownerId.equals(empire.id())) {
             double profit = service.estimatedOperatingProfitCredits();
-            if (profit < policy.minimumOperatingProfitCredits() || profit * policy.maximumPaybackShipments() < cost) return null;
+            if (profit < policy.minimumOperatingProfitCredits() || profit * policy.maximumPaybackShipments() < investmentCost) return null;
         }
-        return new FacilityTransportBuildQuote(registered, build, cost);
+        return new FacilityTransportBuildQuote(registered, build, investmentCost);
+    }
+
+    private static GameState refuelForFirstDeployment(GameState state, ShipInstance ship,
+            CommercialHub hub, String yardId) {
+        if (hub != null && ShipFuelPurchasePolicy.normalPriceForFullTank(state, ship, hub))
+            return ShipFueling.refuelUpTo(state, ship.id(), yardId, Double.MAX_VALUE);
+        return ShipFueling.refuel(state, ship.id(), yardId, Math.min(100.0,
+                state.shipDesigns().stream().filter(design -> ship.designId().equals(design.id()))
+                        .mapToDouble(ShipDesign::fuelCapacityKg).findFirst().orElse(0.0)));
     }
     private static boolean canServe(GameState state, Empire empire, FacilitySupplyNeeds.Need need) {
         int previews = 0; var policy = LogisticsPolicy.current();

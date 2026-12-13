@@ -19,7 +19,7 @@ public record StartingHouseholdEndowment(Map<String, Double> ownershipFractions)
         var policy = HouseholdDemandPolicy.load();
         var lots = new ArrayList<OreLot>();
         policy.needs(profession, headcount).materialsKg().forEach((id, daily) -> {
-            double kg = daily * policy.durables().get(id).serviceLifeDays() * ownershipFractions.get(id);
+            double kg = policy.stockTargetKg(id, daily) * ownershipFractions.get(id);
             if (kg > 0) lots.add(new OreLot(id, "starting_household:" + id, kg, OreAssay.standard(id)));
         });
         return HouseholdDurables.empty().acquired(new OreInventory(lots));

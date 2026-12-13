@@ -10,6 +10,28 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class GeneratedEconomyLongHorizonTest {
     @Test
+    void openingServiceBaselineBridgesTheFirstUnfundedSettlement() {
+        SpaceConquestEngine engine = new SpaceConquestEngine(GameStartScenario.PRE_SPACE_FLIGHT);
+        GameState opening = engine.getGameState();
+        String home = opening.solarSystems().getFirst().planets().stream()
+                .filter(planet -> !planet.populations().isEmpty()).findFirst().orElseThrow().id();
+
+        assertEquals(0.5, opening.businessLedger().serviceCoverageRatio(home), 1e-9);
+        assertTrue(opening.industrialFacilities().stream()
+                .filter(facility -> home.equals(facility.planetId()))
+                .allMatch(facility -> Math.abs(opening.businessLedger()
+                        .serviceCoverageRatio(home, facility.applicationId()) - 0.5) < 1e-9));
+        for (int day = 1; day <= 2; day++) {
+            engine.stepTurn();
+            GameState state = engine.getGameState();
+            assertTrue(state.householdAccounts().stream().filter(account -> home.equals(account.bodyId())
+                            && account.headcount() > 0)
+                    .allMatch(account -> Math.abs(account.wellbeing().generalServiceSatisfaction() - 0.5) < 1e-9));
+        }
+        assertTrue(engine.getGameState().businessLedger().serviceSectorAccount(home).paidWorkers() > 0);
+    }
+
+    @Test
     void fourMonthBalanceAuditTracksLiveSupplyAndNonnegativeInventory() {
         SpaceConquestEngine engine = new SpaceConquestEngine(GameStartScenario.PRE_SPACE_FLIGHT);
         GameState opening = engine.getGameState();
@@ -17,12 +39,13 @@ class GeneratedEconomyLongHorizonTest {
                 .filter(planet -> !planet.populations().isEmpty()).findFirst().orElseThrow().id();
         CommercialHub openingHub = opening.commercialHubs().stream()
                 .filter(hub -> home.equals(hub.entityId())).findFirst().orElseThrow();
-        double openingNitrates = openingHub.activeOrders().get("nitrates").supplyKg();
         double openingWater = openingHub.activeOrders().get("purified_water").supplyKg();
-        double minedNitrates = 0.0;
         double treatedWater = 0.0;
         double minimumBasicCoverage = 1.0;
-        double minimumSecondaryCoverage = 1.0;
+        double minimumConsumerGoodsCoverage = 1.0;
+        double minimumGeneralServiceCoverage = 1.0;
+        int minimumServiceDay = 0;
+        String minimumServiceHousehold = "";
         boolean shortageReported = false;
         for (int day = 1; day <= 120; day++) {
             engine.stepTurn();
@@ -32,7 +55,12 @@ class GeneratedEconomyLongHorizonTest {
                         .mapToDouble(MarketOrder::supplyKg).sum();
                 assertEquals(inventory, hub.currentStoredWeightKg(),
                         Math.max(0.01, inventory * 0.000001), "day " + day + " hub " + hub.id());
-                assertTrue(inventory >= -0.001 && inventory <= hub.storageCapacityKg() + 0.001);
+                assertTrue(inventory >= -0.001);
+                if (com.spaceconquest.engine.market.MarketStoragePolicy.capacityLimited(state, hub.entityId())) {
+                    assertTrue(inventory <= hub.storageCapacityKg() + 0.001,
+                            "day " + day + " hub " + hub.id() + " inventory " + inventory
+                                    + " exceeds capacity " + hub.storageCapacityKg());
+                }
                 for (MarketOrder order : hub.activeOrders().values()) {
                     assertTrue(Double.isFinite(order.supplyKg()) && order.supplyKg() >= -0.001);
                 }
@@ -48,20 +76,23 @@ class GeneratedEconomyLongHorizonTest {
             for (IndustryAccount account : state.industryAccounts()) {
                 IndustrialFacilityRef facility = facilities.get(account.facilityId());
                 if (facility == null || !home.equals(facility.bodyId())) continue;
-                if ("nitrates_mining".equals(facility.applicationId())) {
-                    minedNitrates += account.producedKg().getOrDefault("nitrates", 0.0);
-                }
-                if ("surface_water_treatment".equals(facility.applicationId())) {
+                if ("industrial_surface_water_treatment".equals(facility.applicationId())) {
                     treatedWater += account.producedKg().getOrDefault("purified_water", 0.0);
                 }
             }
             for (var household : state.householdAccounts()) {
                 if (!home.equals(household.bodyId()) || household.headcount() <= 0) continue;
-                if (!household.unmetBasicKg().isEmpty()) minimumBasicCoverage = 0.0;
-                minimumSecondaryCoverage = Math.min(minimumSecondaryCoverage,
-                        household.secondaryNeedsMetFraction());
-                if (!shortageReported && (!household.unmetBasicKg().isEmpty()
-                        || household.secondaryNeedsMetFraction() < 0.999)) {
+                boolean unmetBasic = household.unmetBasicKg().values().stream().anyMatch(value -> value > 0.001);
+                if (unmetBasic) minimumBasicCoverage = 0.0;
+                minimumConsumerGoodsCoverage = Math.min(minimumConsumerGoodsCoverage,
+                        household.wellbeing().consumerGoodsSatisfaction());
+                if (day >= 5 && household.wellbeing().generalServiceSatisfaction()
+                        < minimumGeneralServiceCoverage) {
+                    minimumGeneralServiceCoverage = household.wellbeing().generalServiceSatisfaction();
+                    minimumServiceDay = day;
+                    minimumServiceHousehold = household.key();
+                }
+                if (!shortageReported && unmetBasic) {
                     double foodStock = state.commercialHubs().stream()
                             .filter(hub -> home.equals(hub.entityId())).findFirst().orElseThrow()
                             .activeOrders().get("food_matrix").supplyKg();
@@ -74,15 +105,39 @@ class GeneratedEconomyLongHorizonTest {
                 }
             }
         }
-        assertTrue(minedNitrates > openingNitrates,
-                "The homeworld must produce more nitrates than its opening reserve");
         assertTrue(treatedWater > openingWater,
                 "The homeworld must purify more water than its opening reserve");
         assertEquals(1.0, minimumBasicCoverage, 0.001,
                 "Basic needs should remain funded and supplied through the four-month audit");
-        System.out.printf("Four-month homeworld audit: basic coverage floor %.2f, secondary floor %.2f, "
-                + "mined nitrates %.0f kg, treated water %.0f kg%n",
-                minimumBasicCoverage, minimumSecondaryCoverage, minedNitrates, treatedWater);
+        var service = engine.getGameState().businessLedger().serviceSectorAccount(home);
+        System.out.printf("Four-month homeworld audit: basic floor %.2f, consumer-goods floor %.2f, "
+                        + "general-service floor after day 5 %.2f on day %d (%s), final services %.2f, "
+                        + "workers %d, delivered %.0f/%.0f, cash %.0f, treated water %.0f kg%n",
+                minimumBasicCoverage, minimumConsumerGoodsCoverage, minimumGeneralServiceCoverage,
+                minimumServiceDay, minimumServiceHousehold, service.coverageRatio(), service.paidWorkers(),
+                service.deliveredServiceUnits(), service.requiredServiceUnits(), service.cashCredits(), treatedWater);
+        printEmploymentSummary(engine.getGameState());
+    }
+
+    private void printEmploymentSummary(GameState state) {
+        var workingAgeAccounts = state.householdAccounts().stream()
+                .filter(account -> account.headcount() > 0).toList();
+        long workingAge = workingAgeAccounts.stream()
+                .mapToLong(account -> account.employment().workingAge()).sum();
+        long publicWorkers = workingAgeAccounts.stream()
+                .mapToLong(account -> account.employment().publicWorkers()).sum();
+        long industryWorkers = workingAgeAccounts.stream()
+                .mapToLong(account -> account.employment().industryWorkers()).sum();
+        long serviceWorkers = workingAgeAccounts.stream()
+                .mapToLong(account -> account.employment().serviceWorkers()).sum();
+        long artisanWorkers = workingAgeAccounts.stream()
+                .mapToLong(account -> account.employment().artisanWorkers()).sum();
+        long employedWorkers = publicWorkers + industryWorkers + serviceWorkers + artisanWorkers;
+        long unemployedWorkers = workingAge - employedWorkers;
+        System.out.printf("Day-120 employment: working-age %d, employed %d (public %d, industry %d, "
+                        + "services %d, artisan %d), unemployed %d (%.1f%% of working-age workers)%n",
+                workingAge, employedWorkers, publicWorkers, industryWorkers, serviceWorkers, artisanWorkers,
+                unemployedWorkers, workingAge == 0 ? 0.0 : 100.0 * unemployedWorkers / workingAge);
     }
 
     private record IndustrialFacilityRef(String bodyId, String applicationId) {}

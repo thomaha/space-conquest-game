@@ -118,7 +118,8 @@ class ShipSupplyTransferTest {
         assertSame(dry, command(CARGO, ELECTRICAL_FUEL, "rp1", 1000).apply(dry));
         var stocked = command(CARGO, ELECTRICAL_FUEL, "rp1", 1000).apply(initial);
         assertSame(stocked, command(CARGO, ELECTRICAL_FUEL, "methalox", 100).apply(stocked));
-        assertSame(initial, new TransferShipSuppliesCommand("donor", "donor", CARGO, ELECTRICAL_FUEL, "rp1", 1).apply(initial));
+        var selfFueled = new TransferShipSuppliesCommand("donor", "donor", CARGO, ELECTRICAL_FUEL, "rp1", 1).apply(initial);
+        assertEquals(1, ship(selfFueled, "donor").generatorFuelMassKg(), 1e-9);
         assertSame(initial, command(CARGO, ELECTRICAL_FUEL, "missing", 1).apply(initial));
     }
 
@@ -194,8 +195,65 @@ class ShipSupplyTransferTest {
 
         var nearlyFull = ShipPowerResupply.replace(initial, ship(initial, "receiver")
                 .withCargo(Map.of("water", 19_800.0)));
+        var waterManifest = new com.spaceconquest.engine.logistics.TradeRoute("route", "Committed water", "owner",
+                "a", "b", "water", 1, 0, 1000, List.of("receiver"), 0, true)
+                .withLoadedCargo(19_800, 19_800);
+        nearlyFull = nearlyFull.withTradeRoutes(List.of(waterManifest));
         var overCapacity = command(CARGO, CARGO_HOLD, "liquid_oxygen", 500).apply(nearlyFull);
         assertSame(nearlyFull, overCapacity);
+    }
+
+    @Test void ownerCargoMovesIntoGeneralSupplyStorageButTradeManifestRemainsUnavailable() {
+        var initial = state();
+        var base = initial.shipDesigns().getFirst();
+        var equipped = new ShipDesign(base.id(), base.name(), base.ownerEntityId(), base.role(), base.hullMaterialId(),
+                List.of("mod_chemical_rocket", "mod_supply_service_hold", "mod_fleet_supply_pump"),
+                base.armorMaterialId(), 0, base.totalDryMassKg(), base.maxCargoMassKg(), base.fuelCapacityKg(),
+                base.powerBalanceKw(), base.calculatedStructuralIntegrity(), base.minLaunchThrustRequiredN(),
+                base.totalThrustN(), base.isValidForLaunch(), false,
+                base.manufacturingProfile(), base.powerProfile());
+        initial = initial.withShipDesigns(List.of(equipped));
+        initial = ShipPowerResupply.replace(initial, new ShipInstance("donor", "design", "owner", 100, 0, 900,
+                Map.of("food_matrix", 100.0)));
+        var request = command(CARGO, SUPPLY_STORAGE, "food_matrix", 100);
+
+        var moved = request.apply(initial);
+        assertEquals(0, ship(moved, "donor").storedCargoKg().getOrDefault("food_matrix", 0.0), 1e-9);
+        assertEquals(100, ship(moved, "receiver").supplyState().materialsKg().get("food_matrix"), 1e-9);
+        assertSame(moved, command(CARGO, SUPPLY_STORAGE, "food_matrix", 1).apply(moved));
+
+        var freight = new com.spaceconquest.engine.logistics.TradeRoute("route", "Food shipment", "owner", "a", "b",
+                "food_matrix", 1, 0, 1000, List.of("donor"), 0, true)
+                .withLoadedCargo(80, 80);
+        var manifestState = initial.withTradeRoutes(List.of(freight));
+        var freeOwnerCargo = command(CARGO, SUPPLY_STORAGE, "food_matrix", 20).apply(manifestState);
+        assertEquals(80, ship(freeOwnerCargo, "donor").storedCargoKg().get("food_matrix"), 1e-9);
+        assertEquals(20, ship(freeOwnerCargo, "receiver").supplyState().materialsKg().get("food_matrix"), 1e-9);
+        assertSame(manifestState, command(CARGO, SUPPLY_STORAGE, "food_matrix", 21).apply(manifestState));
+        assertEquals(80, freight.cargoManifest().get("food_matrix").massKg(), 1e-9);
+        var selfLoad = new TransferShipSuppliesCommand("donor", "donor", CARGO, SUPPLY_STORAGE, "food_matrix", 100);
+        var ownStores = selfLoad.apply(initial);
+        assertEquals(0, ship(ownStores, "donor").storedCargoKg().getOrDefault("food_matrix", 0.0), 1e-9);
+        assertEquals(100, ship(ownStores, "donor").supplyState().materialsKg().get("food_matrix"), 1e-9);
+        assertSame(manifestState, new TransferShipSuppliesCommand("donor", "donor", CARGO,
+                SUPPLY_STORAGE, "food_matrix", 21).apply(manifestState));
+    }
+
+    @Test void ownerCargoCanRefuelItsOwnDriveButManifestedCargoRemainsUnavailable() {
+        var initial = state();
+        var selfRefuel = new TransferShipSuppliesCommand("donor", "donor", CARGO,
+                PROPELLANT, "mod_chemical_rocket", 100);
+        assertTrue(selfRefuel.validate(initial));
+        var fueled = selfRefuel.apply(initial);
+        assertEquals(1000, ship(fueled, "donor").currentFuelKg(), 1e-9);
+        assertEquals(2772, ship(fueled, "donor").storedCargoKg().get("rp1_kerosene"), 1e-9);
+        assertEquals(7128, ship(fueled, "donor").storedCargoKg().get("liquid_oxygen"), 1e-9);
+
+        var manifest = new com.spaceconquest.engine.logistics.TradeRoute("route", "Fuel shipment", "owner", "a", "b",
+                "rp1_kerosene", 1, 0, 1000, List.of("donor"), 0, true).withLoadedCargo(2790, 2790);
+        var committed = initial.withTradeRoutes(List.of(manifest));
+        assertFalse(selfRefuel.validate(committed));
+        assertSame(committed, selfRefuel.apply(committed));
     }
 
     @Test void controlledDonorCanPhysicallySupplyDisconnectedAutonomousReceiver() {

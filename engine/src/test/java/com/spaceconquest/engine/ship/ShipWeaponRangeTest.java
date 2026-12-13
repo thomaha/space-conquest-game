@@ -79,4 +79,19 @@ class ShipWeaponRangeTest {
         assertTrue(FleetOrganization.find(result, "own").location().inTransit());
         assertEquals(near.fleets().getFirst().location(), FleetOrganization.find(result, "own").location());
     }
+
+    @Test void committedAmmunitionDoesNotMakeAStateBoundShipReachCombatRange() {
+        String ammunition = CombatModuleCatalog.module(CombatModuleCatalog.GUN).ammunitionId();
+        var source = ship("own").withCargo(Map.of(ammunition, 200.0));
+        var own = at("own", 0).withShips(List.of(source));
+        var enemy = at("enemy", 750000);
+        var route = new com.spaceconquest.engine.logistics.TradeRoute("ammo-route", "Gun ammunition freight",
+                "own", "origin", "destination", ammunition, 200, 0, 500, List.of(source.id()), 0, true)
+                .withLoadedManifest(Map.of(ammunition, new com.spaceconquest.engine.logistics.TradeCargo(200, 0)));
+        var state = world(750000).toBuilder().shipDesigns(List.of(design("own", CombatModuleCatalog.GUN),
+                        design("enemy", CombatModuleCatalog.GUN)))
+                .fleets(List.of(own, enemy)).tradeRoutes(List.of(route)).build();
+
+        assertFalse(ShipWeaponRange.reaches(state, own, enemy));
+    }
 }

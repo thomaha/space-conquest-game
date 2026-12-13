@@ -6,6 +6,7 @@ import com.spaceconquest.engine.habitation.PassengerStasis;
 import com.spaceconquest.engine.ship.Fleet;
 import com.spaceconquest.engine.ship.ShipDesign;
 import com.spaceconquest.engine.ship.ShipInstance;
+import com.spaceconquest.engine.ship.ShipPayloadCapacity;
 
 /** Books actual residents onto a ship for one explicit offworld destination. */
 public record LoadPassengersCommand(
@@ -42,8 +43,7 @@ public record LoadPassengersCommand(
                 && !PassengerStasis.availableFor(state, ship, passengerCount)) return false;
         ShipDesign design = state.shipDesigns().stream()
                 .filter(item -> ship.designId().equals(item.id())).findFirst().orElse(null);
-        double cargoKg = ship.storedCargoKg().values().stream().mapToDouble(Double::doubleValue).sum();
-        return design != null && cargoKg + passengerCount * 80.0 <= design.maxCargoMassKg()
+        return design != null && ShipPayloadCapacity.remainingKg(design, ship) + 1e-6 >= passengerCount * 80.0
                 && PassengerTransitProcessor.canBoard(state, shipId, passengerRaceId,
                 passengerCount, destinationBodyId, mode);
     }

@@ -473,6 +473,9 @@ public class GalaxyCanvasView {
             });
 
             contextActionRow.getChildren().add(targetLbl);
+            Label sovereignty = new Label(SystemSovereigntyDisplayNames.summary(snapshot, selectedSystem.id()));
+            sovereignty.setTextFill(Color.LIGHTGRAY);
+            contextActionRow.getChildren().add(sovereignty);
             contextActionRow.getChildren().add(new HBox(10, stationBtn, dysonBtn));
         }
         if (explored) contextActionRow.getChildren().add(createSystemOrbitalStationsSection());

@@ -244,10 +244,17 @@ public final class FleetPropulsionSupply {
         if (materials == null) return null;
         ShipInstance supplied, depleted;
         if (order.destination() == ShipSupplyTransfer.Destination.CARGO_HOLD) {
-            var cargo = FleetSupplyCargo.transfer(supplier, receiver, design, order.fuelId(), order.quantityKg());
+            var cargo = FleetSupplyCargo.transfer(state, supplier, receiver, design, order.fuelId(), order.quantityKg());
             if (cargo == null) return null;
             supplied = cargo.receiver();
             depleted = cargo.supplier();
+        } else if (order.destination() == ShipSupplyTransfer.Destination.SUPPLY_STORAGE) {
+            var stock = new HashMap<>(receiver.supplyState().materialsKg());
+            stock.merge(order.fuelId(), order.quantityKg(), Double::sum);
+            if (!ShipSupplyCatalog.fits(design, stock)) return null;
+            supplied = receiver.withSupplyState(receiver.supplyState().withMaterials(stock));
+            depleted = ShipSupplyStorage.withdraw(supplier, FleetSupplySimulation.design(state, supplier), materials);
+            if (depleted == null) return null;
         } else {
             var drive = design == null ? null : PropulsionCatalog.mainDrive(design.equippedModuleIds());
             if (drive == null) return null;
@@ -276,7 +283,7 @@ public final class FleetPropulsionSupply {
         if (order.destination() == ShipSupplyTransfer.Destination.DRIVE_REACTOR) {
             var saved = fleet.journeyPropulsion().get(receiver.id());
             if (saved == null || !order.fuelId().equals(saved.reactorFeedId())
-                    || receiver.storedCargoKg().values().stream().mapToDouble(Double::doubleValue).sum() + order.quantityKg() > design.maxCargoMassKg()) return null;
+                    || ShipPayloadCapacity.remainingKg(design, receiver) + 1e-8 < order.quantityKg()) return null;
             var cargo = new HashMap<>(receiver.storedCargoKg());
             cargo.merge(order.fuelId(), order.quantityKg(), Double::sum);
             return new ShipInstance(receiver.id(), receiver.designId(), receiver.ownerEntityId(), receiver.currentHullHealth(),

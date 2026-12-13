@@ -1,0 +1,42 @@
+{
+  "referenceYear": 2025,
+  "population": 8300000000,
+  "annualFuelMassMillionMetricTonnes": 3030,
+  "annualFuelEnergyEj": 122,
+  "annualElectricityTwh": 575,
+  "publicTransportShare": 0.25,
+  "carrierResourceMapping": {
+    "fossilFuel": "hydrocarbons",
+    "biofuel": "biofuel",
+    "electricity": "planetary_grid"
+  },
+  "transportSectors": {
+    "personnel": {
+      "annualFuelMassMillionMetricTonnes": 1770,
+      "annualElectricityTwh": 490,
+      "fuelMassByTypeMillionMetricTonnes": {
+        "fossilFuel": 1670,
+        "biofuel": 100
+      }
+    },
+    "goods": {
+      "annualFuelMassMillionMetricTonnes": 1260,
+      "annualElectricityTwh": 85,
+      "fuelMassByTypeMillionMetricTonnes": {
+        "fossilFuel": 1205,
+        "biofuel": 55
+      }
+    }
+  },
+  "notes": [
+    "Approximate global reference values supplied for contemporary transport calibration, not literal demand for every generated planet.",
+    "Fuel mass and electricity are separate measures and must not be combined as if they were the same physical unit.",
+    "The default public transport share is a policy factor. Its funded share scales with the local infrastructure allocation; households and factories pay the remainder.",
+    "Planetary policy may change the carrier mix through technology and government regulation while preserving the distinction between passenger and goods transport.",
+    "Gasoline, diesel, jet fuel, marine fuel oil and natural gas are grouped under fossil fuel and mapped to the existing liquid-hydrocarbons commodity for this game-scale abstraction; biofuels map to the biofuel commodity. Electricity is supplied by the planetary grid and is not a market material."
+  ],
+  "sources": [
+    "https://www.iea.org/reports/oil-market-report-december-2025",
+    "https://www.iea.org/reports/global-energy-review-2025/key-findings"
+  ]
+}

@@ -26,6 +26,16 @@ final class ContractShipConstruction {
         double used = Math.max(0, step.workHours() - order.accumulatedWorkHours()); double fee = used * rate;
         var paid = hold > 0 ? ShipyardPayments.change(step.state(), order.ownerEntityId(), Math.max(0, hold - fee)) : step.state();
         if (fee > 0) paid = ShipyardPayments.change(paid, contract.providerOwnerId(), fee);
+        if (fee > 0) {
+            String payerType = paid.corporations().stream().anyMatch(owner ->
+                    owner.id().equals(order.ownerEntityId())) ? "CORPORATION" : "EMPIRE";
+            String providerType = paid.corporations().stream().anyMatch(owner ->
+                    owner.id().equals(contract.providerOwnerId())) ? "CORPORATION" : "EMPIRE";
+            var ledger = paid.financialDebtLedger().recordCashTransfer(payerType, order.ownerEntityId(),
+                    providerType, contract.providerOwnerId(), fee, paid.turn(), "SHIPYARD_SERVICE_PAYMENT",
+                    order.id() + ":" + paid.turn());
+            paid = paid.toBuilder().financialDebtLedger(ledger).build();
+        }
         return new Step(new ConstructionProgress.Step(paid, step.workHours(), step.consumedKg(),
                 step.consumedSourcesKg(), step.complete()), contract == null ? null : contract.withPayment(fee));
     }

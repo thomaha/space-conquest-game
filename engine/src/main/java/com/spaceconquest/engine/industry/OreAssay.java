@@ -421,7 +421,7 @@ public record OreAssay(Map<String, Double> massPercent, Map<String, Double> hydr
     public boolean sameElementalComposition(OreAssay other) {
         return other != null && massPercent.keySet().equals(other.massPercent.keySet())
                 && massPercent.entrySet().stream()
-                .allMatch(e -> Math.abs(e.getValue() - other.massPercent.get(e.getKey())) < 1e-7);
+                .allMatch(e -> Math.abs(e.getValue() - other.massPercent.get(e.getKey())) < 1e-6);
     }
 
     private static void requireMass(double kg) {

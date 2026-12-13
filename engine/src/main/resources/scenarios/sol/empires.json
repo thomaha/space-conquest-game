@@ -6,6 +6,7 @@
     "societyStructure": "Individualist",
     "treasuryCredits": 50000.0,
     "corporateTaxRate": 0.15,
+    "corporateInterestExpenseDeductibility": 1.0,
     "controlledSystemIds": [
       "sol"
     ],
@@ -55,6 +56,7 @@
     "societyStructure": "Individualist",
     "treasuryCredits": 60000.0,
     "corporateTaxRate": 0.10,
+    "corporateInterestExpenseDeductibility": 1.0,
     "controlledSystemIds": [
       "vulcan-system"
     ],
@@ -93,6 +95,7 @@
     "societyStructure": "Collectivist",
     "treasuryCredits": 40000.0,
     "corporateTaxRate": 0.20,
+    "corporateInterestExpenseDeductibility": 1.0,
     "controlledSystemIds": [],
     "ministries": [
       {
@@ -121,6 +124,7 @@
     "societyStructure": "Hive mind",
     "treasuryCredits": 0.0,
     "corporateTaxRate": 0.0,
+    "corporateInterestExpenseDeductibility": 1.0,
     "controlledSystemIds": [],
     "ministries": [],
     "systemGovernorAssignments": {},

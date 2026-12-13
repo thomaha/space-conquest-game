@@ -55,8 +55,11 @@ public final class OrbitalTravel {
         return result;
     }
     private static Preview calculatePreview(GameState state, Fleet fleet, FleetLocation.Site target, boolean economical) {
-        if (ShipRefitPlan.reserved(state, fleet)) return new Preview(null, "Finish the ship refit before departing");
         if (state == null || fleet == null || target == null) return new Preview(null, "Choose a known fleet and destination");
+        if (target.kind() == FleetLocation.Kind.DOCKED
+                && !StationDockingCapacity.canDockAt(state, target.entityId(), fleet))
+            return new Preview(null, "Destination has no available docking service or berth");
+        if (ShipRefitPlan.reserved(state, fleet)) return new Preview(null, "Finish the ship refit before departing");
         try {
             if (RecoveredParkingTravel.ready(fleet)) return new Preview(RecoveredParkingTravel.plan(state, fleet, target), "");
             if (fleet.location().inTransit()) throw new IllegalArgumentException("Cancel or recover the current physical flight before planning departure");
@@ -121,7 +124,7 @@ public final class OrbitalTravel {
                 var budget = PlanetaryTransferComparison.budget(state, fleet, ship, orbit);
                 if (!budget.propellantFits() || !budget.reactorFeedFits() || !budget.impulseFits())
                     throw new IllegalArgumentException(budget.explanation());
-                var feed = PropulsionCatalog.availableReactorFuel(drive, ship, design);
+                var feed = PropulsionCatalog.availableReactorFuel(state, drive, ship, design);
                 double exhaust = drive.exhaustVelocityMps() * (feed == null ? 1 : feed.exhaustMultiplier());
                 double loaded = mass.getOrDefault(ship.id(), budget.wetMassKg());
                 double kg = loaded * -Math.expm1(-impulses[phase] / exhaust);
@@ -129,7 +132,7 @@ public final class OrbitalTravel {
                 double used = total.getOrDefault(ship.id(), 0.0) + kg;
                 if (ship.currentFuelKg() + 1e-6 < used + budget.protectedPropellantKg())
                     throw new IllegalArgumentException("Main fuel cannot fund escape, capture and approach with protected reserve");
-                if (feed != null && used * feedRate > ship.storedCargoKg().getOrDefault(feed.materialId(), 0.0) + 1e-6)
+                if (feed != null && used * feedRate > ShipCargoAvailability.ownerCargoKg(state, ship, feed.materialId()) + 1e-6)
                     throw new IllegalArgumentException("Drive reactor feed cannot fund all maneuvers");
                 burns.put(ship.id(), new OrbitalFlight.Burn(impulses[phase], exhaust, kg, budget.protectedPropellantKg(),
                         feed == null ? null : feed.materialId(), feedRate));

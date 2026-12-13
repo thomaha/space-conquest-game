@@ -2,6 +2,8 @@ package com.spaceconquest.frontend;
 
 import com.spaceconquest.control.HumanController;
 import com.spaceconquest.engine.CommercialHub;
+import com.spaceconquest.engine.GameStartScenario;
+import com.spaceconquest.engine.GalaxyGenerator;
 import com.spaceconquest.engine.GameState;
 import com.spaceconquest.engine.MarketOrder;
 import com.spaceconquest.engine.ship.FleetLocation;
@@ -38,8 +40,14 @@ class ShipCargoPickupCardTest {
             for (var site : List.of(FleetLocation.Site.surface("earth"), FleetLocation.Site.orbit("earth"))) {
                 var card = ShipCargoPickupCard.create(state, ship, FleetLocation.at(site),
                         new HumanController(), new Label());
-                assertNotNull(findButton(card, "buy-market-cargo-ship"));
-                assertTrue(hasLabel(card, "Buy cargo from this body's commercial hub"));
+                if (site.kind() == FleetLocation.Kind.SURFACE) {
+                    assertNotNull(findButton(card, "buy-market-cargo-ship"));
+                    assertTrue(hasLabel(card, "Buy cargo from this body's commercial hub"));
+                } else {
+                    assertNotNull(findButton(card, "add-orbital-manifest-item-ship"));
+                    assertNotNull(findButton(card, "launch-orbital-manifest-ship"));
+                    assertTrue(hasLabel(card, "Buy cargo from this body's commercial hub"));
+                }
             }
             var loadedShip = new ShipInstance("ship", "design", "owner", 100, 0, 0,
                     Map.of("refined_iron", 5.0));
@@ -56,6 +64,25 @@ class ShipCargoPickupCardTest {
         });
         Platform.runLater(task);
         task.get(10, TimeUnit.SECONDS);
+    }
+
+    @Test void dockedOpeningShuttleCanStartAutomaticResupplyFromPlanetaryMarket() throws Exception {
+        var task = new FutureTask<>(() -> {
+            var state = new GalaxyGenerator().generateGameState(1, 0, GameStartScenario.PRE_SPACE_FLIGHT);
+            var station = state.orbitalStations().getFirst();
+            var fleet = state.fleets().stream().filter(item -> item.ownerEntityId().equals(station.ownerEntityId())
+                    && item.location().isAt(FleetLocation.Site.docked(station.id())))
+                    .findFirst().orElseThrow();
+            var ship = fleet.ships().getFirst();
+            var card = ShipCargoPickupCard.create(state, ship, fleet.location(),
+                    new HumanController(), new Label());
+
+            assertNotNull(findButton(card, "start-station-resupply-" + ship.id()));
+            assertTrue(hasLabel(card, "The shuttle carries fuel for the loaded outbound trip and the return trip."));
+            return null;
+        });
+        Platform.runLater(task);
+        task.get(20, TimeUnit.SECONDS);
     }
 
     private static GameState state() {

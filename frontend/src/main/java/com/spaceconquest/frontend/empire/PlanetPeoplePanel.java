@@ -41,25 +41,40 @@ final class PlanetPeoplePanel {
         long children = 0;
         long adults = 0;
         long elders = 0;
+        long disabledChildren = 0;
+        long disabledAdults = 0;
+        long disabledElders = 0;
         for (Population population : populations) {
             if (population.ageGroups() == null) continue;
             long raceCount = population.totalCount();
             row(card, com.spaceconquest.frontend.PeopleDisplayNames.race(population.raceId()),
                     LocalizationCatalog.format("ui.planet.people.population_count", String.format("%,d", raceCount)));
+            row(card, text("demographics.disabled_residents"), LocalizationCatalog.format(
+                    "ui.planet.people.disabled_residents_value", String.format("%,d", population.disabledCount()),
+                    percent(raceCount == 0 ? 0 : (double) population.disabledCount() / raceCount)));
             for (Map.Entry<Integer, Long> age : population.ageGroups().entrySet()) {
-                if (age.getKey() < 18) children += age.getValue();
-                else if (age.getKey() < 65) adults += age.getValue();
-                else elders += age.getValue();
+                long disabled = population.disabledAgeGroups().getOrDefault(age.getKey(), 0L);
+                if (age.getKey() < 15) {
+                    children += age.getValue();
+                    disabledChildren += disabled;
+                } else if (age.getKey() < 60) {
+                    adults += age.getValue();
+                    disabledAdults += disabled;
+                } else {
+                    elders += age.getValue();
+                    disabledElders += disabled;
+                }
             }
-            population.ageGroups().entrySet().stream().sorted(Map.Entry.comparingByKey())
-                    .forEach(age -> row(card, LocalizationCatalog.format("ui.planet.people.age_group",
-                                    com.spaceconquest.frontend.PeopleDisplayNames.race(population.raceId()), age.getKey()),
-                            String.format("%,d", age.getValue())));
         }
-        row(card, text("demographics.under_18"), String.format("%,d", children));
-        row(card, text("demographics.ages_18_64"), String.format("%,d", adults));
-        row(card, text("demographics.ages_65_plus"), String.format("%,d", elders));
+        row(card, text("demographics.ages_0_14"), ageBandSummary(children, disabledChildren));
+        row(card, text("demographics.ages_15_59"), ageBandSummary(adults, disabledAdults));
+        row(card, text("demographics.ages_60_plus"), ageBandSummary(elders, disabledElders));
         return card;
+    }
+
+    private String ageBandSummary(long population, long disabled) {
+        return LocalizationCatalog.format("ui.planet.people.age_group_population", String.format("%,d", population),
+                String.format("%,d", disabled), percent(population == 0 ? 0 : (double) disabled / population));
     }
 
     private VBox householdGroups(List<HouseholdAccount> accounts) {
@@ -75,6 +90,16 @@ final class PlanetPeoplePanel {
                             String.format("%,d", account.employment().industryWorkers()), String.format("%,d", account.employment().unemployedWorkers())));
                     row(card, text("groups.wellbeing_subsistence"), percent(account.wellbeing().wellbeingIndex())
                             + " / " + percent(account.wellbeing().subsistence().coverage()));
+                    row(card, text("groups.education_service_satisfaction"),
+                            percent(account.wellbeing().educationServiceSatisfaction()));
+                    row(card, text("groups.health_service_satisfaction"),
+                            percent(account.wellbeing().healthServiceSatisfaction()));
+                    row(card, text("groups.general_service_satisfaction"),
+                            percent(account.wellbeing().generalServiceSatisfaction()));
+                    row(card, text("groups.consumer_goods_satisfaction"),
+                            percent(account.wellbeing().consumerGoodsSatisfaction()));
+                    row(card, text("groups.service_goods_happiness_modifier"),
+                            signedPercent(serviceGoodsHappinessModifier(account)));
                     var skills = account.skills();
                     row(card, text("groups.education_proficiency"), skills == null
                             ? text("households.not_recorded_value")
@@ -82,6 +107,7 @@ final class PlanetPeoplePanel {
                                     skills.education(), skills.proficiency()));
                     row(card, text("groups.wages_savings"), credits(account.wageIncomeCredits())
                             + " / " + credits(account.savingsCredits()));
+                    row(card, text("groups.service_spending"), credits(account.serviceSpendingCredits()));
                 });
         return card;
     }
@@ -99,6 +125,16 @@ final class PlanetPeoplePanel {
         long unemployed = accounts.stream().mapToLong(a -> a.employment().unemployedWorkers()).sum();
         row(card, text("households.wellbeing"), weightedPercent(accounts, Metric.WELLBEING, people));
         row(card, text("households.education"), weightedPercent(accounts, Metric.EDUCATION, people));
+        row(card, text("households.education_service_satisfaction"),
+                weightedPercent(accounts, Metric.EDUCATION_SERVICE, people));
+        row(card, text("households.health_service_satisfaction"),
+                weightedPercent(accounts, Metric.HEALTH_SERVICE, people));
+        row(card, text("households.general_service_satisfaction"),
+                weightedPercent(accounts, Metric.GENERAL_SERVICE, people));
+        row(card, text("households.consumer_goods_satisfaction"),
+                weightedPercent(accounts, Metric.CONSUMER_GOODS, people));
+        row(card, text("households.service_goods_happiness_modifier"),
+                weightedPercent(accounts, Metric.SERVICE_GOODS_HAPPINESS, people));
         var teaching = WorkforceSkillPolicy.teachingService(accounts);
         if (teaching.requiredTeachers() > 0) {
             boolean recorded = accounts.stream().anyMatch(account -> account.headcount() > 0
@@ -123,6 +159,9 @@ final class PlanetPeoplePanel {
             row(card, text("households.wastewater_waiting"), LocalizationCatalog.format("ui.planet.people.mass_kg",
                     String.format("%,.1f", accounts.stream()
                             .flatMap(a -> a.water().wastewater().lots().stream()).mapToDouble(l -> l.massKg()).sum())));
+            row(card, text("households.wastewater_disposed"), LocalizationCatalog.format("ui.planet.people.mass_kg",
+                    String.format("%,.1f", accounts.stream()
+                            .mapToDouble(a -> a.water().unmanagedWasteDisposedKg()).sum())));
             row(card, text("households.wastewater_receipts"), credits(accounts.stream().mapToDouble(a -> a.water().salesCredits()).sum()));
         } else {
             row(card, text("households.water_data"), text("households.not_recorded"));
@@ -150,6 +189,8 @@ final class PlanetPeoplePanel {
         row(card, text("households.income_tax"), credits(accounts.stream().mapToDouble(HouseholdAccount::incomeTaxPaidCredits).sum()));
         row(card, text("households.goods_power_spending"), credits(accounts.stream().mapToDouble(
                 a -> a.marketSpendingCredits() + a.electricitySpendingCredits()).sum()));
+        row(card, text("households.service_spending"),
+                credits(accounts.stream().mapToDouble(HouseholdAccount::serviceSpendingCredits).sum()));
         row(card, text("households.savings"), credits(accounts.stream().mapToDouble(HouseholdAccount::savingsCredits).sum()));
         Map<String, Double> unmet = new TreeMap<>();
         for (HouseholdAccount account : accounts) {
@@ -163,7 +204,7 @@ final class PlanetPeoplePanel {
         return card;
     }
 
-    private enum Metric { WELLBEING, EDUCATION, MATERIAL, ELECTRICITY, SECONDARY, LUXURY, WATER, SANITATION,
+    private enum Metric { WELLBEING, EDUCATION, EDUCATION_SERVICE, HEALTH_SERVICE, GENERAL_SERVICE, CONSUMER_GOODS, SERVICE_GOODS_HAPPINESS, MATERIAL, ELECTRICITY, SECONDARY, LUXURY, WATER, SANITATION,
         SUBSISTENCE, FINE_FOOD, EXCLUSIVE_FOOD, OWNED_ORDINARY, OWNED_LUXURY }
 
     private boolean hasWaterSettlements(List<HouseholdAccount> accounts) {
@@ -182,6 +223,11 @@ final class PlanetPeoplePanel {
             Double value = switch (metric) {
                 case WELLBEING -> account.wellbeing().wellbeingIndex();
                 case EDUCATION -> account.skills() == null ? null : account.skills().education();
+                case EDUCATION_SERVICE -> account.wellbeing().educationServiceSatisfaction();
+                case HEALTH_SERVICE -> account.wellbeing().healthServiceSatisfaction();
+                case GENERAL_SERVICE -> account.wellbeing().generalServiceSatisfaction();
+                case CONSUMER_GOODS -> account.wellbeing().consumerGoodsSatisfaction();
+                case SERVICE_GOODS_HAPPINESS -> serviceGoodsHappinessModifier(account);
                 case MATERIAL -> account.wellbeing().materialCoverage();
                 case ELECTRICITY -> account.wellbeing().electricityCoverage();
                 case SECONDARY -> account.secondaryNeedsMetFraction();
@@ -199,7 +245,7 @@ final class PlanetPeoplePanel {
             if (value == null) return text("households.not_recorded_value");
             sum += value * account.headcount();
         }
-        return percent(sum / total);
+        return metric == Metric.SERVICE_GOODS_HAPPINESS ? signedPercent(sum / total) : percent(sum / total);
     }
 
     private Double owned(HouseholdAccount account, boolean luxury) {
@@ -208,6 +254,10 @@ final class PlanetPeoplePanel {
         var reference = policy.needs(account.professionId(), account.headcount());
         return policy.fulfillment(luxury ? "luxury_goods" : "consumer_goods",
                 luxury ? reference.luxuryKg() : reference.consumerKg(), account.durables());
+    }
+
+    private double serviceGoodsHappinessModifier(HouseholdAccount account) {
+        return account.wellbeing().serviceAndConsumerGoodsHappinessModifier();
     }
 
     private VBox card(String title) {
@@ -233,6 +283,10 @@ final class PlanetPeoplePanel {
 
     private String credits(double amount) {
         return LocalizationCatalog.format("ui.planet.people.credits", String.format("%,.2f", amount));
+    }
+
+    private String signedPercent(double fraction) {
+        return LocalizationCatalog.format("ui.unit.percent_value", String.format("%+.1f", fraction * 100.0));
     }
 
     private static String text(String field) { return LocalizationCatalog.text("ui.planet.people." + field); }

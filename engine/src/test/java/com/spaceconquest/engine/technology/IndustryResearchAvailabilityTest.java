@@ -104,9 +104,7 @@ class IndustryResearchAvailabilityTest {
     @Test void baselineBundlesUnlockTheirFacilitiesAtGenerationOne() throws Exception {
         var catalog = DataModelLoader.loadTechnologies();
         for (var bundle : catalog.stream().filter(tech -> !tech.baselineApplications().isEmpty()).toList()) {
-            var prerequisites = new LinkedHashSet<>(bundle.requiredTechnologies());
-            for (var supporting : catalog) if (prerequisites.contains(supporting.id()))
-                prerequisites.addAll(supporting.baselineApplications());
+            var prerequisites = baselinePrerequisiteClosure(bundle, catalog);
             var empire = owner(List.copyOf(prerequisites));
             double cost = ResearchPolicy.current().cost(empire, bundle.id(), false, catalog);
             double memberCosts = bundle.baselineApplications().stream()
@@ -184,6 +182,30 @@ class IndustryResearchAvailabilityTest {
         assertFalse(advanced.activeOrders().containsKey("refined_thorium"));
         var materials = DataModelLoader.loadMaterials().stream().map(Material::id).collect(java.util.stream.Collectors.toSet());
         assertTrue(materials.containsAll(StartingMaterialEndowment.available(GameStartScenario.BASIC_WARP.startingTechnologies()).keySet()));
+    }
+
+    private LinkedHashSet<String> baselinePrerequisiteClosure(Technology bundle, List<Technology> catalog) {
+        var known = new LinkedHashSet<>(bundle.requiredTechnologies());
+        boolean changed;
+        do {
+            int previousSize = known.size();
+            for (var technology : catalog) {
+                if (known.contains(technology.id())) {
+                    known.addAll(technology.requiredTechnologies());
+                    known.addAll(technology.baselineApplications());
+                }
+                if (technology.baselineApplications().stream().anyMatch(known::contains)) {
+                    known.add(technology.id());
+                    known.addAll(technology.requiredTechnologies());
+                }
+                for (var application : technology.applications()) if (known.contains(application.id())) {
+                    known.add(technology.id());
+                    known.addAll(application.requiredTechnologies());
+                }
+            }
+            changed = known.size() != previousSize;
+        } while (changed);
+        return known;
     }
 
     private void add(Map<String, Map<String, Integer>> graph, String id, String parent, List<String> required, DevelopmentDefinition definition) {

@@ -15,6 +15,16 @@ final class FleetInterceptCard {
         @Override public String toString() { return name; }
     }
     static HBox create(GameState state, Fleet fleet, String owner, HumanController controller, Label feedback) {
+        boolean militaryDesign = state != null && !fleet.ships().isEmpty() && fleet.ships().stream().allMatch(ship ->
+                state.shipDesigns().stream().anyMatch(design -> ship.designId().equals(design.id())
+                        && owner.equals(design.ownerEntityId())
+                        && design.designation() == com.spaceconquest.engine.ship.ShipDesignDesignation.MILITARY));
+        if (!militaryDesign && fleet.interceptOrder() == null) {
+            var hidden = new HBox();
+            hidden.setVisible(false);
+            hidden.setManaged(false);
+            return hidden;
+        }
         var targets = new ComboBox<Target>();
         if (state != null && owner.equals(fleet.ownerEntityId())) state.fleets().stream()
                 .filter(target -> new InterceptFleetCommand(owner, fleet.id(), target.id()).validate(state))

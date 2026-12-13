@@ -96,13 +96,79 @@ class OrbitalStationFreightTest {
         assertEquals(100.0, delivered.commercialHubs().get(1).activeOrders().get("steel").supplyKg(), 1e-9);
     }
 
+    @Test
+    void automaticStationResupplyIncludesConstructionMaterialReplacement() {
+        var empty = stationWithStorage("maintenance-station", Map.of())
+                .withConstructionMaterialSources(Map.of("steel", 1_000.0));
+        var dailyNeeds = com.spaceconquest.engine.macrostructure.OrbitalStationMaintenance
+                .dailyMaterialRequirements(empty);
+        double dailySteel = dailyNeeds.get("steel");
+        var fiveDayReserve = dailyNeeds.entrySet().stream().collect(java.util.stream.Collectors.toUnmodifiableMap(
+                Map.Entry::getKey, entry -> entry.getValue() * 5));
+        var station = empty.withCargo(fiveDayReserve);
+        var design = new ShipDesign("freighter-design", "Freighter", "carrier", ShipRole.CARGO_TRANSPORT,
+                "steel", List.of(), "steel", 0, 1_000, 100, 0, 1, 0, 0, true, false);
+        var ship = new ShipInstance("freighter", design.id(), "carrier", 100, 0, 100, Map.of());
+        var fleet = new Fleet("fleet", "Freighter", "carrier", "system", "", 0, 0, 0,
+                false, "PASSIVE", List.of(ship), FleetLocation.at(FleetLocation.Site.docked(station.id())));
+        var empire = new Empire("emp", "Empire", "human", "Individualist", 100_000, 0,
+                List.of("system"), List.of(), Map.of(), List.of(), List.of());
+        var order = OrbitalFreightOrder.resupply(empire.id(), ship.id(), station.id(), "source-hub",
+                false, 10, 30, OrbitalFreightOrder.Phase.MONITORING);
+        var state = GameState.builder().solarSystems(List.of(new SolarSystem("system", "System", "",
+                        0, 0, 0, 1, 1, "yellow", List.of(), List.of())))
+                .empires(List.of(empire)).orbitalStations(List.of(station)).shipDesigns(List.of(design))
+                .fleets(List.of(fleet)).orbitalFreightOrders(List.of(order)).build();
+
+        var materialNeeds = OrbitalFreightOrderProcessor.stationNeeds(state, station, 30);
+        assertEquals(dailySteel * 25, materialNeeds.get("steel"), 1e-9);
+        assertEquals(5, OrbitalFreightOrderProcessor.minimumSupplyDays(state, station), 1e-9);
+
+        var advanced = OrbitalFreightOrderProcessor.beforeFleetMovement(state, null);
+
+        assertEquals(OrbitalFreightOrder.Phase.LOADING,
+                advanced.orbitalFreightOrders().getFirst().phase());
+        assertTrue(advanced.orbitalFreightOrders().getFirst().status().contains("resupply trigger"));
+    }
+
+    @Test
+    void stationFreightWaitsWhenDestinationLosesDockingService() {
+        var station = stationWithStorage("unavailable-station", Map.of());
+        var modulesWithoutDocking = station.modules().stream()
+                .filter(module -> !StationModule.TYPE_DOCKING_PORT.equalsIgnoreCase(module.type())).toList();
+        var inaccessible = station.withCombatState(station.currentHullHealth(), station.currentShieldHealth(),
+                station.storedCargoKg(), modulesWithoutDocking);
+        var design = new ShipDesign("freighter-design", "Freighter", "carrier", ShipRole.CARGO_TRANSPORT,
+                "steel", List.of(), "steel", 0, 1_000, 100, 0, 1, 0, 0, true, false);
+        var ship = new ShipInstance("freighter", design.id(), "carrier", 100, 0, 100, Map.of("steel", 50.0));
+        var fleet = new Fleet("freight-fleet", "Freighter", "carrier", "system", "", 0, 0, 0,
+                false, "PASSIVE", List.of(ship), FleetLocation.at(FleetLocation.Site.docked(station.id())));
+        var order = OrbitalFreightOrder.resupply("carrier", ship.id(), station.id(), "source-hub",
+                false, 10, 30, OrbitalFreightOrder.Phase.TO_DESTINATION)
+                .loaded(Map.of("steel", 50.0));
+        var state = GameState.builder().solarSystems(List.of(new SolarSystem("system", "System", "",
+                        0, 0, 0, 1, 1, "yellow", List.of(), List.of())))
+                .orbitalStations(List.of(inaccessible)).shipDesigns(List.of(design)).fleets(List.of(fleet))
+                .orbitalFreightOrders(List.of(order)).build();
+
+        var advanced = OrbitalFreightOrderProcessor.beforeFleetMovement(state, null);
+
+        assertEquals(50.0, advanced.fleets().getFirst().ships().getFirst().storedCargoKg().get("steel"), 1e-9);
+        assertTrue(advanced.orbitalStations().getFirst().storedCargoKg().isEmpty());
+        assertEquals(OrbitalFreightOrder.Phase.TO_DESTINATION,
+                advanced.orbitalFreightOrders().getFirst().phase());
+        assertTrue(advanced.orbitalFreightOrders().getFirst().status().contains("docking service"));
+    }
+
     private OrbitalStation stationWithStorage(String id, Map<String, Double> cargo) {
         var commerce = new StationModule("commerce-" + id, "Commerce", StationModule.TYPE_COMMERCE,
+                1, 100, 0, 0, Map.of(), "technician", 0, true);
+        var docking = new StationModule("docking-" + id, "Docking port", StationModule.TYPE_DOCKING_PORT,
                 1, 100, 0, 0, Map.of(), "technician", 0, true);
         var storage = com.spaceconquest.engine.ship.ShipyardTechnology
                 .stationModuleTemplate("external_ware_storage").module();
         return new OrbitalStation(id, id, "system", "orbit", "emp",
-                OrbitalStation.OWNERSHIP_PUBLIC_STATE, 20, List.of(commerce, storage), cargo,
+                OrbitalStation.OWNERSHIP_PUBLIC_STATE, 20, List.of(commerce, storage, docking), cargo,
                 0, 0, 0, 0, 100, 100, "steel", 0, true);
     }
 

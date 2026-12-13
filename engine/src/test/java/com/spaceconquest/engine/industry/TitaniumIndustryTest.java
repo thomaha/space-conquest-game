@@ -52,6 +52,16 @@ class TitaniumIndustryTest {
                 .anyMatch(d -> d.planetId().equals("earth") && d.materialId().equals(material) && !d.isDiscovered()));
     }
 
+    @Test void titaniumScrapRemeltingDoesNotConsumeOxidizer() {
+        for (String remelting : List.of("titanium_scrap_remelting", "orbital_titanium_scrap_remelting")) {
+            var remeltRecipe = recipe(remelting);
+            assertFalse(remeltRecipe.inputsKg().containsKey("oxygen_gas"), remelting);
+            assertFalse(remeltRecipe.outputsKg().containsKey("titanium_remelting_dross"), remelting);
+            assertEquals(5000, remeltRecipe.outputsKg().get("titanium_scrap"), remelting);
+            assertEquals(remeltRecipe, DevelopmentKnowledge.definition(remelting).generation(1).recipe(), remelting);
+        }
+    }
+
     @Test void krollRegenerationIsPhysicalPaidAndRequiresMakeup() throws Exception {
         var reduction = execute(world("titanium_refining"), "titanium_refining", 1).industryAccounts().getFirst();
         double chloride = reduction.producedKg().get("anhydrous_magnesium_chloride");

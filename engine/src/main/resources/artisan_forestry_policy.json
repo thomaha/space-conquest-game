@@ -1,0 +1,10 @@
+{
+  "biomassResourceId": "wild_forest_biomass",
+  "roundwoodMaterialId": "industrial_roundwood",
+  "residueMaterialId": "wood_chips",
+  "biomassKgPerWorkerDay": 45,
+  "roundwoodShare": 0.8,
+  "workerShare": 0.25,
+  "harvestSeasonStartDay": 0,
+  "harvestSeasonDays": 365
+}

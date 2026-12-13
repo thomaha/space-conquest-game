@@ -27,8 +27,8 @@ class BusinessEconomicsAuditTest {
                 run(application, output);
         } finally { Configurator.setLevel(SpaceConquestEngine.class.getName(), oldLevel); }
         output.append("\n## Interpretation\n\nPositive asks are not guaranteed sales. Idle days, shortages, unsold coproducts and unfunded invoices remain visible. ")
-                .append("Reserve transfers remain assets and are shown separately from after-tax operating profit. Maintenance and transport services are paid into a service clearing account; ")
-                .append("a detailed maintenance-parts or service-worker sector is not simulated. The enclosed chains obtain CO₂ as a paid iron-smelting coproduct; retained iron and other residue are not assumed sold. ")
+                .append("Reserve transfers remain assets and are shown separately from after-tax operating profit. Facility maintenance and ship operating payments reach a local service account when the facility or fleet has a known body or docked-station location; deep-space and orphaned invoices remain unassigned in the service clearing balance. ")
+                .append("Maintenance-specific repair crews and parts are not itemized; the maintenance payment can fund the aggregate local service workforce. The enclosed chains obtain CO₂ as a paid iron-smelting coproduct; retained iron and other residue are not assumed sold. ")
                 .append("These small, initially wealthy economies are operating probes, not balanced campaign presets. Capital construction was seeded, not performed in this audit. ")
                 .append("All deliveries below are local; offworld transport is covered by the separate funded logistics and import tests.\n");
         Files.createDirectories(Path.of("target")); Files.writeString(Path.of("target/business-economics-report.md"), output);
@@ -75,7 +75,8 @@ class BusinessEconomicsAuditTest {
         var end = engine.getGameState();
         Files.writeString(Path.of("target/business-audit-" + application + ".tsv"), trace);
         Files.writeString(Path.of("target/business-constraints-" + application + ".tsv"), diagnostics.trace());
-        assertTrue(harvests > 0, application); assertTrue(bought > 0); assertTrue(end.businessLedger().serviceClearingCredits() > 0);
+        assertTrue(harvests > 0, application); assertTrue(bought > 0);
+        assertEquals(0, end.businessLedger().serviceClearingCredits(), application);
         String title = application.replace('_', ' ');
         output.append("## ").append(Character.toUpperCase(title.charAt(0))).append(title.substring(1)).append("\n\n")
                 .append(String.format(Locale.ROOT, "Harvests: %d. Household food bought: %,.2f kg. Unmet food: %,.2f kg. Closing food stock: %,.2f kg.\n\n",

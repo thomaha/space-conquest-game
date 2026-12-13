@@ -28,6 +28,7 @@ public record SurfaceTile(
     public static final String BIOME_OCEANIC_SHELF = "OCEANIC_SHELF";
     public static final String BIOME_MOUNTAIN_RANGE = "MOUNTAIN_RANGE";
     public static final String BIOME_TEMPERATE_PLAINS = "TEMPERATE_PLAINS";
+    public static final String BIOME_FOREST = "FOREST";
     public static final String BIOME_RADIOACTIVE_CRATER = "RADIOACTIVE_CRATER";
     public static final String BIOME_BARREN_ROCK = "BARREN_ROCK";
 

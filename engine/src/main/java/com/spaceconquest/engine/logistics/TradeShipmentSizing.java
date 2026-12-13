@@ -68,14 +68,13 @@ final class TradeShipmentSizing {
         double ownerCash = ownerCash(state, route.ownerEntityId());
         buyerCash = Math.min(buyerCash, HubReplenishment.buyerCashAvailable(state, target, route.id()));
         boolean basePickup = AsteroidBaseFreight.source(state, route.ownerEntityId(), source.entityId()) != null;
-        double sourceBuyerPrice = com.spaceconquest.engine.market.MarketHubPricing
-                .buyerPrice(source, seller.pricePerKg());
+        double sourceBuyerPrice = com.spaceconquest.engine.market.MarketTariffPolicy
+                .quote(state, source, route.ownerEntityId(), seller.pricePerKg()).totalPricePerKg();
         double sourceCashLimit = basePickup || sourceBuyerPrice == 0
                 ? Double.POSITIVE_INFINITY : ownerCash / sourceBuyerPrice;
         double marketLimit = Math.min(HubReplenishment.requestedKg(state, target, route.materialId(), route.id()), Math.min(buyerCash / bid,
                 sourceCashLimit));
-        double capacity = design.maxCargoMassKg() - ship.passengerCount() * 80
-                - ship.storedCargoKg().values().stream().mapToDouble(Double::doubleValue).sum();
+        double capacity = FreightCapacity.remainingKg(design, ship);
         double room = Math.min(HubReplenishment.storageRoomKg(state, target, route.id()),
                 Math.min(route.maxDestinationCapacityKg() - buyer.supplyKg(), HubReplenishment.targetStockKg(target, route.materialId()) - buyer.supplyKg()));
         return Math.min(marketLimit, Math.min(maximumKg, Math.min(route.transferAmountPerTurnKg(),

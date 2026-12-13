@@ -41,7 +41,7 @@ public final class FlightRecovery {
             acceleration = Math.min(acceleration, ShipPowerProcessor.poweredThrust(design, ship, ShipSolarEnvironment.DARK) / mass);
             var drive = PropulsionCatalog.mainDrive(design.equippedModuleIds());
             if (drive == null) return null; // Recovery must have an explicit physical propellant model.
-            var reactor = PropulsionCatalog.availableReactorFuel(drive, ship, design);
+            var reactor = PropulsionCatalog.availableReactorFuel(state, drive, ship, design);
             if (!PropulsionCatalog.reactorFuels(drive.moduleId(), design).isEmpty() && reactor == null) return null;
             double exhaust = drive.exhaustVelocityMps() * (reactor == null ? 1 : reactor.exhaustMultiplier());
             double usable = ship.currentFuelKg() - fleet.fuelPolicy().reserveKg(state, fleet, ship);

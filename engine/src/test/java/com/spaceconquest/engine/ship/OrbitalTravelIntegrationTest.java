@@ -108,7 +108,7 @@ class OrbitalTravelIntegrationTest {
         var itinerary = fleet.location().orbitalFlight().itinerary(); var ship = fleet.ships().getFirst();
         var design = FleetSupplySimulation.design(state, ship); var escape = itinerary.maneuvers().getFirst();
         var burst = OrbitalPowerAccounting.burst(design, ship, escape.auxiliaryHours());
-        var paid = OrbitalFuelAccounting.pay(ship, design, escape.burns().get(ship.id()), burst.state());
+        var paid = OrbitalFuelAccounting.pay(state, ship, design, escape.burns().get(ship.id()), burst.state());
         assertNotNull(paid); assertTrue(paid.currentFuelKg() < ship.currentFuelKg());
         int mount = design.equippedModuleIds().indexOf("mod_hydrolox_rocket");
         paid = paid.withModuleDamage(new ShipModuleDamage(Map.of(mount, 100.0)));

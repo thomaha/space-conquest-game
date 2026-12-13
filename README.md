@@ -187,7 +187,7 @@ The save format was reset to version 1 on 13 October 2026. It includes all curre
 - `frontend`: main entry point and user interface. All assignments made must be backed by actual data in the game world. Example: you cannot assign more scientists to perform research than available in the empire.
 
 ## Technical stack
-The current Maven build targets Java 27. Use a Java 27 JDK to build and run the project. The application uses FXGL and JavaFX for its desktop UI, Jackson for JSON data and saves and JUnit for tests. Spring Boot is not a current dependency.
+The current Maven build targets Java 27. Use a Java 27 JDK to build and run the project. On this Windows development setup, use `scripts\mvn27.cmd` for Maven commands; it selects `C:\java\jdk-27` for Maven and its test processes. Maven must be installed and available on `PATH`. The application uses FXGL and JavaFX for its desktop UI, Jackson for JSON data and saves and JUnit for tests. Spring Boot is not a current dependency.
 
 ## Game components
 The design aims to load configurable properties for races, technologies, technological applications, materials, professions and raw materials from files in the resources folder. The current code also contains hard-coded simulation constants and catalogs.
@@ -559,8 +559,8 @@ To ensure consistency across all sub-systems, the engine standardizes all calcul
 Each module contains a `MODULE.md` file with specific details about its purpose and components to help AI agents navigate the codebase.
 
 ## How to build and run
-- Build everything and run the tests: `mvn clean install`
-- Run only the engine tests: `mvn test -pl engine`
+- Build everything and run the tests: `scripts\mvn27.cmd clean install`
+- Run only the engine tests: `scripts\mvn27.cmd test -pl engine`
 - Start the game by running `com.spaceconquest.frontend.Main` with the frontend module dependencies available. The app opens to an empty galaxy with the game menu visible; choose New game to generate a campaign or Load game to browse existing saves. Express Terran start creates 50 solar systems with the Terran Confederation and three other races on separate homeworlds. The current POMs do not configure the `javafx:run` Maven goal.
 
 ## Current implementation

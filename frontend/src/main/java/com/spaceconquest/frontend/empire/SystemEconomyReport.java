@@ -23,6 +23,7 @@ public record SystemEconomyReport(
         double totalExpenditures,
         double netSystemBalance,
         double outstandingDebtCredits,
+        double municipalReserveCredits,
         double taxRate,
         SystemEconomy economy,
         boolean fromBalanceSheets

@@ -64,7 +64,7 @@ public final class RescueRendezvous {
             if (!Double.isFinite(mass) || design.totalDryMassKg() <= 0 || mass <= available.currentFuelKg()) return null;
             var drive = PropulsionCatalog.mainDrive(design.equippedModuleIds());
             if (drive == null) return null;
-            var reactor = PropulsionCatalog.availableReactorFuel(drive, available, design);
+            var reactor = PropulsionCatalog.availableReactorFuel(state, drive, available, design);
             if (!PropulsionCatalog.reactorFuels(drive.moduleId(), design).isEmpty() && reactor == null) return null;
             double exhaust = drive.exhaustVelocityMps() * (reactor == null ? 1 : reactor.exhaustMultiplier());
             var powered = new ShipInstance(available.id(), available.designId(), available.ownerEntityId(),

@@ -10,11 +10,13 @@ Each effective line has 365,000,000 kg of retained output storage. Generic proce
 
 ## Startup and financing
 
-The Contemporary Terran scenario now declares a resident waste service and a 1.25 capacity factor. Organic household water policy sizes the required flow. This start receives the basic containment application and installed public capacity through the existing prerequisite-checked endowment mechanism. It still receives neither the wastewater treatment application nor potable-water polishing.
+The Contemporary Terran scenario now declares a resident waste service with its own 1.6 capacity factor. The general 1.25 resident service factor continues to size household water demand and local industrial inputs. Organic household water policy sizes the required sewage flow. This start receives the basic containment application and installed public capacity through the existing prerequisite-checked endowment mechanism. It still receives neither the wastewater treatment application nor potable-water polishing.
 
 No sewage is invented in opening stocks. Households transfer only actual wastewater, against local demand and available hub storage. Wastewater and contained effluent have zero commodity reference value in `commodity_reference_prices.json`; transfer does not invent household income. Workers, energy and maintenance still require real operating funds.
 
 The application declares an infrastructure funding share of 0.75. When public support is enabled, that share of the existing local infrastructure appropriation is reserved before public engineer and technician payroll is allocated. It is a standing service allocation rather than a forecast that vanishes whenever the service temporarily has cash. Actual replenishment targets three days of declared operation, is capped by the application reserve limit and shares the existing available public-industry budget. Unused material funds remain public. The system's overall budget and treasury are not increased.
+
+The contemporary industrial surface-water treatment application uses a separate 0.25 share of that same infrastructure appropriation. Water treatment is public utility operation, so its staffing, process power and working cash must be funded even when the hub has already sold its opening stock. The reserve cap is sized above one day of its wages and rated process energy; this prevents a first-day cash drain from leaving the homeworld without an operating water supplier. Shared public funding still limits the combined support available to sanitation and water treatment.
 
 Opening operating reserves are debited from the existing treasury. This service receives three days of operating cash rather than the district's default one-day reserve. Application data also protects it from ordinary industrial brownout shedding. Adequate appropriation, cash, workers, power and storage still bound actual service.
 

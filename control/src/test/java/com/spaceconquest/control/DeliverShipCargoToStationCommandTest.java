@@ -7,6 +7,8 @@ import com.spaceconquest.engine.GalaxyGenerator;
 import com.spaceconquest.engine.industry.OreAssay;
 import com.spaceconquest.engine.industry.OreInventory;
 import com.spaceconquest.engine.industry.OreLot;
+import com.spaceconquest.engine.logistics.TradeCargo;
+import com.spaceconquest.engine.logistics.TradeRoute;
 import com.spaceconquest.engine.macrostructure.OrbitalStation;
 import com.spaceconquest.engine.macrostructure.StationModule;
 import com.spaceconquest.engine.ship.FleetLocation;
@@ -36,6 +38,24 @@ class DeliverShipCargoToStationCommandTest {
 
         assertEquals(75, loaded.orbitalStations().getFirst().storedCargoKg().get("oxygen_gas"), 1e-9);
         assertEquals(25, loaded.fleets().getFirst().ships().getFirst().storedCargoKg().get("oxygen_gas"), 1e-9);
+    }
+
+    @Test
+    void cargoTransferIsRejectedWhenAnotherShipOccupiesTheOnlyDockingPort() {
+        GameState state = stationLoadState(Map.of("oxygen_gas", 100.0), 1000);
+        var station = state.orbitalStations().getFirst();
+        var design = state.shipDesigns().getFirst();
+        var otherShip = new ShipInstance("a-second-ship", design.id(), "empire", 100, 0, 0,
+                Map.of(), 1, "human", ShipInstance.MODE_CONSCIOUS);
+        var otherFleet = new Fleet("a-second-fleet", "Second ship", "empire", "sol", "", 0, 0, 0,
+                false, "PASSIVE", List.of(otherShip), FleetLocation.at(FleetLocation.Site.docked(station.id())));
+        state = state.withFleets(java.util.stream.Stream.concat(state.fleets().stream(),
+                java.util.stream.Stream.of(otherFleet)).toList());
+        var command = new com.spaceconquest.control.command.LoadShipCargoFromStationCommand(
+                "ship", station.id(), "oxygen_gas", 25);
+
+        assertFalse(command.validate(state));
+        assertEquals(100, state.orbitalStations().getFirst().storedCargoKg().get("oxygen_gas"), 1e-9);
     }
 
     @Test
@@ -101,7 +121,7 @@ class DeliverShipCargoToStationCommandTest {
         var storage = new StationModule("storage", "Cargo storage", StationModule.TYPE_STORAGE, 1,
                 100, 0, 0, Map.of(), "", 0, true, 0, 0, 1000, 0, 0);
         var station = new OrbitalStation("station", "Orbital station", "sol", "earth", "empire",
-                OrbitalStation.OWNERSHIP_PUBLIC_STATE, 5, List.of(storage), stock,
+                OrbitalStation.OWNERSHIP_PUBLIC_STATE, 5, List.of(storage, dockingPort()), stock,
                 0, 0, 0, 0, 100, 100, "steel", 0, true);
         var design = new ShipDesign("design", "Crewed ship", "empire", ShipRole.CARGO_TRANSPORT,
                 "steel", List.of("mod_crewed_command_capsule"), "steel", 0, 100, shipCargoCapacityKg,
@@ -114,24 +134,31 @@ class DeliverShipCargoToStationCommandTest {
                 .orbitalStations(List.of(station)).build();
     }
 
+    private StationModule dockingPort() {
+        return new StationModule("docking-port", "Docking port", StationModule.TYPE_DOCKING_PORT,
+                1, 100, 0, 0, Map.of(), "", 0, true, 0, 0, 0, 0, 0);
+    }
+
     @Test
     void contemporaryResearchOrbitalAcceptsProvisionResupplyWithoutMarketServices() throws Exception {
         var opening = new GalaxyGenerator().generateGameState(1, 1, GameStartScenario.PRE_SPACE_FLIGHT);
         var station = opening.orbitalStations().getFirst();
         double openingSupplies = station.storedCargoMassKg();
-        var ship = new ShipInstance("resupply", "freighter", station.ownerEntityId(), 100, 0, 0,
-                Map.of("food_matrix", 4000.0));
-        var dockedShip = new IndependentShip(ship, station.systemId(), 0, 0,
-                FleetLocation.at(FleetLocation.Site.docked(station.id())), "ALL");
-        var state = opening.withIndependentShips(List.of(dockedShip));
+        var dockedFleet = opening.fleets().stream().filter(item -> item.ownerEntityId().equals(station.ownerEntityId())
+                && item.location().isAt(FleetLocation.Site.docked(station.id()))).findFirst().orElseThrow();
+        var ship = dockedFleet.ships().getFirst().withCargo(Map.of("food_matrix", 4000.0));
+        var resupplyFleet = dockedFleet.withShips(List.of(ship));
+        var state = opening.withFleets(opening.fleets().stream().map(item -> item.id().equals(dockedFleet.id())
+                ? resupplyFleet : item).toList());
         var command = new DeliverShipCargoToStationCommand(ship.id(), station.id());
 
         assertTrue(command.validate(state));
         var updated = command.apply(state);
 
         assertEquals(3000.0, updated.orbitalStations().getFirst().storedCargoMassKg(), 1e-6);
-        assertEquals(4000.0 - (3000.0 - openingSupplies), updated.independentShips().getFirst().ship().storedCargoKg()
-                .get("food_matrix"), 1e-6);
+        assertEquals(4000.0 - (3000.0 - openingSupplies), updated.fleets().stream()
+                .filter(item -> item.id().equals(resupplyFleet.id())).findFirst().orElseThrow()
+                .ships().getFirst().storedCargoKg().get("food_matrix"), 1e-6);
         assertFalse(updated.commercialHubs().stream().anyMatch(hub -> hub.entityId().equals(station.id())));
     }
 
@@ -175,7 +202,7 @@ class DeliverShipCargoToStationCommandTest {
         var storage = new StationModule("storage", "Cargo storage", StationModule.TYPE_STORAGE, 1,
                 100, 0, 0, Map.of(), "", 0, true, 0, 0, 1000, 0, 0, 0, 0, null, null, null);
         var station = new OrbitalStation("station", "Mining station", "sol", "earth", "empire",
-                OrbitalStation.OWNERSHIP_PUBLIC_STATE, 5, List.of(storage), Map.of(),
+                OrbitalStation.OWNERSHIP_PUBLIC_STATE, 5, List.of(storage, dockingPort()), Map.of(),
                 0, 0, 0, 0, 100, 100, "steel", 0, true);
         var state = GameState.builder().orbitalStations(List.of(station))
                 .independentShips(List.of(dockedShip)).build();
@@ -192,6 +219,28 @@ class DeliverShipCargoToStationCommandTest {
     }
 
     @Test
+    void stationUnloadingLeavesCommittedFreightAboard() {
+        var state = stationLoadState(Map.of(), 1000);
+        var fleet = state.fleets().getFirst();
+        var original = fleet.ships().getFirst();
+        var ship = original.withCargo(Map.of("steel", 20.0));
+        fleet = fleet.withShips(List.of(ship));
+        var route = new TradeRoute("market-route", "Steel delivery", "empire", "origin", "destination",
+                "steel", 20, 0, 100, List.of(ship.id()), 0, true)
+                .withLoadedManifest(Map.of("steel", new TradeCargo(15, 30)));
+        state = state.withFleets(List.of(fleet)).withTradeRoutes(List.of(route));
+        var command = new DeliverShipCargoToStationCommand(ship.id(), "station");
+
+        assertTrue(command.validate(state));
+        var unloaded = command.apply(state);
+
+        assertEquals(5, unloaded.orbitalStations().getFirst().storedCargoKg().get("steel"), 1e-9);
+        assertEquals(15, unloaded.fleets().getFirst().ships().getFirst().storedCargoKg().get("steel"), 1e-9);
+        assertEquals(15, unloaded.tradeRoutes().getFirst().onboardKg(), 1e-9);
+        assertEquals(new TradeCargo(15, 30), unloaded.tradeRoutes().getFirst().cargoManifest().get("steel"));
+    }
+
+    @Test
     void dockedAutomatedShipCanUnloadCargoWithoutRemoteCommandLink() {
         var design = new ShipDesign("autonomous", "Autonomous freighter", "empire", ShipRole.CARGO_TRANSPORT,
                 "steel", List.of("mod_uncrewed_control_module"), "steel", 0, 1000, 0, 0, 0,
@@ -202,7 +251,7 @@ class DeliverShipCargoToStationCommandTest {
         var storage = new StationModule("storage", "Cargo storage", StationModule.TYPE_STORAGE, 1,
                 100, 0, 0, Map.of(), "", 0, true, 0, 0, 1000, 0, 0, 0, 0, null, null, null);
         var station = new OrbitalStation("station", "Port", "sol", "earth", "empire",
-                OrbitalStation.OWNERSHIP_PUBLIC_STATE, 5, List.of(storage), Map.of(),
+                OrbitalStation.OWNERSHIP_PUBLIC_STATE, 5, List.of(storage, dockingPort()), Map.of(),
                 0, 0, 0, 0, 100, 100, "steel", 0, true);
         var state = GameState.builder().shipDesigns(List.of(design)).orbitalStations(List.of(station))
                 .independentShips(List.of(dockedShip)).build();

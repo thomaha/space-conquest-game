@@ -4,6 +4,7 @@ import com.spaceconquest.engine.Empire;
 import com.spaceconquest.engine.GameState;
 import com.spaceconquest.engine.industry.ConstructionMaterialCatalog;
 import com.spaceconquest.engine.industry.ConstructionMaterials;
+import com.spaceconquest.engine.economy.InvestmentProjectPricing;
 import com.spaceconquest.engine.terraforming.GeoengineeringProject;
 import com.spaceconquest.engine.terraforming.TerraformingTechnology;
 
@@ -22,7 +23,7 @@ public record StartTerraformingProjectCommand(
         double targetPressureAtm,
         double targetTemperatureK,
         Map<String, Double> targetGasRatios
-) implements GameCommand {
+) implements InvestmentOrderCommand {
 
     public StartTerraformingProjectCommand {
         if (targetGasRatios == null) targetGasRatios = Map.of();
@@ -34,10 +35,17 @@ public record StartTerraformingProjectCommand(
             return false;
         }
         String systemId = ConstructionMaterials.systemForBody(state, planetId);
+        double projectCost = InvestmentProjectPricing.current().terraformingProjectCredits();
         return systemId != null && ConstructionMaterials.bodyForSystem(state, systemId, planetId) != null
                 && state.empires().stream().anyMatch(e -> e.id().equalsIgnoreCase(empireId)
                 && e.unlockedTechIds().contains(TerraformingTechnology.TECHNOLOGY_ID)
-                && e.controlledSystemIds().contains(systemId) && e.treasuryCredits() >= 10000.0);
+                && e.controlledSystemIds().contains(systemId) && e.treasuryCredits() >= projectCost);
+    }
+
+    @Override
+    public boolean belongsTo(GameState state, String ownerType, String ownerId) {
+        return "EMPIRE".equals(ownerType) && empireId != null && empireId.equals(ownerId)
+                && state != null && state.empires().stream().anyMatch(empire -> empireId.equals(empire.id()));
     }
 
     @Override
@@ -46,7 +54,7 @@ public record StartTerraformingProjectCommand(
             return state;
         }
 
-        double projectCostCredits = 10000.0;
+        double projectCostCredits = InvestmentProjectPricing.current().terraformingProjectCredits();
         List<Empire> updatedEmpires = state.empires().stream().map(e -> {
             if (e.id().equalsIgnoreCase(empireId)) {
                 return new Empire(
@@ -54,7 +62,7 @@ public record StartTerraformingProjectCommand(
                         e.treasuryCredits() - projectCostCredits,
                         e.corporateTaxRate(), e.controlledSystemIds(),
                         e.ministries(), e.systemGovernorAssignments(),
-                        e.unlockedTechIds(), e.activeShipDesignIds()
+                        e.unlockedTechIds(), e.activeShipDesignIds(), e.corporateInterestExpenseDeductibility()
                 );
             }
             return e;
@@ -77,9 +85,13 @@ public record StartTerraformingProjectCommand(
         List<GeoengineeringProject> updatedProjects = new ArrayList<>(state.terraformingProjects());
         updatedProjects.add(proj);
 
+        var ledger = state.financialDebtLedger().recordCashTransfer("EMPIRE", empireId, "CASH",
+                "EMPIRE", empireId, "TERRAFORMING_PROJECT_ASSET", projectCostCredits, state.turn(),
+                "TERRAFORMING_PROJECT_FUNDING", proj.id());
         return state.toBuilder()
                 .empires(updatedEmpires)
                 .terraformingProjects(updatedProjects)
+                .financialDebtLedger(ledger)
                 .build();
     }
 }

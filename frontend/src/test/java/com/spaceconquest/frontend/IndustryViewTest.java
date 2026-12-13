@@ -33,23 +33,71 @@ class IndustryViewTest {
             var view = new IndustryView(null); view.initializeAfterConstruction(); view.setPlayerEmpireId("owner"); view.updateData(state); view.show();
             new javafx.scene.Scene(view.getRoot(), 920, 700); view.getRoot().applyCss(); view.getRoot().layout();
             var tabs = (TabPane) view.getRoot().lookup("#industry-tabs");
-            assertEquals(List.of("Existing factories", "Build factories", "Construction projects", "Infrastructure and supply"),
+            assertEquals(List.of("Existing factories", "Build factories", "Construction projects", "Infrastructure and supply", "Artisan activity"),
                     tabs.getTabs().stream().map(Tab::getText).toList());
-            @SuppressWarnings("unchecked") var list = (ListView<IndustrialFacility>) view.getRoot().lookup("#industry-factory-list");
-            assertEquals(200, list.getItems().size());
+            @SuppressWarnings("unchecked") var list = (ListView<Object>) view.getRoot().lookup("#industry-factory-list");
+            assertEquals(3, list.getItems().size());
             @SuppressWarnings("unchecked") var sites = (ComboBox<String>) view.getRoot().lookup("#industry-location");
             assertNotEquals("earth", sites.getConverter().toString("earth"));
             sites.setValue("mars");
-            assertEquals(100, list.getItems().size());
+            assertEquals(2, list.getItems().size());
             var search = (TextField) view.getRoot().lookup("#industry-search"); search.setText("factory-199");
-            assertEquals(1, list.getItems().size()); assertEquals("company", list.getItems().getFirst().ownerEntityId());
+            assertEquals(1, list.getItems().size());
+            assertNotNull(view.getRoot().lookup("#industry-production-group-details"));
             view.updateData(state.withTurn(1));
             view.getRoot().applyCss(); view.getRoot().layout();
-            @SuppressWarnings("unchecked") var refreshed = (ListView<IndustrialFacility>) view.getRoot().lookup("#industry-factory-list");
-            assertEquals("factory-199", refreshed.getSelectionModel().getSelectedItem().id());
+            @SuppressWarnings("unchecked") var refreshed = (ListView<Object>) view.getRoot().lookup("#industry-factory-list");
+            assertEquals(1, refreshed.getItems().size());
             assertEquals("factory-199", ((TextField) view.getRoot().lookup("#industry-search")).getText());
-            assertEquals(1, ((VBox) view.getRoot().lookup("#industry-factory-details")).getChildren().size());
+            assertNotNull(view.getRoot().lookup("#industry-add-production-line"));
+            assertEquals(4, ((VBox) view.getRoot().lookup("#industry-production-group-details")).getChildren().size());
             assertEquals(facilities, state.industrialFacilities());
+        });
+    }
+    @Test void factoryGroupShowsIndependentSizedLinesAndCanAddAnotherWithoutUpgradingExistingLines() throws Exception {
+        var first = factory("level-1-large", "earth", "owner");
+        var second = resized(factory("level-1-small", "earth", "owner"), 3);
+        var state = world().withIndustrialFacilities(List.of(first, second));
+        fx(() -> {
+            var view = new IndustryView(null); view.initializeAfterConstruction(); view.setPlayerEmpireId("owner");
+            view.updateData(state); view.show(); new javafx.scene.Scene(view.getRoot(), 920, 700);
+            view.getRoot().applyCss(); view.getRoot().layout();
+            @SuppressWarnings("unchecked") var list = (ListView<Object>) view.getRoot().lookup("#industry-factory-list");
+            assertEquals(1, list.getItems().size());
+            assertTrue(list.lookupAll(".list-cell").stream().filter(ListCell.class::isInstance)
+                    .map(node -> ((ListCell<?>) node).getText()).filter(Objects::nonNull)
+                    .anyMatch(text -> text.contains("Level 1, size 1: 22% capacity")
+                            && text.contains("line ×1")
+                            && text.contains("Level 1, size 3: 78% capacity")
+                            && text.contains("line ×1")));
+            @SuppressWarnings("unchecked") var lines = (ComboBox<IndustrialFacility>) view.getRoot().lookup("#industry-production-line-selector");
+            assertEquals(2, lines.getItems().size());
+            lines.setValue(second);
+            var detail = (VBox) view.getRoot().lookup("#industry-selected-production-line");
+            assertEquals("level-1-small", ((VBox) detail.getChildren().get(1)).getUserData());
+            view.updateData(state.withTurn(1)); view.getRoot().applyCss(); view.getRoot().layout();
+            @SuppressWarnings("unchecked") var refreshedLines = (ComboBox<IndustrialFacility>) view.getRoot().lookup("#industry-production-line-selector");
+            assertEquals("level-1-small", refreshedLines.getValue().id(), "line selection should survive daily refresh");
+            var add = (Button) view.getRoot().lookup("#industry-add-production-line"); add.fire();
+            assertEquals(1, ((TabPane) view.getRoot().lookup("#industry-tabs")).getSelectionModel().getSelectedIndex());
+        });
+    }
+    @Test void addingACorporateProductionLineKeepsTheCorporationAsOwnerAndFundingSource() throws Exception {
+        var facility = factory("company-steel", "earth", "company");
+        var state = world().withIndustrialFacilities(List.of(facility));
+        assertTrue(FactoryBuildBrowser.controlledSite(state, "company", "earth"));
+        assertFalse(FactoryBuildBrowser.controlledSite(state, "unknown-owner", "earth"));
+        fx(() -> {
+            var view = new IndustryView(null); view.initializeAfterConstruction(); view.setPlayerEmpireId("owner");
+            view.updateData(state); view.show(); new javafx.scene.Scene(view.getRoot(), 920, 700);
+            view.getRoot().applyCss(); view.getRoot().layout();
+            @SuppressWarnings("unchecked") var list = (ListView<Object>) view.getRoot().lookup("#industry-factory-list");
+            assertEquals(1, list.getItems().size());
+            assertTrue(((Label) ((VBox) view.getRoot().lookup("#industry-production-group-details")).getChildren().getFirst())
+                    .getText().contains("Company"));
+            ((Button) view.getRoot().lookup("#industry-add-production-line")).fire();
+            assertEquals("earth", ((ComboBox<?>) view.getRoot().lookup("#factory-build-site")).getValue());
+            assertEquals("Construction owner: Company", ((Label) view.getRoot().lookup("#factory-build-owner")).getText());
         });
     }
     @Test void constructionCatalogDistinguishesResearchAndActualLocalStock() throws Exception {
@@ -67,9 +115,12 @@ class IndustryViewTest {
         assertEquals(LocalizationCatalog.text("ui.industry.build.choice.stock_ready"), steel.status());
         var unknown = choices.stream().filter(c -> c.application().id().equals("guided_missile_mfg")).findFirst().orElseThrow();
         assertFalse(unknown.researched()); assertFalse(unknown.stocked());
-        var missingMaterial = quote.materialsKg().keySet().iterator().next();
+        var materialCatalog = DataModelLoader.loadMaterials();
+        var missingMaterial = quote.materialsKg().keySet().stream().filter(id -> materialCatalog.stream()
+                .filter(material -> material.id().equals(id)).anyMatch(material -> material.equipment() == null)).findFirst().orElseThrow();
         var stockedHub = state.commercialHubs().getFirst();
-        var dryOrders = new HashMap<>(stockedHub.activeOrders()); dryOrders.remove(missingMaterial);
+        var dryOrders = new HashMap<>(stockedHub.activeOrders());
+        MaterialGradePolicy.qualifyingMaterialIds(missingMaterial, DataModelLoader.loadMaterials()).forEach(dryOrders::remove);
         var dry = state.withCommercialHubs(List.of(stockedHub.withInventory(0,
                 dryOrders.values().stream().mapToDouble(MarketOrder::supplyKg).sum(), dryOrders)));
         var missing = FactoryBuildBrowser.choices(dry, "owner", "earth").stream().filter(c -> c.application().id().equals("alloy_steel")).findFirst().orElseThrow();
@@ -129,6 +180,16 @@ class IndustryViewTest {
     }
     private IndustrialFacility factory(String id, String site, String owner) {
         return ScenarioFactoryAssets.commission(new IndustrialFacility(id, site, "alloy_steel", owner, IndustrialFacility.PUBLIC_STATE, 1, 10, "industrial_worker", false, 0));
+    }
+    private IndustrialFacility resized(IndustrialFacility facility, int size) {
+        var old = DevelopedFactory.installation(facility);
+        var installation = new FactoryInstallation(old.sophistication(), size, old.machinery(), old.retiredMachinery(),
+                old.embodiedMaterialsKg(), old.constructionRecoveryOutputsKgPerInputKg(),
+                old.constructionRecoveryResidualKgPerInputKg(), old.installedMaterialGradeMassKg(),
+                old.installedMaterialSourcesKg(), old.constructionMaterialReceipts());
+        return new IndustrialFacility(facility.id(), facility.planetId(), facility.applicationId(), facility.ownerEntityId(),
+                facility.ownershipType(), facility.tier(), facility.allocatedWorkers(), facility.workerProfessionId(),
+                facility.isUndergoingExpansion(), facility.expansionProgress(), facility.productionEquipment().withInstallation(installation));
     }
     private GameState world() throws Exception {
         var owner = new Empire("owner", "Owner", "human", "Individualist", 1e9, 0, List.of("sol"), List.of(), Map.of(),

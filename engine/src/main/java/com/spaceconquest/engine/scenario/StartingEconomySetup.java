@@ -18,13 +18,14 @@ public record StartingEconomySetup(List<Facility> facilities,
                                    Map<String, String> workforceOutputMaterials,
                                    Map<String, List<String>> workforceSupplierPriority,
                                    Map<GameStartScenario, Map<String, List<String>>> scenarioWorkforceSupplierPriority,
-                                   Map<String, String> workforceThroughputProfiles,
                                    List<String> excludedBasicDemandMaterials,
                                    double tierThroughputMultiplier,
                                    Map<GameStartScenario, Double> scenarioThroughputMultiplier,
                                    double workforceSafetyMargin,
                                    Map<GameStartScenario, Integer> scenarioTiers,
-                                   double householdCreditsPerPerson, double corporateCreditsPerPerson, double minimumCorporateCapital,
+                                   double householdCreditsPerPerson, double empireTreasuryCreditsPerPerson,
+                                   int householdLiquidityReserveDays,
+                                   double corporateCreditsPerPerson, double minimumCorporateCapital,
                                    int maximumSupplierDepth, int maximumWorkersPerFacility,
                                    int initialMarketDays, int liveChainReserveDays, List<String> liveChainMaterials,
                                    Map<String, Integer> materialReserveDays,
@@ -55,7 +56,6 @@ public record StartingEconomySetup(List<Facility> facilities,
                 : scenarioWorkforceSupplierPriority.entrySet().stream().collect(java.util.stream.Collectors.toUnmodifiableMap(
                         Map.Entry::getKey, e -> e.getValue().entrySet().stream().collect(
                                 java.util.stream.Collectors.toUnmodifiableMap(Map.Entry::getKey, entry -> List.copyOf(entry.getValue())))));
-        workforceThroughputProfiles = Map.copyOf(workforceThroughputProfiles);
         excludedBasicDemandMaterials = List.copyOf(excludedBasicDemandMaterials);
         scenarioThroughputMultiplier = Map.copyOf(scenarioThroughputMultiplier);
         scenarioTiers = Map.copyOf(scenarioTiers);
@@ -70,7 +70,9 @@ public record StartingEconomySetup(List<Facility> facilities,
                 .anyMatch(technology -> technology == null || technology.isBlank())
                 || !scenarioTiers.keySet().containsAll(java.util.Arrays.asList(GameStartScenario.values()))
                 || scenarioTiers.values().stream().anyMatch(tier -> tier < 1)
-                || householdCreditsPerPerson < 0 || corporateCreditsPerPerson < 0 || minimumCorporateCapital < 0
+                || householdCreditsPerPerson < 0 || empireTreasuryCreditsPerPerson < 0
+                || householdLiquidityReserveDays < 1
+                || corporateCreditsPerPerson < 0 || minimumCorporateCapital < 0
                 || maximumSupplierDepth < 1 || maximumWorkersPerFacility < 1
                 || initialMarketDays < 1 || liveChainReserveDays < 1 || industrialStockMinimumKg < 0
                 || materialReserveDays.values().stream().anyMatch(days -> days < 1)

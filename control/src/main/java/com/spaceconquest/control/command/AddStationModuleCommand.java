@@ -102,6 +102,7 @@ public record AddStationModuleCommand(
                 : com.spaceconquest.engine.industry.IndustryRecipeCatalog.find(productionApplicationId);
         if (productionApplicationId != null && (productionRecipe == null || productionRecipe.factory() == null
                 || !moduleType.equals(productionRecipe.factory().orbitalModuleType()) || productionRecipe.work() == null
+                || productionRecipe.work().populationInitiated()
                 || !"MICROGRAVITY_NATIVE".equals(productionRecipe.factory().environment()))) return false;
         boolean processModule = com.spaceconquest.engine.industry.IndustryRecipeCatalog
                 .isOrbitalProcessModuleType(moduleType);
@@ -121,51 +122,17 @@ public record AddStationModuleCommand(
         if (StationModule.TYPE_COMPONENT_ASSEMBLY.equalsIgnoreCase(moduleType)
                 && !com.spaceconquest.engine.ship.ShipyardTechnology
                 .reusableConstructionResearched(state, station.ownerEntityId())) return false;
-        boolean researched = state.empires().stream().anyMatch(empire ->
-                empire.controlledSystemIds().contains(station.systemId())
-                        && empire.unlockedTechIds().contains("space_stations")
-                        && (templateId == null || empire.unlockedTechIds().contains(
-                        com.spaceconquest.engine.ship.ShipyardTechnology.stationModuleApplication(templateId)))
-                        && (templateDefinition == null || templateDefinition.requiredTechnologies().stream()
-                        .allMatch(empire.unlockedTechIds()::contains))
-                        && (templateDefinition == null || templateDefinition.requiredApplicationId().isBlank()
-                        || com.spaceconquest.engine.technology.ApplicationProduction.isAvailable(
-                        empire, templateDefinition.requiredApplicationId())
-                        && state.developmentKnowledge().level(state, empire.id(),
-                        templateDefinition.requiredApplicationId()) >= templateDefinition.minimumApplicationGeneration())
-                        && (productionApplicationId == null
-                        || com.spaceconquest.engine.technology.ApplicationProduction.isAvailable(empire, productionApplicationId)
-                        && state.developmentKnowledge().level(state, empire.id(), productionApplicationId) >= productionSophistication
-                        && com.spaceconquest.engine.technology.DevelopmentKnowledge.definition(productionApplicationId)
-                        .generation(productionSophistication) != null
-                        && state.developmentKnowledge().meets(state, empire.id(),
-                        com.spaceconquest.engine.technology.DevelopmentKnowledge.definition(productionApplicationId)
-                                .generation(productionSophistication).constructionRequirements()))
-                        && (templateDefinition == null || templateDefinition.combatModuleId().isBlank()
-                        || com.spaceconquest.engine.ship.CombatModuleCatalog.module(templateDefinition.combatModuleId()) != null
-                        && com.spaceconquest.engine.ship.CombatModuleCatalog.researched(
-                        List.of(templateDefinition.combatModuleId()), empire.unlockedTechIds())
-                        && com.spaceconquest.engine.ship.ShipApplicationProduction.requirementsMet(
-                        state, empire.id(), com.spaceconquest.engine.ship.CombatModuleCatalog.application(
-                                templateDefinition.combatModuleId()).id()))
-                        && com.spaceconquest.engine.ship.SensorModuleCatalog.researched(List.of(moduleType), empire.unlockedTechIds())
-                        && com.spaceconquest.engine.ship.BaseRepairCatalog.researched(moduleType, empire.unlockedTechIds())
-                        && (!StationModule.TYPE_SOLAR_ARRAY.equalsIgnoreCase(moduleType)
-                        || empire.unlockedTechIds().contains("electricity") && empire.unlockedTechIds().contains("solar_power"))
-                        && (empire.id().equals(station.ownerEntityId())
-                        || state.corporations().stream().anyMatch(corporation ->
-                        corporation.id().equals(station.ownerEntityId())
-                                && empire.id().equals(corporation.empireId()))));
+        var researchEmpire = com.spaceconquest.engine.economy.EconomicOwnership
+                .empireFor(state, station.ownerEntityId());
+        boolean researched = researchEmpire != null && hasRequiredResearch(state, station,
+                researchEmpire, templateDefinition);
         if (!researched) return false;
-        var yard = com.spaceconquest.engine.ship.ShipyardTechnology.yard(moduleType);
-        if (yard != null && !state.empires().stream().anyMatch(empire ->
-                empire.controlledSystemIds().contains(station.systemId())
-                        && empire.unlockedTechIds().contains(com.spaceconquest.engine.ship.ShipyardTechnology.application(moduleType)))) return false;
         long reserved = com.spaceconquest.engine.industry.CultivationSpace.farmSlots(state, stationId, "")
                 + com.spaceconquest.engine.industry.CultivationSpace.moduleSlots(state, station);
         int internalCultivationSlots = templateDefinition == null ? 0
                 : templateDefinition.module().cultivationFacilityCapacitySlots();
         reserved = Math.max(0, reserved - internalCultivationSlots);
+        var yard = com.spaceconquest.engine.ship.ShipyardTechnology.yard(moduleType);
         var sensor = com.spaceconquest.engine.ship.SensorModuleCatalog.module(moduleType);
         if (StationModule.TYPE_REPAIR_WORKSHOP.equals(moduleType))
             return reserved + com.spaceconquest.engine.ship.BaseRepairCatalog.module().slotSize() <= station.totalSlots();
@@ -215,6 +182,8 @@ public record AddStationModuleCommand(
             if (!template.requiredApplicationId().isBlank()) constructionApplications.add(template.requiredApplicationId());
         } else if (yard != null) {
             constructionApplications.add(com.spaceconquest.engine.ship.ShipyardTechnology.application(moduleType));
+            String unlockApplication = com.spaceconquest.engine.ship.ShipyardTechnology.yardUnlockApplication(moduleType);
+            if (unlockApplication != null) constructionApplications.add(unlockApplication);
         } else {
             String moduleApplication = com.spaceconquest.engine.ship.ShipApplicationProduction.applicationId(moduleType);
             if (moduleApplication != null) constructionApplications.add(moduleApplication);
@@ -232,6 +201,82 @@ public record AddStationModuleCommand(
         List<ConstructionDeploymentProject> projects = new ArrayList<>(state.constructionProjects());
         projects.add(project);
         return state.withConstructionProjects(projects);
+    }
+
+    private static boolean yardUnlockResearched(GameState state, String empireId, String moduleType) {
+        if (com.spaceconquest.engine.ship.ShipyardTechnology.yard(moduleType) == null) return true;
+        String applicationId = com.spaceconquest.engine.ship.ShipyardTechnology
+                .yardUnlockApplication(moduleType);
+        if (applicationId == null) return true;
+        var empire = state.empires().stream().filter(item -> item.id().equals(empireId)).findFirst().orElse(null);
+        var definition = com.spaceconquest.engine.technology.DevelopmentKnowledge.definition(applicationId);
+        var generation = definition == null ? null : definition.generation(1);
+        return empire != null && empire.unlockedTechIds().contains(applicationId)
+                && generation != null && state.developmentKnowledge().level(state, empireId, applicationId) >= 1
+                && state.developmentKnowledge().meets(state, empireId, generation.constructionRequirements());
+    }
+
+    private boolean hasRequiredResearch(GameState state, OrbitalStation station,
+            com.spaceconquest.engine.Empire empire,
+            com.spaceconquest.engine.ship.ShipyardTechnology.StationModuleTemplate template) {
+        if (!com.spaceconquest.engine.macrostructure.ConstructionAccessPolicy.canConstruct(
+                state, station.ownerEntityId(), station.systemId(), constructionType(template))
+                || !empire.unlockedTechIds().contains("space_stations")) return false;
+        String moduleApplication = templateId == null ? null
+                : com.spaceconquest.engine.ship.ShipyardTechnology.stationModuleApplication(templateId);
+        if (moduleApplication != null && !empire.unlockedTechIds().contains(moduleApplication)) return false;
+        if (template != null && (!template.requiredTechnologies().stream()
+                .allMatch(empire.unlockedTechIds()::contains)
+                || !requiredTemplateApplicationIsAvailable(state, empire, template))) return false;
+        if (productionApplicationId != null && !productionResearchIsAvailable(state, empire)) return false;
+        if (template != null && !combatResearchIsAvailable(state, empire, template)) return false;
+        return com.spaceconquest.engine.ship.SensorModuleCatalog.researched(List.of(moduleType), empire.unlockedTechIds())
+                && com.spaceconquest.engine.ship.BaseRepairCatalog.researched(moduleType, empire.unlockedTechIds())
+                && (!StationModule.TYPE_SOLAR_ARRAY.equalsIgnoreCase(moduleType)
+                || empire.unlockedTechIds().contains("electricity") && empire.unlockedTechIds().contains("solar_power"))
+                && yardUnlockResearched(state, empire.id(), moduleType);
+    }
+
+    private com.spaceconquest.engine.macrostructure.ConstructionAccessPolicy.ConstructionType constructionType(
+            com.spaceconquest.engine.ship.ShipyardTechnology.StationModuleTemplate template) {
+        boolean military = StationModule.TYPE_MILITARY_HANGAR.equalsIgnoreCase(moduleType)
+                || "DEFENSIVE_PLATFORM".equalsIgnoreCase(moduleType)
+                || StationModule.TYPE_WEAPON_FOUNDRY.equalsIgnoreCase(moduleType)
+                || StationModule.TYPE_ENERGY_WEAPON_LAB.equalsIgnoreCase(moduleType)
+                || com.spaceconquest.engine.ship.SensorModuleCatalog.MILITARY.equalsIgnoreCase(moduleType)
+                || template != null && template.combatModule() != null;
+        return military
+                ? com.spaceconquest.engine.macrostructure.ConstructionAccessPolicy.ConstructionType.MILITARY
+                : com.spaceconquest.engine.macrostructure.ConstructionAccessPolicy.ConstructionType.CIVILIAN;
+    }
+
+    private static boolean requiredTemplateApplicationIsAvailable(GameState state, com.spaceconquest.engine.Empire empire,
+            com.spaceconquest.engine.ship.ShipyardTechnology.StationModuleTemplate template) {
+        if (template.requiredApplicationId().isBlank()) return true;
+        return com.spaceconquest.engine.technology.ApplicationProduction.isAvailable(
+                empire, template.requiredApplicationId())
+                && state.developmentKnowledge().level(state, empire.id(), template.requiredApplicationId())
+                >= template.minimumApplicationGeneration();
+    }
+
+    private boolean productionResearchIsAvailable(GameState state, com.spaceconquest.engine.Empire empire) {
+        var definition = com.spaceconquest.engine.technology.DevelopmentKnowledge.definition(productionApplicationId);
+        var generation = definition == null ? null : definition.generation(productionSophistication);
+        return com.spaceconquest.engine.technology.ApplicationProduction.isAvailable(empire, productionApplicationId)
+                && state.developmentKnowledge().level(state, empire.id(), productionApplicationId) >= productionSophistication
+                && generation != null && state.developmentKnowledge().meets(state, empire.id(), generation.constructionRequirements());
+    }
+
+    private static boolean combatResearchIsAvailable(GameState state, com.spaceconquest.engine.Empire empire,
+            com.spaceconquest.engine.ship.ShipyardTechnology.StationModuleTemplate template) {
+        if (template.combatModuleId().isBlank()) return true;
+        var combatModule = com.spaceconquest.engine.ship.CombatModuleCatalog.module(template.combatModuleId());
+        var application = com.spaceconquest.engine.ship.CombatModuleCatalog.application(template.combatModuleId());
+        return combatModule != null && application != null
+                && com.spaceconquest.engine.ship.CombatModuleCatalog.researched(
+                List.of(template.combatModuleId()), empire.unlockedTechIds())
+                && com.spaceconquest.engine.ship.ShipApplicationProduction.requirementsMet(
+                state, empire.id(), application.id());
     }
 
     private boolean matchesTemplate(StationModule template) {
@@ -263,7 +308,8 @@ public record AddStationModuleCommand(
                 template.powerStorageChargeKw(), template.powerStorageDischargeKw(),
                 template.powerOutputMaterialGradeFamilyId(), template.powerOutputKwByMaterialGrade(),
                 template.installedMaterialGradeMassKg()).withHabitationAtmosphereProfile(
-                        template.habitationAtmosphereProfileId());
+                        template.habitationAtmosphereProfileId())
+                .withShipBerthCapacitySlots(template.shipBerthCapacitySlots());
     }
 
     private static String researchOwnerId(GameState state, String ownerEntityId) {

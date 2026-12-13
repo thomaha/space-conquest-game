@@ -22,6 +22,10 @@ public class ProspectingProcessor {
         this.random = random;
     }
 
+    public void setSeed(long seed) {
+        random.setSeed(seed);
+    }
+
     /**
      * Calculates the probability of uncovering a subterranean mineral deposit on a planet.
      * Formula: Base Tech Efficiency * Staff Training Modifier * (1.0 - (Sum Discovered Volumes / Planet Volume))^alpha

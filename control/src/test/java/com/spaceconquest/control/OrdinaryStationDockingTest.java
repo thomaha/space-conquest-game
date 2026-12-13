@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.*;
 import com.spaceconquest.control.command.*;
 import com.spaceconquest.engine.*;
 import com.spaceconquest.engine.macrostructure.OrbitalStation;
+import com.spaceconquest.engine.macrostructure.StationModule;
 import com.spaceconquest.engine.ship.*;
 import org.junit.jupiter.api.Test;
 import java.util.*;
@@ -18,8 +19,10 @@ class OrdinaryStationDockingTest {
     }
     private GameState world(String target, double altitude) throws Exception {
         var state = new OrbitalRendezvousTest().world().toBuilder().solarSystems(DataModelLoader.loadSolarSystems()).build();
+        var dockingPort = new StationModule("port-docking", "Docking port", StationModule.TYPE_DOCKING_PORT,
+                1, 0, 0, 0, Map.of(), "", 0, true);
         var port = new OrbitalStation("port", "Port", "sol", target, "owner", OrbitalStation.OWNERSHIP_PUBLIC_STATE,
-                20, List.of(), Map.of(), 100, 0, 0, 0, 100, 100, "steel", 0, true).withParkingAltitudeKm(altitude);
+                20, List.of(dockingPort), Map.of(), 100, 0, 0, 0, 100, 100, "steel", 0, true).withParkingAltitudeKm(altitude);
         var stations = new ArrayList<>(state.orbitalStations()); stations.add(port);
         var source = FleetLocation.Site.orbit("earth", target.equals("earth") ? 500 : 100000);
         return state.toBuilder().orbitalStations(stations).fleets(List.of(fleet(state).withLocation(FleetLocation.at(source)))).build();
@@ -32,6 +35,25 @@ class OrdinaryStationDockingTest {
         var mapper = new ObjectMapper().configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
         return mapper.readValue(mapper.writeValueAsString(SaveGame.fromGameState(state, "now", 1, "now")), SaveGame.class)
                 .toGameState(state.turn(), "RUNNING");
+    }
+
+    private GameState withPortModules(GameState state, List<StationModule> modules) {
+        var port = state.orbitalStations().stream().filter(station -> station.id().equals("port")).findFirst().orElseThrow();
+        var replacement = new OrbitalStation(port.id(), port.name(), port.systemId(), port.planetOrbitId(),
+                port.ownerEntityId(), port.ownershipType(), port.totalSlots(), modules, port.storedCargoKg(),
+                port.currentPowerGenerationKw(), port.currentPowerDemandKw(), port.currentShieldHealth(),
+                port.maxShieldHealth(), port.currentHullHealth(), port.maxHullHealth(), port.armorMaterialId(),
+                port.armorThicknessCm(), port.isOperational(), port.populations(), port.parkingAltitudeKm());
+        return state.toBuilder().orbitalStations(state.orbitalStations().stream()
+                .map(station -> station.id().equals(port.id()) ? replacement : station).toList()).build();
+    }
+
+    @Test void stationWithoutDockingServiceCannotBeSelectedAsDestination() throws Exception {
+        var state = withPortModules(world("earth", 500), List.of());
+        var destination = FleetLocation.Site.docked("port");
+        assertNull(LocalTravel.plan(state, fleet(state), destination));
+        assertNull(OrbitalTravel.preview(state, fleet(state), destination).plan());
+        assertFalse(new MoveFleetLocalCommand("hunter", FleetLocation.Kind.DOCKED, "port").validate(state));
     }
 
     @Test void ordinaryParkingAndInterplanetaryArrivalPayForPhysicalApproachAndSurviveReload() throws Exception {
@@ -101,6 +123,18 @@ class OrdinaryStationDockingTest {
         var second = new ShipInstance("second", first.designId(), first.ownerEntityId(), 100, 0, first.currentFuelKg(), first.storedCargoKg())
                 .withPowerState(first.powerState());
         state = state.withFleets(List.of(original.withShips(List.of(first, second))));
+        assertNull(LocalTravel.plan(state, fleet(state), FleetLocation.Site.docked("port")),
+                "one docking port cannot accept a two-ship fleet");
+        var port = state.orbitalStations().stream().filter(station -> station.id().equals("port")).findFirst().orElseThrow();
+        var secondPort = new StationModule("port-docking-2", "Docking port", StationModule.TYPE_DOCKING_PORT,
+                1, 0, 0, 0, Map.of(), "", 0, true);
+        var twoBerthPort = new OrbitalStation(port.id(), port.name(), port.systemId(), port.planetOrbitId(),
+                port.ownerEntityId(), port.ownershipType(), port.totalSlots(), List.of(port.modules().getFirst(), secondPort),
+                port.storedCargoKg(), port.currentPowerGenerationKw(), port.currentPowerDemandKw(), port.currentShieldHealth(),
+                port.maxShieldHealth(), port.currentHullHealth(), port.maxHullHealth(), port.armorMaterialId(),
+                port.armorThicknessCm(), port.isOperational(), port.populations(), port.parkingAltitudeKm());
+        state = state.toBuilder().orbitalStations(state.orbitalStations().stream()
+                .map(station -> station.id().equals(port.id()) ? twoBerthPort : station).toList()).build();
         var plan = plan(state); state = state.withFleets(List.of(LocalTravel.depart(fleet(state), FleetLocation.Site.docked("port"), plan)));
         state = FleetOrganization.split(state, "owner", "hunter", List.of("second"), "split", "Split");
         for (var part : state.fleets()) {

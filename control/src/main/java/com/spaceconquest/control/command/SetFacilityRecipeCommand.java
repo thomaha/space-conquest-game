@@ -18,6 +18,8 @@ public record SetFacilityRecipeCommand(
         if (state == null || facilityId == null || targetRecipeOrApplicationId == null) {
             return false;
         }
+        var targetWork = com.spaceconquest.engine.industry.ProductionWork.definition(targetRecipeOrApplicationId);
+        if (targetWork != null && targetWork.populationInitiated()) return false;
         return state.industrialFacilities().stream().anyMatch(f -> f.id().equals(facilityId)
                 && com.spaceconquest.engine.industry.DevelopedFactory.installation(f) == null
                 && com.spaceconquest.engine.technology.DevelopmentKnowledge.definition(targetRecipeOrApplicationId) == null

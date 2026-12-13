@@ -215,14 +215,34 @@ public class TerraformingView {
                 return;
             }
             if (humanController != null && selectedPlanetId != null) {
-                humanController.stageCommand(new StartTerraformingProjectCommand(
+                var command = new StartTerraformingProjectCommand(
                         playerEmpireId, selectedPlanetId, typeCombo.getValue(),
                         pressSpinner.getValue(), tempSpinner.getValue(),
                         Map.of("oxygen_gas", 0.21, "nitrogen_gas", 0.78, "carbon_dioxide", 0.01)
-                ));
-                feedbackLabel.setText(LocalizationCatalog.format("ui.terraforming.project_queued",
-                        projectTypeName(typeCombo.getValue()), FleetDisplayNames.body(snapshot, selectedPlanetId)));
-                feedbackLabel.setTextFill(Color.LIGHTGREEN);
+                );
+                if (snapshot != null && command.validate(snapshot)) {
+                    humanController.stageCommand(command);
+                    feedbackLabel.setText(LocalizationCatalog.format("ui.terraforming.project_queued",
+                            projectTypeName(typeCombo.getValue()), FleetDisplayNames.body(snapshot, selectedPlanetId)));
+                    feedbackLabel.setTextFill(Color.LIGHTGREEN);
+                    return;
+                }
+                double cash = snapshot == null ? 0.0 : snapshot.empires().stream()
+                        .filter(empire -> playerEmpireId.equals(empire.id()))
+                        .mapToDouble(com.spaceconquest.engine.Empire::treasuryCredits).findFirst().orElse(0.0);
+                double cost = com.spaceconquest.engine.economy.InvestmentProjectPricing.current()
+                        .terraformingProjectCredits();
+                double shortfall = Math.max(0.0, cost - cash);
+                if (shortfall <= 0.0) return;
+                var result = InvestmentLoanConfirmation.offer(humanController, snapshot, "EMPIRE", playerEmpireId,
+                        "terraforming_project", shortfall, command);
+                if (result == InvestmentLoanConfirmation.Result.STAGED) {
+                    feedbackLabel.setText(LocalizationCatalog.text("ui.finance.loan.confirmed"));
+                    feedbackLabel.setTextFill(Color.LIGHTGREEN);
+                } else if (result == InvestmentLoanConfirmation.Result.NO_OFFER) {
+                    feedbackLabel.setText(LocalizationCatalog.text("ui.finance.loan.unavailable"));
+                    feedbackLabel.setTextFill(Color.SALMON);
+                }
             }
         });
 

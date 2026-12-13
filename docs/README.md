@@ -143,8 +143,11 @@ Markets, operating costs, commodity supply and agricultural economics.
 
 - [Public material spending and recovery](economy/PublicMaterialUse.md)
 - [Agricultural economics and delivered food costs](economy/AgricultureEconomics.md)
+- [Contemporary food and employment calibration](economy/ContemporaryFoodEmploymentCalibration.md)
 - [Funded business operations](economy/BusinessOperations.md)
 - [Economy](economy/Economy.md)
+- [Financial institutions (Draft)](economy/FinancialInstitutions.md)
+- [Service sector abstraction](economy/ServiceSector.md)
 - [Commercial hub stock targets](economy/HubStockTargets.md)
 - [Multi-system economy probe](economy/MultiSystemEconomy.md)
 - [Supply-chain diagnostics and procurement timing](economy/SupplyChainDiagnostics.md)

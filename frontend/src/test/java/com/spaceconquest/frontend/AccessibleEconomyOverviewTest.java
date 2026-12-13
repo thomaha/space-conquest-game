@@ -41,7 +41,7 @@ class AccessibleEconomyOverviewTest {
     void systemEconomyTextKeepsNormalTextContrastOnActualCardSurfaces() {
         SystemEconomyReport report = new SystemEconomyReport("sol", "Sol", "terran_confederation", "Terran Confederation",
                 1000, 1, 1, 500, 50, 20, 5, 0, 0, 75,
-                10, 5, 2, 17, 58, 0, 0.1, null, true);
+                10, 5, 2, 17, 58, 0, 0, 0.1, null, true);
         VBox root = new VBox(8, EconomyCards.createSystemEconomyOverviewCard(report),
                 EconomyCards.createSystemRevenuesCard(report), EconomyCards.createSystemExpensesCard(report));
         AccessibleUi.apply(root);
@@ -49,6 +49,25 @@ class AccessibleEconomyOverviewTest {
         root.applyCss();
         root.layout();
 
+        assertTrue(root.lookupAll(".label").stream().map(Label.class::cast)
+                .anyMatch(label -> label.getText().equals(LocalizationCatalog.format(
+                        "ui.economy.system.local_reserves", "0"))));
+        assertTreeContrast(root);
+    }
+
+    @Test
+    void unpaidSystemDebtShowsAHighContrastFiscalWarning() {
+        SystemEconomyReport report = new SystemEconomyReport("sol", "Sol", "terran_confederation", "Terran Confederation",
+                1000, 1, 1, 500, 50, 20, 5, 0, 0, 75,
+                10, 5, 2, 17, -17, 1_000, 0, 0.20, null, true);
+        VBox root = new VBox(EconomyCards.createSystemEconomyOverviewCard(report));
+        AccessibleUi.apply(root);
+        new Scene(root, 900, 800, APP_SURFACE);
+        root.applyCss();
+        root.layout();
+
+        assertTrue(root.lookupAll(".label").stream().map(Label.class::cast)
+                .anyMatch(label -> label.getText().contains("Fiscal warning")));
         assertTreeContrast(root);
     }
 

@@ -16,6 +16,8 @@ The reference instead uses **35,000 t ore at 0.45% WO3 equivalent**, containing 
 
 The existing `tungsten_ore` changes from 60% elemental W to bulk rock. Its reference contains approximately **0.356897% W, 2% Fe, 1% Mn, 1% Ca, 30% Si and the balance O**. A declared calcium-rich alternative has less Fe/Mn and more Ca at the same W grade. These represent wolframite/scheelite-bearing feed assays, not independently simulated mineral phases. Different assays retain their actual elements and may change concentrate grade and downstream yield.
 
+`artisanal_tungsten_ore_extraction` feeds this same finite `tungsten_ore` market and the same beneficiation process. Its global reference is 75,000 miners extracting about 3.09 million tonnes/year of standard-assay ore, which yields approximately 10,000 tonnes/year contained W after the reference beneficiation recovery. The supplied worldwide ASM estimates are 50,000–100,000 miners and 8,000–12,000 tonnes contained W/year. These are provisional global capacity calibrations; actual local ore assays, deposits and market demand determine realized output. The artisanal and industrial routes must not be summed as independent fixed global production totals.
+
 ## Beneficiation and water custody
 
 | Application | Reference inputs | Reference products | Electricity |

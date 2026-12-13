@@ -9,6 +9,15 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class GeologicalSurveySeederTest {
     @TempDir Path directory;
+    @Test void minorDepositPolicyRejectsUnknownOrNonNaturalMaterials() {
+        var invalid = new ArtisanalMinorDepositPolicy(1, Map.of("unknown_material", 100.0));
+
+        var failure = assertThrows(IllegalStateException.class,
+                () -> ArtisanalMinorDepositSeeder.validateMaterials(invalid, Map.of()));
+
+        assertTrue(failure.getMessage().contains("unknown_material"));
+    }
+
     @Test void geologyIsFiniteDeterministicAndSeededIdempotentlyFromNaturalResources() {
         var moon = new Moon("moon", "Moon", "", 1, 1, 10000, 1000, "none", false, 0, List.of("silicates"), List.of());
         var planet = new Planet("planet", "Planet", "", 1, 1, 1, 0, 10000, "rock", "none", false, 0,
@@ -31,6 +40,43 @@ class GeologicalSurveySeederTest {
         assertEquals(seeded.geologicalDeposits().size(), deposits.size());
         assertEquals(volume, deposits.stream().mapToDouble(GeologicalDeposit::initialVolumeKg).sum());
         assertTrue(deposits.stream().filter(d -> d.planetId().equals("planet")).allMatch(GeologicalDeposit::isDiscovered));
+    }
+
+    @Test void minorArtisanalOccurrencesAreSeededSeparatelyFromIndustrialVeins() {
+        var planet = new Planet("artisan-body", "Artisan body", "", 1, 1, 1, 0, 10000,
+                "terrestrial", "none", false, 0, List.of("gold_ore", "tin_ore"), List.of(), List.of());
+        var system = new SolarSystem("artisan-system", "System", "", 0, 0, 0, 1, 1,
+                "yellow", List.of(planet), List.of());
+        var state = GameState.builder().solarSystems(List.of(system)).build();
+
+        var seeded = GeologicalSurveySeeder.seed(state);
+        var minor = seeded.geologicalDeposits().stream().filter(GeologicalDeposit::artisanalOccurrence).toList();
+
+        assertEquals(2 * ArtisanalMinorDepositPolicy.load().occurrencesPerBody(), minor.size());
+        assertTrue(minor.stream().allMatch(deposit -> !deposit.isDiscovered()
+                && deposit.initialVolumeKg() < 2_000_000));
+        assertTrue(seeded.geologicalDeposits().stream().anyMatch(deposit -> deposit.materialId().equals("gold_ore")
+                && !deposit.artisanalOccurrence() && deposit.initialVolumeKg() > 2_000_000));
+        assertEquals(seeded.geologicalDeposits(), GeologicalSurveySeeder.seed(seeded).geologicalDeposits());
+    }
+
+    @Test void contemporarySolEarthHasProspectableArtisanalMineralOccurrences() throws Exception {
+        var sol = DataModelLoader.loadSolarSystems().stream()
+                .filter(system -> system.id().equals("sol")).findFirst().orElseThrow();
+        var earth = sol.planets().stream().filter(planet -> planet.id().equals("earth")).findFirst().orElseThrow();
+        var seeded = GeologicalSurveySeeder.seed(GameState.builder().solarSystems(List.of(sol)).build());
+        var earthMinors = seeded.geologicalDeposits().stream()
+                .filter(deposit -> deposit.planetId().equals("earth") && deposit.artisanalOccurrence()).toList();
+        var minerals = earthMinors.stream().map(GeologicalDeposit::materialId).collect(java.util.stream.Collectors.toSet());
+
+        assertTrue(earth.resources().containsAll(List.of("gold_ore", "copper_cobalt_ore", "aluminum_ore",
+                "rock_salt", "bulk_chromite_ore", "iron_ore", "manganese_ore", "limestone", "gypsum",
+                "cement_clay", "silver_ore", "thermal_coal", "metallurgical_coal", "tungsten_ore", "sand_gravel")));
+        assertTrue(minerals.containsAll(List.of("gold_ore", "copper_cobalt_ore", "aluminum_ore",
+                "rock_salt", "bulk_chromite_ore", "iron_ore", "manganese_ore", "limestone", "gypsum",
+                "cement_clay", "silver_ore", "thermal_coal", "metallurgical_coal", "tungsten_ore", "sand_gravel")));
+        assertTrue(earthMinors.stream().allMatch(deposit -> !deposit.isDiscovered()
+                && (deposit.ownerEntityId() == null || deposit.ownerEntityId().isBlank())));
     }
 
     @Test void starterDepositCoexistsWithAdditionalFiniteVeins() {
@@ -176,7 +222,8 @@ class GeologicalSurveySeederTest {
         int multipleVeins = 0;
         for (String material : resources.stream().distinct().toList()) {
             assertTrue(natural.contains(material), body + " resource tag is not a natural material: " + material);
-            var veins = deposits.stream().filter(d -> d.planetId().equals(body) && d.materialId().equals(material)).toList();
+            var veins = deposits.stream().filter(d -> d.planetId().equals(body) && d.materialId().equals(material)
+                    && !d.artisanalOccurrence()).toList();
             assertTrue(veins.size() >= 1 && veins.size() <= 5, body + "/" + material + " has an invalid vein count");
             assertTrue(veins.stream().allMatch(d -> !d.isDiscovered() && Double.isFinite(d.remainingVolumeKg())
                     && d.remainingVolumeKg() > 0), body + "/" + material + " must start as finite hidden geology");

@@ -1,5 +1,7 @@
 package com.spaceconquest.engine.industry;
 
+import com.spaceconquest.engine.PhysicalUnitRounding;
+
 import java.util.Map;
 
 /** Actual element masses in an owned intake or retained tailings lot, in kilograms. */
@@ -9,7 +11,7 @@ public record RefineryLot(String id, String source, Map<String, Double> elements
                 .anyMatch(e -> e.getKey() == null || e.getKey().isBlank() || e.getValue() == null || !Double.isFinite(e.getValue()) || e.getValue() < 0)
                 || !Double.isFinite(elementsKg.values().stream().mapToDouble(Double::doubleValue).sum()))
             throw new IllegalArgumentException("Invalid refinery lot");
-        elementsKg = Map.copyOf(elementsKg);
+        elementsKg = PhysicalUnitRounding.kilograms(elementsKg);
     }
     public double massKg() { return elementsKg.values().stream().mapToDouble(Double::doubleValue).sum(); }
     public RefineryLot scale(double factor) {

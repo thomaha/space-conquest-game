@@ -25,9 +25,7 @@ public record LoadAIFacilitySupplyCommand(String empireId, String routeId) imple
         var policy = LogisticsPolicy.current();
         var need = empire == null ? null : FacilitySupplyNeeds.shortages(prepared, empire, policy).stream()
                 .filter(item -> route.destinationEntityId().equals(item.hubId()) && route.materialId().equals(item.materialId())).findFirst().orElse(null);
-        if (need != null) need = new FacilitySupplyNeeds.Need(need.hubId(), need.materialId(), need.dailyKg(), need.positionKg(),
-                Math.min(need.targetKg(), need.positionKg() + route.transferAmountPerTurnKg()), need.generationFuel());
-        var shipment = need == null || !route.reservesSupply(state.turn()) ? null : FacilitySupplyShipment.quote(prepared, empire, need,
+        var shipment = need == null || !route.reservesSupply(state.turn()) ? null : FacilitySupplyShipment.quoteBasket(prepared, empire, need,
                 route.assignedFreighterIds().getFirst(), routeId, policy);
         var reservation = route.supplyReservation();
         double remaining = shipment == null ? 0 : com.spaceconquest.engine.economy.EconomicOwnership.cash(shipment.state(), empireId);

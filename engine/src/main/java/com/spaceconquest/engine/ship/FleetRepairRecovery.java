@@ -22,13 +22,15 @@ public final class FleetRepairRecovery {
         var powered = ShipPowerProcessor.advanceDay(state.withFleets(List.of(fleet))).getFirst();
         if (need(state, powered) + 1e-9 < need(state, fleet))
             return FleetReturnTravel.replace(state, FleetReturnTravel.stage(fleet, FleetProtectionAssignment.Stage.REPAIRING, ""));
-        var bases = state.orbitalStations().stream().filter(base -> safe(state, fleet, base))
+        var bases = state.orbitalStations().stream().filter(StationDockingCapacity::hasDockingService)
+                .filter(base -> StationDockingCapacity.hasAnyBerth(state, base, fleet))
+                .filter(base -> safe(state, fleet, base))
                 .sorted(Comparator.comparingDouble((OrbitalStation base) -> FleetThreatAssessment.distance(state, fleet,
                         FleetLocation.at(FleetLocation.Site.docked(base.id())))).thenComparing(OrbitalStation::id)).toList();
         for (var base : bases) {
             var site = FleetLocation.Site.docked(base.id());
             boolean docked = fleet.location().stationaryAt(site);
-            var plan = docked ? null : FleetReturnTravel.localPlan(state, fleet, site);
+            var plan = docked ? null : FleetReturnTravel.stationServicePlan(state, fleet, site);
             if (!docked && plan == null) continue;
             var arrival = docked ? fleet : LocalTravel.arrivalPreview(state, fleet, site, plan);
             var projected = FleetReturnTravel.replace(state.withTurn(state.turn() + (docked ? 0 : (long) Math.ceil(plan.days()))), arrival);
@@ -64,6 +66,8 @@ public final class FleetRepairRecovery {
             var design = FleetSupplySimulation.design(state, ship);
             if (design == null || ship.currentHullHealth() <= 0 || !fleet.ownerEntityId().equals(ship.ownerEntityId())) continue;
             result += Math.max(0, ShipConstructionProcessor.COMMISSIONED_HULL_HEALTH * RETURN_HULL_FRACTION - ship.currentHullHealth());
+            if (!ShipModuleDamage.returnProtectionMaterialsPerPoint(design).isEmpty())
+                result += ship.moduleDamage().returnProtectionDamage();
             for (int mount = 0; mount < design.equippedModuleIds().size(); mount++)
                 if (ShipModuleDamage.damageableModule(design.equippedModuleIds().get(mount)) != null)
                     result += ship.moduleDamage().damageByMount().getOrDefault(mount, 0.0);

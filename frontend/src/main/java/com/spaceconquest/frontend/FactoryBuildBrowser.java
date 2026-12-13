@@ -40,6 +40,8 @@ final class FactoryBuildBrowser {
         });
         site.setValue(site.getItems().contains(selection.site) ? selection.site : site.getItems().stream().findFirst().orElse(null));
         selection.site = site.getValue();
+        var ownerLabel = label(LocalizationCatalog.format("ui.industry.build.owner", FacilityOwnerDisplayNames.name(state, owner)));
+        ownerLabel.setId("factory-build-owner");
         var search = new TextField(selection.search); search.setId("factory-build-search");
         search.setPromptText(LocalizationCatalog.text("ui.industry.build.search.prompt"));
         search.setAccessibleText(LocalizationCatalog.text("ui.industry.build.search.accessible"));
@@ -58,7 +60,9 @@ final class FactoryBuildBrowser {
         var scroll = new ScrollPane(detail); scroll.setMinWidth(0); scroll.setFitToWidth(true); scroll.setStyle("-fx-background: #101b30; -fx-background-color: transparent;");
         var split = IndustryLayout.columns(list, scroll, 34);
         var summary = label(LocalizationCatalog.text("ui.industry.build.loading")); summary.setId("factory-build-summary");
-        root.getChildren().addAll(new FlowPane(8, 8, label(LocalizationCatalog.text("ui.industry.build.site")), site, filter, type), search, summary, split);
+        root.getChildren().addAll(new FlowPane(8, 8, label(LocalizationCatalog.text("ui.industry.build.site")), site,
+                ownerLabel, filter, type),
+                search, summary, split);
         final List<Choice> choices = new ArrayList<>();
         Runnable filterRows = () -> {
             selection.search = search.getText(); selection.filter = filter.getValue(); selection.type = type.getValue();
@@ -96,16 +100,17 @@ final class FactoryBuildBrowser {
         return (TechnologyDisplayNames.application(app.id(), app.name()) + " " + app.id() + " " + (app.productionRecipe() == null ? "" : app.productionRecipe().outputsKg().keySet().stream().map(MaterialDisplayNames::name).toList()))
                 .toLowerCase(Locale.ROOT).contains(query);
     }
-    private static boolean controlledSite(GameState state, String owner, String site) {
+    static boolean controlledSite(GameState state, String owner, String site) {
         String system = ConstructionMaterials.systemForBody(state, site);
         if (system == null) system = state.orbitalStations().stream().filter(s -> s.id().equals(site)).map(s -> s.systemId()).findFirst().orElse(null);
-        String id = system;
-        return state.empires().stream().anyMatch(e -> e.id().equals(owner) && e.controlledSystemIds().contains(id));
+        return com.spaceconquest.engine.macrostructure.ConstructionAccessPolicy.canConstruct(state, owner, system);
     }
     static List<Choice> choices(GameState state, String owner, String site) {
         try {
             var result = new ArrayList<Choice>();
             for (var technology : DataModelLoader.loadTechnologies()) for (var app : technology.applications()) {
+                var productionWork = com.spaceconquest.engine.industry.ProductionWork.definition(app.id());
+                if (productionWork != null && productionWork.populationInitiated()) continue;
                 var definition = app.development();
                 if (definition == null || definition.generations().stream().noneMatch(DevelopmentDefinition.Generation::facility)) {
                     result.addAll(TransportFacilityCard.choices(state, owner, site, app)); continue;

@@ -4,8 +4,12 @@ import com.spaceconquest.engine.economy.HouseholdAccount;
 import com.spaceconquest.engine.economy.HouseholdEmployment;
 import com.spaceconquest.engine.economy.HouseholdWellbeing;
 import com.spaceconquest.engine.economy.HouseholdEconomyProcessor;
+import com.spaceconquest.engine.economy.ServiceSectorAccount;
+import com.spaceconquest.engine.economy.ServiceSectorPolicy;
+import com.spaceconquest.engine.economy.PublicSectorBudgetRequirements;
 import com.spaceconquest.engine.economy.PlanetaryBalanceSheet;
 import com.spaceconquest.engine.economy.PlanetaryMunicipalProcessor;
+import com.spaceconquest.engine.economy.PlanetaryTransportPolicy;
 import com.spaceconquest.engine.economy.SystemEconomy;
 import com.spaceconquest.engine.demographics.ColonyFocus;
 import com.spaceconquest.engine.industry.IndustrialFacility;
@@ -26,6 +30,193 @@ class HouseholdEconomyProcessorTest {
     private final HouseholdEconomyProcessor processor = new HouseholdEconomyProcessor();
 
     @Test
+    void householdFishersHarvestSeasonalStockAndReturnItInTheTurnResult() {
+        var fish = new com.spaceconquest.engine.ecology.WildResourceStock("wild:earth:fish", "earth",
+                "wild_fish_biomass", 100, 200, 0.01, 0.1, 31.5, 0, 0, 365);
+        GameState initial = withPreviousArtisanActivity(state(25), "fishing", 100)
+                .toBuilder().wildResourceStocks(List.of(fish)).build();
+
+        var result = processor.process(initial, List.of(human()));
+
+        assertTrue(result.wildResourceStocks().getFirst().biomassKg() < fish.biomassKg());
+        assertTrue(result.householdAccounts().stream().anyMatch(account ->
+                account.employment().artisanWorkers() > 0));
+        result.householdAccounts().forEach(account -> assertEquals(account.employment().artisanWorkers(),
+                account.employment().artisanActivityWorkers().values().stream()
+                        .mapToLong(Long::longValue).sum(),
+                "Reported artisan employment must match workers assigned to activities for "
+                        + account.professionId()));
+        assertTrue(result.householdAccounts().stream().anyMatch(account ->
+                        !account.professionId().equals("farmer") && account.employment().artisanWorkers() > 0),
+                "Independent fishing should be available to non-farmer artisan cohorts too");
+    }
+
+    @Test
+    void fishingSeasonClosingBetweenActivityReviewsDoesNotCountIdleFishersAsWorking() {
+        var fish = new com.spaceconquest.engine.ecology.WildResourceStock("wild:earth:seasonal-fish", "earth",
+                "wild_fish_biomass", 100, 200, 0.01, 0.1, 10, 0, 0, 15);
+        GameState initial = withPreviousArtisanActivity(state(25), "fishing", 100)
+                .toBuilder().turn(20).wildResourceStocks(List.of(fish)).build();
+
+        var result = processor.process(initial, List.of(human()));
+
+        assertEquals(0, result.householdAccounts().stream().mapToLong(account ->
+                account.employment().artisanActivityWorkers().getOrDefault("fishing", 0L)).sum());
+        assertEquals(0, result.householdAccounts().stream().mapToDouble(account ->
+                account.employment().artisanEffectiveWorkerDays()).sum(), 1e-9);
+    }
+
+    @Test
+    void unemployedNonFarmerCohortCanTakeUpViableArtisanFarming() {
+        GameState initialState = state(25);
+        var oldSystem = initialState.solarSystems().getFirst();
+        var oldPlanet = oldSystem.planets().getFirst();
+        var farmablePlanet = new Planet(oldPlanet.id(), oldPlanet.name(), oldPlanet.description(),
+                oldPlanet.mass(), oldPlanet.gravity(), oldPlanet.distance(), oldPlanet.inclination(),
+                12_742, "terrestrial", "nitrogen_oxygen", true, oldPlanet.waterLevel(),
+                oldPlanet.resources(), oldPlanet.moons(), oldPlanet.populations());
+        var farmableSystem = new SolarSystem(oldSystem.id(), oldSystem.name(), oldSystem.description(),
+                oldSystem.x(), oldSystem.y(), oldSystem.z(), oldSystem.sunMass(), oldSystem.sunDiameter(),
+                oldSystem.sunColor(), List.of(farmablePlanet), oldSystem.asteroidBelts());
+        GameState base = initialState.toBuilder().solarSystems(List.of(farmableSystem))
+                .industrialFacilities(List.of()).build();
+        var farmingPolicy = com.spaceconquest.engine.economy.ArtisanFarmingPolicy.load();
+        double availableArtisanLand = farmingPolicy.artisanLandCapacity(base, "earth");
+        assertTrue(availableArtisanLand > 0);
+        var existingLandClaim = new HouseholdAccount("earth", "sol", "empire", "human", "artisan",
+                1_000, 0, 0, 0, 0, 0, Map.of(), 1, 1, 0, 0,
+                HouseholdWellbeing.healthy(), HouseholdEmployment.none())
+                .withArtisanInventory(new com.spaceconquest.engine.economy.HouseholdArtisanInventory(Map.of(), 1));
+        GameState claimedLand = base.toBuilder().householdAccounts(List.of(existingLandClaim)).build();
+        assertEquals(availableArtisanLand - 1, farmingPolicy.artisanLandCapacity(claimedLand, "earth"), 1e-6,
+                "Existing Artisan plots are deducted from the unclaimed land pool");
+        var unemployed = new HouseholdAccount("earth", "sol", "empire", "human", "industrial_worker",
+                1_000, 0, 0, 0, 0, 0, Map.of(), 1, 1, 0, 0,
+                HouseholdWellbeing.healthy(), HouseholdEmployment.none());
+        GameState initial = base.toBuilder().householdAccounts(List.of(unemployed)).build();
+
+        var result = processor.process(initial, List.of(human()));
+
+        assertTrue(result.householdAccounts().stream().filter(account ->
+                        "industrial_worker".equals(account.professionId()))
+                .anyMatch(account -> account.employment().artisanActivityWorkers()
+                        .getOrDefault("farming", 0L) > 0), result.householdAccounts().stream()
+                .map(account -> account.professionId() + "=" + account.employment().workingAge()
+                        + "/" + account.employment().artisanActivityWorkers()).toList().toString());
+
+        GameState readyForNextDay = initial.toBuilder().turn(initial.turn() + 1)
+                .householdAccounts(result.householdAccounts()).build();
+        var nextDay = processor.process(readyForNextDay, List.of(human()));
+
+        assertTrue(nextDay.householdAccounts().stream().filter(account ->
+                        "artisan".equals(account.professionId()))
+                .mapToLong(account -> account.employment().workingAge()).sum() > 0,
+                "Displaced workers who took up farming should enter the Artisan profession on the following day");
+        assertTrue(nextDay.householdAccounts().stream().filter(account ->
+                        "artisan".equals(account.professionId()))
+                .anyMatch(account -> account.employment().artisanActivityWorkers()
+                        .getOrDefault("farming", 0L) > 0),
+                "The farming work subgroup should move with its transitioning workers");
+    }
+
+    @Test
+    void householdTurnResultCarriesTheSharedGeologicalDepositState() {
+        var deposit = new com.spaceconquest.engine.industry.GeologicalDeposit("deposit:earth:tin",
+                "earth", "tin_ore", 12_000, 9_000, 1.0, true, "", null);
+        GameState base = withPreviousArtisanActivity(state(25), "mining", 100);
+        var hub = base.commercialHubs().getFirst();
+        var withDemand = hub.withMaterialInventory(base.turn(), hub.currentStoredWeightKg(), "tin_ore",
+                new MarketOrder("tin_ore", 0, 10_000, 1, 0));
+        GameState initial = base.toBuilder().commercialHubs(List.of(withDemand))
+                .geologicalDeposits(List.of(deposit)).build();
+
+        var result = processor.process(initial, List.of(human()));
+
+        assertEquals(deposit.id(), result.geologicalDeposits().getFirst().id());
+        assertTrue(result.geologicalDeposits().getFirst().remainingVolumeKg() < deposit.remainingVolumeKg());
+    }
+
+    @Test
+    void householdArtisansMineOnlySharedUnclaimedDeposits() {
+        var local = new com.spaceconquest.engine.industry.GeologicalDeposit("deposit:earth:tin",
+                "earth", "tin_ore", 1_000_000, 1_000_000, 1.0, true, "", null);
+        var claimed = new com.spaceconquest.engine.industry.GeologicalDeposit("deposit:earth:gold",
+                "earth", "gold_ore", 1_000_000, 1_000_000, 1.0, true, "other-empire", null);
+        GameState base = withPreviousArtisanActivity(state(25), "mining", 100);
+        var hub = base.commercialHubs().getFirst();
+        var withDemand = hub.withMaterialInventory(base.turn(), hub.currentStoredWeightKg(), "tin_ore",
+                new MarketOrder("tin_ore", 0, 10_000, 1, 0));
+        GameState initial = base.toBuilder().commercialHubs(List.of(withDemand))
+                .geologicalDeposits(List.of(local, claimed)).build();
+
+        var result = processor.process(initial, List.of(human()));
+
+        double localRemaining = result.geologicalDeposits().stream()
+                .filter(deposit -> deposit.id().equals(local.id())).findFirst().orElseThrow().remainingVolumeKg();
+        double claimedRemaining = result.geologicalDeposits().stream()
+                .filter(deposit -> deposit.id().equals(claimed.id())).findFirst().orElseThrow().remainingVolumeKg();
+        assertTrue(localRemaining < local.remainingVolumeKg());
+        assertEquals(claimed.remainingVolumeKg(), claimedRemaining);
+    }
+
+    @Test
+    void householdDemandTriggersArtisanProspectingAndMinesMinorOccurrenceOnly() {
+        var assay = new com.spaceconquest.engine.industry.OreAssay(Map.of("Au", 1.0, "silicon", 99.0));
+        var minor = new com.spaceconquest.engine.industry.GeologicalDeposit("artisan-minor:earth:gold:0",
+                "earth", "gold_ore", 500, 500, 1, false, "", assay, null, true);
+        var industrial = new com.spaceconquest.engine.industry.GeologicalDeposit("hidden:earth:gold",
+                "earth", "gold_ore", 5_000_000, 5_000_000, 1, false, "", assay);
+        GameState base = state(25);
+        var hub = base.commercialHubs().getFirst();
+        var withDemand = hub.withMaterialInventory(base.turn(), hub.currentStoredWeightKg(), "gold_ore",
+                new MarketOrder("gold_ore", 0, 1_000, 10, 0));
+        var artisanEmployment = new HouseholdEmployment(1_000, 0, 0, 0, 100, 0.0,
+                Map.of("mining", 100L));
+        var establishedArtisans = new HouseholdAccount("earth", "sol", "empire", "human", "artisan",
+                1_000, 0, 0, 0, 0, 0, Map.of(), 1, 1, 0, 0,
+                HouseholdWellbeing.healthy(), artisanEmployment);
+        GameState initial = base.toBuilder().commercialHubs(List.of(withDemand))
+                .geologicalDeposits(List.of(minor, industrial))
+                .householdAccounts(List.of(establishedArtisans)).build();
+
+        var result = processor.process(initial, List.of(human()));
+        var minorAfter = result.geologicalDeposits().stream()
+                .filter(deposit -> deposit.id().equals(minor.id())).findFirst().orElseThrow();
+        var industrialAfter = result.geologicalDeposits().stream()
+                .filter(deposit -> deposit.id().equals(industrial.id())).findFirst().orElseThrow();
+        var goldOrder = result.commercialHubs().getFirst().activeOrders().get("gold_ore");
+
+        assertTrue(minorAfter.isDiscovered());
+        assertTrue(minorAfter.remainingVolumeKg() < minor.remainingVolumeKg());
+        assertFalse(industrialAfter.isDiscovered());
+        assertEquals(industrial.remainingVolumeKg(), industrialAfter.remainingVolumeKg());
+        assertTrue(goldOrder.supplyKg() > 0);
+        assertTrue(assay.sameComposition(goldOrder.oreInventory().assay("gold_ore", goldOrder.supplyKg())));
+    }
+
+    @Test
+    void foodProcessingRespectsTheHouseholdReserveForCottageProduction() {
+        GameState base = state(25).toBuilder().industrialFacilities(List.of()).build();
+        var employment = new HouseholdEmployment(1_000, 0, 0, 0, 100, 0.0,
+                Map.of("consumer_goods", 100L));
+        var artisan = new HouseholdAccount("earth", "sol", "empire", "human", "artisan",
+                1_000, 0, 0, 0, 0, 0, Map.of(), 1, 1, 0, 0,
+                HouseholdWellbeing.healthy(), employment).withArtisanInventory(
+                new com.spaceconquest.engine.economy.HouseholdArtisanInventory(
+                        Map.of("harvested_crops", 0.005)));
+
+        var result = processor.process(base.toBuilder().householdAccounts(List.of(artisan)).build(), List.of(human()));
+
+        var settled = result.householdAccounts().stream()
+                .filter(account -> "artisan".equals(account.professionId())).findFirst().orElseThrow();
+        assertEquals(1, settled.employment().artisanWorkers());
+        assertTrue(settled.employment().artisanEffectiveWorkerDays() > 0.4);
+        assertTrue(settled.employment().artisanEffectiveWorkerDays() < 0.5);
+        assertEquals(settled.employment().artisanEffectiveWorkerDays()
+                / settled.employment().artisanWorkers(), settled.employment().artisanWorkdayUtilization(), 1e-9);
+    }
+
+    @Test
     void oneResidentStillFormsAHousehold() {
         Population population = new Population("human", Map.of(25, 1L));
         assertEquals(1L, population.toDemographics("earth", "sol", ColonyFocus.BALANCED).totalHeadcount());
@@ -42,8 +233,30 @@ class HouseholdEconomyProcessorTest {
         double welfare = result.householdAccounts().stream().mapToDouble(HouseholdAccount::welfareIncomeCredits).sum();
 
         assertTrue(wages > 0.0);
-        assertEquals(wages * 0.10, taxes, 0.001);
-        assertEquals(wages + welfare - taxes - spending, savings, 0.001);
+        assertEquals(wages * state.systemEconomies().getFirst().taxRate(), taxes, 0.001);
+        double serviceSpending = result.householdAccounts().stream()
+                .mapToDouble(HouseholdAccount::serviceSpendingCredits).sum();
+        assertEquals(wages + welfare - taxes - spending - serviceSpending, savings, 0.001);
+        assertEquals(serviceSpending, result.businessLedger().serviceSectorAccount("earth")
+                .householdReceiptsCredits(), 0.001);
+        var servicePaymentPostings = result.financialDebtLedger().journal().stream()
+                .filter(batch -> batch.turn() == state.turn()
+                        && batch.eventType().equals("HOUSEHOLD_SERVICE_PAYMENT"))
+                .flatMap(batch -> batch.postings().stream()).toList();
+        assertEquals(serviceSpending, servicePaymentPostings.stream()
+                .filter(posting -> posting.accountType().equals("HOUSEHOLD")
+                        && posting.accountClass().equals("CASH"))
+                .mapToDouble(posting -> posting.creditCredits()).sum(), 0.001);
+        assertEquals(serviceSpending, servicePaymentPostings.stream()
+                .filter(posting -> posting.accountType().equals("SERVICE_SECTOR")
+                        && posting.accountId().equals("earth")
+                        && posting.accountClass().equals("CASH"))
+                .mapToDouble(posting -> posting.debitCredits()).sum(), 0.001);
+        var serviceAccount = result.businessLedger().serviceSectorAccount("earth");
+        assertTrue(serviceAccount.categoryResults().containsKey("operational"));
+        assertTrue(serviceAccount.categoryResults().containsKey("professional"));
+        assertEquals(serviceAccount.requiredServiceUnits(), serviceAccount.categoryResults().values().stream()
+                .mapToDouble(com.spaceconquest.engine.economy.ServiceCategoryResult::requiredUnits).sum(), 0.001);
         assertEquals(taxes, result.incomeTaxByBody().get("earth"), 0.001);
         assertEquals(spending, result.marketAccounts().getFirst().unsettledSalesCredits(), 0.001);
         double stockSoldAtBuyerPrices = state.commercialHubs().getFirst().activeOrders()
@@ -58,13 +271,226 @@ class HouseholdEconomyProcessorTest {
         assertTrue(result.commercialHubs().getFirst().activeOrders().get("food_matrix").supplyKg() < 100.0);
         assertTrue(result.commercialHubs().getFirst().activeOrders().get("food_matrix").supplyKg() >= 0.0);
         assertTrue(result.corporations().getFirst().liquidCapitalReserves() < 1_000.0);
-        assertTrue(result.householdAccounts().stream().allMatch(account -> account.unmetBasicKg().isEmpty()));
+        assertTrue(result.householdAccounts().stream().allMatch(account -> account.unmetBasicKg().keySet()
+                .stream().allMatch("food_matrix"::equals)),
+                () -> result.householdAccounts().stream().filter(account -> !account.unmetBasicKg().isEmpty())
+                        .map(account -> account.professionId() + ":" + account.unmetBasicKg()).toList().toString());
 
         var municipal = new PlanetaryMunicipalProcessor().processMunicipalFinances(state, result);
         PlanetaryBalanceSheet sheet = municipal.balanceSheets().getFirst();
         assertEquals(taxes, sheet.incomeTaxRevenue(), 0.001);
         assertEquals(result.publicWagesByBody().get("earth"), sheet.workforceSalaries(), 0.001);
         assertEquals(wages, sheet.grossPlanetaryProduct(), 0.001);
+
+        var financialLedger = com.spaceconquest.engine.economy.FinancialDebtLedger.empty()
+                .recordHouseholdTaxSettlement(result.householdAccounts(), result.incomeTaxByBody(), state.turn())
+                .recordPayrollAndWelfare(result.householdAccounts(), result.grossWagesByBody(),
+                        result.publicWagesByBody(), result.serviceWagesByBody(), result.welfareByBody(),
+                        result.wagesByFacility(), result.payrollSourcesByFacility(), state.turn());
+        assertEquals(List.of("HOUSEHOLD_TAX_SETTLEMENT", "PAYROLL_AND_WELFARE"),
+                financialLedger.journal().stream().map(batch -> batch.eventType()).toList());
+        assertTrue(financialLedger.journal().stream().allMatch(batch -> Math.abs(
+                batch.postings().stream().mapToDouble(posting -> posting.debitCredits()).sum()
+                        - batch.postings().stream().mapToDouble(posting -> posting.creditCredits()).sum())
+                < 0.001));
+    }
+
+    @Test
+    void householdWellbeingReadsTheBodyLocalServiceCoverage() {
+        GameState initial = state(25);
+        var serviceAccount = ServiceSectorAccount.empty("earth")
+                .settle(25, 0, 0, 0, 1, 1, 3, initial.turn() + 1);
+        GameState withServiceRecord = initial.toBuilder().businessLedger(
+                initial.businessLedger().withServiceSectorAccount("earth", serviceAccount)).build();
+
+        var result = processor.process(withServiceRecord, List.of(human()));
+
+        assertTrue(result.householdAccounts().stream().allMatch(account ->
+                Math.abs(account.wellbeing().generalServiceSatisfaction() - 0.25) < 1e-9));
+    }
+
+    @Test
+    void unobservedServiceCoverageUsesScenarioPolicyUntilFirstSettlement() {
+        var result = processor.process(state(25), List.of(human()));
+        double expected = ServiceSectorPolicy.load().unobservedServiceCoverage();
+
+        assertTrue(result.householdAccounts().stream().allMatch(account ->
+                Math.abs(account.wellbeing().generalServiceSatisfaction() - expected) < 1e-9));
+        assertEquals(expected, result.businessLedger().serviceCoverageRatio("earth"), 1e-9);
+    }
+
+    @Test
+    void serviceReceiptBreakdownResetsOnAQuietDayWithoutLosingProviderCash() {
+        GameState base = state(10);
+        GameState initial = base.toBuilder().turn(2).businessLedger(
+                base.businessLedger().withServiceSectorAccount("earth",
+                        ServiceSectorAccount.empty("earth").receivePayments(20, 10, 5, 1))).build();
+
+        var result = processor.process(initial, List.of(human()));
+        ServiceSectorAccount service = result.businessLedger().serviceSectorAccount("earth");
+
+        assertEquals(35, service.cashCredits(), 1e-9);
+        assertEquals(0, service.householdReceiptsCredits(), 1e-9);
+        assertEquals(0, service.publicReceiptsCredits(), 1e-9);
+        assertEquals(0, service.factoryReceiptsCredits(), 1e-9);
+    }
+
+    @Test
+    void providerCashFundsServiceWorkerPayrollAndIsDebitedOnce() {
+        GameState base = state(25).toBuilder().turn(2).build();
+        ServiceSectorAccount opening = ServiceSectorAccount.empty("earth")
+                .settle(10_000, 0, 0, 0, 0, 0, 0, 1);
+        GameState initial = base.toBuilder().businessLedger(
+                base.businessLedger().withServiceSectorAccount("earth", opening)).build();
+
+        var result = processor.process(initial, List.of(human()));
+        ServiceSectorAccount service = result.businessLedger().serviceSectorAccount("earth");
+        long workers = result.householdAccounts().stream().mapToLong(account ->
+                account.employment().serviceWorkers()).sum();
+        double payroll = result.householdAccounts().stream()
+                .filter(account -> account.employment().serviceWorkers() > 0)
+                .mapToDouble(account -> account.employment().serviceWorkers()
+                        * Profession.getBaseWageForProfession(account.professionId())).sum();
+
+        assertTrue(workers > 0);
+        assertEquals(workers, service.paidWorkers());
+        assertEquals(payroll, service.payrollCredits(), 1e-9);
+        assertEquals(10_000 + service.householdReceiptsCredits() - payroll
+                        - service.consumerGoodsInputCredits() - service.transportFuelInputCredits(),
+                service.cashCredits(), 0.01);
+    }
+
+    @Test
+    void servicePaidPositionsAreCappedByOpeningProviderCash() {
+        GameState base = state(25).toBuilder().turn(2).build();
+        double openingCash = 1_000.0;
+        ServiceSectorAccount opening = ServiceSectorAccount.empty("earth")
+                .receivePayments(0, 0, openingCash, 1);
+        GameState initial = base.toBuilder().businessLedger(base.businessLedger()
+                .withServiceSectorAccount("earth", opening)).build();
+
+        var result = processor.process(initial, List.of(human()));
+        ServiceSectorAccount service = result.businessLedger().serviceSectorAccount("earth");
+        long paidServiceWorkers = result.householdAccounts().stream()
+                .mapToLong(account -> account.employment().serviceWorkers()).sum();
+        long maximumFundedWorkers = (long) (openingCash
+                / ServiceSectorPolicy.load().serviceUnitCostCredits());
+
+        assertTrue(paidServiceWorkers > 0);
+        assertTrue(paidServiceWorkers <= maximumFundedWorkers);
+        assertEquals(paidServiceWorkers, service.paidWorkers());
+    }
+
+    @Test
+    void serviceOutputBuysConsumerGoodsLocallyAndRecordsPartialCoverage() {
+        GameState base = state(25).toBuilder().turn(2).build();
+        var hub = base.commercialHubs().getFirst();
+        var goods = hub.activeOrders().get("consumer_goods");
+        var stockedHub = hub.withMaterialInventory(base.turn(),
+                hub.currentStoredWeightKg() + 10_000, "consumer_goods",
+                new MarketOrder("consumer_goods", 10_000, goods.demandKg(), goods.pricePerKg(), 0));
+        ServiceSectorAccount opening = ServiceSectorAccount.empty("earth")
+                .settle(10_000, 0, 0, 0, 0, 0, 0, 1);
+        GameState initial = base.toBuilder().commercialHubs(List.of(stockedHub))
+                .businessLedger(base.businessLedger().withServiceSectorAccount("earth", opening)).build();
+
+        var result = processor.process(initial, List.of(human()));
+        ServiceSectorAccount service = result.businessLedger().serviceSectorAccount("earth");
+
+        assertTrue(service.paidWorkers() > 0);
+        assertTrue(service.consumerGoodsInputCredits() > 0);
+        assertTrue(service.deliveredServiceUnits() > 0);
+        assertTrue(service.coverage() > 0 && service.coverage() <= 1);
+        assertTrue(result.commercialHubs().getFirst().activeOrders().get("consumer_goods").supplyKg()
+                < 10_000);
+    }
+
+    @Test
+    void unpaidIdleFactoryDoesNotKeepLastTurnsServiceRequirement() {
+        GameState base = state(25);
+        Corporation original = base.corporations().getFirst();
+        Corporation insolvent = new Corporation(original.id(), original.name(), original.empireId(),
+                original.headquartersEntityId(), original.marketOrientation(), 0.0,
+                original.ownedFacilityIds(), original.ownedShipIds(), original.claimedVeinIds());
+        GameState initial = base.toBuilder().turn(2).corporations(List.of(insolvent))
+                .industryAccounts(List.of(IndustryAccount.empty("farm").withPaidWorkers(20))).build();
+
+        var result = processor.process(initial, List.of(human()));
+        var support = com.spaceconquest.engine.economy.PublicSectorServicePolicy.load();
+        double publicSupportUnits = result.householdAccounts().stream().mapToDouble(account -> {
+            String sector = support.sectorForProfession(account.professionId());
+            return sector == null ? 0 : support.dailyUnits(sector, account.employment().publicWorkers());
+        }).sum();
+        double expected = ServiceSectorPolicy.load().dailyRequiredServiceUnits(1_000) + publicSupportUnits;
+
+        assertEquals(0, result.paidWorkersByFacility().getOrDefault("farm", -1));
+        assertEquals(expected, result.businessLedger().serviceSectorAccount("earth")
+                .requiredServiceUnits(), 1e-8);
+    }
+
+    @Test
+    void fundedServiceStaffingDoesNotGrowWhenOpeningWorkforceAlreadyExceedsDemand() {
+        GameState base = state(25);
+        var serviceFunds = ServiceSectorAccount.empty("earth")
+                .receivePayments(0, 0, 100_000, base.turn());
+        GameState initial = base.toBuilder().businessLedger(base.businessLedger()
+                .withServiceSectorAccount("earth", serviceFunds)).build();
+        long startingServiceWorkers = new Population("human", Map.of(25, 1_000L))
+                .toDemographics("earth", "sol", ColonyFocus.BALANCED).cohorts().stream()
+                .filter(cohort -> "service_worker".equals(cohort.professionId()))
+                .mapToLong(com.spaceconquest.engine.demographics.CitizenCohort::headcount).sum();
+
+        var firstDay = processor.process(initial, List.of(human()));
+        long firstDayServiceWorkers = serviceWorkers(firstDay.householdAccounts());
+
+        assertTrue(firstDayServiceWorkers <= startingServiceWorkers,
+                "The opening service workforce already exceeds modeled operational demand");
+        assertTrue(firstDayServiceWorkers < 1_000,
+                "Funded service vacancies should not move the whole population in one day");
+
+        GameState nextDay = initial.toBuilder().turn(initial.turn() + 1)
+                .householdAccounts(firstDay.householdAccounts())
+                .businessLedger(firstDay.businessLedger()).build();
+        var secondDay = processor.process(nextDay, List.of(human()));
+        long secondDayServiceWorkers = serviceWorkers(secondDay.householdAccounts());
+
+        assertTrue(secondDayServiceWorkers <= firstDayServiceWorkers,
+                "Workers should not be retrained into an already overfilled service category");
+        assertTrue(secondDayServiceWorkers < 1_000,
+                "Repeated daily retraining must not exceed the available population");
+    }
+
+    private long serviceWorkers(List<HouseholdAccount> accounts) {
+        return accounts.stream().filter(account -> "service_worker".equals(account.professionId()))
+                .mapToLong(HouseholdAccount::headcount).sum();
+    }
+
+    @Test
+    void publicServiceFundingIsCappedByBothRequirementAndAvailableMunicipalSpending() {
+        GameState state = state(25);
+        var economy = state.systemEconomies().getFirst().withHouseholdServiceRequirementShare(0.60);
+        state = state.withSystemEconomies(List.of(economy));
+        var households = processor.process(state, List.of(human()));
+        var municipal = new PlanetaryMunicipalProcessor().processMunicipalFinances(state, households);
+        double required = PublicSectorBudgetRequirements.residentPublicServiceRequirement(null, "earth",
+                1_000, 0.60);
+        double funded = municipal.publicServicePaymentsByBody().getOrDefault("earth", 0.0);
+
+        var sheet = municipal.balanceSheets().getFirst();
+        double available = Math.max(0.0, sheet.publicSectorFundingCredits()
+                - sheet.publicIndustrySubsidiesCredits());
+        double transportNeed = PlanetaryTransportPolicy.planetarySurfacePopulation(state, "sol")
+                * PlanetaryTransportPolicy.fullTransportCostPerResidentDay("earth", state.commercialHubs(),
+                state.systemEconomies().getFirst().transportBiofuelShare())
+                * PlanetaryTransportPolicy.effectivePublicTransportShare(state, "earth");
+        double fundedAfterTransport = Math.min(required,
+                Math.max(0.0, available - Math.min(available, transportNeed)));
+        double transportFunded = municipal.publicTransportPaymentsByBody().getOrDefault("earth", 0.0);
+        assertEquals(fundedAfterTransport, funded, 1e-8);
+        assertEquals(Math.min(available, transportNeed), transportFunded, 1e-8);
+        assertTrue(funded + transportFunded <= available + 1e-8,
+                "public transport and general services must share the funded municipal allocation");
+        assertTrue(funded <= municipal.balanceSheets().getFirst().publicSectorFundingCredits());
     }
 
     @Test
@@ -123,6 +549,27 @@ class HouseholdEconomyProcessorTest {
         assertEquals(dailyNeeds.values().stream().mapToDouble(Double::doubleValue).sum(),
                 supplied.storedCargoKg().values().stream().mapToDouble(Double::doubleValue).sum(), 1e-6);
         assertFalse(result.commercialHubs().stream().anyMatch(hub -> station.id().equals(hub.entityId())));
+    }
+
+    @Test
+    void orbitalHouseholdsDoNotPayPlanetaryTransportFares() {
+        GameState initial = state(25);
+        Population residents = new Population("human", Map.of(25, 600L));
+        Map<String, Double> provisions = new PopulationProcessor()
+                .calculateDailyMarketRequirements(residents.totalCount(), human(), "none", true);
+        StationModule storage = new StationModule("provisions", "Provisions storage",
+                StationModule.TYPE_STORAGE, 2, 1500, 0, 0, Map.of(), "", 0, true,
+                0, 0, 3000, 0, 0, 0, 0, null, null, null);
+        OrbitalStation station = new OrbitalStation("station", "Orbital home", "sol", "earth",
+                "empire", OrbitalStation.OWNERSHIP_PUBLIC_STATE, 40, List.of(storage), provisions,
+                0, 0, 0, 0, 100, 100, "steel", 1, true, List.of(residents));
+        GameState populated = initial.toBuilder().orbitalStations(List.of(station)).build();
+
+        var result = processor.process(populated, List.of(human()));
+        var account = result.householdAccounts().stream()
+                .filter(item -> station.id().equals(item.bodyId())).findFirst().orElseThrow();
+
+        assertEquals(0.0, account.transportSpendingCredits(), 1e-9);
     }
 
     @Test
@@ -390,7 +837,7 @@ class HouseholdEconomyProcessorTest {
                 <= budget * economy.educationAllocation() + 0.001);
         assertTrue(publicWages(accounts, "police")
                 <= budget * economy.lawAndOrderAllocation() + 0.001);
-        assertTrue(publicWages(accounts, "medic")
+        assertTrue(publicWages(accounts, "medical_worker")
                 <= budget * economy.healthAndWelfareAllocation() + 0.001);
         assertTrue(publicWages(accounts, "engineer", "technician")
                 <= budget * economy.infrastructureAllocation() + 0.001);
@@ -459,12 +906,14 @@ class HouseholdEconomyProcessorTest {
 
         assertEquals(0.0, result.incomeTaxByBody().get("earth"), 0.001);
         assertTrue(result.householdAccounts().stream().allMatch(account -> account.wageIncomeCredits() == 0.0));
-        // The configured 5% hub margin makes the 300-credit basic basket cost 315.
-        assertEquals(315.0, result.welfareByBody().get("earth"), 0.001);
-        assertEquals(315.0, result.householdAccounts().stream()
+        // The configured 0.5% hub margin makes the 300-credit basic basket cost 301.5.
+        assertEquals(301.5, result.welfareByBody().get("earth"), 0.001);
+        assertEquals(301.5, result.householdAccounts().stream()
                 .mapToDouble(HouseholdAccount::marketSpendingCredits).sum(), 0.001);
-        assertTrue(result.householdAccounts().stream()
-                .allMatch(account -> account.unmetBasicKg().isEmpty()));
+        assertTrue(result.householdAccounts().stream().allMatch(account -> account.unmetBasicKg().keySet()
+                .stream().allMatch("food_matrix"::equals)),
+                () -> result.householdAccounts().stream().filter(account -> !account.unmetBasicKg().isEmpty())
+                        .map(account -> account.professionId() + ":" + account.unmetBasicKg()).toList().toString());
         assertEquals(0.0, result.commercialHubs().getFirst().activeOrders().get("food_matrix").supplyKg(), 0.001);
     }
 
@@ -497,14 +946,13 @@ class HouseholdEconomyProcessorTest {
         PlanetaryMunicipalProcessor municipal = new PlanetaryMunicipalProcessor();
         PlanetaryBalanceSheet first = municipal.processMunicipalFinances(state, households)
                 .balanceSheets().getFirst();
-        double healthBudget = state.systemEconomies().getFirst().totalBudgetCredits()
-                * state.systemEconomies().getFirst().healthAndWelfareAllocation();
+        double publicServiceNeed = PublicSectorBudgetRequirements.nonPayrollDeliveryNeed(state, "earth", "sol",
+                "empire", 1_000, state.systemEconomies().getFirst());
 
         // The expensive 2,000-credit basket includes the same configured hub margin.
-        assertEquals(2_100.0, households.welfareByBody().get("earth"), 0.001);
-        assertEquals(2_100.0, first.publicWelfareExpenditures(), 0.001);
-        assertEquals(state.systemEconomies().getFirst().totalBudgetCredits() - healthBudget,
-                first.publicSectorFundingCredits(), 0.001);
+        assertEquals(2_010.0, households.welfareByBody().get("earth"), 0.001);
+        assertEquals(2_010.0, first.publicWelfareExpenditures(), 0.001);
+        assertEquals(publicServiceNeed, first.publicSectorFundingCredits(), 0.001);
         assertTrue(first.outstandingDebtCredits() > 0.0);
         PlanetaryBalanceSheet second = municipal.processMunicipalFinances(
                 state.toBuilder().planetaryBalanceSheets(List.of(first)).build(), households)
@@ -519,10 +967,16 @@ class HouseholdEconomyProcessorTest {
                 HouseholdWellbeing.healthy(), HouseholdEmployment.none());
         GameState state = state(25).withHouseholdAccounts(List.of(old));
 
-        HouseholdAccount retained = processor.process(state, List.of(human())).householdAccounts().stream()
+        var result = processor.process(state, List.of(human()));
+        HouseholdAccount retained = result.householdAccounts().stream()
                 .filter(account -> old.key().equals(account.key())).findFirst().orElseThrow();
         assertEquals(0, retained.headcount());
         assertEquals(75.0, retained.savingsCredits(), 0.001);
+        double withoutEstate = processor.process(state(25), List.of(human())).householdAccounts().stream()
+                .mapToDouble(HouseholdAccount::savingsCredits).sum();
+        double withEstate = result.householdAccounts().stream()
+                .mapToDouble(HouseholdAccount::savingsCredits).sum();
+        assertEquals(75.0, withEstate - withoutEstate, 0.001);
     }
 
     @Test
@@ -577,7 +1031,7 @@ class HouseholdEconomyProcessorTest {
         double savings = result.householdAccounts().stream()
                 .mapToDouble(HouseholdAccount::savingsCredits).sum();
 
-        assertEquals(315.0, welfare, 0.001);
+        assertEquals(301.5, welfare, 0.001);
         assertEquals(0.0, result.incomeTaxByBody().get("earth"), 0.001);
         assertEquals(welfare, spending + savings, 0.001);
         PlanetaryBalanceSheet sheet = new PlanetaryMunicipalProcessor()
@@ -597,7 +1051,8 @@ class HouseholdEconomyProcessorTest {
 
         double unmetElectricity = result.householdAccounts().stream()
                 .mapToDouble(HouseholdAccount::unmetBasicElectricityKwh).sum();
-        assertEquals(0.012, unmetElectricity, 0.000001);
+        assertEquals(com.spaceconquest.engine.industry.PowerBillingProcessor.householdDemandKwh(industrial, 1_000),
+                unmetElectricity, 0.000001);
         assertTrue(result.householdAccounts().stream().allMatch(account ->
                 account.savingsCredits() >= 0.0 && account.electricitySpendingCredits() == 0.0));
         assertEquals(0.0, processor.process(initial, List.of(human())).householdAccounts().stream()
@@ -606,6 +1061,15 @@ class HouseholdEconomyProcessorTest {
 
     private GameState state(int age) {
         return state(age, "human");
+    }
+
+    private GameState withPreviousArtisanActivity(GameState state, String activity, long workers) {
+        var employment = new HouseholdEmployment(1_000, 0, 0, 0, workers, 0.0,
+                Map.of(activity, workers));
+        var account = new HouseholdAccount("earth", "sol", "empire", "human", "industrial_worker",
+                1_000, 0, 0, 0, 0, 0, Map.of(), 1, 1, 0, 0,
+                HouseholdWellbeing.healthy(), employment);
+        return state.toBuilder().householdAccounts(List.of(account)).build();
     }
 
     private GameState state(int age, String raceId) {

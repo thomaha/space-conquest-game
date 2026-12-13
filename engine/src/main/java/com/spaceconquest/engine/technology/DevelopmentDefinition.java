@@ -10,6 +10,7 @@ import java.util.*;
 public record DevelopmentDefinition(List<Generation> generations) {
     public record EquipmentNeed(String type, int minimumLevel, double quantityKg) {
         public EquipmentNeed {
+            quantityKg = com.spaceconquest.engine.PhysicalUnitRounding.kilograms(quantityKg);
             if (type == null || type.isBlank() || minimumLevel < 0 || !Double.isFinite(quantityKg) || quantityKg <= 0)
                 throw new IllegalArgumentException("Invalid installed equipment requirement");
         }
@@ -18,7 +19,8 @@ public record DevelopmentDefinition(List<Generation> generations) {
     public record SizeDefinition(Map<String, Double> materialsKg, List<EquipmentNeed> equipment,
                                  double constructionWork, double expansionWork) {
         public SizeDefinition {
-            materialsKg = Map.copyOf(materialsKg); equipment = List.copyOf(equipment);
+            materialsKg = com.spaceconquest.engine.PhysicalUnitRounding.kilograms(materialsKg);
+            equipment = List.copyOf(equipment);
             if (materialsKg.isEmpty() || materialsKg.values().stream().anyMatch(v -> !Double.isFinite(v) || v <= 0)
                     || !Double.isFinite(constructionWork) || constructionWork <= 0 || !Double.isFinite(expansionWork) || expansionWork <= 0
                     || equipment.stream().map(EquipmentNeed::type).distinct().count() != equipment.size())
@@ -126,7 +128,8 @@ public record DevelopmentDefinition(List<Generation> generations) {
             if (recipe != null || powerPlant != null) {
                 var base = sizes.get(1); var scaled = new HashMap<Integer, SizeDefinition>();
                 for (int size = 1; size <= FactorySizing.MAX_SIZE; size++) scaled.put(size, base.scaled(FactorySizing.multiplier(size)));
-                if (sizes.entrySet().stream().anyMatch(entry -> !entry.getValue().equals(scaled.get(entry.getKey()))))
+                if (sizes.entrySet().stream().anyMatch(entry -> !matchesRoundedSize(entry.getValue(),
+                        scaled.get(entry.getKey()), FactorySizing.multiplier(entry.getKey()))))
                     throw new IllegalArgumentException("Size bills must follow the shared factory size policy");
                 sizes = Map.copyOf(scaled);
             }
@@ -139,6 +142,28 @@ public record DevelopmentDefinition(List<Generation> generations) {
         public SizeDefinition size(int sizeLevel) { return sizes.get(sizeLevel); }
         public List<EquipmentNeed> equipment() { return size(1) == null ? List.of() : size(1).equipment(); }
     }
+
+    private static boolean matchesRoundedSize(SizeDefinition actual, SizeDefinition expected, double multiplier) {
+        if (actual == null || expected == null || !actual.materialsKg().keySet().equals(expected.materialsKg().keySet())
+                || actual.equipment().size() != expected.equipment().size()) return false;
+        double tolerance = (multiplier + 1) * 0.5 + 1e-6;
+        for (String material : expected.materialsKg().keySet())
+            if (Math.abs(actual.materialsKg().get(material) - expected.materialsKg().get(material)) > tolerance) return false;
+        var expectedEquipment = expected.equipment().stream().collect(java.util.stream.Collectors.toMap(
+                EquipmentNeed::type, need -> need));
+        for (var need : actual.equipment()) {
+            var reference = expectedEquipment.get(need.type());
+            if (reference == null || need.minimumLevel() != reference.minimumLevel()
+                    || Math.abs(need.quantityKg() - reference.quantityKg()) > tolerance) return false;
+        }
+        return close(actual.constructionWork(), expected.constructionWork())
+                && close(actual.expansionWork(), expected.expansionWork());
+    }
+
+    private static boolean close(double actual, double expected) {
+        return Math.abs(actual - expected) <= Math.max(1e-6, Math.abs(expected) * 1e-9);
+    }
+
     public DevelopmentDefinition {
         generations = List.copyOf(generations);
         var seen = new HashSet<Integer>();

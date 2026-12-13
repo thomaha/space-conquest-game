@@ -44,6 +44,13 @@ import java.util.List;
  */
 public class IndustryView {
     private static final String ALL_LOCATIONS = "__all_locations__";
+    private record ProductionGroup(String ownerId, String bodyId, String applicationId,
+                                   List<IndustrialFacility> lines) {
+        String key() { return ownerId + "\u0000" + bodyId + "\u0000" + applicationId; }
+        double totalRatedWork() {
+            return lines.stream().mapToDouble(IndustryView::ratedWorkPerDay).sum();
+        }
+    }
     private VBox root;
     private VBox content;
     private Label feedbackLabel;
@@ -55,7 +62,8 @@ public class IndustryView {
     private final List<FacilityExpansionProject> expansionProjects = new ArrayList<>();
     private final java.util.Set<String> expandedInspections = new java.util.HashSet<>();
     private int activeTab;
-    private String facilitySite = ALL_LOCATIONS, facilitySearch = "", selectedFacility = "";
+    private String facilitySite = ALL_LOCATIONS, facilitySearch = "", selectedFactoryGroup = "", selectedFactoryLine = "";
+    private String buildOwnerId = "", buildOwnerSite = "";
     private final FactoryBuildBrowser.Selection buildSelection = new FactoryBuildBrowser.Selection();
     private String fixedBuildSite;
 
@@ -123,6 +131,7 @@ public class IndustryView {
     }
 
     public void showForBody(String bodyId) {
+        buildOwnerId = ""; buildOwnerSite = "";
         if (bodyId != null) {
             buildSelection.site = bodyId;
             fixedBuildSite = bodyId;
@@ -156,7 +165,7 @@ public class IndustryView {
         content.getChildren().clear();
         var tabs = new TabPane(); tabs.setId("industry-tabs"); tabs.setTabClosingPolicy(TabPane.TabClosingPolicy.UNAVAILABLE);
         String[] titleKeys = {"ui.industry.tabs.existing", "ui.industry.tabs.build",
-                "ui.industry.tabs.projects", "ui.industry.tabs.infrastructure"};
+                "ui.industry.tabs.projects", "ui.industry.tabs.infrastructure", "ui.industry.tabs.artisans"};
         for (String titleKey : titleKeys) tabs.getTabs().add(new Tab(LocalizationCatalog.text(titleKey)));
         Runnable render = () -> {
             activeTab = tabs.getSelectionModel().getSelectedIndex(); var tab = tabs.getTabs().get(activeTab);
@@ -165,6 +174,7 @@ public class IndustryView {
                 case 0 -> tab.setContent(createExistingBrowser());
                 case 1 -> tab.setContent(createBuildBrowser());
                 case 2 -> tab.setContent(createExpansionSection());
+                case 4 -> tab.setContent(ArtisanActivityPanel.forEmpire(snapshot, playerEmpireId));
                 default -> {
                     var section = new VBox(12, createConstructionWorkbench(), SupplyInvestmentStatusCard.create(
                             snapshot, playerEmpireId, () -> snapshot, expandedInspections));
@@ -173,14 +183,19 @@ public class IndustryView {
             }
         };
         tabs.getSelectionModel().select(activeTab);
-        tabs.getSelectionModel().selectedIndexProperty().addListener((o, old, value) -> render.run());
+        tabs.getSelectionModel().selectedIndexProperty().addListener((o, old, value) -> {
+            if (old.intValue() == 1 && value.intValue() != 1) { buildOwnerId = ""; buildOwnerSite = ""; }
+            render.run();
+        });
         render.run(); VBox.setVgrow(tabs, Priority.ALWAYS); content.getChildren().add(tabs);
     }
 
     private VBox createBuildBrowser() {
         String requestedSite = fixedBuildSite;
         fixedBuildSite = null;
-        return FactoryBuildBrowser.create(snapshot, playerEmpireId, () -> snapshot,
+        String owner = buildOwnerId.isBlank() ? playerEmpireId : buildOwnerId;
+        if (!buildOwnerSite.isBlank()) requestedSite = buildOwnerSite;
+        return FactoryBuildBrowser.create(snapshot, owner, () -> snapshot,
                 command -> { if (humanController != null) humanController.stageCommand(command); },
                 buildSelection, requestedSite);
     }
@@ -188,7 +203,8 @@ public class IndustryView {
     private VBox createExistingBrowser() {
         var section = new VBox(10); section.setId("industry-existing");
         var sites = new ComboBox<String>(); sites.setId("industry-location"); sites.getItems().add(ALL_LOCATIONS);
-        var owned = facilities.stream().filter(f -> affiliated(f.ownerEntityId())).toList();
+        var owned = facilities.stream().filter(f -> affiliated(f.ownerEntityId()))
+                .filter(f -> !isPopulationInitiated(f)).toList();
         owned.stream().map(IndustrialFacility::planetId).distinct().sorted().forEach(sites.getItems()::add);
         sites.setConverter(new javafx.util.StringConverter<>() {
             @Override public String toString(String id) { return ALL_LOCATIONS.equals(id)
@@ -200,32 +216,43 @@ public class IndustryView {
         var search = new TextField(facilitySearch); search.setId("industry-search");
         search.setPromptText(LocalizationCatalog.text("ui.industry.existing.search"));
         var count = new Label(); count.setId("industry-factory-count"); count.setTextFill(Color.LIGHTCYAN);
-        var list = new ListView<IndustrialFacility>(); list.setId("industry-factory-list"); list.setMinWidth(220);
+        var list = new ListView<ProductionGroup>(); list.setId("industry-factory-list"); list.setMinWidth(220);
         list.setStyle("-fx-control-inner-background: #15233b;");
         list.setCellFactory(view -> new ListCell<>() {
-            @Override protected void updateItem(IndustrialFacility item, boolean empty) {
+            @Override protected void updateItem(ProductionGroup item, boolean empty) {
                 super.updateItem(item, empty);
-                setText(empty || item == null ? null : TechnologyDisplayNames.application(item.applicationId())
-                        + "\n" + CorporateDisplayNames.headquarters(snapshot, item.planetId()) + " | "
-                        + LocalizationCatalog.text(item.tier() == 0 ? "ui.industry.facility.under_construction"
-                                : item.isUndergoingExpansion() ? "ui.industry.facility.expanding" : "ui.industry.facility.installed"));
+                if (empty || item == null) { setText(null); return; }
+                double capacity = item.totalRatedWork();
+                String mix = item.lines().stream().limit(3).map(line -> lineCapacityLabel(line, capacity))
+                        .collect(java.util.stream.Collectors.joining(" | "));
+                if (item.lines().size() > 3) mix += " | +" + (item.lines().size() - 3);
+                setText(TechnologyDisplayNames.application(item.applicationId())
+                        + "\n" + FacilityOwnerDisplayNames.name(snapshot, item.ownerId())
+                        + " | " + CorporateDisplayNames.headquarters(snapshot, item.bodyId())
+                        + " | " + LocalizationCatalog.format("ui.industry.production_lines.count", item.lines().size())
+                        + "\n" + mix);
             }
         });
         var details = new VBox(10); details.setId("industry-factory-details");
         var scroll = new ScrollPane(details); scroll.setFitToWidth(true); scroll.setStyle("-fx-background: #101b30; -fx-background-color: transparent;");
         var split = new SplitPane(list, scroll); split.setDividerPositions(.34); VBox.setVgrow(split, Priority.ALWAYS);
         list.getSelectionModel().selectedItemProperty().addListener((o, old, selected) -> {
-            if (selected != null) { selectedFacility = selected.id(); details.getChildren().setAll(createFacilitiesSection(selected)); }
+            if (selected != null) {
+                selectedFactoryGroup = selected.key();
+                details.getChildren().setAll(createProductionGroupSection(selected));
+            }
         });
         Runnable filter = () -> {
             facilitySite = sites.getValue(); facilitySearch = search.getText();
             String query = facilitySearch.strip().toLowerCase(java.util.Locale.ROOT);
-            var rows = owned.stream().filter(f -> ALL_LOCATIONS.equals(facilitySite) || f.planetId().equals(facilitySite))
-                    .filter(f -> (TechnologyDisplayNames.application(f.applicationId()) + " "
-                            + f.applicationId() + " " + f.id() + " " + f.planetId()).toLowerCase(java.util.Locale.ROOT).contains(query))
-                    .sorted(java.util.Comparator.comparing(IndustrialFacility::applicationId).thenComparing(IndustrialFacility::id)).toList();
-            list.getItems().setAll(rows); count.setText(LocalizationCatalog.format("ui.industry.existing.count", rows.size(), owned.size()));
-            list.getSelectionModel().select(rows.stream().filter(f -> f.id().equals(selectedFacility)).findFirst().orElse(null));
+            var rows = productionGroups(owned).stream()
+                    .filter(group -> ALL_LOCATIONS.equals(facilitySite) || group.bodyId().equals(facilitySite))
+                    .filter(group -> groupMatches(group, query))
+                    .sorted(java.util.Comparator.comparing(ProductionGroup::applicationId)
+                            .thenComparing(ProductionGroup::bodyId).thenComparing(ProductionGroup::ownerId)).toList();
+            list.getItems().setAll(rows);
+            count.setText(LocalizationCatalog.format("ui.industry.existing.count", rows.size(), owned.size()));
+            list.getSelectionModel().select(rows.stream().filter(group -> group.key().equals(selectedFactoryGroup)).findFirst().orElse(null));
             if (list.getSelectionModel().getSelectedItem() == null && !rows.isEmpty()) list.getSelectionModel().selectFirst();
             if (rows.isEmpty()) details.getChildren().setAll(FactoryBuildBrowser.label(
                     LocalizationCatalog.text("ui.industry.existing.no_matches")));
@@ -234,6 +261,117 @@ public class IndustryView {
         section.getChildren().addAll(new HBox(8, FactoryBuildBrowser.label(
                 LocalizationCatalog.text("ui.industry.existing.location")), sites, count), search, split); filter.run(); return section;
     }
+
+    private boolean isPopulationInitiated(com.spaceconquest.engine.industry.IndustrialFacility facility) {
+        var work = com.spaceconquest.engine.industry.ProductionWork.definition(snapshot, facility);
+        return work != null && work.populationInitiated();
+    }
+
+    private List<ProductionGroup> productionGroups(List<IndustrialFacility> owned) {
+        return owned.stream().collect(java.util.stream.Collectors.groupingBy(facility -> List.of(
+                        facility.ownerEntityId(), facility.planetId(), facility.applicationId()),
+                java.util.LinkedHashMap::new, java.util.stream.Collectors.toList()))
+                .entrySet().stream().map(entry -> new ProductionGroup(entry.getKey().get(0), entry.getKey().get(1),
+                        entry.getKey().get(2), entry.getValue().stream()
+                        .sorted(java.util.Comparator.comparingInt(this::lineGeneration)
+                                .thenComparingInt(this::lineSize).thenComparing(IndustrialFacility::id)).toList()))
+                .toList();
+    }
+
+    private boolean groupMatches(ProductionGroup group, String query) {
+        String searchable = TechnologyDisplayNames.application(group.applicationId()) + " " + group.applicationId()
+                + " " + group.bodyId() + " " + group.lines().stream().map(IndustrialFacility::id)
+                .collect(java.util.stream.Collectors.joining(" "));
+        return searchable.toLowerCase(java.util.Locale.ROOT).contains(query);
+    }
+
+    private String lineCapacityLabel(IndustrialFacility line, double totalCapacity) {
+        var installation = com.spaceconquest.engine.industry.DevelopedFactory.installation(line);
+        int generation = installation == null ? line.tier() : installation.sophistication();
+        int size = installation == null ? line.tier() : installation.size();
+        double share = totalCapacity <= 0 ? 0 : 100 * ratedWorkPerDay(line) / totalCapacity;
+        return LocalizationCatalog.format("ui.industry.production_lines.mix_item", generation, size,
+                lineCapacityScale(line),
+                String.format(java.util.Locale.getDefault(), "%.0f", share));
+    }
+
+    private static double ratedWorkPerDay(IndustrialFacility line) {
+        return line.productionEquipment() == null ? 0 : line.productionEquipment().ratedWorkPerDay();
+    }
+
+    private int lineGeneration(IndustrialFacility line) {
+        var installation = com.spaceconquest.engine.industry.DevelopedFactory.installation(line);
+        return installation == null ? line.tier() : installation.sophistication();
+    }
+
+    private int lineSize(IndustrialFacility line) {
+        var installation = com.spaceconquest.engine.industry.DevelopedFactory.installation(line);
+        return installation == null ? line.tier() : installation.size();
+    }
+
+    private int lineCapacityScale(IndustrialFacility line) {
+        return line.productionEquipment() == null ? 1 : line.productionEquipment().lineSize();
+    }
+
+    private VBox createProductionGroupSection(ProductionGroup group) {
+        VBox section = new VBox(8);
+        section.setId("industry-production-group-details");
+        Label heading = new Label(TechnologyDisplayNames.application(group.applicationId()) + " | "
+                + FacilityOwnerDisplayNames.name(snapshot, group.ownerId()) + " | "
+                + CorporateDisplayNames.headquarters(snapshot, group.bodyId()));
+        heading.setTextFill(Color.WHITE); heading.setFont(Font.font("Verdana", FontWeight.BOLD, 15));
+        Button addLine = new Button(LocalizationCatalog.text("ui.industry.production_lines.add"));
+        addLine.setId("industry-add-production-line");
+        addLine.setOnAction(event -> {
+            buildOwnerId = group.ownerId(); buildOwnerSite = group.bodyId();
+            buildSelection.application = group.applicationId();
+            buildSelection.site = group.bodyId();
+            buildSelection.target = DevelopedFactoryCard.NEW_FACILITY;
+            buildSelection.generation = null;
+            buildSelection.size = null;
+            buildSelection.type = "all";
+            buildSelection.filter = "researched";
+            buildSelection.search = "";
+            activeTab = 1;
+            renderContent();
+        });
+        section.getChildren().addAll(heading, addLine,
+                FactoryBuildBrowser.label(LocalizationCatalog.format("ui.industry.production_lines.capacity_note",
+                        group.totalRatedWork())));
+        var details = new VBox(8); details.setId("industry-production-line-details");
+        if (group.lines().size() > 1) {
+            section.getChildren().add(FactoryBuildBrowser.label(
+                    LocalizationCatalog.text("ui.industry.production_lines.section")));
+            var selector = new ComboBox<IndustrialFacility>(); selector.setId("industry-production-line-selector");
+            selector.getItems().setAll(group.lines());
+            selector.setConverter(new javafx.util.StringConverter<>() {
+                @Override public String toString(IndustrialFacility line) {
+                    if (line == null) return "";
+                    return LocalizationCatalog.format("ui.industry.production_lines.selector_item",
+                            group.lines().indexOf(line) + 1, lineGeneration(line), lineSize(line), lineCapacityScale(line));
+                }
+                @Override public IndustrialFacility fromString(String value) { return selector.getItems().stream()
+                        .filter(line -> toString(line).equals(value)).findFirst().orElse(null); }
+            });
+            var preferred = group.lines().stream().filter(line -> line.id().equals(selectedFactoryLine))
+                    .findFirst().orElse(group.lines().getFirst());
+            selector.setValue(preferred);
+            selector.valueProperty().addListener((observable, oldLine, line) -> {
+                if (line != null) renderProductionLine(details, line);
+            });
+            section.getChildren().add(selector);
+            renderProductionLine(details, preferred);
+        } else renderProductionLine(details, group.lines().getFirst());
+        section.getChildren().add(details);
+        return section;
+    }
+
+    private void renderProductionLine(VBox details, IndustrialFacility line) {
+        selectedFactoryLine = line.id();
+        var card = createFacilitiesSection(List.of(line)); card.setId("industry-selected-production-line");
+        details.getChildren().setAll(card);
+    }
+
     private boolean affiliated(String owner) {
         return playerEmpireId.equals(owner) || snapshot != null && snapshot.corporations().stream()
                 .anyMatch(c -> c.id().equals(owner) && c.empireId().equals(playerEmpireId));
@@ -363,21 +501,22 @@ public class IndustryView {
         section.getChildren().addAll(title, grid, actions);
         return section;
     }
-    private VBox createFacilitiesSection(IndustrialFacility selected) {
+    private VBox createFacilitiesSection(List<IndustrialFacility> selectedLines) {
         VBox section = new VBox(8);
         section.setPadding(new Insets(10));
         section.setStyle("-fx-background-color: rgba(20, 35, 60, 0.7); -fx-background-radius: 8; -fx-border-color: #a29bfe; -fx-border-width: 1; -fx-border-radius: 8;");
-        Text header = new Text(LocalizationCatalog.text("ui.industry.selected_facility.title"));
+        Text header = new Text(LocalizationCatalog.text("ui.industry.production_lines.section"));
         header.setFill(Color.MEDIUMPURPLE);
         header.setFont(Font.font("Verdana", FontWeight.BOLD, 15));
         section.getChildren().add(header);
-        if (selected == null) {
+        if (selectedLines == null || selectedLines.isEmpty()) {
             Text empty = new Text(LocalizationCatalog.text("ui.industry.selected_facility.empty"));
             empty.setFill(Color.LIGHTGRAY);
             section.getChildren().add(empty);
         } else {
-            for (IndustrialFacility fac : List.of(selected)) {
+            for (IndustrialFacility fac : selectedLines) {
                 VBox card = new VBox(6);
+                card.setUserData(fac.id());
                 card.setPadding(new Insets(8));
                 card.setStyle("-fx-background-color: rgba(15, 25, 45, 0.6); -fx-background-radius: 6;");
                 HBox topRow = new HBox(10);
@@ -400,6 +539,7 @@ public class IndustryView {
                 upgradeBtn.setStyle("-fx-background-color: #fdcb6e; -fx-text-fill: black; -fx-font-weight: bold; -fx-font-size: 10px;");
                 upgradeBtn.setOnAction(e -> {
                     if (installed != null) {
+                        buildOwnerId = fac.ownerEntityId(); buildOwnerSite = fac.planetId();
                         buildSelection.application = fac.applicationId(); buildSelection.site = fac.planetId(); buildSelection.target = fac.id();
                         buildSelection.filter = "All facilities"; buildSelection.search = "";
                         buildSelection.type = "all";
@@ -417,7 +557,7 @@ public class IndustryView {
                 });
                 boolean projectActive = expansionProjects.stream()
                         .anyMatch(project -> fac.id().equals(project.facilityId()));
-                upgradeBtn.setDisable(projectActive || !playerEmpireId.equals(fac.ownerEntityId()) || installed != null && installed.size() == 10
+                upgradeBtn.setDisable(projectActive || !affiliated(fac.ownerEntityId()) || installed != null && installed.size() == 10
                         || snapshot.spaceElevators().stream().anyMatch(e -> e.id().equals(fac.id())));
                 topRow.getChildren().add(facTitle);
                 topRow.getChildren().add(upgradeBtn);
@@ -430,6 +570,11 @@ public class IndustryView {
                 facStatus.setFont(Font.font("Verdana", 11));
                 facStatus.wrappingWidthProperty().bind(card.widthProperty().subtract(20));
                 card.getChildren().addAll(topRow, facStatus);
+                snapshot.industryAccounts().stream().filter(account -> account.facilityId().equals(fac.id())).findFirst()
+                        .ifPresent(account -> card.getChildren().add(FactoryBuildBrowser.label(LocalizationCatalog.format(
+                                "ui.industry.selected_facility.maintenance",
+                                String.format(java.util.Locale.getDefault(), "%.2f", account.maintenanceCostsCredits()),
+                                String.format(java.util.Locale.getDefault(), "%.0f", account.maintenanceCoverageFraction() * 100)))));
                 if (com.spaceconquest.engine.industry.DevelopedFactory.installation(fac) == null
                         && !com.spaceconquest.engine.ship.ShipyardTechnology.isSurface(fac.applicationId())
                         && com.spaceconquest.engine.logistics.InfrastructureService.find(fac.applicationId()) == null)
@@ -470,6 +615,10 @@ public class IndustryView {
         });
         var compatible = com.spaceconquest.engine.industry.IndustryRecipeCatalog.all().stream()
                 .map(com.spaceconquest.engine.industry.IndustryRecipeCatalog.Recipe::applicationId)
+                .filter(id -> {
+                    var work = com.spaceconquest.engine.industry.ProductionWork.definition(id);
+                    return work == null || !work.populationInitiated();
+                })
                 .distinct().filter(id -> com.spaceconquest.engine.industry.ProductionWork.supports(facility, id))
                 .sorted(java.util.Comparator.comparing(TechnologyDisplayNames::application)).toList();
         recipeCombo.getItems().setAll(compatible);

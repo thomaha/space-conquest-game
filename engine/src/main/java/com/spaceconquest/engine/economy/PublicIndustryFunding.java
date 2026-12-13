@@ -20,16 +20,16 @@ public final class PublicIndustryFunding {
                     || !IndustrialFacility.PUBLIC_STATE.equals(facility.ownershipType())) continue;
             var account = state.industryAccounts().stream().filter(a -> a.facilityId().equals(facility.id())).findFirst().orElse(null);
             if (account == null || !account.publicSubsidyEnabled()) continue;
-            var policy = OperatingReservePolicy.forApplication(facility.applicationId());
+            var policy = OperatingReservePolicy.forFacilityApplication(facility.applicationId());
             if (policy == null || policy.infrastructureFundingShare() <= 0) continue;
             shares.put(facility.applicationId(), policy.infrastructureFundingShare());
         }
-        double budget = economy.budgetAtPopulation(SystemEconomyPopulation.count(state, economy.systemId()));
-        return Math.max(0, budget * economy.infrastructureAllocation())
+        double budget = economy.sectorBudget(state, "infrastructure");
+        return Math.max(0, budget)
                 * Math.min(1, shares.values().stream().mapToDouble(Double::doubleValue).sum());
     }
     static double request(GameState state, IndustrialFacility facility, IndustryAccount account) {
-        var policy = OperatingReservePolicy.forApplication(facility.applicationId());
+        var policy = OperatingReservePolicy.forFacilityApplication(facility.applicationId());
         if (policy == null || policy.infrastructureFundingShare() <= 0) return 0;
         var recipe = IndustryRecipeCatalog.forFacility(state, facility); if (recipe == null) return 0;
         double batches = Math.min(ProductionWork.quote(state, facility, facility.allocatedWorkers()).batchesPerDay(),
@@ -42,7 +42,7 @@ public final class PublicIndustryFunding {
             return e.getValue() * com.spaceconquest.engine.market.MarketTariffPolicy.quote(
                     state, hub, facility.ownerEntityId(), order.pricePerKg(), hive).totalPricePerKg();
         }).sum() * batches;
-        double power = Math.max(account.powerCostsCredits(), recipe.work().energyKwhPerBatch() * batches * PowerBillingProcessor.PRICE_PER_KWH);
+        double power = account.powerCostsCredits();
         double daily = inputs + power + facility.allocatedWorkers() * Profession.getBaseWageForProfession(facility.workerProfessionId())
                 + OperatingReservePolicy.maintenance(facility);
         return Math.max(0, Math.min(policy.maximumCashCredits(), daily * policy.targetDays()) - account.operatingCashCredits());

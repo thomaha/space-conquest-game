@@ -44,6 +44,39 @@ class MaterialBillOptionTest {
         assertEquals(option.outputAssays().get("consumer_goods"), selected.outputAssays().get("consumer_goods").massPercent());
     }
 
+    @Test void recipeSelectionPrefersAFeedOptionAlreadyCoveredByFacilityBuffer() {
+        var recipe = IndustryRecipeCatalog.find("livestock_food_production");
+        var standard = recipe.inputOptions().stream()
+                .filter(option -> option.id().equals("standard_ration")).findFirst().orElseThrow();
+        var substituted = recipe.inputOptions().stream()
+                .filter(option -> option.id().equals("distillers_grains_substitution"))
+                .findFirst().orElseThrow();
+        var hub = new CommercialHub("local", "earth", 0, 100, 10, 10,
+                Map.of("distillers_grains", new MarketOrder("distillers_grains", 1_000, 0, 1, 0)));
+
+        var selected = IndustryRecipeCatalog.selectAvailableInputOption(recipe, hub, standard.materialsKg());
+
+        assertEquals(standard.materialsKg(), selected.inputsKg());
+        assertFalse(selected.inputsKg().containsKey("distillers_grains"),
+                "A market option without buffered distillers grain must not displace usable standard feed stock");
+        assertTrue(substituted.materialsKg().containsKey("distillers_grains"));
+    }
+
+    @Test void consumerGoodsCanUseSingleMaterialRoutesWithoutElectronicsOrSolderInputs() {
+        var recipe = IndustryRecipeCatalog.find("consumer_goods_mfg");
+        var option = recipe.inputOptions().stream()
+                .filter(candidate -> candidate.id().equals("basic_timber_housewares"))
+                .findFirst().orElseThrow();
+        var hub = new CommercialHub("local", "earth", 0, 2_000, 1_000, 10,
+                Map.of("sawn_timber", new MarketOrder("sawn_timber", 1_000, 0, 1, 0)));
+
+        var selected = IndustryRecipeCatalog.selectAvailableInputOption(recipe, hub);
+
+        assertEquals(Map.of("sawn_timber", 1_000.0), selected.inputsKg());
+        assertEquals(Map.of("C", 45.0, "H", 6.0, "O", 45.0, "N", 4.0),
+                selected.outputAssays().get("consumer_goods").massPercent());
+    }
+
     private static IndustryRecipeCatalog.Recipe recipe() {
         var options = List.of(new MaterialBillOption("steel_route", Map.of("steel", 10.0)),
                 new MaterialBillOption("wood_route", Map.of("sawn_timber", 10.0)));

@@ -9,6 +9,11 @@ final class TradeReturnFuelSizing {
     private TradeReturnFuelSizing() {}
 
     static Fleet prepare(GameState state, Fleet arrival, CommercialHub destination) {
+        return prepare(state, arrival, destination, true);
+    }
+
+    static Fleet prepare(GameState state, Fleet arrival, CommercialHub destination,
+                         boolean includePassengerSupplies) {
         if (arrival.ships().stream().anyMatch(ship -> FleetSupplySimulation.design(state, ship) == null)) return null;
         var port = state.commercialHubs().stream().filter(hub -> FleetPositioning.atHub(state, arrival, hub))
                 .findFirst().orElse(null);
@@ -35,12 +40,13 @@ final class TradeReturnFuelSizing {
                 .map(hub -> hub.id().equals(port.id()) ? planningPort : hub).toList());
         var prepared = TradeLegReadiness.prepareFull(planning, arrival, destination);
         var full = prepared.fleets().stream().filter(fleet -> fleet.id().equals(arrival.id())).findFirst().orElseThrow();
-        if (!TradeLegReadiness.inspect(state, full, destination).ready()) return null;
+        if (!TradeLegReadiness.inspect(state, full, destination, includePassengerSupplies).ready()) return null;
         if (TradeFuelEconomy.preferFull(state, arrival, port)) return full;
-        double main = scale(state, arrival, full, destination, true, 1);
-        double power = scale(state, arrival, full, destination, false, main);
+        double main = scale(state, arrival, full, destination, true, 1, includePassengerSupplies);
+        double power = scale(state, arrival, full, destination, false, main, includePassengerSupplies);
         var selected = blend(arrival, full, main, power);
-        return TradeLegReadiness.inspect(state, selected, destination).ready() ? selected : full;
+        return TradeLegReadiness.inspect(state, selected, destination, includePassengerSupplies).ready()
+                ? selected : full;
     }
 
     private static void offer(Map<String, MarketOrder> orders, String id, double available) {
@@ -48,12 +54,12 @@ final class TradeReturnFuelSizing {
     }
 
     private static double scale(GameState state, Fleet base, Fleet full, CommercialHub destination,
-                                boolean main, double other) {
+                                boolean main, double other, boolean includePassengerSupplies) {
         double low = 0, high = 1;
         for (int attempt = 0; attempt < 10; attempt++) {
             double middle = (low + high) / 2;
             var candidate = blend(base, full, main ? middle : other, main ? other : middle);
-            if (TradeLegReadiness.inspect(state, candidate, destination).ready()) high = middle;
+            if (TradeLegReadiness.inspect(state, candidate, destination, includePassengerSupplies).ready()) high = middle;
             else low = middle;
         }
         // Keep two percent headroom above the accepted requirement, bounded by proven working capacity.

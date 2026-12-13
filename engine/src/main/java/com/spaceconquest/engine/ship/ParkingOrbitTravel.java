@@ -63,7 +63,7 @@ public final class ParkingOrbitTravel {
                 var budget = PlanetaryTransferComparison.budget(state, fleet, ship, benchmark);
                 if (!budget.propellantFits() || !budget.reactorFeedFits() || !budget.impulseFits())
                     throw new IllegalArgumentException(budget.explanation());
-                var feed = PropulsionCatalog.availableReactorFuel(drive, ship, design);
+                var feed = PropulsionCatalog.availableReactorFuel(state, drive, ship, design);
                 double exhaust = drive.exhaustVelocityMps() * (feed == null ? 1 : feed.exhaustMultiplier());
                 double loaded = mass.getOrDefault(ship.id(), budget.wetMassKg());
                 double kg = loaded * -Math.expm1(-impulses[index] / exhaust);
@@ -71,7 +71,7 @@ public final class ParkingOrbitTravel {
                 double used = total.getOrDefault(ship.id(), 0.0) + kg;
                 if (ship.currentFuelKg() + 1e-6 < used + budget.protectedPropellantKg())
                     throw new IllegalArgumentException("Main fuel cannot fund departure, circularization and approach with protected reserve");
-                if (feed != null && used * feedRate > ship.storedCargoKg().getOrDefault(feed.materialId(), 0.0) + 1e-6)
+                if (feed != null && used * feedRate > ShipCargoAvailability.ownerCargoKg(state, ship, feed.materialId()) + 1e-6)
                     throw new IllegalArgumentException("Drive reactor feed cannot fund all parking maneuvers");
                 burns.put(ship.id(), new OrbitalFlight.Burn(impulses[index], exhaust, kg, budget.protectedPropellantKg(),
                         feed == null ? null : feed.materialId(), feedRate));

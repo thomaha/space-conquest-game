@@ -118,8 +118,7 @@ public class GovernanceProcessor {
                     List.of(),
                     Map.of(),
                     empire.unlockedTechIds(),
-                    empire.activeShipDesignIds()
-            );
+                    empire.activeShipDesignIds(), empire.corporateInterestExpenseDeductibility());
         }
 
         List<MinistryAssignment> updated = new ArrayList<>();
@@ -148,7 +147,6 @@ public class GovernanceProcessor {
                 updated,
                 empire.systemGovernorAssignments(),
                 empire.unlockedTechIds(),
-                empire.activeShipDesignIds()
-        );
+                empire.activeShipDesignIds(), empire.corporateInterestExpenseDeductibility());
     }
 }

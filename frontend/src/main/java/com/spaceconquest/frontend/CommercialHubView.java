@@ -295,6 +295,17 @@ public class CommercialHubView {
                 LocalizationCatalog.text("ui.commercial_hubs.route_phase.unknown"));
     }
 
+    private String routeStatusName(TradeRoute route) {
+        if (TradeRoute.LOST.equals(route.phase()))
+            return LocalizationCatalog.text("ui.commercial_hubs.route_status.lost");
+        if (TradeRoute.RECOVERING.equals(route.phase()))
+            return LocalizationCatalog.text("ui.commercial_hubs.route_status.recovering");
+        if (TradeRoute.RECOVERED.equals(route.phase()))
+            return LocalizationCatalog.text("ui.commercial_hubs.route_status.recovered");
+        return LocalizationCatalog.text(route.isActive()
+                ? "ui.commercial_hubs.route_status.active" : "ui.commercial_hubs.route_status.closing");
+    }
+
     private VBox createActiveRoutesSection() {
         VBox section = new VBox(6);
         section.setPadding(new Insets(10));
@@ -321,8 +332,7 @@ public class CommercialHubView {
                         : MaterialDisplayNames.name(r.materialId());
                 Text info = new Text(LocalizationCatalog.format("ui.commercial_hubs.routes.row", routeName(r),
                         format(r.transferAmountPerTurnKg()), cargoType, format(r.totalVolumeMovedKg()),
-                        routePhaseName(r.phase()), format(r.onboardKg()), LocalizationCatalog.text(r.isActive()
-                                ? "ui.commercial_hubs.route_status.active" : "ui.commercial_hubs.route_status.closing")));
+                        routePhaseName(r.phase()), format(r.onboardKg()), routeStatusName(r)));
                 info.setFill(r.isActive() ? Color.LIGHTGREEN : Color.GRAY);
                 info.setFont(Font.font("Verdana", 11));
                 Text finances = new Text(LocalizationCatalog.format("ui.commercial_hubs.routes.finances",
@@ -331,6 +341,14 @@ public class CommercialHubView {
                 finances.setFill(r.dailyOperatingResultCredits() < 0.0 ? Color.SALMON : Color.LIGHTCYAN);
                 finances.setFont(Font.font("Verdana", 10));
                 VBox routeDetails = new VBox(2, info, finances);
+                if (TradeRoute.LOST.equals(r.phase()) || TradeRoute.RECOVERING.equals(r.phase())
+                        || TradeRoute.RECOVERED.equals(r.phase())) {
+                    String detailKey = TradeRoute.LOST.equals(r.phase()) ? "lost_details"
+                            : TradeRoute.RECOVERING.equals(r.phase()) ? "recovering_details" : "recovered_details";
+                    Label freightStatus = new Label(LocalizationCatalog.text("ui.commercial_hubs.route_status." + detailKey));
+                    freightStatus.setTextFill(TradeRoute.RECOVERED.equals(r.phase()) ? Color.LIGHTGREEN : Color.SALMON);
+                    routeDetails.getChildren().add(freightStatus);
+                }
                 if (!r.cargoManifest().isEmpty()) {
                     Label cargo = new Label(r.cargoManifest().entrySet().stream().sorted(java.util.Map.Entry.comparingByKey())
                             .map(item -> LocalizationCatalog.format("ui.commercial_hubs.routes.manifest_item",
@@ -460,6 +478,18 @@ public class CommercialHubView {
                         .qualifiesForInfrastructure(o.shortcomingScore()) ? Color.ORANGERED : Color.LIGHTGREEN);
                 orderText.setFont(Font.font("Verdana", 11));
                 box.getChildren().add(orderText);
+
+                var flow = hub.stockHistory().average(entry.getKey(), snapshot.turn());
+                if (flow.observedDays() > 0) {
+                    Text movementText = new Text(LocalizationCatalog.format(
+                            "ui.commercial_hubs.orders.movement",
+                            format(flow.dailyWithdrawalKg()), format(flow.dailyDeliveryKg()),
+                            flow.observedDays()));
+                    movementText.setFill(Color.GAINSBORO);
+                    movementText.setFont(Font.font("Verdana", 10));
+                    movementText.setWrappingWidth(790);
+                    box.getChildren().add(movementText);
+                }
             }
         }
 

@@ -35,8 +35,10 @@ class AIOperatingCapitalTest {
         state = state.toBuilder().empires(List.of(new Empire(owner.id(), owner.name(), owner.raceId(), owner.societyStructure(), owner.treasuryCredits(), 0,
                 owner.controlledSystemIds(), owner.ministries(), owner.systemGovernorAssignments(), knowledge, owner.activeShipDesignIds())))
                 .commercialHubs(List.of(hub)).marketAccounts(List.of(new MarketAccount(hub.id(), 100000)))
-                .industrialFacilities(List.of(new IndustrialFacility("factory", "world", "cannon_ammunition_mfg", "owner", IndustrialFacility.PUBLIC_STATE, 1, 1, "industrial_worker", false, 0),
-                        com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(new IndustrialFacility("solar", "world", "solar_power", "owner", IndustrialFacility.PUBLIC_STATE, 1, 100, "technician", false, 0))))
+                .industrialFacilities(List.of(com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(
+                                new IndustrialFacility("factory", "world", "cannon_ammunition_mfg", "owner",
+                                        IndustrialFacility.PUBLIC_STATE, 1, 1, "industrial_worker", false, 0)),
+                        com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(new IndustrialFacility("solar", "world", "solar_power", "owner", IndustrialFacility.PUBLIC_STATE, 3, 100, "technician", false, 0))))
                 .industryAccounts(List.of(IndustryAccount.empty("factory"), IndustryAccount.empty("solar").withOperatingCash(10000))).build();
         var paid = new HouseholdEconomyProcessor().process(state, DataModelLoader.loadRaces()); state = staffedSnapshot(state);
         // Recovery needs available capacity, including output not yet dispatched to the cash-starved factory.
@@ -172,5 +174,14 @@ class AIOperatingCapitalTest {
         assertEquals(FacilityOperatingReadiness.Status.NO_POWER, quote(factory, "factory").status());
         assertEquals(FacilityOperatingReadiness.Status.RESERVE_TOO_SMALL,
                 FacilityOperatingReadiness.inspect(state, "owner", "plant", new OperatingReservePolicy(3, 1, 1, 10000, 80)).status());
+    }
+
+    @Test void aLargeFactoryCanUseItsReserveAsPartialWorkingCapital() throws Exception {
+        var state = factory();
+        var policy = new OperatingReservePolicy(3, 1, 1, 10000, 80, 0, true);
+        var readiness = FacilityOperatingReadiness.inspect(state, "owner", "factory", policy);
+        assertEquals(FacilityOperatingReadiness.Status.CASH_LOW, readiness.status());
+        assertEquals(1, readiness.targetCashCredits(), 1e-9);
+        assertEquals(1, readiness.transferCredits(), 1e-9);
     }
 }

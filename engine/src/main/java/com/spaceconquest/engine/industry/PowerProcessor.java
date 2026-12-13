@@ -40,8 +40,8 @@ public class PowerProcessor {
             double currentBatteryKwh,
             double maxBatteryCapacityKwh
     ) {
-        double gen = Math.max(0.0, totalGenerationKw);
-        double dem = Math.max(0.0, totalDemandKw);
+        double gen = Math.max(0.0, com.spaceconquest.engine.PhysicalUnitRounding.kilowatts(totalGenerationKw));
+        double dem = Math.max(0.0, com.spaceconquest.engine.PhysicalUnitRounding.kilowatts(totalDemandKw));
         double netBalance = gen - dem;
         double maxCap = Math.max(0.0, maxBatteryCapacityKwh);
         double stored = Math.max(0.0, currentBatteryKwh);
@@ -84,7 +84,7 @@ public class PowerProcessor {
         state.launchActivities().forEach(activity -> launchesByBody
                 .computeIfAbsent(activity.bodyId(), ignored -> new ArrayList<>()).add(activity));
         Map<String, List<IndustrialFacility>> consumersByBody = consumersByBody(state);
-        Map<String, Double> baselineDemandByBody = baselineDemandByBody(state);
+        Map<String, Double> baselineDemandByBody = baselineDemandByBody(state, paidWorkers);
         Map<String, Double> stationStorageByBody = stationStorageByBody(state);
         Set<String> bodies = new HashSet<>(generationKw.keySet());
         bodies.addAll(priorByBody.keySet());
@@ -92,16 +92,18 @@ public class PowerProcessor {
         bodies.addAll(consumersByBody.keySet());
         for (String bodyId : bodies) {
             PowerGridState prior = priorByBody.get(bodyId);
-            double launchInstantKw = launchesByBody.getOrDefault(bodyId, List.of()).stream()
-                    .mapToDouble(LaunchServiceActivity::powerKwh).sum();
-            double baseKw = baselineDemandByBody.getOrDefault(bodyId, prior == null ? 0.0
-                    : Math.max(0.0, prior.totalDemandKw() - launchInstantKw))
-                    + launchInstantKw / HOURS_PER_DAY;
-            double generated = generationKw.getOrDefault(bodyId, 0.0);
+            double launchInstantKw = com.spaceconquest.engine.PhysicalUnitRounding.kilowatts(
+                    launchesByBody.getOrDefault(bodyId, List.of()).stream()
+                            .mapToDouble(LaunchServiceActivity::powerKwh).sum() / HOURS_PER_DAY);
+            double baseKw = com.spaceconquest.engine.PhysicalUnitRounding.kilowatts(
+                    baselineDemandByBody.getOrDefault(bodyId, prior == null ? 0.0
+                            : Math.max(0.0, prior.totalDemandKw() - launchInstantKw)) + launchInstantKw);
+            double generated = com.spaceconquest.engine.PhysicalUnitRounding.kilowatts(
+                    generationKw.getOrDefault(bodyId, 0.0));
             double battery = prior == null ? 0.0 : prior.currentStoredKwh();
             double capacity = Math.max(prior == null ? 0.0 : prior.batteryCapacityKwh(),
                     stationStorageByBody.getOrDefault(bodyId, 0.0));
-            double availableKw = Math.max(0.0, generated + battery / HOURS_PER_DAY - baseKw);
+            double availableKw = Math.max(0.0, generated + batterySupplyKw(state, bodyId, battery) - baseKw);
             double demandKw = baseKw;
             List<IndustrialFacility> consumers = consumersByBody.getOrDefault(bodyId, List.of());
             int first = 0;
@@ -113,11 +115,46 @@ public class PowerProcessor {
                 demandKw += allocation.requestedKw();
                 first = end;
             }
-            PowerGridState grid = balanceGrid(bodyId, generated, demandKw, battery, capacity);
-            grids.add(prior == null ? grid : grid.withLastCombatBatteryDrawKwh(prior.lastCombatBatteryDrawKwh()));
+            PowerGridState grid = balanceBodyGrid(state, bodyId, generated, demandKw, battery, capacity);
+            if (prior != null) grid = grid.withLastCombatBatteryDrawKwh(prior.lastCombatBatteryDrawKwh())
+                    .withElectricityTariffCreditsPerKwh(prior.electricityTariffCreditsPerKwh());
+            grids.add(grid);
         }
         return new DayResult(grids, powered, workEnergy);
     }
+
+    public PowerGridState balanceBodyGrid(GameState state, String bodyId, double generationKw,
+                                           double demandKw, double batteryKwh, double capacityKwh) {
+        var station = state.orbitalStations().stream().filter(item -> item.id().equals(bodyId))
+                .findFirst().orElse(null);
+        if (station == null) return balanceGrid(bodyId, generationKw, demandKw, batteryKwh, capacityKwh);
+        double chargeRateKw = station.modules().stream().filter(com.spaceconquest.engine.macrostructure.StationModule::isOnline)
+                .mapToDouble(com.spaceconquest.engine.macrostructure.StationModule::powerStorageChargeKw).sum();
+        double dischargeRateKw = station.modules().stream().filter(com.spaceconquest.engine.macrostructure.StationModule::isOnline)
+                .mapToDouble(com.spaceconquest.engine.macrostructure.StationModule::powerStorageDischargeKw).sum();
+        generationKw = com.spaceconquest.engine.PhysicalUnitRounding.kilowatts(generationKw);
+        demandKw = com.spaceconquest.engine.PhysicalUnitRounding.kilowatts(demandKw);
+        double deficitKw = Math.max(0, demandKw - generationKw);
+        double suppliedBatteryKw = Math.min(deficitKw,
+                Math.min(dischargeRateKw, Math.max(0, batteryKwh) / HOURS_PER_DAY));
+        double surplusKw = Math.max(0, generationKw - demandKw);
+        double chargedKwh = Math.min(surplusKw, chargeRateKw) * HOURS_PER_DAY
+                * com.spaceconquest.engine.ship.ShipPowerProcessor.CHARGING_EFFICIENCY;
+        double storedKwh = Math.clamp(batteryKwh - suppliedBatteryKw * HOURS_PER_DAY + chargedKwh,
+                0, Math.max(0, capacityKwh));
+        return new PowerGridState(bodyId, generationKw, demandKw, generationKw - demandKw,
+                capacityKwh, storedKwh, deficitKw > suppliedBatteryKw + 1e-9);
+    }
+
+    private double batterySupplyKw(GameState state, String bodyId, double batteryKwh) {
+        var station = state.orbitalStations().stream().filter(item -> item.id().equals(bodyId))
+                .findFirst().orElse(null);
+        if (station == null) return Math.max(0, batteryKwh) / HOURS_PER_DAY;
+        double dischargeRateKw = station.modules().stream().filter(com.spaceconquest.engine.macrostructure.StationModule::isOnline)
+                .mapToDouble(com.spaceconquest.engine.macrostructure.StationModule::powerStorageDischargeKw).sum();
+        return Math.min(dischargeRateKw, Math.max(0, batteryKwh) / HOURS_PER_DAY);
+    }
+
 
     private Map<String, List<IndustrialFacility>> consumersByBody(GameState state) {
         Map<String, List<IndustrialFacility>> indexed = new HashMap<>();
@@ -160,7 +197,7 @@ public class PowerProcessor {
             if (recipe == null || workers <= 0 && (!workBased || facility.productionEquipment() == null
                     || facility.productionEquipment().autonomousFraction() <= 0)) continue;
             double requested = workBased ? ProductionWork.requestedKw(state, facility, workers, plan)
-                    : requestedIndustryKw(facility, workers);
+                    : serviceAdjustedIndustryKw(state, facility, workers);
             requests.add(new FacilityPowerRequest(facility, workers, workBased, requested));
             totalRequestedKw += requested;
         }
@@ -169,7 +206,7 @@ public class PowerProcessor {
         for (var request : requests) {
             if (request.workBased()) workEnergy.put(request.facility().id(), request.requestedKw() * fraction * HOURS_PER_DAY);
             powered.put(request.facility().id(), request.workBased() && request.requestedKw() <= 0
-                    ? 0 : (int) Math.floor(request.workers() * fraction));
+                    ? 0 : (int) Math.floor(request.workers() * fraction + 1e-9));
         }
         return new GroupPowerAllocation(Math.max(0, availableKw - totalRequestedKw * fraction), totalRequestedKw);
     }
@@ -178,7 +215,7 @@ public class PowerProcessor {
     private record FacilityPowerRequest(IndustrialFacility facility, int workers, boolean workBased,
                                         double requestedKw) {}
 
-    private Map<String, Double> baselineDemandByBody(GameState state) {
+    private Map<String, Double> baselineDemandByBody(GameState state, Map<String, Integer> paidWorkers) {
         Map<String, Empire> owners = new HashMap<>();
         for (Empire empire : state.empires())
             empire.controlledSystemIds().forEach(system -> owners.putIfAbsent(system, empire));
@@ -186,15 +223,32 @@ public class PowerProcessor {
         for (SolarSystem system : state.solarSystems()) {
             Empire owner = owners.get(system.id());
             for (Planet planet : system.planets()) {
-                demand.putIfAbsent(planet.id(), PowerBillingProcessor.householdDemandKwh(
-                        owner, people(planet.populations())) / HOURS_PER_DAY);
+                demand.putIfAbsent(planet.id(), worldSectorDemandKw(state, planet.id(), planet.populations(), owner, paidWorkers));
                 for (Moon moon : planet.moons()) demand.putIfAbsent(moon.id(),
-                        PowerBillingProcessor.householdDemandKwh(owner, people(moon.populations())) / HOURS_PER_DAY);
+                        worldSectorDemandKw(state, moon.id(), moon.populations(), owner, paidWorkers));
             }
         }
         for (var station : state.orbitalStations()) demand.putIfAbsent(station.id(),
                 Math.max(0, station.currentPowerDemandKw()));
         return demand;
+    }
+
+    private double worldSectorDemandKw(GameState state, String bodyId, List<Population> populations,
+            Empire owner, Map<String, Integer> paidWorkers) {
+        long population = people(populations);
+        if (owner == null || !owner.unlockedTechIds().contains("electricity")
+                || !owner.unlockedTechIds().contains("industrial_production")) return 0;
+        var reference = ElectricityDemandReference.load();
+        double residential = PowerBillingProcessor.householdDemandKwh(owner, population) / HOURS_PER_DAY;
+        double nonResidential = reference.endUseShares().keySet().stream()
+                .filter(sector -> !sector.equals("residential") && !sector.equals("industry"))
+                .mapToDouble(reference::kwPerPerson).sum() * population;
+        double modeledIndustry = state.industrialFacilities().stream()
+                .filter(facility -> facility.planetId().equals(bodyId))
+                .mapToDouble(facility -> serviceAdjustedIndustryKw(state, facility,
+                        paidWorkers.getOrDefault(facility.id(), 0))).sum();
+        double referenceIndustry = reference.kwPerPerson("industry") * population;
+        return residential + nonResidential + Math.max(0, referenceIndustry - modeledIndustry);
     }
 
     private Map<String, Double> stationStorageByBody(GameState state) {
@@ -229,9 +283,15 @@ public class PowerProcessor {
     public static double requestedIndustryKw(IndustrialFacility facility, int workers) {
         if (ProductionWork.definition(facility.applicationId()) != null) return ProductionWork.nominalKw(facility, workers);
         IndustryRecipeCatalog.Recipe recipe = IndustryRecipeCatalog.find(facility.applicationId());
-        return recipe == null || workers <= 0 ? 0.0 : recipe.powerDrawKw()
+        return recipe == null || workers <= 0 ? 0.0 : com.spaceconquest.engine.PhysicalUnitRounding.kilowatts(recipe.powerDrawKw()
                 * Math.max(1, facility.tier())
-                * Math.clamp((double) workers / recipe.workersPerBatch(), 0.0, 1.0);
+                * Math.clamp((double) workers / recipe.workersPerBatch(), 0.0, 1.0));
+    }
+
+    private static double serviceAdjustedIndustryKw(GameState state, IndustrialFacility facility, int workers) {
+        double efficiency = com.spaceconquest.engine.economy.ServiceSectorPolicy.load().efficiencyMultiplier(
+                state.businessLedger().serviceCoverageRatio(facility.planetId()));
+        return com.spaceconquest.engine.PhysicalUnitRounding.kilowatts(requestedIndustryKw(facility, workers) * efficiency);
     }
 
     public static double stationStorageCapacityKwh(GameState state, String stationId) {

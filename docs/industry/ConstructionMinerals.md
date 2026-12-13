@@ -32,7 +32,7 @@ The size-one kiln produces 1,000 t clinker per full day with 1,000 operators. Th
 | Furnace quartz | 13.785166 |
 | Iron ore | 3.901535 |
 | Metallurgical coal | 14.400000 |
-| Purchased oxygen | 35.035510 |
+| Ambient oxygen from air | 35.035510 |
 | Total | 203.428934 |
 
 | Output or retained residue | Tonnes |
@@ -45,7 +45,7 @@ The size-one kiln produces 1,000 t clinker per full day with 1,000 operators. Th
 
 The clinker proxy contains oxide equivalents of 65% CaO, 23% SiO2, 8% Al2O3 and 4% Fe2O3. Reference clay supplies alumina and some silica; quartz and iron ore complete the blend. Approximately 51.071 t CO2 comes from limestone and 42.240 t from fuel per 100 t clinker. Coal's represented silicon remains in residue. Exhaust and residue remain physical material rather than disappearing mass. Carbon capture equipment, atmospheric venting, gas purification and exhaust-market profitability are not established by this route.
 
-Coal supplies a provisional 3.6 GJ/t clinker thermal requirement using an assumed 25 MJ/kg coal heating value. Auxiliary electricity is separately 60 kWh/t clinker, or 60 MWh per size-one day. This is not a combined electrical and thermal rating. The process purchases oxygen explicitly rather than assuming a breathable planetary atmosphere. Its pure-oxygen reference is an offworld-capable process abstraction; ordinary air-fired kilns, nitrogen exhaust and air separation are separate future definitions.
+Coal supplies a provisional 3.6 GJ/t clinker thermal requirement using an assumed 25 MJ/kg coal heating value. Auxiliary electricity is separately 60 kWh/t clinker, or 60 MWh per size-one day. This is not a combined electrical and thermal rating. Combustion oxygen is taken from a usable local atmosphere and is not a market purchase. This reference does not model nitrogen in the exhaust or atmospheric air-separation equipment; an airless kiln would need a separately defined oxygen supply route.
 
 Generic recovery reads actual assays from every purchased input, constrains conforming clinker by its available elements and retains excess constituents in finite owned refinery residue. For example, limestone containing 30% Ca rather than the reference 40% limits the fixed reference blend to 75% clinker yield. The application does not automatically redesign the raw mix or infer fuel heating value from elemental grade. Thermodynamics, mineral suitability and pollutant chemistry remain calibration limits.
 
@@ -87,8 +87,10 @@ New facilities require gravity of at least 0.01 m/s2, excluding orbital construc
 
 ## Opening supply and verification
 
-The Contemporary Terran opening profile in [opening_industry.json](../../engine/src/main/resources/opening_industry.json) now selects one precast concrete yard and one gypsum casting works. Existing bounded supply planning derives the kiln, mill, quarries, correction minerals, coal, oxygen, water and power capacity. Initial assets are commissioned scenario endowments; subsequent builds pay their full application-defined bills. Inputs have finite startup buffers, deposits are finite and operating funds debit the treasury. Other opening scenarios retain their existing setup.
+The population-scaled cement benchmark, composite-material accounting and missing whole-economy construction flows are reviewed in [Material demand accounting](../economy/MaterialDemandAccounting.md#cement-and-aggregates-pilot). Cement demand should ultimately be allocated through concrete, mortar and other final-use products without duplicating the opening's current aggregate cement target.
 
-`ConstructionMineralsTest` passed one focused check covering all eight applications, elemental conservation, finite quarry depletion, reference output, actual energy, size-10 material and equipment bills, gravity placement and opening supplier provisioning. A quarter fuel supply limits paid kiln production and electricity to one quarter. Missing oxygen blocks the kiln, missing cement blocks concrete manufacture and impure limestone lowers conforming clinker while retaining its extra silicon. No full suite or long simulation ran.
+The Contemporary Terran opening profile in [opening_industry.json](../../engine/src/main/resources/opening_industry.json) now selects one precast concrete yard and one gypsum casting works. Existing bounded supply planning derives the kiln, mill, quarries, correction minerals, coal, water and power capacity. Initial assets are commissioned scenario endowments; subsequent builds pay their full application-defined bills. Inputs have finite startup buffers, deposits are finite and operating funds debit the treasury. Other opening scenarios retain their existing setup.
+
+`ConstructionMineralsTest` passed one focused check covering all eight applications, elemental conservation, finite quarry depletion, reference output, actual energy, size-10 material and equipment bills, gravity placement and opening supplier provisioning. A quarter fuel supply limits paid kiln production and electricity to one quarter. The kiln operates without a market oxygen order when local atmospheric oxygen is available. Missing cement blocks concrete manufacture and impure limestone lowers conforming clinker while retaining its extra silicon. No full suite or long simulation ran.
 
 The inherited 50,000-credit operating-reserve caps, material prices and sustained demand remain unbalanced. Gypsum castings are available as products but are not yet required by habitation construction. Mechanical quality, recycling, chemical optimization, curing and broader construction adoption remain explicit gaps. See [Remaining factory work](FactoryRemainingWork.md).

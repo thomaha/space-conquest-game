@@ -30,10 +30,14 @@ public record PlaceFacilityOnTileCommand(
         if (state == null || planetId == null || applicationId == null || ownerEntityId == null) {
             return false;
         }
+        var work = com.spaceconquest.engine.industry.ProductionWork.definition(applicationId);
+        if (work != null && work.populationInitiated()) return false;
         if (com.spaceconquest.engine.technology.DevelopmentKnowledge.definition(applicationId) != null)
             return tileIndex >= 0 && state.orbitalStations().stream().noneMatch(s -> s.id().equals(planetId))
                     && new BuildDevelopedFactoryCommand(ownerEntityId, planetId, applicationId, 1, 1, null).validate(state);
-        var work = com.spaceconquest.engine.industry.ProductionWork.definition(applicationId);
+        String systemId = com.spaceconquest.engine.industry.ConstructionMaterials.systemForBody(state, planetId);
+        if (!com.spaceconquest.engine.macrostructure.ConstructionAccessPolicy
+                .canConstruct(state, ownerEntityId, systemId)) return false;
         var factory = com.spaceconquest.engine.industry.FactoryDefinition.find(applicationId);
         return tileIndex >= 0 && allocatedWorkers >= 0
                 && state.orbitalStations().stream().noneMatch(s -> s.id().equals(planetId))

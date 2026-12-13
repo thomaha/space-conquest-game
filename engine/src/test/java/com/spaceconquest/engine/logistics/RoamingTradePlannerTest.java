@@ -3,6 +3,7 @@ package com.spaceconquest.engine.logistics;
 import com.spaceconquest.engine.*;
 import com.spaceconquest.engine.economy.MarketAccount;
 import com.spaceconquest.engine.macrostructure.OrbitalStation;
+import com.spaceconquest.engine.macrostructure.StationModule;
 import com.spaceconquest.engine.ship.*;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -37,8 +38,8 @@ class RoamingTradePlannerTest {
             var processor = new LogisticsProcessor();
             var loaded = processor.processTradeRoutes(initial).state();
             var manifest = loaded.tradeRoutes().getFirst().cargoManifest();
-            assertEquals(new TradeCargo(5, 5), manifest.get("steel"));
-            assertEquals(new TradeCargo(15, 15), manifest.get("refined_copper"));
+            assertEquals(new TradeCargo(5, 5.25), manifest.get("steel"));
+            assertEquals(new TradeCargo(15, 15.75), manifest.get("refined_copper"));
             assertEquals(20, loaded.tradeRoutes().getFirst().onboardKg());
             assertEquals(20, loaded.tradeRoutes().getFirst().transferAmountPerTurnKg());
             double paid = initial.empires().getFirst().treasuryCredits() - loaded.empires().getFirst().treasuryCredits();
@@ -66,9 +67,9 @@ class RoamingTradePlannerTest {
         var partial = processor.processTradeRoutes(arrived).state();
         var route = partial.tradeRoutes().getFirst();
         assertEquals(15, route.onboardKg());
-        assertEquals(new TradeCargo(10, 10), route.cargoManifest().get("refined_copper"));
-        assertEquals(new TradeCargo(5, 5), route.cargoManifest().get("steel"));
-        assertEquals(15, route.onboardCostCredits());
+        assertEquals(new TradeCargo(10, 10.5), route.cargoManifest().get("refined_copper"));
+        assertEquals(new TradeCargo(5, 5.25), route.cargoManifest().get("steel"));
+        assertEquals(15.75, route.onboardCostCredits());
         assertFalse(partial.fleets().getFirst().location().inTransit());
         var manager = new SaveGameManager(directory); var file = directory.resolve("mixed.scsave").toFile();
         manager.save(file, partial, 1, "2027-01-01T08:00:00");
@@ -88,8 +89,8 @@ class RoamingTradePlannerTest {
         var route = new LogisticsProcessor().processTradeRoutes(mixedState(true)).state().tradeRoutes().getFirst();
         var retained = route.withAvailableCargo(Map.of("steel", 5.0, "refined_copper", 7.5));
         assertEquals(12.5, retained.onboardKg());
-        assertEquals(12.5, retained.onboardCostCredits());
-        assertEquals(route.cumulativeOperatingResultCredits() - 7.5, retained.cumulativeOperatingResultCredits(), 1e-6);
+        assertEquals(13.125, retained.onboardCostCredits());
+        assertEquals(route.cumulativeOperatingResultCredits() - 7.875, retained.cumulativeOperatingResultCredits(), 1e-6);
         assertEquals(route.cargoManifest(), route.resetDailyResult().withOperatingCost(2).withStatus("Wait")
                 .withDestination("third").withRoaming(false).withActive(false).cargoManifest());
         assertThrows(UnsupportedOperationException.class, () -> route.cargoManifest().clear());
@@ -124,7 +125,7 @@ class RoamingTradePlannerTest {
         var near = state.commercialHubs().get(1);
         var originalFar = state.commercialHubs().getLast();
         var farStation = new OrbitalStation("far_station", "Far station", "far", "", "other", "PUBLIC_STATE",
-                10, List.of(), Map.of(), 0, 0, 100, 100, 100, 100, "steel", 0, true);
+                10, tradingPortModules(), Map.of(), 0, 0, 100, 100, 100, 100, "steel", 0, true);
         var farOrders = new java.util.HashMap<>(originalFar.activeOrders());
         farOrders.put("steel", new MarketOrder("steel", 0, 100, 21, 1));
         var far = new CommercialHub("far", farStation.id(), .99, originalFar.storageCapacityKg(),
@@ -201,7 +202,9 @@ class RoamingTradePlannerTest {
                 design.maxCargoMassKg(), design.fuelCapacityKg(), design.powerBalanceKw(), design.calculatedStructuralIntegrity(),
                 design.minLaunchThrustRequiredN(), design.totalThrustN(), design.isValidForLaunch(),
                 design.isProprietaryCorporateDesign(), design.manufacturingProfile(), design.powerProfile(), design.sensorProfile());
-        var corporation = new Corporation("corp", "Extractor", "owner", "home", "EXTRACTION", 100_000,
+        var outsider = new Empire("outsider", "Foreign owner", "human", "Individualist", 0, 0,
+                List.of(), List.of(), Map.of(), List.of(), List.of());
+        var corporation = new Corporation("corp", "Extractor", "outsider", "home", "EXTRACTION", 100_000,
                 List.of(), List.of(ship.id()), List.of());
         var originalRoute = new TradeRoute("asteroid-freight-base-copper_ore-" + ship.id(),
                 "Belt freight: copper_ore", "corp", source.id(), far.id(), "copper_ore",
@@ -212,7 +215,7 @@ class RoamingTradePlannerTest {
                 .marketAccounts(List.of(new com.spaceconquest.engine.economy.MarketAccount(source.id(), 10_000),
                         new com.spaceconquest.engine.economy.MarketAccount(near.id(), 10_000),
                         new com.spaceconquest.engine.economy.MarketAccount(far.id(), 10_000)))
-                .empires(List.of(state.empires().getFirst())).build();
+                .empires(List.of(state.empires().getFirst(), outsider)).build();
 
         var nearReadiness = TradeLegReadiness.inspect(state, fleet, near);
         assertTrue(nearReadiness.ready(), nearReadiness.explanation());
@@ -327,7 +330,11 @@ class RoamingTradePlannerTest {
         for (boolean roaming : List.of(true, false)) {
             var state = state(true, roaming).withEmpires(List.of(new Empire("owner", "Owner", "human", "Individualist", 20, 0,
                     List.of("sol"), List.of(), Map.of(), List.of("rocketry"), List.of())));
-            assertNull(new LogisticsProcessor().previewShipment(state, state.tradeRoutes().getFirst(), 20));
+            var beforePreview = state.fleets().getFirst();
+            var destination = state.commercialHubs().get(1);
+            var preview = new LogisticsProcessor().previewShipment(state, state.tradeRoutes().getFirst(), 20);
+            assertNotNull(preview, "A max-kg preview may return a smaller affordable shipment.");
+            assertTrue(preview.route().onboardKg() < 20);
             var next = new LogisticsProcessor().processTradeRoutes(state).state();
             var route = next.tradeRoutes().getFirst();
             assertTrue(route.onboardKg() > 0 && route.onboardKg() < 20, "Must shrink the cargo purchase to fund departure.");
@@ -365,8 +372,17 @@ class RoamingTradePlannerTest {
         assertEquals(10000, state.empires().getFirst().treasuryCredits());
     }
     private OrbitalStation station(String id) {
-        return new OrbitalStation(id, id, "sol", "", "owner", "PUBLIC_STATE", 10, List.of(), Map.of(),
+        return new OrbitalStation(id, id, "sol", "", "owner", "PUBLIC_STATE", 10, tradingPortModules(), Map.of(),
                 0, 0, 0, 0, 100, 100, "steel", 0, true);
+    }
+    private StationModule dockingPort() {
+        return new StationModule("docking-port", "Docking port", StationModule.TYPE_DOCKING_PORT,
+                1, 0, 0, 0, Map.of(), "", 0, true, 0, 0, 0, 0);
+    }
+    private List<StationModule> tradingPortModules() {
+        var commerce = new StationModule("commercial-hub", "Commercial hub", StationModule.TYPE_COMMERCE,
+                1, 0, 0, 0, Map.of(), "", 0, true, 0, 0, 0, 0);
+        return List.of(dockingPort(), commerce);
     }
     private CommercialHub hub(String id, String goods, double supply, double demand, double price) {
         return new CommercialHub(id, id + "_station", 0, 100000, supply + 20000, 10, Map.of(
@@ -450,7 +466,8 @@ class RoamingTradePlannerTest {
     @Test void previewIncludesRealFuelCostsAndDoesNotMutateTheInitialState() {
         var state = state(true, true);
         var selected = RoamingTradePlanner.choose(state, state.tradeRoutes().getFirst(), state.fleets().getFirst());
-        assertNotNull(selected.shipment());
+        assertNotNull(selected.shipment(), TradeLegReadiness.inspect(state, state.fleets().getFirst(),
+                state.commercialHubs().get(1)).explanation());
         assertTrue(selected.profitCredits() < 300);
         assertEquals(1, selected.days());
         assertEquals(0, state.fleets().getFirst().ships().getFirst().currentFuelKg());
@@ -515,7 +532,7 @@ class RoamingTradePlannerTest {
         var far = hub("far", "steel", 0, 100, 30);
         var stations = new java.util.ArrayList<>(state.orbitalStations());
         stations.add(new OrbitalStation("far_station", "Far", "far_system", "", "owner", "PUBLIC_STATE", 10,
-                List.of(), Map.of(), 0, 0, 0, 0, 100, 100, "steel", 0, true));
+                tradingPortModules(), Map.of(), 0, 0, 0, 0, 100, 100, "steel", 0, true));
         var ports = new java.util.ArrayList<>(state.commercialHubs()); ports.add(far);
         var accounts = new java.util.ArrayList<>(state.marketAccounts()); accounts.add(new MarketAccount("far", 10000));
         state = state.withOrbitalStations(stations).withCommercialHubs(ports).withMarketAccounts(accounts)

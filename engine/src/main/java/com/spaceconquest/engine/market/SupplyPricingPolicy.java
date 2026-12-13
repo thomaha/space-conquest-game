@@ -29,6 +29,7 @@ public record SupplyPricingPolicy(double targetNetMargin, double capitalRecovery
         if (!Double.isFinite(previousPrice) || previousPrice <= 0) return targetPrice;
         return previousPrice + (targetPrice - previousPrice) * dailyPriceAdjustmentFraction;
     }
+
     private static SupplyPricingPolicy load() {
         try (var stream = SupplyPricingPolicy.class.getResourceAsStream("/supply_pricing.json")) {
             if (stream == null) throw new IllegalStateException("Missing supply pricing policy");

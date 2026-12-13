@@ -52,7 +52,7 @@ final class AutonomousFleetRepairMaterialSharing {
                                                Map<String, Double> shortages) {
         ShipDesign receiverDesign = FleetSupplySimulation.design(state, workshop);
         if (receiverDesign == null || !workshop.supplyState().orders().isEmpty()) return List.of();
-        double freeMass = Math.max(0, receiverDesign.maxCargoMassKg() - mass(workshop.storedCargoKg()));
+        double freeMass = ShipPayloadCapacity.remainingKg(receiverDesign, workshop);
         var plans = new ArrayList<PlannedTransfer>();
         var plannedByDonor = new HashMap<String, Map<String, Double>>();
         double plannedMass = 0;
@@ -63,7 +63,7 @@ final class AutonomousFleetRepairMaterialSharing {
                 if (donor.id().equals(workshop.id()) || !canDonate(state, donor)) continue;
                 double reserved = repairReserve(state, donorFleet, donor).getOrDefault(shortage.getKey(), 0.0);
                 double alreadyPlanned = plannedByDonor.getOrDefault(donor.id(), Map.of()).getOrDefault(shortage.getKey(), 0.0);
-                double available = Math.max(0, donor.storedCargoKg().getOrDefault(shortage.getKey(), 0.0) - reserved - alreadyPlanned);
+                double available = Math.max(0, ShipCargoAvailability.ownerCargoKg(state, donor.id(), shortage.getKey()) - reserved - alreadyPlanned);
                 double amount = Math.min(remaining, available);
                 if (amount <= 1e-9) continue;
                 plans.add(new PlannedTransfer(donor.id(), workshop.id(), shortage.getKey(), amount));
@@ -79,7 +79,8 @@ final class AutonomousFleetRepairMaterialSharing {
     private static Map<String, Double> repairReserve(GameState state, Fleet fleet, ShipInstance ship) {
         return FleetRepairStatus.firstRecipeRequirementKg(state, fleet, ship).entrySet().stream()
                 .collect(java.util.stream.Collectors.toUnmodifiableMap(Map.Entry::getKey,
-                        entry -> Math.min(entry.getValue(), ship.storedCargoKg().getOrDefault(entry.getKey(), 0.0))));
+                        entry -> Math.min(entry.getValue(), ShipCargoAvailability.ownerCargoKg(state, ship,
+                                entry.getKey()))));
     }
 
     private static List<Fleet> nearby(GameState state, Fleet receiver) {
@@ -92,10 +93,7 @@ final class AutonomousFleetRepairMaterialSharing {
 
     private static boolean canDonate(GameState state, ShipInstance ship) {
         return ship.supplyState().orders().isEmpty() && !ShipMiningProcessor.committed(state, ship.id())
-                && state.shipSalvageOrders().stream().noneMatch(order -> order.shipId().equals(ship.id()))
-                && state.tradeRoutes().stream()
-                .noneMatch(route -> route.assignedFreighterIds().contains(ship.id())
-                        && (route.isActive() || route.onboardKg() > 1e-9));
+                && state.shipSalvageOrders().stream().noneMatch(order -> order.shipId().equals(ship.id()));
     }
 
     private static boolean eligible(GameState state, Fleet fleet) {
@@ -106,7 +104,6 @@ final class AutonomousFleetRepairMaterialSharing {
                 && !CommandLinkCoverage.canReceiveOrders(state, fleet);
     }
 
-    private static double mass(Map<String, Double> stock) { return stock.values().stream().mapToDouble(Double::doubleValue).sum(); }
     private static Fleet fleet(GameState state, String id) {
         return state.fleets().stream().filter(item -> item.id().equals(id)).findFirst().orElse(null);
     }

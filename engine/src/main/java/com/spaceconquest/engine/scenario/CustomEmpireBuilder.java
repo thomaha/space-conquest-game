@@ -176,7 +176,7 @@ public class CustomEmpireBuilder {
         return new Empire(custom.id(), custom.name(), custom.raceId(), custom.societyStructure(),
                 starting.treasuryCredits() + treasuryBonus, custom.corporateTaxRate(), starting.controlledSystemIds(),
                 custom.ministries(), starting.systemGovernorAssignments(), List.copyOf(technologies),
-                List.copyOf(designs));
+                List.copyOf(designs), custom.corporateInterestExpenseDeductibility());
     }
 
     private GameState transferStartingOwnership(GameState state, String oldId, String newId) {
@@ -188,17 +188,21 @@ public class CustomEmpireBuilder {
                 value.accumulatedMilitiaInvestment(), value.educationLevel(), value.lawAndOrderLevel(),
                 value.healthAndWelfareLevel(), value.infrastructureLevel(),
                 value.planetaryMilitiaLevel(), value.employedTeachers(), value.employedScientists(),
-                value.employedPolice(), value.employedMedics(), value.employedEngineers(), value.employedTechnicians(),
+                value.employedPolice(), value.employedMedicalWorkers(), value.employedEngineers(), value.employedTechnicians(),
                 value.employedSoldiers(), value.recruitableSoldiers(), value.taxRate(), value.empireContributionRate(),
-                value.budgetCreditsPerResident())
+                value.budgetCreditsPerResident(), value.householdServiceRequirementShare(), value.welfareAllocation(),
+                value.publicServicesAllocation()).withPersonalTaxRates(value.taxRate(), value.middleTaxRate(), value.highTaxRate())
                 : value).toList());
         updated.householdAccounts(state.householdAccounts().stream().map(account -> account.empireId().equals(oldId)
                 ? new com.spaceconquest.engine.economy.HouseholdAccount(account.bodyId(), account.systemId(), newId,
                 account.raceId(), account.professionId(), account.headcount(), account.savingsCredits(),
                 account.wageIncomeCredits(), account.welfareIncomeCredits(), account.incomeTaxPaidCredits(),
-                account.marketSpendingCredits(), account.unmetBasicKg(), account.secondaryNeedsMetFraction(),
+                account.marketSpendingCredits(), account.serviceSpendingCredits(), account.unmetBasicKg(), account.secondaryNeedsMetFraction(),
                 account.luxuryNeedsMetFraction(), account.electricitySpendingCredits(), account.unmetBasicElectricityKwh(),
-                account.wellbeing(), account.employment(), account.durables(), account.water(), account.skills()) : account).toList());
+                account.wellbeing(), account.employment(), account.durables(), account.water(), account.skills(),
+                account.welfareClaimCredits(), account.transportSpendingCredits(),
+                account.selfEmploymentIncomeCredits(), account.foodPantry(), account.artisanInventory(),
+                account.incomeStatus()) : account).toList());
         updated.industrialFacilities(state.industrialFacilities().stream().map(facility -> facility.ownerEntityId().equals(oldId)
                 ? new com.spaceconquest.engine.industry.IndustrialFacility(facility.id(), facility.planetId(),
                 facility.applicationId(), newId, facility.ownershipType(), facility.tier(), facility.allocatedWorkers(),
@@ -207,7 +211,7 @@ public class CustomEmpireBuilder {
         updated.corporations(state.corporations().stream().map(corporation -> oldId.equals(corporation.empireId())
                 ? new com.spaceconquest.engine.Corporation(corporation.id(), corporation.name(), newId,
                 corporation.headquartersEntityId(), corporation.marketOrientation(), corporation.liquidCapitalReserves(),
-                corporation.ownedFacilityIds(), corporation.ownedShipIds(), corporation.claimedVeinIds()) : corporation).toList());
+                corporation.ownedFacilityIds(), corporation.ownedShipIds(), corporation.claimedVeinIds(), corporation.controlledSystemIds()) : corporation).toList());
         return updated.build();
     }
 

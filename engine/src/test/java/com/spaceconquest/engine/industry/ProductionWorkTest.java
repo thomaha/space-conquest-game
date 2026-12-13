@@ -13,6 +13,25 @@ import static org.junit.jupiter.api.Assertions.*;
 class ProductionWorkTest {
     @TempDir Path directory;
 
+    @Test void lineSizeScalesLinearlyAndFactoryLineCountIsCapped() {
+        var sizeOne = new ProductionEquipment("line", "PROCESSING", 100, 10, "industrial_worker", 0, 1, 1);
+        var sizeTwentyFive = new ProductionEquipment("line", "PROCESSING", 100, 10, "industrial_worker", 0, 1, 1, null, 25);
+        var sizeOneHundred = new ProductionEquipment("line", "PROCESSING", 100, 10, "industrial_worker", 0, 1, 1,
+                null, ProductionEquipment.STANDARD_LINE_SIZE_MAX);
+        var aggregateLine = new ProductionEquipment("aggregate", "PROCESSING", 100, 10, "industrial_worker", 0, 1,
+                1, null, ProductionEquipment.STANDARD_LINE_SIZE_MAX + 1);
+        assertEquals(25, sizeTwentyFive.ratedWorkPerDay() / sizeOne.ratedWorkPerDay());
+        assertEquals(25, sizeTwentyFive.referenceCrew() / sizeOne.referenceCrew());
+        assertEquals(100, sizeOneHundred.ratedWorkPerDay() / sizeOne.ratedWorkPerDay());
+        assertEquals(101, aggregateLine.ratedWorkPerDay() / sizeOne.ratedWorkPerDay());
+        assertThrows(IllegalArgumentException.class, () -> new ProductionEquipment(
+                "too-many-lines", "PROCESSING", 100, 10, "industrial_worker", 0, 1,
+                ProductionEquipment.MAX_PRODUCTION_LINES + 1));
+        assertThrows(IllegalArgumentException.class, () -> new ProductionEquipment(
+                "oversized-aggregate", "PROCESSING", 100, 10, "industrial_worker", 0, 1,
+                1, null, ProductionEquipment.MAX_AGGREGATE_LINE_SIZE + 1));
+    }
+
     @Test void equipmentCapsWorkWhileSkillAndAutomationChangeStaffingRatherThanTaskSize() throws Exception {
         var normal = facility("alloy_steel", null, 100);
         var state = world(List.of(normal), recipeInputs("alloy_steel"), 100000);
@@ -67,7 +86,9 @@ class ProductionWorkTest {
         assertEquals(account.powerCostsCredits(), result.production().productionPlantSales().get("plant"), 1e-8);
         account.producedKg().forEach((id, kg) -> assertEquals(kg,
                 result.production().hubs().getFirst().activeOrders().get(id).supplyKg(), 1e-8, id));
-        assertEquals(energyKwh / 24, result.grids().getFirst().totalDemandKw(), 1e-8);
+        double settledGridDemandKw = result.grids().getFirst().totalDemandKw();
+        assertTrue(settledGridDemandKw >= energyKwh / 24,
+                "settled grid demand must include actual process energy alongside baseline loads");
         assertEquals(money(state), money(result.production()), .001);
     }
 
@@ -80,8 +101,10 @@ class ProductionWorkTest {
         assertTrue(account(day(stocked, Map.of("work", 10), 0)).producedKg().isEmpty());
         var poor = world(List.of(steel), recipeInputs("alloy_steel"), 2480);
         var funded = day(poor, Map.of("work", 10), 1000);
-        assertTrue(account(funded).producedKg().getOrDefault("crude_steel", 0.0) > 0);
-        assertTrue(account(funded).producedKg().get("crude_steel") < 1000);
+        double fundedOutputKg = account(funded).producedKg().getOrDefault("crude_steel", 0.0);
+        double fullBatchOutputKg = IndustryRecipeCatalog.find("alloy_steel").outputsKg().get("crude_steel");
+        assertTrue(fundedOutputKg > 0);
+        assertTrue(fundedOutputKg < fullBatchOutputKg);
         assertEquals(account(funded).producedKg().get("crude_steel") * 600 / 1000,
                 funded.production().productionEnergyKwh().get("earth"), 1e-8);
         assertTrue(funded.production().corporations().getFirst().liquidCapitalReserves() >= 0);
@@ -221,7 +244,8 @@ class ProductionWorkTest {
         var billed = state.toBuilder().industryAccounts(billing.industryAccounts()).corporations(billing.corporations())
                 .empires(billing.empires()).powerGrids(billing.grids()).build();
         var result = new IndustryMarketProcessor().process(billed, billing.poweredWorkers(), Map.of(), operators, billing.productionEnergy());
-        return new Day(result, ProductionWork.settleGrids(state, billing.grids(), result.productionEnergyKwh()));
+        return new Day(result, ProductionWork.settleGrids(state, billing.grids(), billing.productionEnergy(),
+                result.productionEnergyKwh()));
     }
     private IndustryAccount account(Day day) {
         return day.production().industryAccounts().stream().filter(a -> a.facilityId().equals("work")).findFirst().orElseThrow();

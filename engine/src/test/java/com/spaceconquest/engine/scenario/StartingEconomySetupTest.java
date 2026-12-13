@@ -4,6 +4,7 @@ import com.spaceconquest.engine.GameStartScenario;
 import com.spaceconquest.engine.DataModelLoader;
 import com.spaceconquest.engine.Empire;
 import com.spaceconquest.engine.Planet;
+import com.spaceconquest.engine.industry.IndustrialFacility;
 import com.spaceconquest.engine.technology.DevelopmentKnowledge;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -11,6 +12,60 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class StartingEconomySetupTest {
+    @Test void maintenanceUsesTheSharedAnnualConstructionMaterialFraction() {
+        assertEquals(0.05, com.spaceconquest.engine.industry.ConstructionMaterialMaintenance
+                .annualReplacementFraction(), 1e-12);
+    }
+
+    @Test void openingHouseholdsReceiveAReserveBasedOnTheirFullLocalBasket() throws Exception {
+        var state = new com.spaceconquest.engine.GalaxyGenerator().generateGameState(
+                1, 0, GameStartScenario.PRE_SPACE_FLIGHT);
+        var setup = StartingEconomySetup.load();
+        var races = DataModelLoader.loadRaces().stream()
+                .collect(java.util.stream.Collectors.toMap(com.spaceconquest.engine.Race::id, race -> race));
+        var atmospheres = new java.util.HashMap<String, String>();
+        state.solarSystems().forEach(system -> system.planets().forEach(planet -> {
+            atmospheres.put(planet.id(), planet.atmosphere());
+            planet.moons().forEach(moon -> atmospheres.put(moon.id(), moon.atmosphere()));
+        }));
+        var processor = new com.spaceconquest.engine.PopulationProcessor();
+        var foodPolicy = com.spaceconquest.engine.economy.HouseholdNeedsPolicy.load();
+        for (var account : state.householdAccounts()) {
+            var race = races.get(account.raceId());
+            double dailyCost = processor.calculateDailyMarketRequirements(account.headcount(), race,
+                            atmospheres.get(account.bodyId())).entrySet().stream()
+                    .mapToDouble(need -> need.getValue()
+                            * com.spaceconquest.engine.market.MarketProcessor.basePricePerKg(need.getKey())).sum();
+            var nutrients = processor.calculateDailyNutrientRequirements(account.headcount(), race);
+            for (boolean luxury : java.util.List.of(false, true)) {
+                var food = luxury ? foodPolicy.luxuryFood() : foodPolicy.basicFood();
+                dailyCost += foodPolicy.foodKg(luxury, account.professionId(), account.headcount(), nutrients)
+                        * com.spaceconquest.engine.market.MarketProcessor.basePricePerKg(food.materialId());
+            }
+            var demandPolicy = com.spaceconquest.engine.economy.HouseholdDemandPolicy.load();
+            var openingGoods = StartingHouseholdEndowment.load().possessions(account.professionId(), account.headcount())
+                    .retire(1, account.professionId());
+            var durablePurchases = demandPolicy.purchases(account.professionId(), account.headcount(), openingGoods);
+            dailyCost += durablePurchases.consumerKg()
+                    * com.spaceconquest.engine.market.MarketProcessor.basePricePerKg("consumer_goods")
+                    + durablePurchases.luxuryKg()
+                    * com.spaceconquest.engine.market.MarketProcessor.basePricePerKg("luxury_goods");
+            var serviceCategories = com.spaceconquest.engine.economy.ServiceCategoryPolicy.load();
+            var servicePolicy = com.spaceconquest.engine.economy.ServiceSectorPolicy.load();
+            dailyCost += serviceCategories.residentRequirementCredits(account.headcount(),
+                    demandPolicy.stratum(account.professionId()))
+                    * servicePolicy.householdServiceRequirementShare();
+            var owner = state.empires().stream().filter(empire -> empire.id().equals(account.empireId())).findFirst().orElseThrow();
+            dailyCost += com.spaceconquest.engine.industry.PowerBillingProcessor.householdDemandKwh(owner, account.headcount())
+                    * com.spaceconquest.engine.industry.ElectricityPricingPolicy.current().openingReserveEstimateCreditsPerKwh();
+            double required = Math.max(account.headcount() * setup.householdCreditsPerPerson(),
+                    dailyCost * setup.householdLiquidityReserveDays());
+            assertTrue(account.savingsCredits() + 1e-6 >= required,
+                    account.professionId() + " must start with " + setup.householdLiquidityReserveDays()
+                            + " days of full local-basket purchasing power");
+        }
+    }
+
     @Test void facilitiesWithUnavailableLocalProcessInputsAreNotSeeded() throws Exception {
         var earth = DataModelLoader.loadSolarSystems().stream().flatMap(system -> system.planets().stream())
                 .filter(planet -> planet.id().equals("earth")).findFirst().orElseThrow();
@@ -66,10 +121,12 @@ class StartingEconomySetupTest {
     @Test void everyStartingEraHasAUniqueConfiguredLineupAndCorporateOwners() {
         var setup = StartingEconomySetup.load();
         assertEquals(1, setup.materialReserveDays().get("purified_water"));
+        assertEquals(60, setup.householdLiquidityReserveDays());
         for (var scenario : GameStartScenario.values()) assertFalse(setup.startingTechnologies(scenario).isEmpty(), scenario.toString());
         assertTrue(setup.startingTechnologies(GameStartScenario.PRE_SPACE_FLIGHT)
                 .containsAll(Set.of("computers", "electronics", "machinery_manufacturing",
-                        "machine_tool_manufacturing", "electronic_computers")));
+                        "machine_tool_manufacturing", "electronic_computers",
+                        "precious_metal_production", "rare_earth_and_permanent_magnet_production")));
         var groups = setup.corporationGroups().stream().map(StartingEconomySetup.CorporationGroup::role)
                 .collect(Collectors.toSet());
         assertEquals(Set.of("transport", "extraction", "agriculture", "manufacturing"), groups);
@@ -87,6 +144,30 @@ class StartingEconomySetupTest {
                     == (scenario != GameStartScenario.ADVANCED_ROCKETRY),
                     scenario + " has an unexpected opening consumer-goods factory");
         }
+    }
+
+    @Test void contemporaryAssetsDoNotAssumeAnUncommissionedMagnetSupplyChain() throws Exception {
+        var setup = StartingEconomySetup.load();
+        var earth = DataModelLoader.loadSolarSystems().stream().flatMap(system -> system.planets().stream())
+                .filter(planet -> planet.id().equals("earth")).findFirst().orElseThrow();
+        var owner = new Empire("owner", "Owner", "human", "Individualist", 100_000, 0,
+                java.util.List.of("sol"), java.util.List.of(), java.util.Map.of(),
+                setup.startingTechnologies(GameStartScenario.PRE_SPACE_FLIGHT), java.util.List.of());
+        var assets = new StartingEconomySeeder(DataModelLoader.loadRaces()).createHomeAssets(
+                owner, earth, GameStartScenario.PRE_SPACE_FLIGHT);
+        var activeApplications = assets.facilities().stream().map(IndustrialFacility::applicationId)
+                .collect(Collectors.toSet());
+        assertTrue(activeApplications.contains("luxury_goods_mfg"));
+        var separatedMagnetProducts = Set.of("refined_lanthanum", "refined_cerium", "refined_neodymium",
+                "refined_praseodymium", "refined_dysprosium", "magnet_grade_boron", "ndfeb_magnets");
+        assertTrue(assets.facilities().stream().map(IndustrialFacility::applicationId)
+                .map(DevelopmentKnowledge::definition).filter(java.util.Objects::nonNull)
+                .map(definition -> definition.generation(1)).filter(java.util.Objects::nonNull)
+                .map(generation -> generation.recipe()).filter(java.util.Objects::nonNull).noneMatch(recipe ->
+                        recipe.outputsKg().keySet().stream().anyMatch(separatedMagnetProducts::contains)));
+        var luxuryRecipe = com.spaceconquest.engine.industry.IndustryRecipeCatalog.find("luxury_goods_mfg");
+        assertEquals("mixed_rare_earth_components", luxuryRecipe.defaultInputOptionId());
+        assertTrue(luxuryRecipe.inputsKg().containsKey("refined_rare_earths"));
     }
 
     @Test void configuredWorkforceSuppliersProduceTheirDeclaredMaterials() {

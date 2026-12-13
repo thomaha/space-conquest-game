@@ -175,12 +175,35 @@ public class FleetManagementView {
                 .filter(order -> playerEmpireId.equals(order.ownerEntityId())).toList());
         buildSystemIds.clear();
         state.empires().stream().filter(empire -> playerEmpireId.equals(empire.id()))
-                .findFirst().ifPresent(empire -> buildSystemIds.addAll(empire.controlledSystemIds()));
+                .findFirst().ifPresent(empire -> {
+                    var systems = new java.util.TreeSet<>(empire.controlledSystemIds());
+                    addLicensedYardSystems(state, systems);
+                    buildSystemIds.addAll(systems);
+                });
         buildDesigns.clear();
         buildDesigns.addAll(state.shipDesigns().stream()
                 .filter(design -> playerEmpireId.equals(design.ownerEntityId())
                         && !design.isProprietaryCorporateDesign() && !design.isRealizedEquipmentSnapshot()).toList());
         if (root.isVisible()) renderContent();
+    }
+
+    private void addLicensedYardSystems(GameState state, java.util.Set<String> systems) {
+        var scopes = com.spaceconquest.engine.macrostructure.ConstructionAccessPolicy.ConstructionType.values();
+        state.orbitalStations().stream().filter(station -> station.modules().stream().anyMatch(module -> {
+            var yard = com.spaceconquest.engine.ship.ShipyardTechnology.yard(module.type());
+            return yard != null && yard.buildsShips() && yard.baseComplexity() > 0;
+        })).filter(station -> java.util.Arrays.stream(scopes).anyMatch(scope ->
+                com.spaceconquest.engine.ship.ShipyardAccess.permitted(state, playerEmpireId,
+                        station.ownerEntityId(), station.systemId(), scope)))
+                .map(com.spaceconquest.engine.macrostructure.OrbitalStation::systemId).forEach(systems::add);
+        state.industrialFacilities().stream().filter(facility ->
+                com.spaceconquest.engine.ship.ShipyardTechnology.isSurface(facility.applicationId()))
+                .map(facility -> new java.util.AbstractMap.SimpleImmutableEntry<>(facility.ownerEntityId(),
+                        com.spaceconquest.engine.industry.ConstructionMaterials.systemForBody(state, facility.planetId())))
+                .filter(entry -> entry.getValue() != null && java.util.Arrays.stream(scopes).anyMatch(scope ->
+                        com.spaceconquest.engine.ship.ShipyardAccess.permitted(state, playerEmpireId,
+                                entry.getKey(), entry.getValue(), scope)))
+                .map(java.util.Map.Entry::getValue).forEach(systems::add);
     }
 
     private void renderContent() {
@@ -231,7 +254,10 @@ public class FleetManagementView {
         designCombo.setConverter(new StringConverter<>() {
             @Override
             public String toString(ShipDesign design) {
-                return design == null ? "" : design.name() + " [" + ShipCapabilityDisplayNames.summary(design) + "]";
+                return design == null ? "" : design.name() + " ["
+                        + LocalizationCatalog.text("ui.ship_designer.designation."
+                        + design.designation().name().toLowerCase(java.util.Locale.ROOT))
+                        + "] [" + ShipCapabilityDisplayNames.summary(design) + "]";
             }
 
             @Override
@@ -250,7 +276,13 @@ public class FleetManagementView {
             QueueShipBuildCommand command = new QueueShipBuildCommand(playerEmpireId,
                     designCombo.getValue() == null ? null : designCombo.getValue().id(),
                     sysCombo.getValue());
-            queueBtn.setDisable(snapshot == null || !command.validate(snapshot));
+            if (snapshot == null) {
+                queueBtn.setDisable(true);
+                return;
+            }
+            boolean valid = command.validate(snapshot);
+            if (!valid) valid = command.validateForFinancing(snapshot);
+            queueBtn.setDisable(!valid);
         };
         sysCombo.valueProperty().addListener((observable, old, selected) -> refreshReadiness.run());
         designCombo.valueProperty().addListener((observable, old, selected) -> refreshReadiness.run());
@@ -259,12 +291,29 @@ public class FleetManagementView {
             if (humanController != null && designCombo.getValue() != null
                     && sysCombo.getValue() != null) {
                 ShipDesign selectedDesign = designCombo.getValue();
-                humanController.stageCommand(new QueueShipBuildCommand(
-                        playerEmpireId, selectedDesign.id(), sysCombo.getValue()
-                ));
-                feedbackLabel.setText(LocalizationCatalog.format("ui.fleets.construction_queued",
-                        selectedDesign.name(), systemName(sysCombo.getValue())));
-                feedbackLabel.setTextFill(Color.LIGHTGREEN);
+                String selectedSystem = sysCombo.getValue();
+                GameState requestedSnapshot = snapshot;
+                var ordinary = new QueueShipBuildCommand(playerEmpireId, selectedDesign.id(), selectedSystem);
+                queueBtn.setDisable(true);
+                feedbackLabel.setText(LocalizationCatalog.text("ui.finance.loan.calculating"));
+                FrontendWorkPool.supplyAsync(() -> inspectBuildFinancing(requestedSnapshot, ordinary))
+                        .whenComplete((preview, failure) -> javafx.application.Platform.runLater(() -> {
+                            if (snapshot != requestedSnapshot || failure != null || preview == null) return;
+                            if (preview.shortfall() <= 0.000001 || preview.offers().isEmpty()) {
+                                humanController.stageCommand(ordinary);
+                                showBuildQueued(selectedDesign, selectedSystem);
+                            } else {
+                                var result = InvestmentLoanConfirmation.offerPrepared(humanController,
+                                        "ship_construction_purchase", preview.shortfall(), preview.offers());
+                                if (result == InvestmentLoanConfirmation.Result.STAGED) showBuildQueued(selectedDesign, selectedSystem);
+                                else if (result == InvestmentLoanConfirmation.Result.NO_OFFER)
+                                    feedbackLabel.setText(LocalizationCatalog.text("ui.finance.loan.unavailable"));
+                                else feedbackLabel.setText(LocalizationCatalog.text("ui.finance.loan.cancelled"));
+                                feedbackLabel.setTextFill(result == InvestmentLoanConfirmation.Result.STAGED
+                                        ? Color.LIGHTGREEN : Color.LIGHTCYAN);
+                            }
+                            queueBtn.setDisable(false);
+                        }));
             }
         });
 
@@ -272,32 +321,58 @@ public class FleetManagementView {
         grid.add(sysCombo, 1, 0);
         grid.add(designLbl, 2, 0);
         grid.add(designCombo, 3, 0);
-
         refreshReadiness.run();
         section.getChildren().addAll(title, grid, readinessPreview, queueBtn);
-        if (constructionOrders.isEmpty()) {
-            section.getChildren().add(new Label(LocalizationCatalog.text("ui.fleets.construction.none")));
-        } else {
-            for (ShipConstructionOrder order : constructionOrders) {
-                double work = order.requiredWorkHours() <= 0.0 ? 100.0
-                        : 100.0 * order.accumulatedWorkHours() / order.requiredWorkHours();
-                double required = order.requiredMaterialsKg().values().stream()
-                        .mapToDouble(Double::doubleValue).sum();
-                double consumed = order.consumedMaterialsKg().values().stream()
-                        .mapToDouble(Double::doubleValue).sum();
-                double materials = required <= 0.0 ? 100.0 : 100.0 * consumed / required;
-                Label progress = new Label(LocalizationCatalog.format("ui.fleets.ship_construction_progress",
-                        designName(order.designId()), systemName(order.systemId()),
-                        work, materials));
-                progress.setTextFill(Color.LIGHTCYAN);
-                section.getChildren().add(progress);
-            }
-        }
+        appendConstructionOrders(section);
         return section;
     }
 
-    private List<javafx.scene.Node> buildReadinessPreview(String systemId,
-                                                          ShipDesign design) {
+    private record ShipBuildFinancing(double shortfall,
+            List<com.spaceconquest.control.command.InvestmentLoanOffers.Offer> offers) {}
+
+    private ShipBuildFinancing inspectBuildFinancing(GameState state, QueueShipBuildCommand ordinary) {
+        var purchase = new com.spaceconquest.control.command.FinancedQueueShipBuildCommand(
+                playerEmpireId, ordinary.designId(), ordinary.systemId());
+        String ownerType = com.spaceconquest.control.command.InvestmentOrderPurchaseQuote.ownerType(state, playerEmpireId);
+        var total = com.spaceconquest.control.command.InvestmentOrderPurchaseQuote.totalCost(
+                state, ownerType, playerEmpireId, purchase);
+        if (total.isEmpty()) return new ShipBuildFinancing(0, List.of());
+        double shortfall = total.getAsDouble()
+                - com.spaceconquest.engine.economy.EconomicOwnership.cash(state, playerEmpireId);
+        if (shortfall <= 0.000001) return new ShipBuildFinancing(0, List.of());
+        var offers = com.spaceconquest.control.command.InvestmentLoanOffers.forPurchase(state, ownerType,
+                playerEmpireId, "ship_construction_purchase", shortfall, purchase);
+        return new ShipBuildFinancing(shortfall, offers);
+    }
+
+    private void showBuildQueued(ShipDesign design, String systemId) {
+        feedbackLabel.setText(LocalizationCatalog.format("ui.fleets.construction_queued",
+                design.name(), systemName(systemId)));
+        feedbackLabel.setTextFill(Color.LIGHTGREEN);
+    }
+
+    private void appendConstructionOrders(VBox section) {
+        if (constructionOrders.isEmpty()) {
+            section.getChildren().add(new Label(LocalizationCatalog.text("ui.fleets.construction.none")));
+            return;
+        }
+        for (ShipConstructionOrder order : constructionOrders) {
+            double work = order.requiredWorkHours() <= 0 ? 100
+                    : 100 * order.accumulatedWorkHours() / order.requiredWorkHours();
+            double required = order.requiredMaterialsKg().values().stream().mapToDouble(Double::doubleValue).sum();
+            double consumed = order.consumedMaterialsKg().values().stream().mapToDouble(Double::doubleValue).sum();
+            double materials = required <= 0 ? 100 : 100 * consumed / required;
+            String typeKey = "ui.ship_designer.designation." + order.constructionType().name()
+                    .toLowerCase(java.util.Locale.ROOT);
+            Label progress = new Label(LocalizationCatalog.format("ui.fleets.ship_construction_progress",
+                    designName(order.designId()), systemName(order.systemId()), work, materials)
+                    + " | " + LocalizationCatalog.text(typeKey));
+            progress.setTextFill(Color.LIGHTCYAN);
+            section.getChildren().add(progress);
+        }
+    }
+
+    private List<javafx.scene.Node> buildReadinessPreview(String systemId, ShipDesign design) {
         List<javafx.scene.Node> lines = new ArrayList<>();
         Text heading = new Text(LocalizationCatalog.text("ui.fleets.construction.readiness"));
         heading.setFill(Color.LIGHTBLUE);
@@ -309,8 +384,7 @@ public class FleetManagementView {
             return lines;
         }
 
-        QueueShipBuildCommand command = new QueueShipBuildCommand(playerEmpireId,
-                design.id(), systemId);
+        QueueShipBuildCommand command = new QueueShipBuildCommand(playerEmpireId, design.id(), systemId);
         ShipConstructionRequirements.Estimate estimate =
                 ShipConstructionRequirements.estimate(design);
         String yardEntityId = command.resolveYardEntity(snapshot);
@@ -623,10 +697,7 @@ public class FleetManagementView {
                     String body = hub.entityId();
                     return fleet.location().stationaryAt(FleetLocation.Site.surface(body))
                         || fleet.location().stationaryAt(FleetLocation.Site.orbit(body))
-                        || fleet.location().stationaryAt(FleetLocation.Site.docked(body))
-                        || snapshot.orbitalStations().stream().anyMatch(station ->
-                        body.equals(station.planetOrbitId())
-                                && fleet.location().stationaryAt(FleetLocation.Site.docked(station.id())));
+                        || fleet.location().stationaryAt(FleetLocation.Site.docked(body));
                 })
                 .map(CommercialHub::id).sorted().forEach(bodyCombo.getItems()::add);
         if (!bodyCombo.getItems().isEmpty()) bodyCombo.setValue(bodyCombo.getItems().getFirst());

@@ -3,10 +3,6 @@
                     "infrastructure":  {
                                            "materialShare":  0.45,
                                            "serviceMaterialDependence":  0.65,
-                                           "serviceLifeDays":  10950,
-                                           "materialServiceLifeDays":  {
-                                                                           "machinery":  3650
-                                                                       },
                                            "basketKg":  {
                                                             "precast_concrete":  1000,
                                                             "refined_copper":  10,
@@ -25,6 +21,7 @@
                                                             "lead_acid_batteries":  5,
                                                             "tinplate":  10,
                                                             "aged_steel_slag_aggregate":  50,
+                                                            "construction_aggregate":  1162.5,
                                                             "machinery":  50,
                                                             "sawn_timber":  100
                                                         },
@@ -39,7 +36,6 @@
                     "education":  {
                                       "materialShare":  0.20,
                                       "serviceMaterialDependence":  0.4,
-                                      "serviceLifeDays":  7300,
                                       "basketKg":  {
                                                        "precast_concrete":  500,
                                                        "industrial_glass":  30,
@@ -57,10 +53,6 @@
                     "health":  {
                                    "materialShare":  0.25,
                                    "serviceMaterialDependence":  0.5,
-                                   "serviceLifeDays":  5475,
-                                   "materialServiceLifeDays":  {
-                                                                   "machinery":  3650
-                                                               },
                                    "basketKg":  {
                                                     "precast_concrete":  500,
                                                     "industrial_glass":  20,
@@ -98,7 +90,6 @@
                     "law":  {
                                 "materialShare":  0.10,
                                 "serviceMaterialDependence":  0.25,
-                                "serviceLifeDays":  7300,
                                 "basketKg":  {
                                                  "precast_concrete":  300,
                                                  "industrial_glass":  10,
@@ -114,10 +105,6 @@
                     "militia":  {
                                     "materialShare":  0.20,
                                     "serviceMaterialDependence":  0.5,
-                                    "serviceLifeDays":  3650,
-                                    "materialServiceLifeDays":  {
-                                                                    "machinery":  3650
-                                                                },
                                     "basketKg":  {
                                                      "precast_concrete":  500,
                                                      "refined_aluminum":  20,

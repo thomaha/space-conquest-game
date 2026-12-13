@@ -48,7 +48,7 @@ class PlanetIndustryPanelTest {
                     f -> new VBox(new Label(f.id())), selection);
             new Scene(root, 800, 560); root.applyCss(); root.layout();
             var tabs = (TabPane) root.lookup("#planet-industry-tabs");
-            assertEquals(List.of("Existing facilities", "Build facilities", "Local commodities", "Supply chain", "Transportation"),
+            assertEquals(List.of("Existing facilities", "Build facilities", "Local commodities", "Supply chain", "Transportation", "Artisan activity"),
                     tabs.getTabs().stream().map(Tab::getText).toList());
             @SuppressWarnings("unchecked") var list = (ListView<IndustrialFacility>) root.lookup("#planet-factory-list");
             assertEquals(List.of("mars-steel"), list.getItems().stream().map(IndustrialFacility::id).toList());
@@ -60,6 +60,26 @@ class PlanetIndustryPanelTest {
             assertEquals(1, ((TabPane) restored.getChildren().get(1)).getSelectionModel().getSelectedIndex());
         });
         assertTrue(FactoryBuildBrowser.choices(state, "owner", "mars").stream().noneMatch(FactoryBuildBrowser.Choice::stocked));
+        assertFalse(FactoryBuildBrowser.choices(state, "owner", "mars").stream()
+                .anyMatch(choice -> choice.application().id().equals("artisanal_capture_fisheries")));
+    }
+    @Test void populationLedFisheriesAppearOutsideFactoryLists() throws Exception {
+        var state = world();
+        var fishery = new IndustrialFacility("artisanal-fishery", "earth", "artisanal_capture_fisheries", "owner",
+                IndustrialFacility.PUBLIC_STATE, 1, 10, "fisher", false, 0);
+        state = state.withIndustrialFacilities(List.of(state.industrialFacilities().getFirst(), fishery));
+        var snapshot = state;
+        fx(() -> {
+            var root = PlanetIndustryPanel.create(snapshot, "owner", "earth", () -> snapshot, command -> fail(),
+                    facility -> new VBox(new Label(facility.id())), new PlanetIndustryPanel.Selection());
+            new Scene(root, 900, 650); root.applyCss(); root.layout();
+            @SuppressWarnings("unchecked") var factories = (ListView<IndustrialFacility>) root.lookup("#planet-factory-list");
+            assertFalse(factories.getItems().stream().anyMatch(facility -> facility.id().equals("artisanal-fishery")));
+            var tabs = (TabPane) root.lookup("#planet-industry-tabs");
+            tabs.getSelectionModel().select(5); root.applyCss(); root.layout();
+            assertNull(root.lookup("#artisan-activity-artisanal_capture_fisheries"));
+            assertNotNull(root.lookup("#artisan-activity-panel"));
+        });
     }
     @Test void facilityMarketSelectionStagesACommandAndOffersOnlyCoLocatedHubs() throws Exception {
         var initial = world();
@@ -140,7 +160,7 @@ class PlanetIndustryPanelTest {
             new Scene(root, 1000, 750); root.applyCss(); root.layout();
             @SuppressWarnings("unchecked") var list = (ListView<IndustrialFacility>) root.lookup("#planet-factory-list");
             var count = (Label) root.lookup("#planet-factory-count");
-            assertEquals(35, list.getItems().size());
+            assertEquals(4, list.getItems().size());
             int visible = 0;
             for (var node : list.lookupAll(".list-cell")) {
                 var cell = (ListCell<?>) node;
@@ -149,23 +169,23 @@ class PlanetIndustryPanelTest {
                     assertTrue(cell.getHeight() < 120, "Rows must fit their final width before the first click");
                 }
             }
-            assertTrue(visible >= 8, "The initial viewport must fill with rows without clicking");
+            assertTrue(visible >= 4, "The initial viewport must fill with factory groups without clicking");
             assertTrue(list.lookupAll(".facility-group-heading").stream()
-                    .anyMatch(node -> node instanceof Label label && label.getText().startsWith("Factories (17)")));
+                    .anyMatch(node -> node instanceof Label label && label.getText().startsWith("Factories (1)")));
             for (int i = 0; i < 5; i++) {
                 list.getSelectionModel().select(i); root.applyCss(); root.layout();
-                assertEquals(35, list.getItems().size());
+                assertEquals(4, list.getItems().size());
             }
-            assertEquals("35 listed / 35 facilities on this body", count.getText());
+            assertEquals("Factory groups listed: 4 | Production lines on this body: 35", count.getText());
             var search = (TextField) root.lookup("#planet-factory-search"); search.setText("facility-16");
             assertEquals(1, list.getItems().size());
-            assertEquals("1 listed / 35 facilities on this body", count.getText());
+            assertEquals("Factory groups listed: 1 | Production lines on this body: 35", count.getText());
             @SuppressWarnings("unchecked") var type = (ComboBox<String>) root.lookup("#planet-factory-type"); type.setValue("Mine");
             assertTrue(list.getItems().isEmpty());
-            assertEquals("0 listed / 35 facilities on this body", count.getText());
+            assertEquals("Factory groups listed: 0 | Production lines on this body: 35", count.getText());
             search.clear(); type.setValue("all"); root.applyCss(); root.layout();
-            assertEquals(35, list.getItems().size());
-            assertEquals("35 listed / 35 facilities on this body", count.getText());
+            assertEquals(4, list.getItems().size());
+            assertEquals("Factory groups listed: 4 | Production lines on this body: 35", count.getText());
         });
     }
     @Test void expansionOpensTheSameBodyAndRetainsItsSelectedFactoryAndNextSize() throws Exception {
@@ -188,6 +208,20 @@ class PlanetIndustryPanelTest {
             assertFalse(target.getItems().contains("mars-steel"));
         });
     }
+
+    @Test void addingALineFromAPlanetFactoryOpensItsApplicationAtTheSameBody() throws Exception {
+        var state = world(); var selection = new PlanetIndustryPanel.Selection();
+        fx(() -> {
+            var root = PlanetIndustryPanel.create(state, "owner", "earth", () -> state, command -> fail(),
+                    facility -> new VBox(new Label(facility.id())), selection);
+            new Scene(root, 1000, 750); root.applyCss(); root.layout();
+            ((Button) root.lookup("#planet-add-production-line")).fire(); root.applyCss(); root.layout();
+            assertEquals(1, ((TabPane) root.lookup("#planet-industry-tabs")).getSelectionModel().getSelectedIndex());
+            assertNotNull(root.lookup("#factory-build-browser"));
+            assertEquals("earth", ((ComboBox<?>) root.lookup("#factory-build-site")).getValue());
+        });
+    }
+
     @Test void attentionFilterCombinesWithSearchAndTypeAndSurvivesSnapshotRefresh() throws Exception {
         var facilities = List.of(factory("blocked", "earth"), factory("healthy", "earth"), factory("missing", "earth"),
                 factory("remote", "mars"), new IndustrialFacility("farm", "earth", "industrial_soil_cultivation", "owner",
@@ -207,18 +241,22 @@ class PlanetIndustryPanelTest {
             @SuppressWarnings("unchecked") var filter = (ComboBox<String>) root.lookup("#planet-factory-status");
             @SuppressWarnings("unchecked") var type = (ComboBox<String>) root.lookup("#planet-factory-type");
             var count = (Label) root.lookup("#planet-factory-count");
-            assertEquals(5, list.getItems().size());
+            assertEquals(2, list.getItems().size());
             var factoryHeading = LocalizationCatalog.format("ui.industry.facility_group.heading",
-                    LocalizationCatalog.text("ui.industry.facility_type.factory.plural"), 4)
-                    + LocalizationCatalog.format("ui.industry.facility_group.attention", 2);
+                    LocalizationCatalog.text("ui.industry.facility_type.factory.plural"), 1)
+                    + LocalizationCatalog.format("ui.industry.facility_group.attention", 1);
             assertTrue(root.lookupAll(".facility-group-heading").stream().anyMatch(n -> n instanceof Label label
                     && label.getText().equals(factoryHeading)));
+            assertTrue(list.lookupAll(".facility-item").stream().filter(Label.class::isInstance).map(Label.class::cast)
+                    .map(Label::getText).anyMatch(text -> text.contains("2 of 4 lines need attention")),
+                    () -> list.lookupAll(".facility-item").stream().filter(Label.class::isInstance)
+                            .map(Label.class::cast).map(Label::getText).toList().toString());
             filter.setValue("attention"); root.applyCss(); root.layout();
-            assertEquals(List.of("blocked", "healthy", "farm"), list.getItems().stream().map(IndustrialFacility::id).toList());
-            assertEquals("3 listed / 5 facilities on this body", count.getText());
+            assertEquals(List.of("blocked", "farm"), list.getItems().stream().map(IndustrialFacility::id).toList());
+            assertEquals("Factory groups listed: 2 | Production lines on this body: 5", count.getText());
             var filteredFactoryHeading = LocalizationCatalog.format("ui.industry.facility_group.heading",
-                    LocalizationCatalog.text("ui.industry.facility_type.factory.plural"), 2)
-                    + LocalizationCatalog.format("ui.industry.facility_group.attention", 2);
+                    LocalizationCatalog.text("ui.industry.facility_type.factory.plural"), 1)
+                    + LocalizationCatalog.format("ui.industry.facility_group.attention", 1);
             assertTrue(root.lookupAll(".facility-group-heading").stream().anyMatch(n -> n instanceof Label label
                     && label.getText().equals(filteredFactoryHeading)));
             type.setValue("farm"); assertEquals(List.of("farm"), list.getItems().stream().map(IndustrialFacility::id).toList());
@@ -232,14 +270,14 @@ class PlanetIndustryPanelTest {
             new Scene(refreshed, 1000, 750); refreshed.applyCss(); refreshed.layout();
             @SuppressWarnings("unchecked") var restored = (ListView<IndustrialFacility>) refreshed.lookup("#planet-factory-list");
             assertEquals("attention", ((ComboBox<?>) refreshed.lookup("#planet-factory-status")).getValue());
-            assertEquals(List.of("blocked", "healthy", "farm"), restored.getItems().stream().map(IndustrialFacility::id).toList());
+            assertEquals(List.of("blocked", "farm"), restored.getItems().stream().map(IndustrialFacility::id).toList());
             assertEquals("farm", restored.getSelectionModel().getSelectedItem().id());
             var recovered = snapshot.toBuilder().industryAccounts(List.of(statusAccount("blocked", Map.of("steel", 20.0)),
                     accounts.get(1), accounts.get(2))).businessLedger(snapshot.businessLedger().withDecisions(Map.of("farm", limit))).build();
             var updated = PlanetIndustryPanel.create(recovered, "owner", "earth", () -> recovered, c -> fail(),
                     f -> new VBox(new Label(f.id())), selection);
             new Scene(updated, 1000, 750); updated.applyCss(); updated.layout();
-            assertEquals(List.of("blocked", "healthy", "farm"), ((ListView<?>) updated.lookup("#planet-factory-list")).getItems().stream()
+            assertEquals(List.of("blocked", "farm"), ((ListView<?>) updated.lookup("#planet-factory-list")).getItems().stream()
                     .map(IndustrialFacility.class::cast).map(IndustrialFacility::id).toList());
         });
     }
@@ -265,6 +303,10 @@ class PlanetIndustryPanelTest {
             @SuppressWarnings("unchecked") var type = (ComboBox<String>) root.lookup("#planet-factory-type"); type.setValue("factory");
             @SuppressWarnings("unchecked") var filter = (ComboBox<String>) root.lookup("#planet-factory-status"); filter.setValue("attention");
             @SuppressWarnings("unchecked") var list = (ListView<IndustrialFacility>) root.lookup("#planet-factory-list"); list.getSelectionModel().selectLast();
+            @SuppressWarnings("unchecked") var lines = (ComboBox<IndustrialFacility>) root.lookup("#planet-production-line-selector");
+            var selectedLine = lines.getItems().stream().filter(line -> line.id().equals("earth-steel-b")).findFirst().orElseThrow();
+            lines.setValue(selectedLine);
+            assertEquals("Line 2; gen 1; factory 1; line ×1", lines.getConverter().toString(selectedLine));
             ((Hyperlink) root.lookup("#facility-input-refined_iron")).fire(); root.applyCss(); root.layout();
             assertEquals(2, tabs.getSelectionModel().getSelectedIndex());
             assertEquals("refined iron", ((TextField) root.lookup("#planet-commodity-search")).getText());

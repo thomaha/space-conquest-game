@@ -2,9 +2,15 @@ package com.spaceconquest.frontend.empire;
 
 import com.spaceconquest.control.HumanController;
 import com.spaceconquest.control.command.SetSystemEconomyBudgetCommand;
+import com.spaceconquest.control.command.SetSystemServiceFundingPolicyCommand;
+import com.spaceconquest.control.command.SetSystemPublicTransportShareCommand;
+import com.spaceconquest.control.command.SetSystemTransportBiofuelShareCommand;
 import com.spaceconquest.engine.economy.EducationStaffing;
+import com.spaceconquest.engine.economy.PersonalIncomeTax;
 import com.spaceconquest.engine.economy.SystemEconomy;
 import com.spaceconquest.engine.economy.WorkforceSkillPolicy;
+import com.spaceconquest.engine.economy.PublicSectorBudgetRequirements;
+import com.spaceconquest.engine.GameState;
 import com.spaceconquest.frontend.AccessibleUi;
 import com.spaceconquest.frontend.LocalizationCatalog;
 import javafx.geometry.Insets;
@@ -14,6 +20,7 @@ import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.Slider;
 import javafx.scene.control.TextField;
+import javafx.scene.control.Tooltip;
 import javafx.scene.layout.GridPane;
 import javafx.scene.layout.ColumnConstraints;
 import javafx.scene.layout.FlowPane;
@@ -24,6 +31,10 @@ import javafx.scene.text.Font;
 import javafx.scene.text.FontWeight;
 import javafx.scene.text.Text;
 import java.util.Locale;
+import java.util.Map;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Set;
 import java.text.NumberFormat;
 import java.text.ParsePosition;
 
@@ -50,6 +61,10 @@ public class SystemEconomyWorkbenchCard {
         desc.setFont(Font.font("Verdana", 11));
 
         SystemEconomy economy = report.economy();
+        long supportPopulation = parent.getLatestGameState() == null ? report.systemPopulation()
+                : com.spaceconquest.engine.economy.SystemEconomyPopulation.count(
+                parent.getLatestGameState(), report.systemId());
+        var serviceSupportCosts = PublicSectorBudgetRequirements.serviceSupportRequirements(supportPopulation);
 
         FlowPane budgetRow = new FlowPane(Orientation.HORIZONTAL, 8, 8);
         budgetRow.setAlignment(Pos.CENTER_LEFT);
@@ -60,16 +75,14 @@ public class SystemEconomyWorkbenchCard {
         budgetLbl.setWrapText(true);
         budgetLbl.setMaxWidth(260);
 
-        double currentBudget = economy.budgetAtPopulation(report.systemPopulation());
+        double currentBudget = parent.getLatestGameState() == null
+                ? economy.budgetAtPopulation(report.systemPopulation()) : economy.budget(parent.getLatestGameState());
         TextField budgetField = new TextField(formatCredits(currentBudget));
         budgetField.setPrefWidth(120);
+        budgetField.setEditable(false);
         budgetField.setStyle("-fx-font-family: 'Verdana'; -fx-font-weight: bold; -fx-font-size: 12px;");
 
-        Button standardBtn = createRateButton(LocalizationCatalog.text("ui.economy.workbench.budget_current"), budgetField, currentBudget);
-        Button doubleBtn = createRateButton(LocalizationCatalog.text("ui.economy.workbench.budget_double"), budgetField, currentBudget * 2);
-        Button halfBtn = createRateButton(LocalizationCatalog.text("ui.economy.workbench.budget_half"), budgetField, currentBudget / 2);
-
-        budgetRow.getChildren().addAll(budgetLbl, budgetField, standardBtn, doubleBtn, halfBtn);
+        budgetRow.getChildren().addAll(budgetLbl, budgetField);
 
         GridPane slidersGrid = new GridPane();
         slidersGrid.setHgap(16);
@@ -85,29 +98,83 @@ public class SystemEconomyWorkbenchCard {
 
         Slider eduSlider = createSectorSlider(economy.educationAllocation() * 100.0);
         Label eduValLbl = createPercentLabel(economy.educationAllocation() * 100.0);
+        addSectorHelp(eduSlider, eduValLbl, "ui.economy.workbench.help.education",
+                serviceSupportCosts.get("education"));
         addSliderRow(slidersGrid, 0, LocalizationCatalog.text("ui.economy.workbench.education"), eduSlider, eduValLbl, Color.LIGHTSKYBLUE);
 
         Slider lawSlider = createSectorSlider(economy.lawAndOrderAllocation() * 100.0);
         Label lawValLbl = createPercentLabel(economy.lawAndOrderAllocation() * 100.0);
+        addSectorHelp(lawSlider, lawValLbl, "ui.economy.workbench.help.law", serviceSupportCosts.get("law"));
         addSliderRow(slidersGrid, 1, LocalizationCatalog.text("ui.economy.workbench.law"), lawSlider, lawValLbl, Color.LIGHTGOLDENRODYELLOW);
 
         Slider healthSlider = createSectorSlider(economy.healthAndWelfareAllocation() * 100.0);
         Label healthValLbl = createPercentLabel(economy.healthAndWelfareAllocation() * 100.0);
+        addSectorHelp(healthSlider, healthValLbl, "ui.economy.workbench.help.health",
+                serviceSupportCosts.get("health"));
         addSliderRow(slidersGrid, 2, LocalizationCatalog.text("ui.economy.workbench.health"), healthSlider, healthValLbl, Color.LIGHTGREEN);
+
+        Slider welfareSlider = createSectorSlider(economy.welfareAllocation() * 100.0);
+        Label welfareValLbl = createPercentLabel(economy.welfareAllocation() * 100.0);
+        addSectorHelp(welfareSlider, welfareValLbl, "ui.economy.workbench.help.welfare", 0.0);
+        addSliderRow(slidersGrid, 3, LocalizationCatalog.text("ui.economy.workbench.welfare"), welfareSlider, welfareValLbl, Color.HOTPINK);
+
+        Slider servicesSlider = createSectorSlider(economy.publicServicesAllocation() * 100.0);
+        Label servicesValLbl = createPercentLabel(economy.publicServicesAllocation() * 100.0);
+        addSectorHelp(servicesSlider, servicesValLbl, "ui.economy.workbench.help.public_services", 0.0);
+        addSliderRow(slidersGrid, 4, LocalizationCatalog.text("ui.economy.workbench.public_services"),
+                servicesSlider, servicesValLbl, Color.LIGHTCYAN);
 
         Slider infraSlider = createSectorSlider(economy.infrastructureAllocation() * 100.0);
         Label infraValLbl = createPercentLabel(economy.infrastructureAllocation() * 100.0);
-        addSliderRow(slidersGrid, 3, LocalizationCatalog.text("ui.economy.workbench.infrastructure"), infraSlider, infraValLbl, Color.ORANGE);
+        addSectorHelp(infraSlider, infraValLbl, "ui.economy.workbench.help.infrastructure",
+                serviceSupportCosts.get("infrastructure"));
+        addSliderRow(slidersGrid, 5, LocalizationCatalog.text("ui.economy.workbench.infrastructure"), infraSlider, infraValLbl, Color.ORANGE);
 
         Slider militiaSlider = createSectorSlider(economy.planetaryMilitiasAllocation() * 100.0);
         Label militiaValLbl = createPercentLabel(economy.planetaryMilitiasAllocation() * 100.0);
-        addSliderRow(slidersGrid, 4, LocalizationCatalog.text("ui.economy.workbench.militia"), militiaSlider, militiaValLbl, Color.TOMATO);
+        addSectorHelp(militiaSlider, militiaValLbl, "ui.economy.workbench.help.militia",
+                serviceSupportCosts.get("militia"));
+        addSliderRow(slidersGrid, 6, LocalizationCatalog.text("ui.economy.workbench.militia"), militiaSlider, militiaValLbl, Color.TOMATO);
 
         Slider taxSlider = createSectorSlider(economy.taxRate() * 100.0);
         taxSlider.setMax(50.0);
         Label taxValLbl = createPercentLabel(economy.taxRate() * 100.0);
         taxValLbl.setTextFill(Color.GOLD);
-        addSliderRow(slidersGrid, 5, LocalizationCatalog.text("ui.economy.workbench.tax"), taxSlider, taxValLbl, Color.GOLD);
+        var incomeBands = com.spaceconquest.engine.economy.HouseholdIncomeStratumPolicy.load();
+        addTaxBandHelp(taxSlider, LocalizationCatalog.format("ui.economy.workbench.tax_basic_help",
+                formatCredits(incomeBands.basicMaximumIncomeCreditsPerResidentMonth())));
+        addSliderRow(slidersGrid, 7, LocalizationCatalog.text("ui.economy.workbench.tax_basic"), taxSlider, taxValLbl, Color.GOLD);
+
+        Slider middleTaxSlider = createSectorSlider(economy.middleTaxRate() * 100.0);
+        middleTaxSlider.setMax(50.0);
+        Label middleTaxValLbl = createPercentLabel(economy.middleTaxRate() * 100.0);
+        addTaxBandHelp(middleTaxSlider, LocalizationCatalog.format("ui.economy.workbench.tax_middle_help",
+                formatCredits(incomeBands.basicMaximumIncomeCreditsPerResidentMonth()),
+                formatCredits(incomeBands.comfortableMaximumIncomeCreditsPerResidentMonth())));
+        addSliderRow(slidersGrid, 8, LocalizationCatalog.text("ui.economy.workbench.tax_middle"),
+                middleTaxSlider, middleTaxValLbl, Color.GOLD);
+
+        Slider highTaxSlider = createSectorSlider(economy.highTaxRate() * 100.0);
+        highTaxSlider.setMax(50.0);
+        Label highTaxValLbl = createPercentLabel(economy.highTaxRate() * 100.0);
+        addTaxBandHelp(highTaxSlider, LocalizationCatalog.format("ui.economy.workbench.tax_high_help",
+                formatCredits(incomeBands.comfortableMaximumIncomeCreditsPerResidentMonth())));
+        addSliderRow(slidersGrid, 9, LocalizationCatalog.text("ui.economy.workbench.tax_high"),
+                highTaxSlider, highTaxValLbl, Color.GOLD);
+        taxSlider.setMax(middleTaxSlider.getValue());
+        middleTaxSlider.setMin(taxSlider.getValue());
+        middleTaxSlider.setMax(highTaxSlider.getValue());
+        highTaxSlider.setMin(middleTaxSlider.getValue());
+        taxSlider.valueProperty().addListener((obs, oldValue, newValue) -> {
+            middleTaxSlider.setMin(newValue.doubleValue());
+            highTaxSlider.setMin(middleTaxSlider.getValue());
+        });
+        middleTaxSlider.valueProperty().addListener((obs, oldValue, newValue) -> {
+            taxSlider.setMax(newValue.doubleValue());
+            highTaxSlider.setMin(newValue.doubleValue());
+        });
+        highTaxSlider.valueProperty().addListener((obs, oldValue, newValue) ->
+                middleTaxSlider.setMax(newValue.doubleValue()));
 
         Slider contributionSlider = new Slider(-100, 100, economy.empireContributionRate() * 100.0);
         contributionSlider.setMaxWidth(Double.MAX_VALUE);
@@ -116,8 +183,29 @@ public class SystemEconomyWorkbenchCard {
         contributionSlider.setMajorTickUnit(50);
         contributionSlider.setBlockIncrement(5);
         Label contributionValLbl = createPercentLabel(economy.empireContributionRate() * 100.0);
-        addSliderRow(slidersGrid, 6, LocalizationCatalog.text("ui.economy.workbench.empire_transfer"),
+        addSliderRow(slidersGrid, 10, LocalizationCatalog.text("ui.economy.workbench.empire_transfer"),
                 contributionSlider, contributionValLbl, Color.AQUA);
+
+        Slider householdServiceSlider = createSectorSlider(economy.householdServiceRequirementShare() * 100.0);
+        Label serviceSplitLabel = createServiceSplitLabel(householdServiceSlider.getValue());
+        addSliderRow(slidersGrid, 11, LocalizationCatalog.text("ui.economy.workbench.service_split"),
+                householdServiceSlider, serviceSplitLabel, Color.LIGHTCYAN);
+        householdServiceSlider.valueProperty().addListener((obs, oldValue, newValue) ->
+                serviceSplitLabel.setText(serviceSplitText(newValue.doubleValue())));
+
+        Slider transportShareSlider = createSectorSlider(economy.publicTransportShare() * 100.0);
+        Label transportShareLabel = createPercentLabel(economy.publicTransportShare() * 100.0);
+        Tooltip.install(transportShareSlider, sectorTooltip(LocalizationCatalog.text(
+                "ui.economy.workbench.help.public_transport_share")));
+        addSliderRow(slidersGrid, 12, LocalizationCatalog.text("ui.economy.workbench.public_transport_share"),
+                transportShareSlider, transportShareLabel, Color.LIGHTBLUE);
+
+        Slider biofuelShareSlider = createSectorSlider(economy.transportBiofuelShare() * 100.0);
+        Label biofuelShareLabel = createPercentLabel(economy.transportBiofuelShare() * 100.0);
+        Tooltip.install(biofuelShareSlider, sectorTooltip(LocalizationCatalog.text(
+                "ui.economy.workbench.help.transport_biofuel_share")));
+        addSliderRow(slidersGrid, 13, LocalizationCatalog.text("ui.economy.workbench.transport_biofuel_share"),
+                biofuelShareSlider, biofuelShareLabel, Color.LIGHTGREEN);
 
         FlowPane statusRow = new FlowPane(Orientation.HORIZONTAL, 12, 8);
         statusRow.setAlignment(Pos.CENTER_LEFT);
@@ -132,7 +220,12 @@ public class SystemEconomyWorkbenchCard {
         balancePreviewLbl.setTextFill(report.netSystemBalance() >= 0 ? Color.LIGHTGREEN : Color.LIGHTCORAL);
         balancePreviewLbl.setFont(Font.font("Verdana", FontWeight.BOLD, 12));
 
-        statusRow.getChildren().addAll(sumLbl, balancePreviewLbl);
+        Label taxPreviewLbl = new Label();
+        taxPreviewLbl.setWrapText(true);
+        taxPreviewLbl.setTextFill(Color.LIGHTCYAN);
+        taxPreviewLbl.setFont(Font.font("Verdana", 11));
+
+        statusRow.getChildren().addAll(sumLbl, balancePreviewLbl, taxPreviewLbl);
         double lastTransfer = parent.getPlanetaryBalanceSheets().stream()
                 .filter(sheet -> report.systemId().equals(sheet.systemId()) && report.empireId().equals(sheet.empireId()))
                 .mapToDouble(sheet -> sheet.empireTransferCredits()).sum();
@@ -146,13 +239,13 @@ public class SystemEconomyWorkbenchCard {
         presetTitle.setTextFill(Color.LIGHTGRAY);
         presetTitle.setFont(Font.font("Verdana", 10));
 
-        Button balancedPreset = createPresetButton(LocalizationCatalog.text("ui.economy.workbench.preset_balanced"), eduSlider, lawSlider, healthSlider, infraSlider, militiaSlider, 20, 20, 20, 20, 20);
-        Button industrialPreset = createPresetButton(LocalizationCatalog.text("ui.economy.workbench.preset_industry"), eduSlider, lawSlider, healthSlider, infraSlider, militiaSlider, 10, 15, 15, 40, 20);
-        Button securityPreset = createPresetButton(LocalizationCatalog.text("ui.economy.workbench.preset_security"), eduSlider, lawSlider, healthSlider, infraSlider, militiaSlider, 10, 35, 10, 10, 35);
-        Button welfarePreset = createPresetButton(LocalizationCatalog.text("ui.economy.workbench.preset_welfare"), eduSlider, lawSlider, healthSlider, infraSlider, militiaSlider, 25, 10, 35, 20, 10);
+        Button balancedPreset = createPresetButton(LocalizationCatalog.text("ui.economy.workbench.preset_balanced"), eduSlider, lawSlider, healthSlider, welfareSlider, servicesSlider, infraSlider, militiaSlider, 100, 100, 100, 100, 100, 100, 100);
+        Button industrialPreset = createPresetButton(LocalizationCatalog.text("ui.economy.workbench.preset_industry"), eduSlider, lawSlider, healthSlider, welfareSlider, servicesSlider, infraSlider, militiaSlider, 75, 75, 75, 50, 75, 100, 75);
+        Button securityPreset = createPresetButton(LocalizationCatalog.text("ui.economy.workbench.preset_security"), eduSlider, lawSlider, healthSlider, welfareSlider, servicesSlider, infraSlider, militiaSlider, 75, 100, 75, 75, 75, 75, 100);
+        Button welfarePreset = createPresetButton(LocalizationCatalog.text("ui.economy.workbench.preset_welfare"), eduSlider, lawSlider, healthSlider, welfareSlider, servicesSlider, infraSlider, militiaSlider, 100, 75, 100, 100, 100, 75, 75);
         Button maxTaxPreset = new Button(LocalizationCatalog.text("ui.economy.workbench.preset_tax"));
         maxTaxPreset.setFont(Font.font("Verdana", 10));
-        maxTaxPreset.setOnAction(e -> taxSlider.setValue(10.0));
+        maxTaxPreset.setOnAction(e -> taxSlider.setValue(taxSlider.getMax()));
 
         presetsRow.getChildren().addAll(presetTitle, balancedPreset, industrialPreset, securityPreset, welfarePreset, maxTaxPreset);
 
@@ -173,62 +266,314 @@ public class SystemEconomyWorkbenchCard {
         actionRow.getChildren().addAll(applyBtn, feedback);
 
         Runnable updateCalculations = () -> updateCalculations(
-                report, budgetField, eduSlider, lawSlider, healthSlider, infraSlider, militiaSlider, taxSlider,
-                contributionSlider, eduValLbl, lawValLbl, healthValLbl, infraValLbl, militiaValLbl,
-                taxValLbl, contributionValLbl, sumLbl, balancePreviewLbl
+                parent.getLatestGameState(), report, budgetField, eduSlider, lawSlider, healthSlider, welfareSlider,
+                servicesSlider, infraSlider, militiaSlider, taxSlider, middleTaxSlider, highTaxSlider,
+                contributionSlider, transportShareSlider,
+                biofuelShareSlider, eduValLbl, lawValLbl, healthValLbl, welfareValLbl, servicesValLbl, infraValLbl, militiaValLbl,
+                taxValLbl, middleTaxValLbl, highTaxValLbl, contributionValLbl, sumLbl, balancePreviewLbl, taxPreviewLbl
         );
 
         eduSlider.valueProperty().addListener((obs, oldV, newV) -> updateCalculations.run());
         lawSlider.valueProperty().addListener((obs, oldV, newV) -> updateCalculations.run());
         healthSlider.valueProperty().addListener((obs, oldV, newV) -> updateCalculations.run());
+        welfareSlider.valueProperty().addListener((obs, oldV, newV) -> updateCalculations.run());
+        servicesSlider.valueProperty().addListener((obs, oldV, newV) -> updateCalculations.run());
         infraSlider.valueProperty().addListener((obs, oldV, newV) -> updateCalculations.run());
         militiaSlider.valueProperty().addListener((obs, oldV, newV) -> updateCalculations.run());
         taxSlider.valueProperty().addListener((obs, oldV, newV) -> updateCalculations.run());
+        middleTaxSlider.valueProperty().addListener((obs, oldV, newV) -> updateCalculations.run());
+        highTaxSlider.valueProperty().addListener((obs, oldV, newV) -> updateCalculations.run());
         contributionSlider.valueProperty().addListener((obs, oldV, newV) -> updateCalculations.run());
-        budgetField.textProperty().addListener((obs, oldV, newV) -> updateCalculations.run());
+        transportShareSlider.valueProperty().addListener((obs, oldV, newV) -> updateCalculations.run());
+        biofuelShareSlider.valueProperty().addListener((obs, oldV, newV) -> updateCalculations.run());
         updateCalculations.run();
 
         applyBtn.setOnAction(e -> {
-            try {
-                double bVal = parseCredits(budgetField.getText());
-                if (!Double.isFinite(bVal) || bVal < 0.0) {
-                    feedback.setText(LocalizationCatalog.text("ui.economy.workbench.invalid_budget"));
-                    feedback.setTextFill(Color.LIGHTCORAL);
-                    return;
-                }
-                double eVal = eduSlider.getValue() / 100.0;
-                double lVal = lawSlider.getValue() / 100.0;
-                double hVal = healthSlider.getValue() / 100.0;
-                double iVal = infraSlider.getValue() / 100.0;
-                double mVal = militiaSlider.getValue() / 100.0;
-                double tVal = taxSlider.getValue() / 100.0;
-                double cVal = contributionSlider.getValue() / 100.0;
+            double eVal = eduSlider.getValue() / 100.0;
+            double lVal = lawSlider.getValue() / 100.0;
+            double hVal = healthSlider.getValue() / 100.0;
+            double wVal = welfareSlider.getValue() / 100.0;
+            double servicesVal = servicesSlider.getValue() / 100.0;
+            double iVal = infraSlider.getValue() / 100.0;
+            double mVal = militiaSlider.getValue() / 100.0;
+            double tVal = taxSlider.getValue() / 100.0;
+            double middleTaxVal = middleTaxSlider.getValue() / 100.0;
+            double highTaxVal = highTaxSlider.getValue() / 100.0;
+            double cVal = contributionSlider.getValue() / 100.0;
 
-                SetSystemEconomyBudgetCommand cmd = new SetSystemEconomyBudgetCommand(
-                        parent.getPlayerEmpireId(), report.systemId(), eVal, lVal, hVal, iVal, mVal, bVal, tVal, cVal
-                );
+            SetSystemEconomyBudgetCommand cmd = new SetSystemEconomyBudgetCommand(
+                    parent.getPlayerEmpireId(), report.systemId(), eVal, lVal, hVal, wVal, servicesVal, iVal,
+                    mVal, tVal, cVal, middleTaxVal, highTaxVal
+            );
+            SetSystemServiceFundingPolicyCommand servicePolicy = new SetSystemServiceFundingPolicyCommand(
+                    parent.getPlayerEmpireId(), report.systemId(), householdServiceSlider.getValue() / 100.0);
+            SetSystemPublicTransportShareCommand transportPolicy = new SetSystemPublicTransportShareCommand(
+                    parent.getPlayerEmpireId(), report.systemId(), transportShareSlider.getValue() / 100.0);
+            SetSystemTransportBiofuelShareCommand biofuelPolicy = new SetSystemTransportBiofuelShareCommand(
+                    parent.getPlayerEmpireId(), report.systemId(), biofuelShareSlider.getValue() / 100.0);
 
-                HumanController controller = parent.getHumanController();
-                if (controller != null) {
-                    controller.stageCommand(cmd);
-                    feedback.setText(LocalizationCatalog.text("ui.economy.workbench.queued"));
-                    feedback.setTextFill(Color.LIGHTGREEN);
-                } else {
-                    feedback.setText(LocalizationCatalog.text("ui.economy.workbench.no_controller"));
-                    feedback.setTextFill(Color.LIGHTCORAL);
-                }
-
-            } catch (NumberFormatException ex) {
-                feedback.setText(LocalizationCatalog.text("ui.economy.workbench.invalid_number"));
-                feedback.setTextFill(Color.LIGHTCORAL);
+            HumanController controller = parent.getHumanController();
+            if (controller != null) {
+                controller.stageCommand(cmd);
+                controller.stageCommand(servicePolicy);
+                controller.stageCommand(transportPolicy);
+                controller.stageCommand(biofuelPolicy);
+                feedback.setText(LocalizationCatalog.text("ui.economy.workbench.queued"));
+                feedback.setTextFill(Color.LIGHTGREEN);
+            } else {
+                feedback.setText(LocalizationCatalog.text("ui.economy.workbench.no_controller"));
             }
         });
 
         var snapshot = parent.getLatestGameState();
         var staffing = EducationStaffing.fromSnapshot(snapshot, economy);
         var educationFunding = snapshot == null ? null : WorkforceSkillPolicy.educationFunding(snapshot, economy);
-        box.getChildren().addAll(title, desc, budgetRow, slidersGrid, educationStaffing(staffing, educationFunding), statusRow, presetsRow, actionRow);
+        box.getChildren().addAll(title, desc, budgetRow, slidersGrid,
+                serviceSectorSummary(snapshot, report.systemId()), educationStaffing(staffing, educationFunding),
+                statusRow, presetsRow, actionRow);
         return box;
+    }
+
+    private static VBox serviceSectorSummary(GameState state, String systemId) {
+        var section = new VBox(3);
+        section.setId("system-service-sector-summary");
+        section.setPadding(new Insets(8));
+        section.setStyle("-fx-background-color: rgba(12, 25, 45, 0.75); -fx-background-radius: 5; " +
+                "-fx-border-color: #497b9c; -fx-border-radius: 5;");
+        var title = new Label(LocalizationCatalog.text("ui.economy.workbench.service_summary.title"));
+        title.setTextFill(Color.LIGHTCYAN);
+        title.setFont(Font.font("Verdana", FontWeight.BOLD, 11));
+        section.getChildren().add(title);
+        if (state == null) {
+            section.getChildren().add(summaryLine("ui.economy.workbench.service_summary.no_snapshot"));
+            return section;
+        }
+        Set<String> bodies = systemBodyIds(state, systemId);
+        Set<String> serviceBodies = new HashSet<>();
+        state.householdAccounts().stream().filter(account -> bodies.contains(account.bodyId()))
+                .map(com.spaceconquest.engine.economy.HouseholdAccount::bodyId).forEach(serviceBodies::add);
+        state.industrialFacilities().stream().filter(facility -> bodies.contains(facility.planetId()))
+                .map(com.spaceconquest.engine.industry.IndustrialFacility::planetId).forEach(serviceBodies::add);
+        var accounts = state.businessLedger().serviceSectorsByBody().values().stream()
+                .filter(account -> bodies.contains(account.bodyId()) && account.lastSettledTurn() >= 0).toList();
+        if (accounts.isEmpty()) {
+            section.getChildren().add(summaryLine("ui.economy.workbench.service_summary.not_settled"));
+            return section;
+        }
+        double required = accounts.stream().mapToDouble(com.spaceconquest.engine.economy.ServiceSectorAccount::requiredServiceUnits).sum();
+        double baseline = accounts.stream().mapToDouble(com.spaceconquest.engine.economy.ServiceSectorAccount::baselineServiceUnits).sum();
+        double delivered = accounts.stream().mapToDouble(com.spaceconquest.engine.economy.ServiceSectorAccount::deliveredServiceUnits).sum();
+        double unmet = accounts.stream().mapToDouble(com.spaceconquest.engine.economy.ServiceSectorAccount::unmetServiceUnits).sum();
+        double coverage = required <= 0 ? 1 : delivered / required;
+        double baselineRatio = baseline <= 0 ? 1 : delivered / baseline;
+        double efficiencyModifier = com.spaceconquest.engine.economy.ServiceSectorPolicy.load()
+                .efficiencyModifier(baselineRatio);
+        long settledTurn = accounts.stream().mapToLong(com.spaceconquest.engine.economy.ServiceSectorAccount::lastSettledTurn)
+                .max().orElse(-1);
+        long workers = accounts.stream().mapToLong(com.spaceconquest.engine.economy.ServiceSectorAccount::paidWorkers).sum();
+        double household = accounts.stream().mapToDouble(com.spaceconquest.engine.economy.ServiceSectorAccount::householdReceiptsCredits).sum();
+        double publicFunds = accounts.stream().mapToDouble(com.spaceconquest.engine.economy.ServiceSectorAccount::publicReceiptsCredits).sum();
+        double factory = accounts.stream().mapToDouble(com.spaceconquest.engine.economy.ServiceSectorAccount::factoryReceiptsCredits).sum();
+        double payroll = accounts.stream().mapToDouble(com.spaceconquest.engine.economy.ServiceSectorAccount::payrollCredits).sum();
+        double inputs = accounts.stream().mapToDouble(com.spaceconquest.engine.economy.ServiceSectorAccount::consumerGoodsInputCredits).sum();
+        double transportFuelInputs = accounts.stream().mapToDouble(com.spaceconquest.engine.economy.ServiceSectorAccount::transportFuelInputCredits).sum();
+        double publicTransportReceipts = accounts.stream().mapToDouble(
+                com.spaceconquest.engine.economy.ServiceSectorAccount::publicTransportReceiptsCredits).sum();
+        double privateTransportReceipts = accounts.stream().mapToDouble(
+                com.spaceconquest.engine.economy.ServiceSectorAccount::privateTransportReceiptsCredits).sum();
+        var planetarySurfaceBodies = com.spaceconquest.engine.economy.PlanetaryTransportPolicy
+                .planetarySurfaceBodyIds(state.solarSystems());
+        double transportPopulation = accounts.stream().filter(account ->
+                planetarySurfaceBodies.contains(account.bodyId())).mapToDouble(account ->
+                com.spaceconquest.engine.economy.PlanetaryTransportPolicy.bodyPopulation(state,
+                        account.bodyId())).sum();
+        double effectivePublicTransportShare = transportPopulation <= 0
+                ? com.spaceconquest.engine.economy.PlanetaryTransportPolicy.publicTransportShare()
+                : accounts.stream().filter(account -> planetarySurfaceBodies.contains(account.bodyId()))
+                .mapToDouble(account ->
+                com.spaceconquest.engine.economy.PlanetaryTransportPolicy.effectivePublicTransportShare(state,
+                        account.bodyId())
+                        * com.spaceconquest.engine.economy.PlanetaryTransportPolicy.bodyPopulation(state,
+                        account.bodyId())).sum() / transportPopulation;
+        double biofuelTargetShare = transportPopulation <= 0
+                ? com.spaceconquest.engine.economy.PlanetaryTransportPolicy.referenceBiofuelShare()
+                : accounts.stream().filter(account -> planetarySurfaceBodies.contains(account.bodyId()))
+                .mapToDouble(account ->
+                com.spaceconquest.engine.economy.PlanetaryTransportPolicy.biofuelShare(state, account.bodyId())
+                        * com.spaceconquest.engine.economy.PlanetaryTransportPolicy.bodyPopulation(state,
+                        account.bodyId())).sum() / transportPopulation;
+        Map<String, Double> deliveredFuelKg = new HashMap<>();
+        Map<String, Double> requestedFuelKg = new HashMap<>();
+        accounts.forEach(account -> account.transportFuelPurchasedKg().forEach((resourceId, kilograms) ->
+                deliveredFuelKg.merge(resourceId, kilograms, Double::sum)));
+        accounts.forEach(account -> account.transportFuelDemandKg().forEach((resourceId, kilograms) ->
+                requestedFuelKg.merge(resourceId, kilograms, Double::sum)));
+        double deliveredBiofuelKg = deliveredFuelKg.getOrDefault(
+                com.spaceconquest.engine.economy.PlanetaryTransportPolicy.resourceId("biofuel"), 0.0);
+        double deliveredFossilKg = deliveredFuelKg.getOrDefault(
+                com.spaceconquest.engine.economy.PlanetaryTransportPolicy.resourceId("fossilFuel"), 0.0);
+        double deliveredFuelTotalKg = deliveredBiofuelKg + deliveredFossilKg;
+        double deliveredBiofuelShare = deliveredFuelTotalKg <= 0 ? 0 : deliveredBiofuelKg / deliveredFuelTotalKg;
+        double transportFuelCoverage = transportPopulation <= 0
+                ? accounts.stream().mapToDouble(com.spaceconquest.engine.economy.ServiceSectorAccount::transportFuelCoverage)
+                .average().orElse(0)
+                : accounts.stream().mapToDouble(account -> account.transportFuelCoverage()
+                * com.spaceconquest.engine.economy.PlanetaryTransportPolicy.bodyPopulation(state,
+                        account.bodyId())).sum() / transportPopulation;
+        double transportElectricityRequestedKwh = accounts.stream().mapToDouble(
+                com.spaceconquest.engine.economy.ServiceSectorAccount::transportElectricityRequestedKwh).sum();
+        double transportElectricityDeliveredKwh = accounts.stream().mapToDouble(
+                com.spaceconquest.engine.economy.ServiceSectorAccount::transportElectricityDeliveredKwh).sum();
+        String transportElectricityCoverage = fuelCoveragePercent(transportElectricityRequestedKwh,
+                transportElectricityDeliveredKwh);
+        double cash = accounts.stream().mapToDouble(com.spaceconquest.engine.economy.ServiceSectorAccount::cashCredits).sum();
+        double latestOperatingOutlay = payroll + inputs + transportFuelInputs;
+        String reserveDays = latestOperatingOutlay <= 0 ? "—"
+                : String.format(Locale.getDefault(), "%.1f", cash / latestOperatingOutlay);
+        section.getChildren().add(summaryLine(LocalizationCatalog.format(
+                "ui.economy.workbench.service_summary.output", formatServiceUnits(delivered),
+                formatServiceUnits(required), String.format(Locale.getDefault(), "%.1f", coverage * 100), workers,
+                formatServiceUnits(unmet), settledTurn, String.format(Locale.getDefault(), "%.2f", baselineRatio),
+                String.format(Locale.getDefault(), "%+.0f", efficiencyModifier * 100))));
+        var categoryCoverage = ServiceCategoryCoverageSummary.from(accounts);
+        if (categoryCoverage.available()) {
+            section.getChildren().add(summaryLine(LocalizationCatalog.format(
+                    "ui.economy.workbench.service_summary.category_coverage",
+                    formatServiceUnits(categoryCoverage.operational().deliveredUnits()),
+                    formatServiceUnits(categoryCoverage.operational().requiredUnits()),
+                    categoryCoverageLabel(categoryCoverage.operational()),
+                    formatServiceUnits(categoryCoverage.professional().deliveredUnits()),
+                    formatServiceUnits(categoryCoverage.professional().requiredUnits()),
+                    categoryCoverageLabel(categoryCoverage.professional()))));
+        } else {
+            section.getChildren().add(summaryLine(
+                    "ui.economy.workbench.service_summary.category_coverage_unavailable"));
+        }
+        var settlementCoverage = ServiceSettlementCoverage.from(serviceBodies,
+                state.businessLedger().serviceSectorsByBody().values());
+        if (!settlementCoverage.complete()) {
+            section.getChildren().add(summaryLine(LocalizationCatalog.format(
+                    "ui.economy.workbench.service_summary.partial_settlement",
+                    settlementCoverage.settledBodies(), settlementCoverage.activeBodies())));
+        }
+        section.getChildren().add(summaryLine(LocalizationCatalog.format(
+                "ui.economy.workbench.service_summary.receipts", formatCredits(household),
+                formatCredits(publicFunds), formatCredits(factory), formatCredits(payroll), formatCredits(inputs),
+                formatCredits(cash), reserveDays)));
+        section.getChildren().add(summaryLine(LocalizationCatalog.format(
+                "ui.economy.workbench.service_summary.transport_fuel",
+                String.format(Locale.getDefault(), "%.1f", effectivePublicTransportShare * 100),
+                String.format(Locale.getDefault(), "%.1f", (1 - biofuelTargetShare) * 100),
+                String.format(Locale.getDefault(), "%.1f", biofuelTargetShare * 100),
+                String.format(Locale.getDefault(), "%.1f", (1 - deliveredBiofuelShare) * 100),
+                String.format(Locale.getDefault(), "%.1f", deliveredBiofuelShare * 100),
+                formatFuelMass(deliveredFossilKg), formatFuelMass(deliveredBiofuelKg),
+                formatCredits(publicTransportReceipts), formatCredits(privateTransportReceipts),
+                formatCredits(transportFuelInputs),
+                String.format(Locale.getDefault(), "%.1f", transportFuelCoverage * 100))));
+        String fossilFuelId = com.spaceconquest.engine.economy.PlanetaryTransportPolicy.resourceId("fossilFuel");
+        String biofuelId = com.spaceconquest.engine.economy.PlanetaryTransportPolicy.resourceId("biofuel");
+        double requestedFossilKg = requestedFuelKg.getOrDefault(fossilFuelId, 0.0);
+        double requestedBiofuelKg = requestedFuelKg.getOrDefault(biofuelId, 0.0);
+        section.getChildren().add(summaryLine(LocalizationCatalog.format(
+                "ui.economy.workbench.service_summary.transport_fuel_carriers",
+                formatFuelMass(requestedFossilKg), formatFuelMass(deliveredFossilKg),
+                fuelCoveragePercent(requestedFossilKg, deliveredFossilKg),
+                formatFuelMass(requestedBiofuelKg), formatFuelMass(deliveredBiofuelKg),
+                fuelCoveragePercent(requestedBiofuelKg, deliveredBiofuelKg))));
+        section.getChildren().add(summaryLine(LocalizationCatalog.format(
+                "ui.economy.workbench.service_summary.transport_electricity",
+                formatFuelMass(transportElectricityRequestedKwh),
+                formatFuelMass(transportElectricityDeliveredKwh), transportElectricityCoverage)));
+        var categoryReceipts = ServiceReceiptCategorySummary.from(accounts);
+        if (categoryReceipts.available()) {
+            var operational = categoryReceipts.operational();
+            var professional = categoryReceipts.professional();
+            section.getChildren().add(summaryLine(LocalizationCatalog.format(
+                    "ui.economy.workbench.service_summary.receipts_by_category",
+                    formatCredits(operational.householdCredits()), formatCredits(operational.publicCredits()),
+                    formatCredits(operational.factoryCredits()), formatCredits(professional.householdCredits()),
+                    formatCredits(professional.publicCredits()), formatCredits(professional.factoryCredits()))));
+        } else {
+            section.getChildren().add(summaryLine(
+                    "ui.economy.workbench.service_summary.receipts_by_category_unavailable"));
+        }
+        double publicSupport = publicServiceSupportUnits(state, bodies, null);
+        double defenceSupport = publicServiceSupportUnits(state, bodies, "militia");
+        var categoryPolicy = com.spaceconquest.engine.economy.ServiceCategoryPolicy.load();
+        var demandPolicy = com.spaceconquest.engine.economy.HouseholdDemandPolicy.load();
+        double residentDemand = state.householdAccounts().stream()
+                .filter(account -> bodies.contains(account.bodyId()))
+                .mapToDouble(account -> categoryPolicy.totalResidentUnits(account.headcount(),
+                        demandPolicy.stratum(account.professionId())))
+                .sum();
+        double factoryDemand = Math.max(0.0, required - residentDemand - publicSupport);
+        section.getChildren().add(summaryLine(LocalizationCatalog.format(
+                "ui.economy.workbench.service_summary.demand_sources", formatServiceUnits(residentDemand),
+                formatServiceUnits(factoryDemand), formatServiceUnits(publicSupport), formatServiceUnits(defenceSupport))));
+        var employment = serviceEmploymentSummary(workers);
+        section.getChildren().add(summaryLine(LocalizationCatalog.format(
+                "ui.economy.workbench.service_summary.employment",
+                String.format(Locale.getDefault(), "%.1f", employment.globalReferencePercent()),
+                employment.paidServiceWorkers())));
+        AccessibleUi.apply(section);
+        return section;
+    }
+
+    private record ServiceEmploymentSummary(double globalReferencePercent, long paidServiceWorkers) {}
+
+    private static ServiceEmploymentSummary serviceEmploymentSummary(long paidServiceWorkers) {
+        var policy = com.spaceconquest.engine.economy.ServiceSectorPolicy.load();
+        return new ServiceEmploymentSummary(policy.globalServiceEmploymentReferenceFraction() * 100,
+                paidServiceWorkers);
+    }
+
+    private static double publicServiceSupportUnits(GameState state, Set<String> bodies, String selectedSector) {
+        var policy = com.spaceconquest.engine.economy.PublicSectorServicePolicy.load();
+        return state.householdAccounts().stream().filter(account -> bodies.contains(account.bodyId()))
+                .mapToDouble(account -> {
+                    String sector = policy.sectorForProfession(account.professionId());
+                    if (sector == null || selectedSector != null && !selectedSector.equals(sector)) return 0.0;
+                    return policy.dailyUnits(sector, account.employment().publicWorkers());
+                }).sum();
+    }
+
+    private static Set<String> systemBodyIds(GameState state, String systemId) {
+        Set<String> bodies = new HashSet<>();
+        state.solarSystems().stream().filter(system -> systemId.equals(system.id())).forEach(system -> {
+            system.planets().forEach(planet -> {
+                bodies.add(planet.id());
+                planet.moons().forEach(moon -> bodies.add(moon.id()));
+            });
+            system.asteroidBelts().forEach(belt -> bodies.add(belt.id()));
+        });
+        state.orbitalStations().stream().filter(station -> systemId.equals(station.systemId()))
+                .forEach(station -> bodies.add(station.id()));
+        return bodies;
+    }
+
+    private static Label summaryLine(String text) {
+        var label = new Label(text);
+        label.setWrapText(true);
+        label.setTextFill(Color.WHITE);
+        label.setFont(Font.font("Verdana", 10));
+        label.setMinWidth(0);
+        return label;
+    }
+
+    private static Label createServiceSplitLabel(double householdPercent) {
+        Label label = new Label(serviceSplitText(householdPercent));
+        label.setTextFill(Color.LIGHTCYAN);
+        label.setFont(Font.font("Verdana", FontWeight.BOLD, 11));
+        label.setWrapText(true);
+        label.setMinWidth(0);
+        return label;
+    }
+
+    private static String serviceSplitText(double householdPercent) {
+        return LocalizationCatalog.format("ui.economy.workbench.service_split_readout",
+                String.format(Locale.getDefault(), "%.0f", householdPercent),
+                String.format(Locale.getDefault(), "%.0f", 100.0 - householdPercent));
     }
 
     private static VBox educationStaffing(EducationStaffing staffing, WorkforceSkillPolicy.EducationFunding funding) {
@@ -271,52 +616,114 @@ public class SystemEconomyWorkbenchCard {
     }
 
     private static void updateCalculations(
+            GameState state,
             SystemEconomyReport report,
             TextField budgetField,
-            Slider eduSlider, Slider lawSlider, Slider healthSlider, Slider infraSlider, Slider militiaSlider,
-            Slider taxSlider, Slider contributionSlider,
-            Label eduValLbl, Label lawValLbl, Label healthValLbl, Label infraValLbl, Label militiaValLbl,
-            Label taxValLbl, Label contributionValLbl,
-            Label sumLbl, Label balancePreviewLbl
+            Slider eduSlider, Slider lawSlider, Slider healthSlider, Slider welfareSlider, Slider servicesSlider,
+            Slider infraSlider, Slider militiaSlider,
+            Slider taxSlider, Slider middleTaxSlider, Slider highTaxSlider, Slider contributionSlider,
+            Slider transportShareSlider, Slider biofuelShareSlider,
+            Label eduValLbl, Label lawValLbl, Label healthValLbl, Label welfareValLbl, Label servicesValLbl,
+            Label infraValLbl, Label militiaValLbl,
+            Label taxValLbl, Label middleTaxValLbl, Label highTaxValLbl, Label contributionValLbl,
+            Label sumLbl, Label balancePreviewLbl, Label taxPreviewLbl
     ) {
-        double sum = eduSlider.getValue() + lawSlider.getValue() + healthSlider.getValue() + infraSlider.getValue() + militiaSlider.getValue();
-        sumLbl.setText(LocalizationCatalog.format("ui.economy.workbench.total_allocation",
-                String.format(Locale.getDefault(), "%.1f", sum), LocalizationCatalog.text(
-                        Math.abs(sum - 100.0) < 0.1 ? "ui.economy.workbench.allocation_balanced"
-                                : "ui.economy.workbench.allocation_normalized")));
-        sumLbl.setTextFill(Math.abs(sum - 100.0) < 0.1 ? Color.LIGHTGREEN : Color.GOLD);
+        var need = state == null ? PublicSectorBudgetRequirements.forPopulation(report.systemPopulation(),
+                report.economy().householdServiceRequirementShare(), transportShareSlider.getValue() / 100.0,
+                biofuelShareSlider.getValue() / 100.0)
+                : PublicSectorBudgetRequirements.forSystem(state, report.systemId(), report.economy().empireId(),
+                com.spaceconquest.engine.economy.SystemEconomyPopulation.count(state, report.systemId()),
+                report.economy().householdServiceRequirementShare(), transportShareSlider.getValue() / 100.0,
+                biofuelShareSlider.getValue() / 100.0);
+        double edu = need.education() * eduSlider.getValue() / 100.0;
+        double law = need.lawAndOrder() * lawSlider.getValue() / 100.0;
+        double health = need.healthServices() * healthSlider.getValue() / 100.0;
+        double welfare = need.welfare() * welfareSlider.getValue() / 100.0;
+        double services = need.publicServices() * servicesSlider.getValue() / 100.0;
+        double infra = need.infrastructure() * infraSlider.getValue() / 100.0;
+        double militia = need.planetaryMilitias() * militiaSlider.getValue() / 100.0;
+        double budget = edu + law + health + welfare + services + infra + militia;
+        budgetField.setText(formatCredits(budget));
+        sumLbl.setText(LocalizationCatalog.format("ui.economy.workbench.calculated_budget", formatCredits(budget)));
+        sumLbl.setTextFill(Color.LIGHTGREEN);
 
-        double budget = 0;
-        try {
-            budget = parseCredits(budgetField.getText());
-        } catch (Exception ignored) {}
-        budget = Double.isFinite(budget) ? Math.max(0.0, budget) : 0.0;
-
-        setAllocationReadout(eduValLbl, eduSlider.getValue(), sum, budget);
-        setAllocationReadout(lawValLbl, lawSlider.getValue(), sum, budget);
-        setAllocationReadout(healthValLbl, healthSlider.getValue(), sum, budget);
-        setAllocationReadout(infraValLbl, infraSlider.getValue(), sum, budget);
-        setAllocationReadout(militiaValLbl, militiaSlider.getValue(), sum, budget);
+        setAllocationReadout(eduValLbl, eduSlider.getValue(), edu, need.education());
+        setAllocationReadout(lawValLbl, lawSlider.getValue(), law, need.lawAndOrder());
+        setAllocationReadout(healthValLbl, healthSlider.getValue(), health, need.healthServices());
+        setAllocationReadout(welfareValLbl, welfareSlider.getValue(), welfare, need.welfare());
+        setAllocationReadout(servicesValLbl, servicesSlider.getValue(), services, need.publicServices());
+        setAllocationReadout(infraValLbl, infraSlider.getValue(), infra, need.infrastructure());
+        setAllocationReadout(militiaValLbl, militiaSlider.getValue(), militia, need.planetaryMilitias());
         contributionValLbl.setText(LocalizationCatalog.format("ui.economy.workbench.contribution_readout",
                 String.format(Locale.getDefault(), "%+.1f", contributionSlider.getValue()),
                 signed(budget * contributionSlider.getValue() / 100.0)));
 
         taxValLbl.setText(LocalizationCatalog.format("ui.economy.workbench.proposed_tax",
                 String.format(Locale.getDefault(), "%.1f", taxSlider.getValue())));
+        middleTaxValLbl.setText(LocalizationCatalog.format("ui.economy.workbench.proposed_tax",
+                String.format(Locale.getDefault(), "%.1f", middleTaxSlider.getValue())));
+        highTaxValLbl.setText(LocalizationCatalog.format("ui.economy.workbench.proposed_tax",
+                String.format(Locale.getDefault(), "%.1f", highTaxSlider.getValue())));
         balancePreviewLbl.setText(report.fromBalanceSheets()
                 ? LocalizationCatalog.format("ui.economy.workbench.last_balance", signed(report.netSystemBalance()))
                 : LocalizationCatalog.text("ui.economy.workbench.no_balance"));
+        updateTaxPreview(state, report, taxSlider, middleTaxSlider, highTaxSlider, taxPreviewLbl);
     }
 
-    private static void setAllocationReadout(Label label, double percentage, double totalPercentage, double budget) {
-        double share = totalPercentage > 0.0 ? percentage / totalPercentage : 0.20;
-        double effectivePercentage = share * 100.0;
-        label.setText(Math.abs(percentage - effectivePercentage) < 0.1
-                ? LocalizationCatalog.format("ui.economy.workbench.allocation_readout",
-                String.format(Locale.getDefault(), "%.1f", percentage), formatCredits(budget * share))
-                : LocalizationCatalog.format("ui.economy.workbench.normalized_readout",
-                String.format(Locale.getDefault(), "%.1f", percentage), String.format(Locale.getDefault(), "%.1f", effectivePercentage),
-                formatCredits(budget * share)));
+    private static void updateTaxPreview(GameState state, SystemEconomyReport report,
+                                         Slider basicRate, Slider middleRate, Slider highRate, Label label) {
+        if (state == null) {
+            label.setText(LocalizationCatalog.text("ui.economy.workbench.tax_preview_unavailable"));
+            return;
+        }
+        double estimate = 0;
+        double observedHouseholdTax = 0;
+        boolean foundHouseholds = false;
+        for (var account : state.householdAccounts()) {
+            if (!report.systemId().equals(account.systemId()) || !report.empireId().equals(account.empireId())
+                    || account.headcount() <= 0) continue;
+            double monthlyPerResident = account.incomeStatus()
+                    .recentDailyTaxableArtisanIncomePerResidentCredits().isEmpty()
+                    ? 30.0 * (account.wageIncomeCredits() + account.selfEmploymentIncomeCredits()) / account.headcount()
+                    : 30.0 * account.wageIncomeCredits() / account.headcount()
+                            + 30.0 * account.incomeStatus().estimatedDailyTaxableArtisanIncomePerResidentCredits();
+            estimate += PersonalIncomeTax.dailyTax(monthlyPerResident, account.headcount(),
+                    basicRate.getValue() / 100.0, middleRate.getValue() / 100.0, highRate.getValue() / 100.0);
+            observedHouseholdTax += account.incomeTaxPaidCredits();
+            foundHouseholds = true;
+        }
+        boolean hasSettledLedger = report.fromBalanceSheets();
+        double observed = hasSettledLedger ? report.colonialTaxes() : observedHouseholdTax;
+        label.setText(foundHouseholds || hasSettledLedger
+                ? LocalizationCatalog.format("ui.economy.workbench.tax_receipt_preview",
+                        String.format(Locale.getDefault(), "%,.0f", estimate),
+                        String.format(Locale.getDefault(), "%,.0f", observed))
+                : LocalizationCatalog.text("ui.economy.workbench.tax_preview_unavailable"));
+    }
+
+    private static void setAllocationReadout(Label label, double percentage, double funded, double requirement) {
+        label.setText(LocalizationCatalog.format("ui.economy.workbench.sector_funding_readout",
+                String.format(Locale.getDefault(), "%.0f", percentage), formatCredits(funded), formatCredits(requirement)));
+    }
+
+    private static void addSectorHelp(Slider slider, Label amount, String localizationKey,
+                                      double serviceSupportCredits) {
+        String description = LocalizationCatalog.text(localizationKey);
+        if (serviceSupportCredits > 0) description += "\n" + LocalizationCatalog.format(
+                "ui.economy.workbench.help.support_cost", formatCredits(serviceSupportCredits));
+        Tooltip.install(slider, sectorTooltip(description));
+        Tooltip.install(amount, sectorTooltip(description));
+    }
+
+    private static Tooltip sectorTooltip(String description) {
+        Tooltip tooltip = new Tooltip(description);
+        tooltip.setWrapText(true);
+        tooltip.setMaxWidth(360);
+        return tooltip;
+    }
+
+    private static void addTaxBandHelp(Slider slider, String description) {
+        Tooltip.install(slider, sectorTooltip(description));
     }
 
     public static Slider createSectorSlider(double initialVal) {
@@ -373,6 +780,31 @@ public class SystemEconomyWorkbenchCard {
         return String.format(Locale.getDefault(), pattern, value);
     }
 
+    static String formatServiceUnits(double value) {
+        double magnitude = Math.abs(value);
+        String pattern = magnitude < 0.01 ? "%.6f" : magnitude < 1.0 ? "%.4f"
+                : magnitude < 1000.0 ? "%.2f" : "%,.0f";
+        return String.format(Locale.getDefault(), pattern, value);
+    }
+
+    private static String formatFuelMass(double kilograms) {
+        NumberFormat format = NumberFormat.getNumberInstance(Locale.getDefault());
+        format.setMaximumFractionDigits(0);
+        return format.format(Math.max(0, kilograms));
+    }
+
+    private static String fuelCoveragePercent(double requestedKg, double deliveredKg) {
+        if (requestedKg <= 0) return "—";
+        return String.format(Locale.getDefault(), "%.1f", Math.clamp(deliveredKg / requestedKg, 0, 1) * 100);
+    }
+
+    static String categoryCoverageLabel(
+            com.spaceconquest.engine.economy.ServiceCategoryResult result) {
+        if (result.requiredUnits() <= 0) return LocalizationCatalog.text(
+                "ui.economy.workbench.service_summary.no_category_requirement");
+        return String.format(Locale.getDefault(), "%.1f%%", result.deliveryRatio() * 100);
+    }
+
     static double parseCredits(String value) {
         String input = value == null ? "" : value.trim();
         ParsePosition position = new ParsePosition(0);
@@ -398,6 +830,31 @@ public class SystemEconomyWorkbenchCard {
             s3.setValue(v3);
             s4.setValue(v4);
             s5.setValue(v5);
+        });
+        return btn;
+    }
+
+    public static Button createPresetButton(String title, Slider s1, Slider s2, Slider s3, Slider s4,
+            Slider s5, Slider s6, double v1, double v2, double v3, double v4, double v5, double v6) {
+        Button btn = createPresetButton(title, s1, s2, s3, s5, s6, v1, v2, v3, v5, v6);
+        btn.setOnAction(e -> {
+            s1.setValue(v1);
+            s2.setValue(v2);
+            s3.setValue(v3);
+            s4.setValue(v4);
+            s5.setValue(v5);
+            s6.setValue(v6);
+        });
+        return btn;
+    }
+
+    public static Button createPresetButton(String title, Slider s1, Slider s2, Slider s3, Slider s4,
+            Slider s5, Slider s6, Slider s7, double v1, double v2, double v3, double v4,
+            double v5, double v6, double v7) {
+        Button btn = createPresetButton(title, s1, s2, s3, s4, s6, s7, v1, v2, v3, v4, v6, v7);
+        btn.setOnAction(e -> {
+            s1.setValue(v1); s2.setValue(v2); s3.setValue(v3); s4.setValue(v4);
+            s5.setValue(v5); s6.setValue(v6); s7.setValue(v7);
         });
         return btn;
     }

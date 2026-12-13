@@ -62,6 +62,7 @@ public class CommandQueue {
                     logger.debug("Executing command: {}", command);
                     var applied = command.apply(state);
                     state = command instanceof LoadSurfaceCargoCommand || command instanceof LoadOrbitalCargoCommand
+                            || command instanceof LoadOrbitalCargoManifestCommand
                             || command instanceof ChargeShipBatteryCommand || command instanceof ResupplyShipPowerCommand
                             ? com.spaceconquest.engine.ship.FleetServiceHistory.command(state, applied,
                                 suppliedFleetId(state, command)) : applied;
@@ -98,6 +99,7 @@ public class CommandQueue {
     private static String suppliedFleetId(GameState state, GameCommand command) {
         String shipId = command instanceof LoadSurfaceCargoCommand item ? item.shipId()
                 : command instanceof LoadOrbitalCargoCommand item ? item.shipId()
+                : command instanceof LoadOrbitalCargoManifestCommand item ? item.shipId()
                 : command instanceof ChargeShipBatteryCommand item ? item.shipId() : ((ResupplyShipPowerCommand) command).shipId();
         return state.fleets().stream().filter(fleet -> fleet.ships().stream().anyMatch(ship -> shipId.equals(ship.id())))
                 .map(com.spaceconquest.engine.ship.Fleet::id).findFirst().orElse("");

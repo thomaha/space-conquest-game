@@ -17,7 +17,7 @@ import com.spaceconquest.engine.ship.CargoPreservationState;
  * @param ownershipType             ownership model (PUBLIC_STATE, PRIVATE_CORPORATE, HIVE_GRID)
  * @param totalSlots                maximum module slots available on starframe
  * @param modules                   list of attached StationModules
- * @param storedCargoKg             material inventory storage manifest
+ * @param storedCargoKg             physical cargo mass by material ID; assay/origin lots are metadata for this mass
  * @param currentPowerGenerationKw  total active power generation
  * @param currentPowerDemandKw      total active power demand
  * @param currentShieldHealth       current shield integrity
@@ -64,6 +64,8 @@ public record OrbitalStation(
     public static final String OWNERSHIP_HIVE_GRID = "HIVE_GRID";
 
     public OrbitalStation {
+        currentPowerGenerationKw = com.spaceconquest.engine.PhysicalUnitRounding.kilowatts(currentPowerGenerationKw);
+        currentPowerDemandKw = com.spaceconquest.engine.PhysicalUnitRounding.kilowatts(currentPowerDemandKw);
         if (orbitalPhaseRadians == null) {
             long phaseHash = 0xcbf29ce484222325L;
             for (char value : (systemId + ":" + planetOrbitId + ":" + id).toCharArray()) phaseHash = (phaseHash ^ value) * 0x100000001b3L;
@@ -76,14 +78,13 @@ public record OrbitalStation(
         if (parkingAltitudeKm != null && (!Double.isFinite(parkingAltitudeKm) || parkingAltitudeKm <= 0))
             throw new IllegalArgumentException("Parking altitude must be finite and above the surface");
         modules = modules == null ? List.of() : List.copyOf(modules);
-        storedCargoKg = storedCargoKg == null ? Map.of() : Map.copyOf(storedCargoKg);
+        storedCargoKg = com.spaceconquest.engine.PhysicalUnitRounding.kilograms(storedCargoKg);
         populations = populations == null ? List.of() : List.copyOf(populations);
         storedOreInventory = storedOreInventory == null ? OreInventory.empty() : storedOreInventory;
-        storedFuelKg = storedFuelKg == null ? Map.of() : Map.copyOf(storedFuelKg);
+        storedFuelKg = com.spaceconquest.engine.PhysicalUnitRounding.kilograms(storedFuelKg);
         fuelPreservation = fuelPreservation == null ? CargoPreservationState.empty() : fuelPreservation;
         structuralMaterialId = structuralMaterialId == null ? "" : structuralMaterialId.trim();
-        constructionMaterialSourcesKg = constructionMaterialSourcesKg == null
-                ? Map.of() : Map.copyOf(constructionMaterialSourcesKg);
+        constructionMaterialSourcesKg = com.spaceconquest.engine.PhysicalUnitRounding.kilograms(constructionMaterialSourcesKg);
         cabinAtmosphereByProfile = cabinAtmosphereByProfile == null ? Map.of() : Map.copyOf(cabinAtmosphereByProfile);
         if (constructionMaterialSourcesKg.entrySet().stream().anyMatch(entry -> entry.getKey() == null
                 || entry.getKey().isBlank() || entry.getValue() == null

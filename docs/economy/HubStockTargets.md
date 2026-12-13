@@ -1,5 +1,9 @@
 # Commercial hub stock targets
 
+## Supplier refill behavior
+
+Daily market orders can include a synthetic refill request so the market builds a working inventory buffer. That request is not extra consumer use. Supplier activation, production targets, procurement thresholds and price buffers use `MarketStockpilePolicy.targetStockKg` to recover the configured use-based target from the order and its current inventory. Opening stocks below that target therefore create a supplier refill need on the first day. Above-target inventory does not trigger excess production. Keep this distinction when adding supplier logic; multiplying the combined order demand by the refill horizon would inflate the target.
+
 Physical market storage is a constraint at orbital stations, asteroid-belt hubs and surface colonies whose residents require artificial-atmosphere housing. Naturally compatible planetary and lunar settlements do not use hub warehouse capacity as a market-wide cap. Natural liquid-water worlds treat purified water as daily flow rather than a warehousing target; see [household water](HouseholdWater.md).
 
 Supplier priority measures net public fuel added after protected return-fuel purchases, including withdrawals of scarce ingredients outside the freight manifest. A profitable full load that consumes scarce destination stock is compared with three smaller protected alternatives. Mixed and partial shipments remain valid. With price-aware working refills, the measured steady run serves 11,650 of 12,000 kg requested goods and records no customer return waits. Upstream depot shortages remain; thresholds do not certify sustained supplier throughput.

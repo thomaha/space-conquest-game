@@ -3,6 +3,7 @@ package com.spaceconquest.control;
 import com.spaceconquest.control.command.ChargeShipBatteryCommand;
 import com.spaceconquest.control.command.MoveFleetCommand;
 import com.spaceconquest.control.command.ResupplyShipPowerCommand;
+import com.spaceconquest.control.command.InvestmentOrderPurchaseQuote;
 import com.spaceconquest.control.command.SetShipSolarArraysCommand;
 import com.spaceconquest.engine.CommercialHub;
 import com.spaceconquest.engine.Corporation;
@@ -18,6 +19,7 @@ import com.spaceconquest.engine.ship.ShipPowerResupply;
 import com.spaceconquest.engine.ship.FleetLocation;
 import com.spaceconquest.engine.ship.ShipBlueprintFactory;
 import com.spaceconquest.engine.ship.ShipComponentCatalog;
+import com.spaceconquest.engine.ship.ShipApplicationProduction;
 import com.spaceconquest.engine.ship.ShipDesign;
 import com.spaceconquest.engine.ship.ShipDesignSpecification;
 import com.spaceconquest.engine.ship.ShipInstance;
@@ -53,21 +55,42 @@ class ShipPowerCommandTest {
     }
 
     private GameState state(String powerId, boolean researched) {
-        var technologies = researched ? List.of("rocketry", "electricity", "solar_power", "nuclear_fission", "warp")
+        var technologies = researched ? List.of("rocketry", "electricity", "solar_power", "nuclear_fission", "warp",
+                "spacecraft", "electronics", "electronic_computers")
                 : List.of("rocketry");
+        var development = com.spaceconquest.engine.technology.DevelopmentKnowledge.empty();
+        if (researched) {
+            var applications = new java.util.ArrayList<String>(List.of("spacecraft"));
+            ShipComponentCatalog.workbenchModules("mod_chemical_rocket", false, powerId).stream()
+                    .map(ShipApplicationProduction::applicationId).filter(java.util.Objects::nonNull).forEach(applications::add);
+            for (String application : applications) {
+                var definition = com.spaceconquest.engine.technology.DevelopmentKnowledge.definition(application);
+                var generation = definition == null ? null : definition.generation(1);
+                if (generation != null) for (var requirement : generation.productRequirements().entrySet())
+                    development = development.learn("empire", requirement.getKey(), requirement.getValue());
+            }
+        }
         var empire = new Empire("empire", "Empire", "human", "Individualist", 100_000, 0,
                 List.of("a"), List.of(), Map.of(), technologies, List.of());
         var corp = new Corporation("corp", "Company", "empire", "yard", "LOGISTICS", 100_000,
                 List.of(), List.of("ship"), List.of());
+        var yardModules = List.of(
+                new com.spaceconquest.engine.macrostructure.StationModule("dock", "Docking port",
+                        com.spaceconquest.engine.macrostructure.StationModule.TYPE_DOCKING_PORT,
+                        1, 100, 0, 0, Map.of(), "technician", 0, true),
+                new com.spaceconquest.engine.macrostructure.StationModule("hangar", "Civilian hangar",
+                        com.spaceconquest.engine.macrostructure.StationModule.TYPE_CIVILIAN_HANGAR,
+                        4, 1000, 0, 0, Map.of(), "technician", 0, true).withShipBerthCapacitySlots(30));
         var yard = new OrbitalStation("yard", "Yard", "a", "", "empire",
-                OrbitalStation.OWNERSHIP_PUBLIC_STATE, 20, List.of(), Map.of(), 0, 0, 0, 0, 100, 100, "steel", 1, true);
+                OrbitalStation.OWNERSHIP_PUBLIC_STATE, 20, yardModules, Map.of(), 0, 0, 0, 0, 100, 100, "steel", 1, true);
         var orders = Map.of("rp1_kerosene", new MarketOrder("rp1_kerosene", 100_000, 0, 2, 0),
                 "liquid_oxygen", new MarketOrder("liquid_oxygen", 100_000, 0, 3, 0),
                 "liquid_methane", new MarketOrder("liquid_methane", 100_000, 0, 2, 0),
                 "refined_uranium", new MarketOrder("refined_uranium", 1000, 0, 10, 0));
         var state = GameState.builder().empires(List.of(empire)).corporations(List.of(corp)).orbitalStations(List.of(yard))
                 .commercialHubs(List.of(new CommercialHub("hub", "yard", 0, 1_000_000, 0, 1, orders)))
-                .powerGrids(List.of(new PowerGridState("yard", 100, 20, 80, 10_000, 3000, false)))
+                .powerGrids(List.of(new PowerGridState("yard", 20, 20, 0, 10_000, 3000, false)))
+                .developmentKnowledge(development)
                 .solarSystems(List.of(new SolarSystem("a", "A", "", 0, 0, 0, 1.989e30, 1, "yellow", List.of(), List.of()),
                         new SolarSystem("b", "B", "", 1, 0, 0, 1.989e30, 1, "yellow", List.of(), List.of()))).build();
         var modules = ShipComponentCatalog.workbenchModules("mod_chemical_rocket", false, powerId);
@@ -89,10 +112,45 @@ class ShipPowerCommandTest {
         assertEquals(Map.of("rp1_kerosene", 280.0, "liquid_oxygen", 720.0), ship.powerState().generatorMaterialsKg());
         assertEquals(15_000, ship.currentFuelKg());
         assertTrue(ship.storedCargoKg().isEmpty());
-        assertEquals(100_000 - 280 * 2 - 720 * 3, paid.corporations().getFirst().liquidCapitalReserves());
+        assertEquals(100_000 - (280 * 2 + 720 * 3) * 1.05, paid.corporations().getFirst().liquidCapitalReserves());
         assertEquals(100_000 - 280, paid.commercialHubs().getFirst().activeOrders().get("rp1_kerosene").supplyKg());
         assertEquals(100_000 - 720, paid.commercialHubs().getFirst().activeOrders().get("liquid_oxygen").supplyKg());
         assertEquals(0, initial.fleets().getFirst().ships().getFirst().generatorFuelMassKg());
+    }
+
+    @Test void generatorFuelPurchaseCanBeQuotedForFinancingWithoutChangingTheSnapshot() {
+        var funded = state(ShipComponentCatalog.CHEMICAL_GENERATOR_ID, true);
+        var corporation = funded.corporations().getFirst();
+        var broke = funded.toBuilder().corporations(List.of(new Corporation(corporation.id(), corporation.name(),
+                corporation.empireId(), corporation.headquartersEntityId(), corporation.marketOrientation(), 0,
+                corporation.ownedFacilityIds(), corporation.ownedShipIds(), corporation.claimedVeinIds(),
+                corporation.controlledSystemIds()))).build();
+        var purchase = new ResupplyShipPowerCommand("ship", "yard", "rp1", 1000);
+
+        assertFalse(purchase.validate(broke));
+        assertTrue(purchase.belongsTo(broke, "CORPORATION", "corp"));
+        var quote = InvestmentOrderPurchaseQuote.totalCost(broke, "CORPORATION", "corp", purchase);
+        assertTrue(quote.isPresent());
+        assertTrue(quote.getAsDouble() > 0);
+        assertEquals(0, broke.corporations().getFirst().liquidCapitalReserves());
+        assertTrue(broke.commercialHubs().getFirst().activeOrders().get("rp1_kerosene").supplyKg() == 100_000);
+    }
+
+    @Test void batteryChargingCanBeQuotedForFinancingWithoutDebitingTheSnapshot() {
+        var funded = state(ShipComponentCatalog.SOLAR_ARRAY_ID, true);
+        var corporation = funded.corporations().getFirst();
+        var broke = funded.toBuilder().corporations(List.of(new Corporation(corporation.id(), corporation.name(),
+                corporation.empireId(), corporation.headquartersEntityId(), corporation.marketOrientation(), 0,
+                corporation.ownedFacilityIds(), corporation.ownedShipIds(), corporation.claimedVeinIds(),
+                corporation.controlledSystemIds()))).build();
+        var purchase = new ChargeShipBatteryCommand("ship", "yard", 100);
+
+        assertFalse(purchase.validate(broke));
+        assertTrue(purchase.belongsTo(broke, "CORPORATION", "corp"));
+        var quote = InvestmentOrderPurchaseQuote.totalCost(broke, "CORPORATION", "corp", purchase);
+        assertTrue(quote.isPresent());
+        assertTrue(quote.getAsDouble() > 0);
+        assertEquals(0, broke.corporations().getFirst().liquidCapitalReserves());
     }
 
     @Test void missingOxidizerOrFullCompartmentRejectsTheWholePurchase() {
@@ -157,12 +215,14 @@ class ShipPowerCommandTest {
     }
 
     @Test void solarRequiresBothResearchEntriesAndSpaceVoyagesCanChangeArrays() {
-        var request = new ShipDesignSpecification("solar", "Solar ship", "empire", ShipRole.EXPLORER, "steel",
-                ShipComponentCatalog.workbenchModules("mod_chemical_rocket", false, ShipComponentCatalog.SOLAR_ARRAY_ID), "steel", 0);
+        var request = new ShipDesignSpecification("solar", "Solar ship", "empire", ShipRole.EXPLORER, "formed_ship_structure",
+                ShipComponentCatalog.workbenchModules("mod_chemical_rocket", false, ShipComponentCatalog.SOLAR_ARRAY_ID),
+                com.spaceconquest.engine.ArmorRating.defaultMaterialId(), 0);
         var early = state(ShipComponentCatalog.SOLAR_ARRAY_ID, false);
         assertFalse(ShipBlueprintFactory.evaluate(early, request).valid());
         var ready = state(ShipComponentCatalog.SOLAR_ARRAY_ID, true);
-        assertTrue(ShipBlueprintFactory.evaluate(ready, request).valid());
+        var evaluation = ShipBlueprintFactory.evaluate(ready, request);
+        assertTrue(evaluation.valid(), evaluation.errors().toString());
         var stow = new SetShipSolarArraysCommand("ship", false);
         assertTrue(stow.validate(ready));
         assertFalse(stow.apply(ready).fleets().getFirst().ships().getFirst().powerState().arraysDeployed());
@@ -230,5 +290,34 @@ class ShipPowerCommandTest {
                 new com.spaceconquest.engine.ship.ShipModuleDamage(Map.of(mount, 100.0))));
         assertFalse(new ChargeShipBatteryCommand("ship", "yard", 1).validate(disabled));
         assertEquals(0, initial.fleets().getFirst().ships().getFirst().powerState().batteryChargeKwh());
+    }
+
+    @Test void shipsAssignedToDockingPortsCanRechargeWithoutHangarRefuelingAccess() {
+        var initial = state(ShipComponentCatalog.SOLAR_ARRAY_ID, true);
+        var fleet = initial.fleets().getFirst();
+        var hangarShip = fleet.ships().getFirst();
+        var design = initial.shipDesigns().getFirst();
+        int shipSize = design.hullFrame() == null ? Math.max(1, design.equippedModuleIds().size())
+                : design.hullFrame().totalSlots();
+        var portShip = new ShipInstance("z-port-ship", hangarShip.designId(), hangarShip.ownerEntityId(),
+                hangarShip.currentHullHealth(), hangarShip.currentShieldHealth(), hangarShip.currentFuelKg(),
+                hangarShip.storedCargoKg()).withPowerState(hangarShip.powerState());
+        var station = initial.orbitalStations().getFirst();
+        var dock = station.modules().stream().filter(module ->
+                com.spaceconquest.engine.macrostructure.StationModule.TYPE_DOCKING_PORT.equals(module.type())
+                        || com.spaceconquest.engine.macrostructure.StationModule.TYPE_CIVILIAN_HANGAR.equals(module.type()))
+                .map(module -> com.spaceconquest.engine.macrostructure.StationModule.TYPE_CIVILIAN_HANGAR
+                        .equals(module.type()) ? module.withShipBerthCapacitySlots(shipSize) : module).toList();
+        var mixed = initial.withFleets(List.of(fleet.withShips(List.of(hangarShip, portShip))))
+                .withOrbitalStations(List.of(station.withCombatState(station.currentHullHealth(),
+                        station.currentShieldHealth(), station.storedCargoKg(), dock)));
+
+        assertTrue(com.spaceconquest.engine.ship.StationDockingCapacity.shipAtHangarStation(
+                mixed, station.id(), hangarShip.id()));
+        assertFalse(com.spaceconquest.engine.ship.StationDockingCapacity.shipAtHangarStation(
+                mixed, station.id(), portShip.id()));
+        var charged = com.spaceconquest.engine.ship.ShipBatteryCharging.charge(mixed, portShip.id(), station.id(), 100);
+        assertNotSame(mixed, charged);
+        assertEquals(90, charged.fleets().getFirst().ships().get(1).powerState().batteryChargeKwh(), 1e-9);
     }
 }

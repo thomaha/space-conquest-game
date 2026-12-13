@@ -55,6 +55,25 @@ class BiomeAdjacencyProcessorTest {
     }
 
     @Test
+    void forestHabitatVariesDeterministicallyOnWetBreathableWorlds() {
+        PlanetBiomeGrid first = processor.generateDefaultGrid(earth, List.of());
+        PlanetBiomeGrid repeated = processor.generateDefaultGrid(earth, List.of());
+        long forests = first.tiles().stream().filter(tile ->
+                SurfaceTile.BIOME_FOREST.equals(tile.biomeType())).count();
+        long plains = first.tiles().stream().filter(tile ->
+                SurfaceTile.BIOME_TEMPERATE_PLAINS.equals(tile.biomeType())).count();
+
+        assertTrue(forests > 0);
+        assertTrue(plains > 0);
+        assertEquals(first.tiles(), repeated.tiles());
+
+        Planet dryWorld = new Planet("dry", "Dry", "", 1, 1, 1, 0, 5000,
+                "terrestrial", "none", false, 0, List.of(), List.of(), List.of());
+        assertFalse(processor.generateDefaultGrid(dryWorld, List.of()).tiles().stream()
+                .anyMatch(tile -> SurfaceTile.BIOME_FOREST.equals(tile.biomeType())));
+    }
+
+    @Test
     void testDynamicGridDimensionsByDiameter() {
         // Tiny bodies (< 1,000 km) -> 2 rows (2, 4 -> 6 sectors)
         BiomeAdjacencyProcessor.GridDimensions tinyDims = processor.calculateGridDimensions(12.4, "ASTEROID");

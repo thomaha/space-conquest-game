@@ -15,6 +15,7 @@ import java.util.List;
  * @param ownedFacilityIds       list of owned industrial or commercial facility IDs
  * @param ownedShipIds           list of owned cargo haulers and mining ships
  * @param claimedVeinIds         list of claimed geological veins
+ * @param controlledSystemIds    sovereign systems controlled by this independent corporation
  */
 public record Corporation(
         String id,
@@ -25,12 +26,21 @@ public record Corporation(
         double liquidCapitalReserves,
         List<String> ownedFacilityIds,
         List<String> ownedShipIds,
-        List<String> claimedVeinIds
+        List<String> claimedVeinIds,
+        List<String> controlledSystemIds
 ) {
+    public Corporation(String id, String name, String empireId, String headquartersEntityId,
+                       String marketOrientation, double liquidCapitalReserves,
+                       List<String> ownedFacilityIds, List<String> ownedShipIds, List<String> claimedVeinIds) {
+        this(id, name, empireId, headquartersEntityId, marketOrientation, liquidCapitalReserves,
+                ownedFacilityIds, ownedShipIds, claimedVeinIds, List.of());
+    }
+
     public Corporation {
         ownedFacilityIds = ownedFacilityIds == null ? List.of() : List.copyOf(ownedFacilityIds);
         ownedShipIds = ownedShipIds == null ? List.of() : List.copyOf(ownedShipIds);
         claimedVeinIds = claimedVeinIds == null ? List.of() : List.copyOf(claimedVeinIds);
+        controlledSystemIds = controlledSystemIds == null ? List.of() : List.copyOf(controlledSystemIds);
     }
 
     /** Independent corporations are sovereign actors rather than subsidiaries of an empire. */

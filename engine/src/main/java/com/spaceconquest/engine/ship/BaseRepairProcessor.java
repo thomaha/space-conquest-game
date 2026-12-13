@@ -26,7 +26,9 @@ public final class BaseRepairProcessor {
                 var priority = ShipRepairPriority.context(current, fleet);
                 for (int s = 0; s < ships.size() && remaining > 1e-9; s++) {
                     var ship = ships.get(s);
-                    if (ShipRefitPlan.reserved(current, ship.id()) || !fleet.ownerEntityId().equals(ship.ownerEntityId()) || ship.currentHullHealth() <= 0) continue;
+                    if (!StationDockingCapacity.shipHasStationBerth(current, fleet, ship.id(), station.id())
+                            || ShipRefitPlan.reserved(current, ship.id()) || !fleet.ownerEntityId().equals(ship.ownerEntityId())
+                            || ship.currentHullHealth() <= 0) continue;
                     var repair = repair(current, station.id(), ship, remaining, priority, sharedPurchases);
                     current = repair.state(); remaining -= repair.used(); ships.set(s, repair.ship());
                 }
@@ -68,6 +70,13 @@ public final class BaseRepairProcessor {
             var work = BaseRepairPayment.buy(current, station, ship.ownerEntityId(), perPoint,
                     Math.min(remaining, damage.damageByMount().getOrDefault(mount, 0.0)), sharedPurchases);
             current = work.state(); remaining -= work.points(); damage = damage.repair(mount, work.points());
+        }
+        var returnProtection = ShipModuleDamage.returnProtectionMaterialsPerPoint(design);
+        if (remaining > 1e-9 && !returnProtection.isEmpty()) {
+            var work = BaseRepairPayment.buy(current, station, ship.ownerEntityId(), returnProtection,
+                    Math.min(remaining, damage.returnProtectionDamage()), sharedPurchases);
+            current = work.state(); remaining -= work.points();
+            damage = damage.repair(ShipModuleDamage.RETURN_PROTECTION_MOUNT, work.points());
         }
         var hull = BaseRepairPayment.buy(current, station, ship.ownerEntityId(), Map.of(design.hullMaterialId(), 1.0),
                 Math.min(remaining, Math.max(0, ShipConstructionProcessor.COMMISSIONED_HULL_HEALTH - ship.currentHullHealth())),

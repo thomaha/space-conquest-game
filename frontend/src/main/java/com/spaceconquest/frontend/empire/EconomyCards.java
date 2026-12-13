@@ -10,6 +10,7 @@ import javafx.geometry.Orientation;
 import javafx.geometry.Pos;
 import javafx.scene.control.Label;
 import javafx.scene.control.Button;
+import javafx.scene.control.Slider;
 import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.FlowPane;
@@ -382,7 +383,13 @@ public class EconomyCards {
         bodiesLbl.setTextFill(Color.WHITE);
         bodiesLbl.setFont(Font.font("Verdana", 11));
 
-        Label taxLbl = new Label(format("ui.economy.system.tax_rate", String.format("%.1f", report.taxRate() * 100.0)));
+        var economy = report.economy();
+        double basicTax = economy == null ? report.taxRate() : economy.taxRate();
+        double middleTax = economy == null ? basicTax : economy.middleTaxRate();
+        double highTax = economy == null ? basicTax : economy.highTaxRate();
+        Label taxLbl = new Label(format("ui.economy.system.tax_rate",
+                String.format("%.1f", basicTax * 100.0), String.format("%.1f", middleTax * 100.0),
+                String.format("%.1f", highTax * 100.0)));
         taxLbl.setTextFill(Color.GOLD);
         taxLbl.setFont(Font.font("Verdana", 11));
 
@@ -392,6 +399,9 @@ public class EconomyCards {
 
         Label debtLbl = new Label(format("ui.economy.system.local_debt", String.format("%,.0f", report.outstandingDebtCredits())));
         debtLbl.setTextFill(Color.LIGHTCORAL);
+        Label reserveLbl = new Label(format("ui.economy.system.local_reserves",
+                String.format("%,.0f", report.municipalReserveCredits())));
+        reserveLbl.setTextFill(Color.LIGHTGREEN);
 
         metricsGrid.add(popLbl, 0, 0);
         metricsGrid.add(grossLbl, 1, 0);
@@ -403,8 +413,16 @@ public class EconomyCards {
         if (report.economy() != null) metricsGrid.add(taxLbl, 2, 1);
         metricsGrid.add(budgetLbl, 3, 1);
         metricsGrid.add(debtLbl, 0, 2);
+        metricsGrid.add(reserveLbl, 1, 2);
 
         box.getChildren().addAll(topRow, ledgerScope, metricsGrid);
+        if (report.outstandingDebtCredits() > 0.0) {
+            Label debtAlarm = new Label(text("ui.economy.system.debt_alarm"));
+            debtAlarm.setWrapText(true);
+            debtAlarm.setTextFill(Color.web("#7f1d1d"));
+            debtAlarm.setStyle("-fx-background-color: #ffe4e6; -fx-padding: 8; -fx-background-radius: 4;");
+            box.getChildren().add(debtAlarm);
+        }
         return box;
     }
 
@@ -766,7 +784,29 @@ public class EconomyCards {
         Text title = new Text(text("ui.economy.macro_fiscal.title"));
         title.setFill(Color.AQUA);
         title.setFont(Font.font("Verdana", FontWeight.BOLD, 14));
-        box.getChildren().add(title);
+        Text businessTaxInfo = new Text(text("ui.economy.macro_fiscal.business_tax_help"));
+        businessTaxInfo.setFill(Color.LIGHTGRAY);
+        businessTaxInfo.setWrappingWidth(900);
+        Slider businessTax = new Slider(0, 50, playerEmpire.corporateTaxRate() * 100.0);
+        businessTax.setShowTickMarks(true);
+        businessTax.setMajorTickUnit(10);
+        businessTax.setBlockIncrement(1);
+        businessTax.setMaxWidth(Double.MAX_VALUE);
+        Label rate = new Label();
+        rate.setTextFill(Color.GOLD);
+        rate.setFont(Font.font("Verdana", FontWeight.BOLD, 12));
+        Runnable showRate = () -> rate.setText(format("ui.economy.workbench.proposed_tax",
+                String.format(java.util.Locale.getDefault(), "%.1f", businessTax.getValue())));
+        businessTax.valueProperty().addListener((observable, oldValue, newValue) -> showRate.run());
+        showRate.run();
+        Button applyTax = new Button(text("ui.economy.macro_fiscal.apply_business_tax"));
+        applyTax.setOnAction(event -> {
+            var controller = parent.getHumanController();
+            if (controller != null) controller.stageCommand(
+                    new com.spaceconquest.control.command.SetEmpireCorporateTaxRateCommand(
+                            playerEmpire.id(), businessTax.getValue() / 100.0));
+        });
+        box.getChildren().addAll(title, businessTaxInfo, businessTax, rate, applyTax);
         return box;
     }
 

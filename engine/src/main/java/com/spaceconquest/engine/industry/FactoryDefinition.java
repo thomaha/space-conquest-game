@@ -35,7 +35,9 @@ public record FactoryDefinition(double constructionWorkPerTier, double expansion
         orbitalModuleType = orbitalModuleType == null || orbitalModuleType.isBlank()
                 ? "ORBITAL_FACTORY" : orbitalModuleType;
         if (orbitalModuleType.isBlank()) throw new IllegalArgumentException("Orbital process module type is required");
-        constructionMaterialsKg = Map.copyOf(constructionMaterialsKg);
+        constructionMaterialsKg = com.spaceconquest.engine.PhysicalUnitRounding.kilograms(constructionMaterialsKg);
+        if (retainedOutputCapacityKg != null)
+            retainedOutputCapacityKg = com.spaceconquest.engine.PhysicalUnitRounding.kilograms(retainedOutputCapacityKg);
         byproductMaterialIds = List.copyOf(byproductMaterialIds);
         marketOrientations = List.copyOf(marketOrientations);
         if (retainedOutputCapacityKg != null && (!Double.isFinite(retainedOutputCapacityKg) || retainedOutputCapacityKg <= 0))

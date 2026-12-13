@@ -2,6 +2,7 @@ package com.spaceconquest.engine.ship;
 
 import java.util.Map;
 import java.util.Set;
+import com.spaceconquest.engine.PhysicalUnitRounding;
 
 /** Physical electrical reserves, independent of freight and main-drive propellant. */
 public record ShipPowerState(Map<String, Double> generatorMaterialsKg, String chemicalMixture,
@@ -11,7 +12,12 @@ public record ShipPowerState(Map<String, Double> generatorMaterialsKg, String ch
                              double lastUnmetEssentialKwh, double chargedInputKwhToday,
                              CargoPreservationState cargoPreservation, RescueStatus rescueStatus, Set<String> shedServices) {
     public ShipPowerState {
-        generatorMaterialsKg = generatorMaterialsKg == null ? Map.of() : Map.copyOf(generatorMaterialsKg);
+        generatorMaterialsKg = PhysicalUnitRounding.kilograms(generatorMaterialsKg);
+        batteryChargeKwh = PhysicalUnitRounding.kilowattHours(batteryChargeKwh);
+        unmetDriveKwh = PhysicalUnitRounding.kilowattHours(unmetDriveKwh);
+        unmetCargoKwh = PhysicalUnitRounding.kilowattHours(unmetCargoKwh);
+        lastUnmetEssentialKwh = PhysicalUnitRounding.kilowattHours(lastUnmetEssentialKwh);
+        chargedInputKwhToday = PhysicalUnitRounding.kilowattHours(chargedInputKwhToday);
         if (chemicalMixture == null) chemicalMixture = "rp1";
         if (reactorFuel == null) reactorFuel = "uranium";
         if (cargoPreservation == null) cargoPreservation = CargoPreservationState.empty();

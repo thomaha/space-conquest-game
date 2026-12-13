@@ -1,5 +1,7 @@
 package com.spaceconquest.engine.ship;
 
+import com.spaceconquest.engine.PhysicalUnitRounding;
+
 /**
  * Structural chassis anchor for a spaceship.
  *
@@ -22,6 +24,7 @@ public record ShipHullFrame(
         double strengthMultiplier
 ) {
     public ShipHullFrame {
+        frameMassKg = PhysicalUnitRounding.kilograms(frameMassKg);
         if (totalSlots < 1 || researchedMaximumSlots < totalSlots || !Double.isFinite(frameMassKg) || frameMassKg <= 0
                 || !Double.isFinite(strengthMultiplier) || strengthMultiplier <= 0) throw new IllegalArgumentException("Invalid captured hull definition");
     }

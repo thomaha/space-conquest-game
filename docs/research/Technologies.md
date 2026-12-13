@@ -1,4 +1,4 @@
-#### Technologies with applications
+at edit, so #### Technologies with applications
 
 ### Development levels and catalog direction (Draft)
 
@@ -8,7 +8,7 @@ Electronics is a central level-based prerequisite for most equipment. Applicatio
 
 The Electronics application is nested under Electricity and the Electronic Computers application is nested under Computers. Both define broad manufactured goods and production factories at levels 1 through 10. Factory level N requires generic metalworking tools level N - 1; computer factory level N additionally requires electronics level N. Weapon and ship-system applications now declare their own required Electronics and Computer levels for research and design. Their draft thresholds are application data and can be revised without adding specialized machinery or component goods.
 
-Robotics requires Computers and Electronics. Its ten development generations each require the matching Electronics generation. Later generations add material-application prerequisites for lighter, stronger mechanisms: aluminum-magnesium alloys, machined titanium, ceramics, titanium aluminide, Inconel and metamaterial composites. Electricity remains an operating utility for powered robotics rather than a Robotics research prerequisite.
+Robotics requires Computers and Electronics. Its ten development generations each require the matching Electronics generation. Later generations add material-application prerequisites for lighter, stronger mechanisms: aluminum-magnesium alloys, machined titanium, ceramics, titanium aluminide, Inconel and metamaterial composites. Electricity remains an operating utility for powered robotics rather than a Robotics research prerequisite. Robotics already gates the current ship repair workshop application. Repair drones could develop from this branch, but their separate application, generation and distinction from the existing fleet repair workshop remain undecided.
 
 Machine tools support building or expanding any factory. The rule requires machine tools level L - 1 for target factory level L, including machine tools level 1 for factory level 2 and machine tools level 7 for factory level 8. This is a construction prerequisite, not a universal operating or product-manufacturing requirement. Factory level measures sophistication while size is separate. Factories can be built directly at any supported level using the required technology and resources, including components and equipment transported off world. Level 0 tools need no research and enable construction of a level 1 machine-tool factory. See [Factory construction prerequisites](../industry/FactoryApplications.md#factory-construction-prerequisites-draft).
 

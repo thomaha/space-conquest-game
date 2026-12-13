@@ -369,7 +369,9 @@ public final class TacticalFleetEncounterResolver implements FleetEncounterResol
             TacticalCombatProcessor.CombatEngagementResult result) {
         if (design == null || ship == null) return 0;
         int moduleCount = Math.max(1, design.equippedModuleIds().size());
-        double priorDamage = (double) ship.moduleDamage().damageByMount().size() / moduleCount;
+        long damagedModules = ship.moduleDamage().damageByMount().keySet().stream()
+                .filter(mount -> mount >= 0 && mount < moduleCount).count();
+        double priorDamage = (double) damagedModules / moduleCount;
         double battleDamage = result.roundReports().stream().flatMap(round -> round.detailedActions().stream())
                 .filter(action -> "WEAPON_HIT".equals(action.phase()) && ship.id().equals(action.targetEntityId()))
                 .mapToDouble(TacticalCombatProcessor.CombatActionReport::damageAmount).sum();

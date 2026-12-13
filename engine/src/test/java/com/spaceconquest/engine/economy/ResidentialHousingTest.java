@@ -66,10 +66,27 @@ class ResidentialHousingTest {
         assertThrows(IllegalArgumentException.class, () -> housing.withOccupancy(101));
     }
 
+    @Test void completedProjectRetainsTheActualMaterialGradeUsed() {
+        var required = new OreInventory(List.of(new OreLot("electronics", "bill", 500,
+                OreAssay.standard("electronics"))));
+        var project = new ResidentialHousing.ConstructionProject("housing-grade", "surface_housing", 100,
+                1000, 1000, required, 0, "timber_frame", Map.of("electronics_l2", 500.0));
+
+        var housing = ResidentialHousing.empty().withProject(project).completeProject(project.id());
+
+        assertEquals(500, housing.designedMaterials().massKg("electronics_l2"));
+        assertEquals(500, housing.installedMaterials().massKg("electronics_l2"));
+        assertEquals(0, housing.installedMaterials().massKg("electronics"));
+    }
+
     @Test void housingStockPersistsWithThePlanetBalanceSheet() throws Exception {
         var lot = new OreLot("sawn_timber", "opening-stock", 250,
                 new OreAssay(Map.of("C", 45.0, "H", 6.0, "O", 45.0, "N", 4.0)));
-        var housing = new ResidentialHousing(4, 500, 450, Map.of(), new OreInventory(List.of(lot)));
+        var project = new ResidentialHousing.ConstructionProject("housing-save", "conventional_surface_housing",
+                100, 1000, 400, new OreInventory(List.of(lot)), 25, "timber_frame",
+                Map.of("electronics_l2", 12.5));
+        var housing = new ResidentialHousing(4, 500, 450, Map.of(), new OreInventory(List.of(lot)))
+                .withProject(project);
         var sheet = PlanetaryBalanceSheet.createEmpty("earth", "sol", "owner").withResidentialHousing(housing);
         var state = GameState.builder().planetaryBalanceSheets(List.of(sheet)).build();
         var save = SaveGame.fromGameState(state, "now", 1, "2100-01-01T00:00:00");
@@ -90,7 +107,7 @@ class ResidentialHousingTest {
         var orders = new HashMap<String, MarketOrder>();
         orders.put("sawn_timber", new MarketOrder("sawn_timber", 1, 0, 1, 0));
         orders.put("wood_chips", new MarketOrder("wood_chips", 0, 0, 1, 0));
-        var hub = new CommercialHub("hub", "earth", 0, 100_000, 1, 10, orders);
+        var hub = new CommercialHub("hub", "earth", 0, 100_000, 2, 10, orders);
         var state = GameState.builder().turn(1).empires(List.of(empire)).planetaryBalanceSheets(List.of(sheet))
                 .commercialHubs(List.of(hub)).marketAccounts(List.of(new MarketAccount("hub", 100_000))).build();
 
@@ -99,8 +116,11 @@ class ResidentialHousingTest {
         var updatedHub = maintained.commercialHubs().getFirst();
 
         assertEquals(designedTimberKg, result.installedMaterials().massKg("sawn_timber"), 1e-6);
-        assertEquals(0.7, updatedHub.activeOrders().get("wood_chips").supplyKg(), 1e-6);
-        assertEquals(0.3, result.maintenanceWasteElementsKg().values().stream().mapToDouble(Double::doubleValue).sum(), 1e-6);
+        assertEquals(designedTimberKg * com.spaceconquest.engine.industry.ConstructionMaterialMaintenance.residentialHousingAnnualReplacementFraction() / com.spaceconquest.engine.industry.ConstructionMaterialMaintenance.daysPerYear() * 0.7,
+                updatedHub.activeOrders().get("wood_chips").supplyKg(), 1e-6);
+        assertTrue(updatedHub.activeOrders().get("sawn_timber").supplyKg() < 1);
+        assertEquals(designedTimberKg * com.spaceconquest.engine.industry.ConstructionMaterialMaintenance.residentialHousingAnnualReplacementFraction() / com.spaceconquest.engine.industry.ConstructionMaterialMaintenance.daysPerYear() * 0.3,
+                result.maintenanceWasteElementsKg().values().stream().mapToDouble(Double::doubleValue).sum(), 1e-6);
         assertTrue(maintained.empires().getFirst().treasuryCredits() < empire.treasuryCredits());
     }
 
@@ -127,7 +147,34 @@ class ResidentialHousingTest {
         double replenishedKg = secondDay.planetaryBalanceSheets().getFirst().residentialHousing()
                 .installedMaterials().massKg("sawn_timber");
 
-        assertEquals(designedTimberKg - 1, afterShortfallKg, 1e-6);
+        assertEquals(designedTimberKg - designedTimberKg * com.spaceconquest.engine.industry.ConstructionMaterialMaintenance.residentialHousingAnnualReplacementFraction() / com.spaceconquest.engine.industry.ConstructionMaterialMaintenance.daysPerYear(), afterShortfallKg, 1e-6);
         assertEquals(designedTimberKg, replenishedKg, 1e-5);
+    }
+
+    @Test void higherGradeReplacementCountsTowardHousingMaterialCoverage() {
+        double installedKg = 1000;
+        var designed = new OreInventory(List.of(new OreLot("electronics", "housing-bill", installedKg,
+                OreAssay.standard("electronics"))));
+        var installed = new OreInventory(List.of(new OreLot("electronics_l2", "construction-source", installedKg,
+                OreAssay.standard("electronics_l2"))));
+        var housing = new ResidentialHousing(-1, 100, 0, Map.of("surface_housing", 100L), Map.of(),
+                designed, installed, OreInventory.empty(), Map.of());
+        var sheet = PlanetaryBalanceSheet.createEmpty("earth", "sol", "owner").withResidentialHousing(housing);
+        var empire = new Empire("owner", "Owner", "human", "Individualist", 100_000, .25,
+                List.of("sol"), List.of(), Map.of(), List.of(), List.of());
+        var hub = new CommercialHub("hub", "earth", 0, 100_000, 2, 10,
+                Map.of("electronics_l2", new MarketOrder("electronics_l2", 10, 0, 1, 0)));
+        var state = GameState.builder().turn(1).empires(List.of(empire)).planetaryBalanceSheets(List.of(sheet))
+                .commercialHubs(List.of(hub)).marketAccounts(List.of(new MarketAccount("hub", 100_000))).build();
+
+        var firstDay = new ResidentialConstructionProcessor().advance(state);
+        var afterFirst = firstDay.planetaryBalanceSheets().getFirst().residentialHousing();
+        var secondDayState = firstDay.toBuilder().turn(2).build();
+        var secondDay = new ResidentialConstructionProcessor().advance(secondDayState);
+        var afterSecond = secondDay.planetaryBalanceSheets().getFirst().residentialHousing();
+
+        assertEquals(installedKg, afterFirst.installedMaterials().massKg("electronics_l2"), 1e-6);
+        assertEquals(installedKg, afterSecond.installedMaterials().massKg("electronics_l2"), 1e-6);
+        assertEquals(0, afterSecond.installedMaterials().massKg("electronics"));
     }
 }

@@ -17,7 +17,11 @@ public final class PublicServiceDelivery {
     public static double factor(GameState state, String empireId, String bodyId, String sector) {
         var policy = MunicipalMaterialPolicy.load().sectors().get(sector);
         if (policy == null) throw new IllegalArgumentException("Unknown public service sector: " + sector);
-        return 1 - policy.serviceMaterialDependence() * (1 - materialCoverage(state, empireId, bodyId, sector));
+        double materialFactor = 1 - policy.serviceMaterialDependence()
+                * (1 - materialCoverage(state, empireId, bodyId, sector));
+        double serviceFactor = ServiceSectorPolicy.load().efficiencyMultiplier(
+                state.businessLedger().serviceSectorAccount(bodyId).coverage());
+        return materialFactor * serviceFactor;
     }
 
     /** A population-weighted summary, not permission to use inventory from another body. */

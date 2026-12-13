@@ -1,5 +1,6 @@
 package com.spaceconquest.engine.macrostructure;
 
+import com.spaceconquest.engine.PhysicalUnitRounding;
 import com.spaceconquest.engine.Material;
 import com.spaceconquest.engine.industry.IndustryRecipeCatalog;
 import com.spaceconquest.engine.industry.MaterialGradePolicy;
@@ -19,8 +20,9 @@ public record OrbitalFactoryModuleDesign(String applicationId, String templateId
                                          double dryMassKg, DevelopmentDefinition.Generation generation,
                                          int sophistication, int sizeLevel) {
     public OrbitalFactoryModuleDesign {
-        constructionMaterialsKg = Map.copyOf(constructionMaterialsKg);
-        shellConstructionMaterialsKg = Map.copyOf(shellConstructionMaterialsKg);
+        constructionMaterialsKg = PhysicalUnitRounding.kilograms(constructionMaterialsKg);
+        shellConstructionMaterialsKg = PhysicalUnitRounding.kilograms(shellConstructionMaterialsKg);
+        dryMassKg = PhysicalUnitRounding.kilograms(dryMassKg);
     }
 
     public static OrbitalFactoryModuleDesign create(String applicationId) {
@@ -29,7 +31,7 @@ public record OrbitalFactoryModuleDesign(String applicationId, String templateId
 
     public static OrbitalFactoryModuleDesign create(String applicationId, int sophistication, int sizeLevel) {
         var recipe = IndustryRecipeCatalog.find(applicationId);
-        if (recipe == null || recipe.factory() == null || recipe.work() == null
+        if (recipe == null || recipe.factory() == null || recipe.work() == null || recipe.work().populationInitiated()
                 || !"MICROGRAVITY_NATIVE".equals(recipe.factory().environment())) return null;
         String moduleType = recipe.factory().orbitalModuleType();
         var entry = ShipyardTechnology.allStationModuleTemplates().entrySet().stream()

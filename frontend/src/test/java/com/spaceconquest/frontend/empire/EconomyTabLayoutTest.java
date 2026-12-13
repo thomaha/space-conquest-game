@@ -68,14 +68,15 @@ class EconomyTabLayoutTest {
     void fiscalWorkbenchUsesWrappingRowsAndProportionalSliderColumns() {
         SystemEconomy economy = SystemEconomy.createDefault("sol", "terran_confederation", 7_800_000_000L);
         SystemEconomyReport report = new SystemEconomyReport("sol", "Sol", "terran_confederation", "Terran Confederation",
-                6, 1, 1, 1000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0.1, economy, true);
+                7_800_000_000L, 1, 1, 1000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0.1, economy, true);
         VBox card = SystemEconomyWorkbenchCard.createCard(report, new VBox(), new VBox(), new VBox(),
                 () -> {}, new com.spaceconquest.frontend.empire.EmpireView(null));
 
         FlowPane budgetControls = (FlowPane) card.getChildren().get(2);
         var budgetField = (javafx.scene.control.TextField) budgetControls.getChildren().stream()
                 .filter(javafx.scene.control.TextField.class::isInstance).findFirst().orElseThrow();
-        assertEquals(SystemEconomyWorkbenchCard.formatCredits(0.012), budgetField.getText());
+        assertEquals(SystemEconomyWorkbenchCard.formatCredits(economy.budgetAtPopulation(report.systemPopulation())),
+                budgetField.getText());
         assertTrue(card.getChildren().get(2) instanceof FlowPane);
         GridPane sliders = (GridPane) card.getChildren().get(3);
         assertEquals(3, sliders.getColumnConstraints().size());

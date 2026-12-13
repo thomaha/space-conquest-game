@@ -42,6 +42,7 @@ public record RecoverFleetTravelCommand(String fleetId, boolean emergencyOverrid
         return paused != null ? paused.ready() && passengersReady(state, paused.remainingDays()) : preview(state) != null;
     }
     @Override public GameState apply(GameState state) {
+        if (!validate(state)) return state;
         var paused = pausedPreview(state);
         if (paused != null) return !paused.ready() || !passengersReady(state, paused.remainingDays()) ? state : state.withFleets(state.fleets().stream()
                 .map(fleet -> fleet.id().equals(fleetId) ? commitOverride(PausedTravelRecovery.resume(fleet, paused)) : fleet).toList());

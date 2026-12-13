@@ -36,7 +36,9 @@ public record ShipyardInvestmentQuote(GameCommand construction, double investmen
         if (demand.work() < profile.workPerDay() * policy.minimumQueuedDays()
                 || demand.work() <= profile.workPerDay() * expansion.constructionDays()) return null;
         double days = expansion.constructionDays() + demand.work() / expansion.dailyWork();
-        double profit = demand.fees() * (1 - Math.clamp(empire.corporateTaxRate(), 0, 1)) - cost - expansion.dailyWages() * days;
+        double taxRate = publicYard ? 0.0 : empire.corporateTaxRate();
+        double profit = BusinessProfitForecast.afterTax(demand.fees(), expansion.dailyWages() * days,
+                cost, taxRate);
         if (!publicYard && profit < policy.minimumProfitCredits()) return null;
         return new ShipyardInvestmentQuote(expansion.command(), cost, profit);
     }

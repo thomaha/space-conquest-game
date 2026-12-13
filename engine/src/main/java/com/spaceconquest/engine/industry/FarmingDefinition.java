@@ -4,45 +4,63 @@ import com.spaceconquest.engine.GameState;
 import com.spaceconquest.engine.Planet;
 import com.spaceconquest.engine.biome.BiomeAdjacencyProcessor;
 import java.util.List;
+import java.util.Map;
 
 /** Application-owned biological production on renewable land, separate from factory processing. */
 public record FarmingDefinition(double hectaresPerLine, int growingDays, double usableLandFraction,
                                 boolean requiresLiquidWater, List<String> allowedAtmospheres,
                                 FactoryDefinition infrastructure, ControlledCultivation controlled,
                                 int establishmentDays, List<String> allowedBodyTypes,
-                                List<String> allowedSurfaceBiomes) {
+                                List<String> allowedSurfaceBiomes, Map<String, Double> yieldInputWeights,
+                                double minimumYieldWithoutInputs) {
     public FarmingDefinition(double hectaresPerLine, int growingDays, double usableLandFraction,
                              boolean requiresLiquidWater, List<String> allowedAtmospheres, FactoryDefinition infrastructure) {
         this(hectaresPerLine, growingDays, usableLandFraction, requiresLiquidWater, allowedAtmospheres,
-                infrastructure, null, 0, List.of(), List.of());
+                infrastructure, null, 0, List.of(), List.of(), Map.of(), 1.0);
     }
     public FarmingDefinition(double hectaresPerLine, int growingDays, double usableLandFraction,
                              boolean requiresLiquidWater, List<String> allowedAtmospheres,
                              FactoryDefinition infrastructure, ControlledCultivation controlled) {
         this(hectaresPerLine, growingDays, usableLandFraction, requiresLiquidWater, allowedAtmospheres,
-                infrastructure, controlled, 0, List.of(), List.of());
+                infrastructure, controlled, 0, List.of(), List.of(), Map.of(), 1.0);
     }
     public FarmingDefinition(double hectaresPerLine, int growingDays, double usableLandFraction,
                              boolean requiresLiquidWater, List<String> allowedAtmospheres,
                              FactoryDefinition infrastructure, ControlledCultivation controlled, int establishmentDays) {
         this(hectaresPerLine, growingDays, usableLandFraction, requiresLiquidWater, allowedAtmospheres,
-                infrastructure, controlled, establishmentDays, List.of(), List.of());
+                infrastructure, controlled, establishmentDays, List.of(), List.of(), Map.of(), 1.0);
     }
     public FarmingDefinition(double hectaresPerLine, int growingDays, double usableLandFraction,
                              boolean requiresLiquidWater, List<String> allowedAtmospheres,
                              FactoryDefinition infrastructure, ControlledCultivation controlled,
                              int establishmentDays, List<String> allowedBodyTypes) {
         this(hectaresPerLine, growingDays, usableLandFraction, requiresLiquidWater, allowedAtmospheres,
-                infrastructure, controlled, establishmentDays, allowedBodyTypes, List.of());
+                infrastructure, controlled, establishmentDays, allowedBodyTypes, List.of(), Map.of(), 1.0);
     }
     public FarmingDefinition {
         allowedAtmospheres = allowedAtmospheres == null ? List.of() : List.copyOf(allowedAtmospheres);
         allowedBodyTypes = allowedBodyTypes == null ? List.of() : List.copyOf(allowedBodyTypes);
         allowedSurfaceBiomes = allowedSurfaceBiomes == null ? List.of() : List.copyOf(allowedSurfaceBiomes);
+        yieldInputWeights = yieldInputWeights == null ? Map.of() : Map.copyOf(yieldInputWeights);
         if (!Double.isFinite(hectaresPerLine) || hectaresPerLine <= 0 || growingDays <= 0
                 || !Double.isFinite(usableLandFraction) || usableLandFraction <= 0 || usableLandFraction > 1
-                || controlled == null && allowedAtmospheres.isEmpty() || infrastructure == null || establishmentDays < 0)
+                || controlled == null && allowedAtmospheres.isEmpty() || infrastructure == null || establishmentDays < 0
+                || !Double.isFinite(minimumYieldWithoutInputs) || minimumYieldWithoutInputs < 0
+                || minimumYieldWithoutInputs > 1 || yieldInputWeights.values().stream().anyMatch(weight ->
+                weight == null || !Double.isFinite(weight) || weight <= 0))
             throw new IllegalArgumentException("Invalid cultivation definition");
+    }
+
+    public double yieldMultiplier(Map<String, Double> recipeInputsKg, Map<String, Double> availableKg,
+                                 double batches) {
+        if (yieldInputWeights.isEmpty()) return 1.0;
+        double totalWeight = yieldInputWeights.values().stream().mapToDouble(Double::doubleValue).sum();
+        double coverage = yieldInputWeights.entrySet().stream().mapToDouble(entry -> {
+            double required = recipeInputsKg.getOrDefault(entry.getKey(), 0.0) * batches;
+            double fraction = required <= 0 ? 0 : Math.clamp(availableKg.getOrDefault(entry.getKey(), 0.0) / required, 0, 1);
+            return fraction * entry.getValue();
+        }).sum() / totalWeight;
+        return minimumYieldWithoutInputs + (1 - minimumYieldWithoutInputs) * coverage;
     }
 
     public double availableHectares(GameState state, String body) {
@@ -81,7 +99,7 @@ public record FarmingDefinition(double hectaresPerLine, int growingDays, double 
                 * Math.pow(infrastructure.tierCapacityMultiplier(), Math.max(0, facility.tier() - 1));
     }
 
-    private double reservedHectares(GameState state, IndustrialFacility facility) {
+    public double reservedHectares(GameState state, IndustrialFacility facility) {
         return (controlled == null ? hectaresPerLine : controlled.footprintHectaresPerLine()) * CultivationSpace.scale(state, facility);
     }
 
@@ -100,14 +118,19 @@ public record FarmingDefinition(double hectaresPerLine, int growingDays, double 
                 && CultivationSpace.permits(state, station, candidate);
         double available = availableHectares(state, candidate.planetId());
         if (available <= 0 || !infrastructure.permitsSite(state, candidate.planetId())) return false;
-        double occupiedFraction = reservedHectares(state, candidate) / available;
+        double candidateArea = reservedHectares(state, candidate);
+        if (candidateArea > available + 1e-6) return false;
+        double occupiedHectares = candidateArea;
         for (var other : state.industrialFacilities()) {
             if (other.id().equals(candidate.id()) || !other.planetId().equals(candidate.planetId())) continue;
             var recipe = IndustryRecipeCatalog.find(other.applicationId());
-            if (recipe == null || recipe.farming() == null) continue;
-            double otherAvailable = recipe.farming().availableHectares(state, other.planetId());
-            if (otherAvailable > 0) occupiedFraction += recipe.farming().reservedHectares(state, other) / otherAvailable;
+            if (recipe == null || recipe.farming() == null
+                    || !allowedSurfaceBiomes.equals(recipe.farming().allowedSurfaceBiomes())) continue;
+            occupiedHectares += recipe.farming().reservedHectares(state, other);
         }
-        return occupiedFraction <= 1 + 1e-10;
+        double artisanLand = state.householdAccounts().stream()
+                .filter(group -> candidate.planetId().equals(group.bodyId()))
+                .mapToDouble(group -> group.artisanInventory().farmlandHectares()).sum();
+        return occupiedHectares + artisanLand <= available + 1e-6;
     }
 }

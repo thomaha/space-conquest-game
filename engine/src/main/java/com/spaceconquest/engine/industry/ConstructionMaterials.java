@@ -331,6 +331,7 @@ public final class ConstructionMaterials {
         Map<String, Double> acquired = new HashMap<>();
         Map<String, Double> sources = new HashMap<>();
         Map<String, Double> tariffs = new HashMap<>();
+        List<MarketPurchaseQueue.Receipt> directReceipts = new ArrayList<>();
         double spent = 0.0;
         double remainingKg = Math.max(0.0, maxKg);
         var catalog = MaterialGradePolicy.catalog();
@@ -361,6 +362,7 @@ public final class ConstructionMaterials {
                 var receipt = purchaseQueue.settlePending().getFirst();
                 quantity = receipt.purchasedKg();
                 if (quantity <= 0.0) continue;
+                if (sharedPurchases == null) directReceipts.add(receipt);
                 acquired.merge(request.getKey(), quantity, Double::sum);
                 sources.merge(candidate, quantity, Double::sum);
                 spent += receipt.paymentCredits();
@@ -398,7 +400,7 @@ public final class ConstructionMaterials {
                         item.id().equals(ownerId) ? new Corporation(item.id(), item.name(),
                                 item.empireId(), item.headquartersEntityId(), item.marketOrientation(),
                                 Math.max(0.0, item.liquidCapitalReserves() - settled),
-                                item.ownedFacilityIds(), item.ownedShipIds(), item.claimedVeinIds())
+                                item.ownedFacilityIds(), item.ownedShipIds(), item.claimedVeinIds(), item.controlledSystemIds())
                                 : item).toList();
                 builder.corporations(corporations);
             } else {
@@ -407,7 +409,7 @@ public final class ConstructionMaterials {
                                 item.societyStructure(), Math.max(0.0, item.treasuryCredits() - settled),
                                 item.corporateTaxRate(), item.controlledSystemIds(), item.ministries(),
                                 item.systemGovernorAssignments(), item.unlockedTechIds(),
-                                item.activeShipDesignIds()) : item).toList();
+                                item.activeShipDesignIds(), item.corporateInterestExpenseDeductibility()) : item).toList();
                 builder.empires(empires);
             }
         }
@@ -415,7 +417,22 @@ public final class ConstructionMaterials {
         for (var tariff : tariffs.entrySet())
             result = com.spaceconquest.engine.market.MarketTariffPolicy.creditGovernment(
                     result, tariff.getKey(), tariff.getValue());
+        if (sharedPurchases == null && !directReceipts.isEmpty())
+            result = recordDirectMarketSettlement(state, result, hub.id(), directReceipts);
         return new Purchase(result, acquired, sources);
+    }
+
+    private static GameState recordDirectMarketSettlement(GameState opening, GameState closing,
+            String hubId, List<MarketPurchaseQueue.Receipt> receipts) {
+        double openingDebt = opening.marketAccounts().stream()
+                .filter(account -> hubId.equals(account.hubId()))
+                .mapToDouble(com.spaceconquest.engine.economy.MarketAccount::demandBackedCreditDebtCredits)
+                .findFirst().orElse(0.0);
+        var settlement = new MarketPurchaseQueue.Settlement(receipts, Map.of(), Map.of(),
+                Map.of(hubId, openingDebt));
+        var ledger = closing.financialDebtLedger().recordMarketSettlement(settlement,
+                closing.marketAccounts(), opening.turn());
+        return closing.toBuilder().financialDebtLedger(ledger).build();
     }
 
     private static CommercialHub hubById(GameState state, String hubId) {

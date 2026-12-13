@@ -12,7 +12,7 @@ import java.util.Map;
 public record LoadOrbitalCargoCommand(String shipId, String sourceBodyId,
                                       String materialId, double quantityKg,
                                       LaunchService.Mode requiredMode,
-                                      String requiredProviderId) implements GameCommand {
+                                      String requiredProviderId) implements InvestmentOrderCommand {
     public LoadOrbitalCargoCommand(String shipId, String sourceBodyId,
                                    String materialId, double quantityKg) {
         this(shipId, sourceBodyId, materialId, quantityKg, null, null);
@@ -33,7 +33,7 @@ public record LoadOrbitalCargoCommand(String shipId, String sourceBodyId,
         Fleet fleet = fleet(state);
         ShipInstance ship = ship(fleet);
         if (ship == null || fleet.hasInterstellarOrder() || fleet.location().inTransit()
-                || !aboveSource(state, fleet)
+                || !aboveSource(state, fleet, shipId)
                 || !fleet.ownerEntityId().equals(ship.ownerEntityId())
                 || !cargoEligible(state, ship)
                 || !fleet.currentSystemId().equals(ConstructionMaterials.systemForBody(state,
@@ -41,9 +41,7 @@ public record LoadOrbitalCargoCommand(String shipId, String sourceBodyId,
                 fleet.currentSystemId(), bodyId) == null) return false;
         ShipDesign design = state.shipDesigns().stream()
                 .filter(item -> item.id().equals(ship.designId())).findFirst().orElse(null);
-        double loaded = ship.storedCargoKg().values().stream().mapToDouble(Double::doubleValue).sum();
-        if (design == null || design.maxCargoMassKg()
-                < loaded + ship.passengerCount() * 80.0 + quantityKg) return false;
+        if (design == null || ShipPayloadCapacity.remainingKg(design, ship) + 1e-6 < quantityKg) return false;
         ConstructionMaterials.Purchase purchase = purchase(state, bodyId, ship.ownerEntityId());
         if (!purchase.covers(Map.of(materialId, quantityKg))) return false;
         return LaunchService.choose(purchase.state(), bodyId,
@@ -91,13 +89,12 @@ public record LoadOrbitalCargoCommand(String shipId, String sourceBodyId,
                 .filter(item -> shipId.equals(item.id())).findFirst().orElse(null);
     }
 
-    private boolean aboveSource(GameState state, Fleet fleet) {
+    private boolean aboveSource(GameState state, Fleet fleet, String shipId) {
         String bodyId = sourceBody(state);
         if (!fleet.location().inTransit() && fleet.location().current().kind() == FleetLocation.Kind.ORBIT
                 && bodyId.equals(fleet.location().current().entityId())) return true;
-        return state.orbitalStations().stream().anyMatch(station ->
-                bodyId.equals(station.planetOrbitId())
-                        && fleet.location().isAt(FleetLocation.Site.docked(station.id())));
+        return com.spaceconquest.engine.ship.StationDockingCapacity
+                .shipHasStationBerth(state, fleet, shipId, bodyId);
     }
 
     private String sourceBody(GameState state) {
@@ -111,6 +108,10 @@ public record LoadOrbitalCargoCommand(String shipId, String sourceBodyId,
         return hubId ? ConstructionMaterials.buyUpToAtHub(state, sourceBodyId, ownerId, bill,
                 Double.POSITIVE_INFINITY, null)
                 : ConstructionMaterials.buyUpTo(state, bodyId, ownerId, bill);
+    }
+
+    @Override public boolean belongsTo(GameState state, String ownerType, String ownerId) {
+        return InvestmentOrderPurchaseQuote.belongsToShip(state, shipId, ownerType, ownerId);
     }
 
 }

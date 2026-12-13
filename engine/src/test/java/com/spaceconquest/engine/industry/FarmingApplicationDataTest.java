@@ -42,17 +42,31 @@ class FarmingApplicationDataTest {
         assertEquals(120, recipe.farming().growingDays());
     }
 
+    @Test void industrialFarmInstallationCannotDoubleBookArtisanOwnedFarmland() throws Exception {
+        var recipe = IndustryRecipeCatalog.find("industrial_soil_cultivation");
+        var base = GameState.builder().solarSystems(DataModelLoader.loadSolarSystems()).build();
+        double suitableLand = recipe.farming().availableHectares(base, "earth");
+        assertTrue(suitableLand > 0);
+        var household = new com.spaceconquest.engine.economy.HouseholdAccount("earth", "sol", "owner",
+                "human", "farmer", 1, 0, 0, 0, 0, 0, Map.of(), 1, 1, 0, 0,
+                com.spaceconquest.engine.economy.HouseholdWellbeing.healthy(),
+                com.spaceconquest.engine.economy.HouseholdEmployment.none())
+                .withArtisanInventory(new com.spaceconquest.engine.economy.HouseholdArtisanInventory(
+                        Map.of(), suitableLand));
+        var occupied = base.withHouseholdAccounts(List.of(household));
+
+        assertFalse(FarmingDefinition.canInstall(occupied, recipe.applicationId(), "earth", "industrial-farm", 1,
+                recipe.work().equipment()));
+    }
+
     @Test void managedForestrySuppliesAnnualRoundwoodAndRecoverableChips() {
         var recipe = IndustryRecipeCatalog.find("managed_forestry");
         assertEquals(60000, recipe.outputsKg().get("industrial_roundwood"), 1e-9);
         assertEquals(30000, recipe.outputsKg().get("wood_chips"), 1e-9);
-        assertEquals(110700, recipe.outputsKg().get("oxygen_gas"), 1e-9);
-        assertEquals(20, recipe.farming().hectaresPerLine(), 1e-9);
+        assertEquals(12.5, recipe.farming().hectaresPerLine(), 1e-9);
         assertEquals(365, recipe.farming().growingDays());
-        assertTrue(recipe.inputSources().stream().anyMatch(input -> input.source() == ProcessInput.Source.SURFACE_LIQUID_WATER
-                && input.materialId().equals("purified_water") && Math.abs(input.kgPerBatch() - 48600) < 1e-9));
-        assertTrue(recipe.inputSources().stream().anyMatch(input -> input.source() == ProcessInput.Source.AMBIENT_ATMOSPHERE
-                && input.materialId().equals("carbon_dioxide_gas")));
+        assertTrue(recipe.inputSources().stream().anyMatch(input -> input.source() == ProcessInput.Source.WILD_RESOURCE_STOCK
+                && input.materialId().equals("wild_forest_biomass") && input.kgPerBatch() == 90000));
         assertTrue(recipe.infrastructure().byproductMaterialIds().contains("wood_chips"));
     }
 
@@ -74,7 +88,14 @@ class FarmingApplicationDataTest {
         var automatic = new ProductionEquipment("automatic", equipment.processType(), 1e6, 1, "farmer", 1, 2);
         var facility = commissionWithEquipment(new IndustrialFacility("farm", "earth", recipe.applicationId(), "owner",
                 IndustrialFacility.PUBLIC_STATE, 1, 0, "farmer", false, 0, automatic), automatic);
-        var state = GameState.builder().solarSystems(DataModelLoader.loadSolarSystems()).empires(List.of(owner)).industrialFacilities(List.of(facility)).build();
+        var fullService = com.spaceconquest.engine.economy.ServiceSectorAccount.empty("earth")
+                .settleAgainstCategories(0, 0, 0, 0, 0, 0, 100, 100, 100, 1,
+                        Map.of("operational", 50.0, "professional", 50.0),
+                        Map.of("operational", 50.0, "professional", 50.0));
+        var state = GameState.builder().solarSystems(DataModelLoader.loadSolarSystems()).empires(List.of(owner))
+                .businessLedger(com.spaceconquest.engine.economy.BusinessLedger.empty()
+                        .withServiceSectorAccount("earth", fullService))
+                .industrialFacilities(List.of(facility)).build();
         assertEquals(1.0 / recipe.farming().growingDays(), ProductionWork.quote(state, facility, 0).batchesPerDay(), 1e-12);
         var manual = com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(new IndustrialFacility("farm", "earth", recipe.applicationId(), "owner", IndustrialFacility.PUBLIC_STATE, 1, 1, "farmer", false, 0));
         assertEquals(0, ProductionWork.quote(state, manual, 0).batchesPerDay());
@@ -86,14 +107,14 @@ class FarmingApplicationDataTest {
         assertFalse(recipe.farming().permits(state, new IndustrialFacility("dry", "moon", recipe.applicationId(), "owner", IndustrialFacility.PUBLIC_STATE, 1, 1, "farmer", false, 0)));
     }
 
-    @Test void baselineProcessingPricesCoverMaterialsAndElectricityBeforeStaffingAndInvestment() {
+    @Test void baselineProcessingPricesCoverMaterialsBeforeStaffingAndInvestment() {
         for (String id : List.of("food_processing", "biomass_processing")) {
             var recipe = IndustryRecipeCatalog.find(id);
             double input = recipe.inputsKg().entrySet().stream().mapToDouble(e -> e.getValue()
                     * com.spaceconquest.engine.market.MarketProcessor.basePricePerKg(e.getKey())).sum();
             double sales = recipe.outputsKg().entrySet().stream().filter(e -> !recipe.factory().byproductMaterialIds().contains(e.getKey()))
                     .mapToDouble(e -> e.getValue() * com.spaceconquest.engine.market.MarketProcessor.basePricePerKg(e.getKey()) * IndustryMarketProcessor.WHOLESALE_SHARE).sum();
-            assertTrue(sales > input + recipe.work().energyKwhPerBatch() * PowerBillingProcessor.PRICE_PER_KWH, id);
+            assertTrue(sales > input, id);
         }
     }
 

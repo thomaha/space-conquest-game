@@ -117,7 +117,7 @@ class LunarTravelIntegrationTest {
             var maneuver = itinerary.maneuvers().get(event);
             var power = OrbitalPowerAccounting.burst(design, ship, maneuver.auxiliaryHours());
             assertTrue(power.supplied());
-            ship = OrbitalFuelAccounting.pay(ship, design, maneuver.burns().get(ship.id()), power.state());
+            ship = OrbitalFuelAccounting.pay(state, ship, design, maneuver.burns().get(ship.id()), power.state());
             assertNotNull(ship);
         }
         var captured = LocalTravel.depart(fleet.withShips(List.of(ship)), target, plan);

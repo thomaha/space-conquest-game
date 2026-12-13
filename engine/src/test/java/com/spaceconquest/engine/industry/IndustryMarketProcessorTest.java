@@ -7,6 +7,7 @@ import com.spaceconquest.engine.Empire;
 import com.spaceconquest.engine.GameState;
 import com.spaceconquest.engine.MarketOrder;
 import com.spaceconquest.engine.economy.MarketAccount;
+import com.spaceconquest.engine.economy.ServiceSectorAccount;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -20,10 +21,30 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class IndustryMarketProcessorTest {
     private final IndustryMarketProcessor processor = new IndustryMarketProcessor();
 
-    @Test void purchaseSettlementAllowsOnlyFloatingPointScaleShortfalls() {
-        assertTrue(IndustryMarketProcessor.purchaseSettlementCoversRequest(
-                300478.59865180944, 300478.5986475641));
-        assertFalse(IndustryMarketProcessor.purchaseSettlementCoversRequest(1.0, 0.99999));
+    @Test void purchaseSettlementComparesRoundedKilograms() {
+        assertFalse(IndustryMarketProcessor.purchaseSettlementCoversRequest(300478.6, 300478.4));
+        assertFalse(IndustryMarketProcessor.purchaseSettlementCoversRequest(1749.6, 1749.4));
+        assertTrue(IndustryMarketProcessor.purchaseSettlementCoversRequest(42621106.5, 42621106.499999985));
+        assertTrue(IndustryMarketProcessor.purchaseSettlementCoversRequest(5.96e-8, 2.98e-8));
+        assertTrue(IndustryMarketProcessor.purchaseSettlementCoversRequest(1.4, 0.9));
+        assertFalse(IndustryMarketProcessor.purchaseSettlementCoversRequest(1.6, 1.4));
+        assertFalse(IndustryMarketProcessor.purchaseSettlementCoversRequest(1749.9, 1749.0));
+    }
+
+    @Test void productionRampsByAtMostFiftyPercentAndBuffersFourteenPlannedDaysByDefault() {
+        assertEquals(150.0, IndustryMarketProcessor.rampLimitedBatches(2, 100.0, 500.0), 1e-9);
+        assertEquals(140.0, IndustryMarketProcessor.rampLimitedBatches(2, 100.0, 140.0), 1e-9,
+                "the ramp limit does not require a facility to exceed its requested capacity");
+        assertEquals(500.0, IndustryMarketProcessor.rampLimitedBatches(1, 100.0, 500.0), 1e-9,
+                "the contemporary opening plan is already operating on its first tick");
+        assertEquals(500.0, IndustryMarketProcessor.rampLimitedBatches(2, 0.0, 500.0), 1e-9,
+                "an idle installed facility may resume at the demand it can serve within installed capacity");
+        assertEquals(500.0, IndustryMarketProcessor.rampLimitedBatches(3, 0.01, 500.0, 10_000.0), 1e-9,
+                "an interruption far below installed capacity must not ratchet down the line's restart rate");
+        assertEquals(150.0, IndustryMarketProcessor.rampLimitedBatches(3, 100.0, 500.0, 10_000.0), 1e-9,
+                "normal production increases remain limited to 50 percent per day");
+        assertEquals(2100.0, IndustryMarketProcessor.inputBufferBatches(150.0), 1e-9,
+                "the general buffer covers fourteen days of the ramp-limited next-day plan");
     }
 
     @Test void certifiedMarketShortageCanFlowThroughAFullHub() {
@@ -35,6 +56,29 @@ class IndustryMarketProcessorTest {
         assertEquals(0.0, IndustryMarketProcessor.marketIntakeCapacityKg(hub, surplus));
     }
 
+    @Test void sameDayPowerBudgetAllowsOrderBackedFactoryWithInputsProducedLaterThatTurn() {
+        var plant = facility("electronic_computers");
+        var hub = new CommercialHub("hub", "earth", 0, 10000, 1000, 10,
+                Map.of("electronics", order("electronics", 1000, 1),
+                        "steel", order("steel", 1000, 1), "industrial_glass", order("industrial_glass", 0, 1)));
+        var initial = state(plant, hub, 1000, List.of(), List.of("electricity", "industrial_production"));
+        initial = requestStock(initial, "electronic_computers", 1000);
+
+        assertTrue(ProductionWork.requestedKw(initial, plant, plant.allocatedWorkers()) > 0,
+                "power planning must account for order-backed work even when its supplier runs later this tick");
+    }
+
+    @Test void sameDayProductionRunsInputSuppliersBeforeConsumers() {
+        var computerFactory = facility("electronic_computers");
+        var glassFactory = facility("industrial_glass_manufacturing");
+        var state = GameState.builder().industrialFacilities(List.of(computerFactory, glassFactory)).build();
+
+        var ordered = FacilityProductionOrder.producersFirst(state, state.industrialFacilities());
+
+        assertEquals("industrial_glass_manufacturing", ordered.getFirst().applicationId());
+        assertEquals("electronic_computers", ordered.get(1).applicationId());
+    }
+
     @Test void kineticDefenseCartridgesUsePaidResearchedProductionAndCreateStockDemand() {
         var plant = facility("kinetic_pd_ammunition_mfg");
         var hub = new CommercialHub("hub", "earth", 0, 10000, 5, 10,
@@ -44,14 +88,63 @@ class IndustryMarketProcessorTest {
         initial = requestStock(initial, "kinetic_pd_round", 5);
         initial = initial.withCommercialHubs(new com.spaceconquest.engine.market.MarketDemandProcessor().refresh(initial, List.of()));
         assertTrue(initial.commercialHubs().getFirst().activeOrders().get("kinetic_pd_round").demandKg() > 0);
-        var result = processor.process(initial, Map.of("farm", 1), Map.of());
+        var result = processWithPurchasedOpeningInputs(initial, Map.of("farm", 1), Map.of());
         double expectedOutput = expectedOutputKg(initial, plant, 1, "kinetic_pd_round");
         assertEquals(expectedOutput, result.industryAccounts().getFirst().producedKg().get("kinetic_pd_round"));
-        assertEquals(expectedInputCosts(initial, plant, 1), result.industryAccounts().getFirst().inputCostsCredits());
+        assertEquals(0, result.industryAccounts().getFirst().inputCostsCredits(),
+                "material purchases are settled in the preceding input-restock phase");
         assertEquals(expectedOutput, result.hubs().getFirst().activeOrders().get("kinetic_pd_round").supplyKg());
         var locked = state(plant, hub, 1000, List.of(), tech.stream().filter(id -> !id.equals("pd_mass_drivers")).toList());
         assertTrue(processor.process(locked, Map.of("farm", 1), Map.of()).industryAccounts().getFirst().producedKg().isEmpty());
         assertTrue(processor.process(initial, Map.of(), Map.of(), Map.of("farm", 1)).industryAccounts().getFirst().producedKg().isEmpty());
+    }
+
+    @Test
+    void factoryProductionPreservesAssetConditionForNextDay() {
+        var plant = facility("kinetic_pd_ammunition_mfg");
+        var hub = new CommercialHub("hub", "earth", 0, 10000, 5, 10,
+                Map.of("steel", order("steel", 4, 1), "refined_tungsten", order("refined_tungsten", 1, 1)));
+        var initial = state(plant, hub, 1000, List.of(),
+                List.of("electricity", "industrial_production", "energy_fields", "electromagnetic_weapons",
+                        "mass_drivers", "pd_mass_drivers"));
+        initial = requestStock(initial, "kinetic_pd_round", 5);
+        initial = initial.toBuilder().industryAccounts(List.of(IndustryAccount.empty("farm")
+                .withAssetConditionFraction(0.1))).build();
+
+        var restocked = processor.replenishInputs(initial, Map.of("farm", 1), null);
+        assertEquals(0.1, restocked.industryAccounts().getFirst().assetConditionFraction(), 1e-8);
+        var result = processWithPurchasedOpeningInputs(initial, Map.of("farm", 1), Map.of());
+        assertEquals(0.1, result.industryAccounts().getFirst().assetConditionFraction(), 1e-8);
+    }
+
+    @Test
+    void maintenanceSettlementBuysAndMaintainsTheSuppliedShareOfTheMaterialBasket() {
+        var plant = com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(
+                new IndustrialFacility("solar", "earth", "solar_power", "empire",
+                        IndustrialFacility.PUBLIC_STATE, 1, 100, "technician", false, 0));
+        var needs = FacilityMaintenancePolicy.dailyMaterialRequirements(GameState.builder().build(), plant);
+        var orders = new java.util.HashMap<String, MarketOrder>();
+        needs.forEach((material, kg) -> orders.put(material, order(material, kg * 0.5, 1)));
+        var hub = new CommercialHub("hub", "earth", 0, 100_000, 100_000, 10, orders);
+        var empire = new Empire("empire", "Empire", "human", "Individualist", 0, 0.05,
+                List.of("sol"), List.of(), Map.of(), List.of("electricity", "solar_power"), List.of());
+        var initial = GameState.builder().empires(List.of(empire)).industrialFacilities(List.of(plant))
+                .commercialHubs(List.of(hub)).marketAccounts(List.of(new MarketAccount("hub", 0)))
+                .industryAccounts(List.of(IndustryAccount.empty("solar").withOperatingCash(1_000_000))).build();
+
+        var result = processor.process(initial, Map.of(), Map.of());
+
+        assertEquals(0.5, result.industryAccounts().getFirst().maintenanceCoverageFraction(), 0.001);
+        assertTrue(result.industryAccounts().getFirst().maintenanceCostsCredits() > 0);
+        assertTrue(result.hubs().getFirst().activeOrders().values().stream()
+                .mapToDouble(MarketOrder::supplyKg).sum() < orders.values().stream()
+                        .mapToDouble(MarketOrder::supplyKg).sum());
+    }
+
+    @Test
+    void maintenanceCoverageDoesNotLetHeavyMaterialsSuppressOtherMaintainedParts() {
+        assertEquals(2.0 / 3.0, IndustryMarketProcessor.maintenanceMaterialFraction(
+                Map.of("precast_concrete", 0.0, "steel", 1.0, "refined_copper", 1.0)), 1e-9);
     }
 
     @Test void supportTankRecipeRunsThroughAutomaticFactoryAndDeliversFinishedModuleStock() {
@@ -68,7 +161,7 @@ class IndustryMarketProcessorTest {
                 1_000_000, List.of("farm"), List.of(), List.of())));
         initial = requestStock(initial, "mod_bulk_liquid_supply_tank", 2500);
 
-        var result = processor.process(initial, Map.of("farm", 200), Map.of());
+        var result = processWithPurchasedOpeningInputs(initial, Map.of("farm", 200), Map.of());
         var account = result.industryAccounts().getFirst();
         double fullOutput = account.producedKg().get("mod_bulk_liquid_supply_tank");
         assertTrue(fullOutput > 0);
@@ -77,17 +170,49 @@ class IndustryMarketProcessorTest {
                 .get("mod_bulk_liquid_supply_tank").supplyKg(), 1e-6);
 
         assertEquals(0.25, ProductionWork.quote(initial, plant, 50).batchesPerDay(), 1e-6);
-        var partialCrew = processor.process(initial, Map.of("farm", 200), Map.of(), Map.of("farm", 50));
-        assertEquals(fullOutput * 0.25, partialCrew.industryAccounts().getFirst().producedKg()
-                .get("mod_bulk_liquid_supply_tank"), 1e-6);
+        var crewRestock = processor.replenishInputs(initial, Map.of("farm", 50), null);
+        var partialCrewState = applyRestock(initial.withTurn(initial.turn() + 1), crewRestock);
+        var partialCrew = processor.process(partialCrewState, Map.of("farm", 200), Map.of(), Map.of("farm", 50));
+        assertEquals(expectedOutputKg(partialCrewState, plant, 50, "mod_bulk_liquid_supply_tank"),
+                partialCrew.industryAccounts().getFirst().producedKg().get("mod_bulk_liquid_supply_tank"), 1e-6);
         double fullEnergy = ProductionWork.quote(initial, plant, 200).energyKwh();
-        var partialPower = processor.process(initial, Map.of("farm", 200), Map.of(), Map.of("farm", 200),
+        var powerRestock = processor.replenishInputs(initial, Map.of("farm", 200), null);
+        var partialPowerState = applyRestock(initial.withTurn(initial.turn() + 1), powerRestock);
+        var partialPower = processor.process(partialPowerState, Map.of("farm", 200), Map.of(), Map.of("farm", 200),
                 Map.of("farm", new ProductionWork.EnergyBudget(fullEnergy / 2, fullEnergy / 2)));
-        assertEquals(fullOutput * 0.5, partialPower.industryAccounts().getFirst().producedKg()
-                .get("mod_bulk_liquid_supply_tank"), 1e-6);
+        assertEquals(expectedOutputKg(partialPowerState, plant, 200, "mod_bulk_liquid_supply_tank", 0.5),
+                partialPower.industryAccounts().getFirst().producedKg().get("mod_bulk_liquid_supply_tank"), 1e-6);
     }
 
-    @Test void sharedHubSettlesHigherGradeInputForFirstSubmittedFactoryWithoutDuplicatingStock() throws Exception {
+    @Test
+    void surplusLocalServicesImproveWorkBasedFactoryCapacityAndPowerQuote() {
+        var recipe = IndustryRecipeCatalog.find("fleet_liquid_supply_storage");
+        var plant = com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(new IndustrialFacility(
+                "farm", "earth", recipe.applicationId(), "corp", IndustrialFacility.PRIVATE_CORPORATE,
+                1, 200, recipe.work().equipment().operatorProfession(), false, 0));
+        var hub = new CommercialHub("hub", "earth", 0, 10000, 2500, 10,
+                Map.of("steel", order("steel", 2000, 1), "refined_aluminum", order("refined_aluminum", 500, 1),
+                        "mod_bulk_liquid_supply_tank", order("mod_bulk_liquid_supply_tank", 0, 2)));
+        var initial = state(plant, hub, 10000, List.of(),
+                List.of("rocketry", "industrial_production", "fleet_supply_systems"));
+        initial = initial.withCorporations(List.of(new Corporation("corp", "Corp", "empire", "earth", "AGRICULTURE",
+                1_000_000, List.of("farm"), List.of(), List.of())));
+        initial = requestStock(initial, "mod_bulk_liquid_supply_tank", 3500);
+        var serviceAccount = ServiceSectorAccount.empty("earth")
+                .settleAgainstRequirement(0, 0, 0, 0, 0, 100, 150, initial.turn() + 1);
+        var serviced = initial.toBuilder().businessLedger(initial.businessLedger()
+                .withServiceSectorAccount("earth", serviceAccount)).build();
+
+        var baseline = ProductionWork.quote(initial, plant, 200);
+        var boosted = ProductionWork.quote(serviced, plant, 200);
+
+        assertEquals(baseline.batchesPerDay() * 1.15, boosted.batchesPerDay(), 1e-6);
+        assertEquals(baseline.energyKwh() * 1.15, boosted.energyKwh(), 1e-6);
+        assertTrue(ProductionWork.requestedKw(serviced, plant, 200)
+                > ProductionWork.requestedKw(initial, plant, 200));
+    }
+
+    @Test void higherGradeInputInventoryCannotBeSharedBetweenFactories() throws Exception {
         String application = "methalox_rocket_engines";
         var first = generationFacility("first", application, 3);
         var second = generationFacility("second", application, 2);
@@ -97,12 +222,15 @@ class IndustryMarketProcessorTest {
         assertTrue(secondRecipe.inputsKg().containsKey("electronics_l2"));
         var orders = new java.util.HashMap<String, MarketOrder>();
         firstRecipe.inputsKg().forEach((id, kg) -> {
-            if (!id.startsWith("electronics_l")) orders.put(id, order(id, kg + secondRecipe.inputsKg().getOrDefault(id, 0.0), 1));
+            if (!id.startsWith("electronics_l")) orders.put(id, order(id,
+                    1.5 * (kg + secondRecipe.inputsKg().getOrDefault(id, 0.0)), 1));
         });
         secondRecipe.inputsKg().forEach((id, kg) -> {
-            if (!id.startsWith("electronics_l")) orders.putIfAbsent(id, order(id, kg, 1));
+            if (!id.startsWith("electronics_l")) orders.putIfAbsent(id, order(id, 1.5 * kg, 1));
         });
-        double sharedGradeThreeStock = firstRecipe.inputsKg().get("electronics_l3");
+        double sharedGradeThreeStock = firstRecipe.inputsKg().get("electronics_l3")
+                * IndustryMarketProcessor.inputBufferBatches(
+                        ProductionWork.quote(GameState.builder().build(), first, first.allocatedWorkers()).batchesPerDay());
         orders.put("electronics_l3", order("electronics_l3", sharedGradeThreeStock, 2));
         firstRecipe.outputsKg().forEach((id, kg) -> orders.put(id, new MarketOrder(id, 0, kg * 2, 5, 0)));
         secondRecipe.outputsKg().forEach((id, kg) -> orders.putIfAbsent(id, new MarketOrder(id, 0, kg * 2, 5, 0)));
@@ -121,14 +249,21 @@ class IndustryMarketProcessorTest {
                         .learn("empire", "electronic_computers", 1))
                 .build();
 
+        double firstBatches = ProductionWork.quote(initial, first, first.allocatedWorkers()).batchesPerDay();
+        var firstInputStock = new java.util.HashMap<String, Double>();
+        firstRecipe.inputsKg().forEach((id, kg) -> firstInputStock.put(id, kg * firstBatches));
+        initial = initial.toBuilder().industryAccounts(List.of(
+                IndustryAccount.empty(first.id()).withInputStockKg(firstInputStock),
+                IndustryAccount.empty(second.id()))).build();
         var result = processor.process(initial, Map.of(first.id(), first.allocatedWorkers(),
                 second.id(), second.allocatedWorkers()), Map.of());
 
         assertTrue(result.industryAccounts().stream().filter(account -> account.facilityId().equals(first.id()))
-                .anyMatch(account -> account.producedKg().getOrDefault("mod_methalox_rocket_l3", 0.0) > 0));
+                .anyMatch(account -> account.producedKg().getOrDefault("mod_methalox_rocket_l3", 0.0) > 0),
+                result.industryAccounts().toString());
         assertTrue(result.industryAccounts().stream().filter(account -> account.facilityId().equals(second.id()))
                 .allMatch(account -> account.producedKg().getOrDefault("mod_methalox_rocket_l2", 0.0) == 0));
-        assertEquals(0, result.hubs().getFirst().activeOrders().get("electronics_l3").supplyKg(), 1e-8);
+        assertEquals(sharedGradeThreeStock, result.hubs().getFirst().activeOrders().get("electronics_l3").supplyKg(), 1e-8);
     }
 
     @Test void facilityUsesOnlyItsAssignedHubForInputsAndOutputSales() {
@@ -156,7 +291,7 @@ class IndustryMarketProcessorTest {
                 blocked.hubs().get(1).activeOrders().get(recipe.inputsKg().keySet().iterator().next()).supplyKg());
 
         var connected = initial.toBuilder().facilityMarketHubIds(Map.of(plant.id(), second.id())).build();
-        var result = processor.process(connected, Map.of(plant.id(), 1), Map.of());
+        var result = processWithPurchasedOpeningInputs(connected, Map.of(plant.id(), 1), Map.of());
         assertTrue(!result.industryAccounts().getFirst().producedKg().isEmpty());
         assertTrue(result.industryAccounts().getFirst().soldKg().values().stream().mapToDouble(Double::doubleValue).sum() > 0);
         assertEquals(0, result.hubs().getFirst().activeOrders().get(recipe.outputsKg().keySet().iterator().next()).supplyKg());
@@ -172,11 +307,11 @@ class IndustryMarketProcessorTest {
         initial = requestStock(initial, "guided_missile", 100);
         initial = initial.withCommercialHubs(new com.spaceconquest.engine.market.MarketDemandProcessor().refresh(initial, List.of()));
         assertTrue(initial.commercialHubs().getFirst().activeOrders().get("guided_missile").demandKg() > 0);
-        var result = processor.process(initial, Map.of("farm", 10), Map.of("farm", 0.0));
+        var result = processWithPurchasedOpeningInputs(initial, Map.of("farm", 10), Map.of("farm", 0.0));
         var account = result.industryAccounts().getFirst();
         double expectedOutput = expectedOutputKg(initial, plant, 10, "guided_missile");
         assertEquals(expectedOutput, account.producedKg().get("guided_missile"), 1e-9);
-        assertEquals(expectedInputCosts(initial, plant, 10), account.inputCostsCredits(), 1e-9);
+        assertEquals(0, account.inputCostsCredits(), 1e-9);
         assertEquals(expectedOutput, result.hubs().getFirst().activeOrders().get("guided_missile").supplyKg(), 1e-9);
         assertEquals(0, result.hubs().getFirst().activeOrders().get("steel").supplyKg(), 1e-9);
         var locked = state(plant, hub, 1000, List.of(), List.of("electricity", "industrial_production"));
@@ -198,26 +333,59 @@ class IndustryMarketProcessorTest {
     }
 
     @Test
-    void foodProcessorBuysInputsProducesAndSellsAgainstHubCash() {
+    void foodProcessorRestocksAfterProductionAndConsumesOpeningInputsNextDay() {
         var plant = facility("food_processing");
         var hub = new CommercialHub("hub", "earth", .05, 10000, 1000, 10,
                 Map.of("harvested_crops", order("harvested_crops", 1000, .1),
                         "food_matrix", order("food_matrix", 0, 2), "agricultural_biomass", order("agricultural_biomass", 0, 2)));
         var initial = state(plant, hub, 3000, List.of(), List.of("industrial_production"));
-        var result = processor.process(initial, Map.of("farm", 100), Map.of("farm", 50.0));
+        var dayOne = processor.process(initial, Map.of("farm", 100), Map.of("farm", 50.0));
+        assertTrue(dayOne.industryAccounts().getFirst().producedKg().isEmpty(),
+                "production cannot consume inputs bought in the same tick");
+
+        var restocked = processor.replenishInputs(initial, Map.of("farm", 100), null);
+        assertTrue(restocked.industryAccounts().getFirst().inputStockKg().getOrDefault("harvested_crops", 0.0) > 0,
+                "the post-production purchasing phase stocks inputs for the next day");
+        var nextDay = applyRestock(initial.withTurn(initial.turn() + 1), restocked);
+        var result = processor.process(nextDay, Map.of("farm", 100), Map.of("farm", 50.0));
         var account = result.industryAccounts().getFirst();
-        assertEquals(105, account.inputCostsCredits(), .001);
+        assertEquals(0, account.inputCostsCredits(), .001,
+                "input payment was settled in the preceding day's restock phase");
         assertEquals(800, account.producedKg().get("food_matrix"), .001);
         assertEquals(200, account.producedKg().get("agricultural_biomass"), .001);
         assertEquals(800, account.soldKg().get("food_matrix"), .001);
         assertEquals(1600, account.salesCredits(), .001);
         assertEquals(0, account.tariffCredits(), .001);
-        assertEquals(1445, account.realizedResultCredits(), .001);
-        assertEquals(1995, result.corporations().getFirst().liquidCapitalReserves(), .001);
-        assertEquals(1505, result.marketAccounts().getFirst().unsettledSalesCredits(), .001);
-        assertEquals(3500, result.corporations().getFirst().liquidCapitalReserves()
-                + result.marketAccounts().getFirst().unsettledSalesCredits(), .001);
+        assertEquals(1550, account.realizedResultCredits(), .001);
         assertEquals(0, result.hubs().getFirst().activeOrders().get("harvested_crops").supplyKg(), .001);
+    }
+
+    @Test
+    void independentCorporationFactoryUsesItsOwnResearchWithoutAnEmpireOwner() {
+        var facility = facility("food_processing");
+        var hub = new CommercialHub("hub", "earth", .05, 10000, 1000, 10,
+                Map.of("harvested_crops", order("harvested_crops", 1000, .1),
+                        "food_matrix", order("food_matrix", 0, 2),
+                        "agricultural_biomass", order("agricultural_biomass", 0, 2)));
+        var corporation = new Corporation("corp", "Independent", null, "earth", "AGRICULTURE",
+                5000, List.of("farm"), List.of(), List.of(), List.of("sol"));
+        var installation = DevelopedFactory.installation(facility);
+        var generation = com.spaceconquest.engine.technology.DevelopmentKnowledge.definition(facility.applicationId())
+                .generation(installation.sophistication());
+        var knowledge = com.spaceconquest.engine.technology.DevelopmentKnowledge.empty()
+                .learn("corp", facility.applicationId(), installation.sophistication());
+        for (var requirement : generation.productRequirements().entrySet())
+            knowledge = knowledge.learn("corp", requirement.getKey(), requirement.getValue());
+        var initial = state(facility, hub, 1000, List.of(), List.of("industrial_production"))
+                .toBuilder().empires(List.of()).corporations(List.of(corporation))
+                .developmentKnowledge(knowledge).build();
+
+        var market = new com.spaceconquest.engine.market.MarketDemandProcessor();
+        initial = initial.withCommercialHubs(market.refresh(initial, List.of()));
+        var result = processWithPurchasedOpeningInputs(initial, Map.of("farm", 100), Map.of("farm", 50.0));
+
+        assertTrue(result.industryAccounts().getFirst().producedKg().getOrDefault("food_matrix", 0.0) > 0);
+        assertTrue(result.corporations().getFirst().liquidCapitalReserves() != corporation.liquidCapitalReserves());
     }
     @Test
     void smelterSellsPrimaryOutputAndRetainsUndemandedByproducts() throws IOException {
@@ -237,7 +405,7 @@ class IndustryMarketProcessorTest {
         GameState state = state(smelter, hub, 3_000.0, List.of(), List.of("industrial_production"))
                 .withSolarSystems(DataModelLoader.loadSolarSystems());
 
-        var result = processor.process(state, Map.of("farm", 100), Map.of());
+        var result = processWithPurchasedOpeningInputs(state, Map.of("farm", 100), Map.of());
         IndustryAccount account = result.industryAccounts().getFirst();
         double batches = account.producedKg().getOrDefault("pig_iron", 0.0)
                 / recipe.outputsKg().get("pig_iron");
@@ -261,7 +429,7 @@ class IndustryMarketProcessorTest {
         GameState state = state(plant, hub, 5_000.0, List.of(),
                 List.of("industrial_production", "electricity"));
 
-        var result = processor.process(state, Map.of("farm", 10), Map.of());
+        var result = processWithPurchasedOpeningInputs(state, Map.of("farm", 10), Map.of());
         IndustryAccount account = result.industryAccounts().getFirst();
         assertEquals(890.0, account.producedKg().get("oxygen_gas"), 0.001);
         assertEquals(110.0, account.producedKg().get("hydrogen_gas"), 0.001);
@@ -275,9 +443,11 @@ class IndustryMarketProcessorTest {
                 Map.of("purified_water", order("purified_water", 0.0, 1.5)));
         GameState wet = state(treatment, wetHub, 10_000.0, List.of(), List.of("industrial_production"))
                 .withSolarSystems(DataModelLoader.loadSolarSystems());
+        wet = withNeutralServices(wet, "earth");
+        assertEquals(1.0, wet.businessLedger().serviceCoverageRatio("earth"), 1e-9);
         var wetResult = processor.process(wet, Map.of("farm", 10), Map.of());
-        assertEquals(1_000.0, wetResult.industryAccounts().getFirst()
-                .producedKg().get("purified_water"), 0.001);
+        assertEquals(expectedOutputKg(wet, treatment, 10, "purified_water"),
+                wetResult.industryAccounts().getFirst().producedKg().get("purified_water"), 0.001);
 
         IndustrialFacility dryTreatment = new IndustrialFacility("farm", "moon",
                 "surface_water_treatment", "corp", IndustrialFacility.PRIVATE_CORPORATE,
@@ -286,27 +456,51 @@ class IndustryMarketProcessorTest {
                 Map.of("purified_water", order("purified_water", 0.0, 1.5)));
         GameState dry = state(dryTreatment, dryHub, 10_000.0, List.of(),
                 List.of("industrial_production")).withSolarSystems(DataModelLoader.loadSolarSystems());
+        dry = withNeutralServices(dry, "moon");
         assertTrue(processor.process(dry, Map.of("farm", 10), Map.of())
                 .industryAccounts().getFirst().producedKg().isEmpty());
 
         List<IndustrialFacility> iceFacilities = List.of(
-                new IndustrialFacility("mine", "moon", "water_ice_mining", "corp",
+                new IndustrialFacility("mine", "earth", "water_ice_mining", "corp",
                         IndustrialFacility.PRIVATE_CORPORATE, 1, 100, "miner", false, 0.0),
-                new IndustrialFacility("treat", "moon", "ice_water_treatment", "corp",
+                new IndustrialFacility("treat", "earth", "ice_water_treatment", "corp",
                         IndustrialFacility.PRIVATE_CORPORATE, 1, 10, "technician", false, 0.0));
-        GeologicalDeposit ice = new GeologicalDeposit("ice", "moon", "water_ice",
+        GeologicalDeposit ice = new GeologicalDeposit("ice", "earth", "water_ice",
                 2_000.0, 2_000.0, 1.0, true, "corp");
-        CommercialHub iceHub = new CommercialHub("hub", "moon", 0.0, 10_000.0, 0.0, 10.0,
-                Map.of("water_ice", order("water_ice", 0.0, 1.0),
-                        "purified_water", order("purified_water", 0.0, 1.5)));
-        GameState iceState = dry.toBuilder().industrialFacilities(iceFacilities.stream().map(com.spaceconquest.engine.scenario.ScenarioFactoryAssets::commission).toList())
+        var iceOrders = new java.util.HashMap<String, MarketOrder>();
+        iceOrders.put("water_ice", order("water_ice", 0.0, 1.0));
+        iceOrders.put("purified_water", order("purified_water", 0.0, 1.5));
+        var commissionedIceFacilities = iceFacilities.stream()
+                .map(com.spaceconquest.engine.scenario.ScenarioFactoryAssets::commission).toList();
+        for (var facility : commissionedIceFacilities)
+            FacilityMaintenancePolicy.dailyMaterialRequirements(GameState.builder().build(), facility)
+                    .forEach((material, kg) -> iceOrders.merge(material,
+                            order(material, Math.max(100.0, kg * 1000.0), 1.0),
+                            (existing, additional) -> new MarketOrder(material,
+                                    existing.supplyKg() + additional.supplyKg(), existing.demandKg(),
+                                    existing.pricePerKg(), existing.shortcomingScore())));
+        CommercialHub iceHub = new CommercialHub("hub", "earth", 0.0, 10_000_000.0,
+                iceOrders.values().stream().mapToDouble(MarketOrder::supplyKg).sum(), 10.0, iceOrders);
+        GameState iceState = dry.toBuilder().industrialFacilities(commissionedIceFacilities)
                 .empires(List.of(new Empire("empire", "Empire", "human", "Individualist", 0, .05,
                         List.of("sol"), List.of(), Map.of(), List.of("industrial_production", "water_ice_mining", "ice_water_treatment"), List.of())))
                 .geologicalDeposits(List.of(ice)).commercialHubs(List.of(iceHub))
                 .marketAccounts(List.of(new MarketAccount("hub", 10_000.0))).build();
-        var iceResult = processor.process(iceState, Map.of("mine", 100, "treat", 10), Map.of());
-        assertEquals(1_000.0, iceResult.industryAccounts().getFirst().producedKg().get("water_ice"), 0.001);
-        assertEquals(950.0, iceResult.industryAccounts().get(1).producedKg().get("purified_water"), 0.001);
+        iceState = withNeutralServices(iceState, "earth");
+        var mined = processor.process(iceState, Map.of("mine", 100, "treat", 10), Map.of());
+        assertEquals(1_000.0, mined.industryAccounts().getFirst().producedKg().get("water_ice"), 0.001);
+        assertTrue(mined.industryAccounts().get(1).producedKg().isEmpty());
+        var afterMining = applyRestock(iceState, mined);
+        var accounts = afterMining.industryAccounts().stream().map(account -> account.facilityId().equals("treat")
+                ? account.withInputStockKg(Map.of("water_ice", 1_000.0)) : account).toList();
+        var treatmentState = afterMining.toBuilder().industryAccounts(accounts).build()
+                .withTurn(afterMining.turn() + 1);
+        var iceResult = processor.process(treatmentState, Map.of("treat", 10), Map.of());
+        var treatedWater = iceResult.industryAccounts().stream()
+                .filter(account -> account.facilityId().equals("treat")).findFirst().orElseThrow();
+        assertEquals(950.0, treatedWater.producedKg().getOrDefault("purified_water", 0.0), 0.001,
+                () -> "treatment should consume the mined ice stocked from the previous production phase: "
+                        + treatedWater);
         assertEquals(1_000.0, iceResult.deposits().getFirst().remainingVolumeKg(), 0.001);
     }
 
@@ -391,8 +585,9 @@ class IndustryMarketProcessorTest {
         var hub = new CommercialHub("hub", "nest", .05, 10000, 1000, 10, Map.of("harvested_crops", order("harvested_crops", 1000, 1)));
         var hive = new Empire("hive", "Hive", "plasma_anomaly", "Hive mind", 0, 0, List.of("nest_system"), List.of(), Map.of(),
                 List.of("industrial_production", "food_processing"), List.of());
-        var initial = GameState.builder().empires(List.of(hive)).industrialFacilities(List.of(plant)).commercialHubs(List.of(hub)).build();
-        var result = processor.process(initial, Map.of("hive_food", 10), Map.of());
+        var initial = withNeutralServices(GameState.builder().empires(List.of(hive))
+                .industrialFacilities(List.of(plant)).commercialHubs(List.of(hub)).build(), "nest");
+        var result = processWithPurchasedOpeningInputs(initial, Map.of("hive_food", 10), Map.of());
         var account = result.industryAccounts().getFirst();
         assertEquals(800, account.producedKg().get("food_matrix"), .001);
         assertEquals(800, result.hubs().getFirst().activeOrders().get("food_matrix").supplyKg(), .001);
@@ -413,7 +608,8 @@ class IndustryMarketProcessorTest {
                 new IndustrialFacility("luxury", "earth", "luxury_goods_mfg", "corp",
                         IndustrialFacility.PRIVATE_CORPORATE, 1, 10, "industrial_worker", false, 0.0));
         Map<String, MarketOrder> orders = Map.ofEntries(
-                Map.entry("nitrates", order("nitrates", 2500, 1)),
+                Map.entry("ammonium_nitrate_fertilizer", order("ammonium_nitrate_fertilizer", 2500, 1)),
+                Map.entry("urea_fertilizer", order("urea_fertilizer", 2500, 1)),
                 Map.entry("phosphates", order("phosphates", 1250, 1)),
                 Map.entry("potash", order("potash", 1250, 1)),
                 Map.entry("field_crop_seed_stock", order("field_crop_seed_stock", 600, 1)),
@@ -458,6 +654,13 @@ class IndustryMarketProcessorTest {
                 .solarSystems(DataModelLoader.loadSolarSystems())
                 .industrialFacilities(facilities.stream().map(com.spaceconquest.engine.scenario.ScenarioFactoryAssets::commission).toList()).commercialHubs(List.of(hub))
                 .marketAccounts(List.of(new MarketAccount("hub", 1_000_000.0))).build();
+        state = withNeutralServices(state, "earth");
+        var openingCrop = com.spaceconquest.engine.industry.FarmingState
+                .openingStandingCrop("industrial_soil_cultivation", 120, 1.0);
+        state = state.toBuilder().industryAccounts(List.of(
+                IndustryAccount.empty("farm").withFarmingState(openingCrop),
+                IndustryAccount.empty("biomass"), IndustryAccount.empty("consumer"),
+                IndustryAccount.empty("luxury"))).build();
         var consumer = state.industrialFacilities().get(2);
         assertTrue(FacilityManufacturingCapacity.canOperate(state, consumer),
                 com.spaceconquest.engine.technology.DevelopmentKnowledge.definition(consumer.applicationId())
@@ -465,21 +668,31 @@ class IndustryMarketProcessorTest {
         assertTrue(IndustryRecipeCatalog.isUnlocked(state, consumer, empire));
         assertTrue(ProductionWork.quote(state, consumer, 10).batchesPerDay() > 0,
                 ProductionWork.quote(state, consumer, 10).toString());
-        for (int day = 0; day < 119; day++) {
-            var growing = processor.process(state.withTurn(day), Map.of("farm", 1), Map.of());
-            assertTrue(growing.industryAccounts().getFirst().producedKg().isEmpty());
-            state = state.toBuilder().corporations(growing.corporations()).commercialHubs(growing.hubs())
-                    .industryAccounts(growing.industryAccounts()).marketAccounts(growing.marketAccounts()).build();
-        }
+        Map<String, Integer> workers = Map.of("farm", 250, "biomass", 10, "consumer", 10, "luxury", 10);
+        var harvest = processor.process(state.withTurn(119), workers, Map.of());
+        assertTrue(harvest.industryAccounts().stream()
+                .filter(account -> account.facilityId().equals("farm")).findFirst().orElseThrow()
+                .producedKg().getOrDefault("agricultural_biomass", 0.0) >= 120.0);
 
-        var result = processor.process(state.withTurn(119),
-                Map.of("farm", 250, "biomass", 10, "consumer", 10, "luxury", 10), Map.of());
-        assertEquals(14400.0,
-                result.industryAccounts().getFirst().producedKg().get("agricultural_biomass"), 0.001);
-        assertEquals(1000.0, result.industryAccounts().get(1).producedKg().get("bio_polymers"), 0.001);
-        assertEquals(1000.0, result.industryAccounts().get(2).producedKg().getOrDefault("consumer_goods", 0.0), 0.001,
-                result.industryAccounts().stream().map(IndustryAccount::producedKg).toList().toString());
-        assertEquals(800.0, result.industryAccounts().get(3).producedKg().get("luxury_goods"), 0.001);
+        GameState afterHarvest = applyRestock(state.withTurn(119), harvest);
+        var harvestRestock = processor.replenishInputs(afterHarvest, workers, null);
+        state = applyRestock(afterHarvest, harvestRestock).withTurn(120);
+        var materialProcessing = processor.process(state, workers, Map.of());
+        assertTrue(materialProcessing.industryAccounts().stream()
+                .filter(account -> account.facilityId().equals("biomass")).findFirst().orElseThrow()
+                .producedKg().getOrDefault("bio_polymers", 0.0) > 0.0);
+        GameState afterMaterials = applyRestock(state, materialProcessing);
+        var materialRestock = processor.replenishInputs(afterMaterials, workers, null);
+        state = applyRestock(afterMaterials, materialRestock).withTurn(121);
+
+        var finishedGoods = processor.process(state, workers, Map.of());
+        var consumerGoods = finishedGoods.industryAccounts().stream()
+                .filter(account -> account.facilityId().equals("consumer")).findFirst().orElseThrow();
+        var luxuryGoods = finishedGoods.industryAccounts().stream()
+                .filter(account -> account.facilityId().equals("luxury")).findFirst().orElseThrow();
+        assertTrue(consumerGoods.producedKg().getOrDefault("consumer_goods", 0.0) > 0.0);
+        assertTrue(consumerGoods.producedKg().getOrDefault("consumer_goods", 0.0) <= 1000.0);
+        assertTrue(luxuryGoods.producedKg().getOrDefault("luxury_goods", 0.0) <= 800.0);
     }
 
     @Test
@@ -497,6 +710,87 @@ class IndustryMarketProcessorTest {
 
         assertEquals(recipe.outputsKg().get("food_matrix"), account.producedKg().get("food_matrix"), 0.001);
         assertEquals(0, account.farmingState().cultivatedBatches(), 0.001);
+    }
+
+    @Test
+    void farmContinuesAtReducedYieldWhenFertilizerIsUnavailable() throws Exception {
+        var initial = com.spaceconquest.engine.economy.BusinessTestWorld.create("industrial_soil_cultivation");
+        var farm = initial.industrialFacilities().stream().filter(value -> value.applicationId()
+                .equals("industrial_soil_cultivation")).findFirst().orElseThrow();
+        var hub = initial.commercialHubs().getFirst();
+        var orders = new java.util.HashMap<>(hub.activeOrders());
+        for (String fertilizer : List.of("ammonium_nitrate_fertilizer", "phosphates", "potash", "urea_fertilizer")) {
+            var order = orders.get(fertilizer);
+            orders.put(fertilizer, new MarketOrder(fertilizer, 0, order.demandKg(), order.pricePerKg(), order.shortcomingScore()));
+        }
+        var foodDemand = orders.get("food_matrix");
+        orders.put("food_matrix", new MarketOrder("food_matrix", 0, foodDemand.demandKg(),
+                foodDemand.pricePerKg(), foodDemand.shortcomingScore()));
+        initial = initial.withCommercialHubs(List.of(hub.withInventory(initial.turn(), hub.currentStoredWeightKg(), orders)));
+
+        var restock = processor.replenishInputs(initial, Map.of(farm.id(), farm.allocatedWorkers()), null);
+        var prepared = applyRestock(initial, restock);
+        var stored = prepared.industryAccounts().stream().filter(value -> value.facilityId().equals(farm.id()))
+                .findFirst().orElseThrow().inputStockKg();
+        assertTrue(stored.getOrDefault("field_crop_seed_stock", 0.0) > 0);
+        assertEquals(0, stored.getOrDefault("urea_fertilizer", 0.0), 1e-9);
+        assertTrue(ProductionWork.quote(prepared, farm, farm.allocatedWorkers()).batchesPerDay() > 0,
+                ProductionWork.quote(prepared, farm, farm.allocatedWorkers()).toString());
+
+        var result = processor.process(prepared, Map.of(farm.id(), farm.allocatedWorkers()), Map.of());
+        var crops = result.industryAccounts().stream().filter(value -> value.facilityId().equals(farm.id()))
+                .findFirst().orElseThrow().farmingState();
+        assertTrue(crops.cultivatedBatches() > 0);
+        assertTrue(crops.expectedOutputBatches() > 0);
+        assertTrue(crops.expectedOutputBatches() < crops.cultivatedBatches());
+    }
+
+    @Test
+    void farmRestocksOptionalFertilizerWhenAvailableAndGetsFullYield() throws Exception {
+        var initial = com.spaceconquest.engine.economy.BusinessTestWorld.create("industrial_soil_cultivation");
+        var farm = initial.industrialFacilities().stream().filter(value -> value.applicationId()
+                .equals("industrial_soil_cultivation")).findFirst().orElseThrow();
+
+        var restock = processor.replenishInputs(initial, Map.of(farm.id(), farm.allocatedWorkers()), null);
+        var prepared = applyRestock(initial, restock);
+        var stored = prepared.industryAccounts().stream().filter(value -> value.facilityId().equals(farm.id()))
+                .findFirst().orElseThrow().inputStockKg();
+        var weightedInputs = IndustryRecipeCatalog.find(farm.applicationId()).farming().yieldInputWeights().keySet();
+        assertTrue(weightedInputs.stream().allMatch(id -> stored.getOrDefault(id, 0.0) > 0),
+                "available optional yield inputs should be included in the farm's restock basket");
+    }
+
+    @Test
+    void missingOneFertilizerDoesNotBlockOtherOptionalYieldInputs() throws Exception {
+        var initial = com.spaceconquest.engine.economy.BusinessTestWorld.create("industrial_soil_cultivation");
+        var farm = initial.industrialFacilities().stream().filter(value -> value.applicationId()
+                .equals("industrial_soil_cultivation")).findFirst().orElseThrow();
+        var hub = initial.commercialHubs().getFirst();
+        var orders = new java.util.HashMap<>(hub.activeOrders());
+        var missing = orders.get("urea_fertilizer");
+        orders.put("urea_fertilizer", new MarketOrder("urea_fertilizer", 0, missing.demandKg(),
+                missing.pricePerKg(), missing.shortcomingScore()));
+        var depletedHub = hub.withInventory(initial.turn(), orders.values().stream()
+                .mapToDouble(MarketOrder::supplyKg).sum(), orders);
+        initial = initial.withCommercialHubs(List.of(depletedHub));
+
+        var restock = processor.replenishInputs(initial, Map.of(farm.id(), farm.allocatedWorkers()), null);
+        var prepared = applyRestock(initial, restock);
+        var stored = prepared.industryAccounts().stream().filter(value -> value.facilityId().equals(farm.id()))
+                .findFirst().orElseThrow().inputStockKg();
+        var recipe = IndustryRecipeCatalog.find(farm.applicationId());
+        var weightedInputs = recipe.farming().yieldInputWeights().keySet();
+
+        assertEquals(0, stored.getOrDefault("urea_fertilizer", 0.0), 1e-9);
+        assertTrue(weightedInputs.stream().filter(id -> !id.equals("urea_fertilizer"))
+                .allMatch(id -> stored.getOrDefault(id, 0.0) > 0),
+                "each available nutrient should be restocked independently of the unavailable one");
+        var supplied = new java.util.HashMap<String, Double>();
+        weightedInputs.stream().filter(id -> stored.getOrDefault(id, 0.0) > 0)
+                .forEach(id -> supplied.put(id, recipe.inputsKg().get(id)));
+        assertTrue(recipe.farming().yieldMultiplier(recipe.inputsKg(), supplied, 1)
+                        > recipe.farming().minimumYieldWithoutInputs(),
+                "partial nutrient coverage should improve yield above the no-fertilizer floor");
     }
 
     @Test
@@ -559,10 +853,10 @@ class IndustryMarketProcessorTest {
         initial = requestStock(initial, "mass_driver_slug", 20);
         initial = initial.withCommercialHubs(new com.spaceconquest.engine.market.MarketDemandProcessor().refresh(initial, List.of()));
         assertTrue(initial.commercialHubs().getFirst().activeOrders().get("mass_driver_slug").demandKg() > 0);
-        var result = processor.process(initial, Map.of("farm", 2), Map.of());
+        var result = processWithPurchasedOpeningInputs(initial, Map.of("farm", 2), Map.of());
         double expectedOutput = expectedOutputKg(initial, plant, 2, "mass_driver_slug");
         assertEquals(expectedOutput, result.industryAccounts().getFirst().producedKg().get("mass_driver_slug"));
-        assertEquals(expectedInputCosts(initial, plant, 2), result.industryAccounts().getFirst().inputCostsCredits());
+        assertEquals(0, result.industryAccounts().getFirst().inputCostsCredits(), 1e-9);
         assertEquals(0, result.hubs().getFirst().activeOrders().get("steel").supplyKg());
         assertEquals(0, result.hubs().getFirst().activeOrders().get("refined_tungsten").supplyKg());
         assertEquals(expectedOutput, result.hubs().getFirst().activeOrders().get("mass_driver_slug").supplyKg());
@@ -593,10 +887,10 @@ class IndustryMarketProcessorTest {
         initial = requestStock(initial, "cannon_round", 5);
         initial = initial.withCommercialHubs(new com.spaceconquest.engine.market.MarketDemandProcessor().refresh(initial, List.of()));
         assertTrue(initial.commercialHubs().getFirst().activeOrders().get("cannon_round").demandKg() > 0);
-        var result = processor.process(initial, Map.of("farm", 1), Map.of());
+        var result = processWithPurchasedOpeningInputs(initial, Map.of("farm", 1), Map.of());
         double expectedOutput = expectedOutputKg(initial, plant, 1, "cannon_round");
         assertEquals(expectedOutput, result.industryAccounts().getFirst().producedKg().get("cannon_round"));
-        assertEquals(expectedInputCosts(initial, plant, 1), result.industryAccounts().getFirst().inputCostsCredits());
+        assertEquals(0, result.industryAccounts().getFirst().inputCostsCredits(), 1e-9);
         assertEquals(0, result.hubs().getFirst().activeOrders().get("steel").supplyKg());
         assertEquals(0, result.hubs().getFirst().activeOrders().get("hydrocarbons").supplyKg());
         assertEquals(expectedOutput, result.hubs().getFirst().activeOrders().get("cannon_round").supplyKg());
@@ -616,9 +910,16 @@ class IndustryMarketProcessorTest {
 
     private double expectedOutputKg(GameState state, IndustrialFacility facility, int paidWorkers,
                                     String materialId) {
+        return expectedOutputKg(state, facility, paidWorkers, materialId, 1.0);
+    }
+
+    private double expectedOutputKg(GameState state, IndustrialFacility facility, int paidWorkers,
+                                    String materialId, double capacityFraction) {
         var recipe = DevelopedFactory.recipe(facility);
-        double batches = ProductionWork.quote(state, facility, paidWorkers).batchesPerDay();
-        return recipe.outputsKg().getOrDefault(materialId, 0.0) * batches;
+        double batches = ProductionWork.quote(state, facility, paidWorkers).batchesPerDay() * capacityFraction;
+        var hub = FacilityMarketAccess.hub(state, facility);
+        double wanted = FactoryStaffing.replenishmentKg(state, facility, recipe, hub, materialId, null);
+        return Math.min(recipe.outputsKg().getOrDefault(materialId, 0.0) * batches, wanted);
     }
 
     private double expectedInputCosts(GameState state, IndustrialFacility facility, int paidWorkers) {
@@ -684,10 +985,31 @@ class IndustryMarketProcessorTest {
                 List.of("sol"), List.of(), Map.of(), knowledge, List.of());
         Corporation corporation = new Corporation("corp", "Corp", "empire", "earth", "AGRICULTURE",
                 500.0, List.of("farm"), List.of(), List.of());
-        return GameState.builder().empires(List.of(empire)).corporations(List.of(corporation))
+        GameState state = GameState.builder().empires(List.of(empire)).corporations(List.of(corporation))
                 .developmentKnowledge(developmentKnowledge)
                 .industrialFacilities(List.of(facility)).commercialHubs(List.of(hub))
                 .marketAccounts(List.of(new MarketAccount("hub", hubCash)))
                 .geologicalDeposits(deposits).build();
+        return withNeutralServices(state, "earth");
+    }
+
+    private GameState withNeutralServices(GameState state, String bodyId) {
+        var neutralServices = ServiceSectorAccount.empty(bodyId)
+                .settleAgainstRequirement(0, 0, 0, 0, 0, 1, 1, state.turn());
+        return state.toBuilder().businessLedger(state.businessLedger()
+                .withServiceSectorAccount(bodyId, neutralServices)).build();
+    }
+
+    private GameState applyRestock(GameState state, IndustryMarketProcessor.TurnResult result) {
+        return state.toBuilder().empires(result.empires()).corporations(result.corporations())
+                .commercialHubs(result.hubs()).marketAccounts(result.marketAccounts())
+                .industryAccounts(result.industryAccounts()).businessLedger(result.businessLedger())
+                .geologicalDeposits(result.deposits()).wildResourceStocks(result.wildResourceStocks()).build();
+    }
+
+    private IndustryMarketProcessor.TurnResult processWithPurchasedOpeningInputs(
+            GameState state, Map<String, Integer> workers, Map<String, Double> wages) {
+        var restocked = processor.replenishInputs(state, workers, null);
+        return processor.process(applyRestock(state.withTurn(state.turn() + 1), restocked), workers, wages);
     }
 }

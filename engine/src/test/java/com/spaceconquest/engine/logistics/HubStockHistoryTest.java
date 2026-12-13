@@ -104,6 +104,18 @@ class HubStockHistoryTest {
         assertTrue(HubFuelCoverage.inspect(state, hub, fuel).warnings().stream().anyMatch(text -> text.contains("understate demand")));
     }
 
+    @Test void introducingAvailableStockDoesNotCountAsAStockout() {
+        var hub = new CommercialHub("hub", "body", 0, 10000, 0, 10, Map.of());
+        hub = hub.withMaterialInventory(1, 12, "steel",
+                new MarketOrder("steel", 12, 0, 1, 0));
+
+        var average = hub.stockHistory().average("steel", 2);
+
+        assertEquals(0, average.stockoutDays());
+        assertEquals(0, average.withdrawnKg());
+        assertEquals(12, average.deliveredKg());
+    }
+
     @Test void mixtureEstimateUsesMostDemandingIngredientAndRetainsModeledDemandFloor() {
         var hub = new CommercialHub("hub", "body", 0, 10000, 1000, 10, Map.of(
                 "liquid_hydrogen", new MarketOrder("liquid_hydrogen", 170, 0, 1, 0),

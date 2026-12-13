@@ -38,7 +38,7 @@ public final class FlightRecoveryReadiness {
                 continue;
             }
             if (ship.currentFuelKg() <= 0) blockers.add(ship.id() + ": main-drive propellant is empty.");
-            var reactor = PropulsionCatalog.availableReactorFuel(drive, ship, design);
+            var reactor = PropulsionCatalog.availableReactorFuel(state, drive, ship, design);
             if (!PropulsionCatalog.reactorFuels(drive.moduleId(), design).isEmpty() && reactor == null)
                 blockers.add(ship.id() + ": carry compatible drive reactor feed in cargo ("
                         + PropulsionCatalog.reactorFuels(drive.moduleId(), design).stream().map(PropulsionCatalog.ReactorFuel::materialId)

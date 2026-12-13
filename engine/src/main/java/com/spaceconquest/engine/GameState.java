@@ -61,6 +61,7 @@ public record GameState(
         List<Fleet> fleets,
         List<PassengerManifest> passengerManifests,
         List<GeologicalDeposit> geologicalDeposits,
+        List<com.spaceconquest.engine.ecology.WildResourceStock> wildResourceStocks,
         List<AsteroidMiningBase> asteroidMiningBases,
         List<PowerGridState> powerGrids,
         List<IndustrialFacility> industrialFacilities,
@@ -103,7 +104,11 @@ public record GameState(
         List<com.spaceconquest.engine.ship.IndependentShip> independentShips,
         List<com.spaceconquest.engine.ship.ShipSalvageOrder> shipSalvageOrders,
         List<com.spaceconquest.engine.technology.ResearchInsight> researchInsights,
-        List<com.spaceconquest.engine.governance.EmpirePolicySetting> empirePolicySettings
+        List<com.spaceconquest.engine.governance.EmpirePolicySetting> empirePolicySettings,
+        List<com.spaceconquest.engine.logistics.OrbitalFreightOrder> orbitalFreightOrders,
+        List<com.spaceconquest.engine.ship.StationServiceOrder> stationServiceOrders,
+        Map<String, String> corporateMilitaryShipbuildingLicenses,
+        com.spaceconquest.engine.economy.FinancialDebtLedger financialDebtLedger
 ) {
     public GameState {
         if (developmentKnowledge == null) developmentKnowledge = com.spaceconquest.engine.technology.DevelopmentKnowledge.empty();
@@ -112,6 +117,11 @@ public record GameState(
         shipSalvageOrders = immutableList(shipSalvageOrders);
         researchInsights = immutableList(researchInsights);
         empirePolicySettings = immutableList(empirePolicySettings);
+        orbitalFreightOrders = immutableList(orbitalFreightOrders);
+        stationServiceOrders = immutableList(stationServiceOrders);
+        corporateMilitaryShipbuildingLicenses = immutableMap(corporateMilitaryShipbuildingLicenses);
+        if (financialDebtLedger == null) financialDebtLedger = com.spaceconquest.engine.economy.FinancialDebtLedger.empty();
+        validateStationServiceOrders(stationServiceOrders);
         surveyTeams = immutableList(surveyTeams);
         if (businessLedger == null) businessLedger = com.spaceconquest.engine.economy.BusinessLedger.empty();
         solarSystems = immutableList(solarSystems);
@@ -130,6 +140,11 @@ public record GameState(
         fleets = immutableList(fleets);
         passengerManifests = immutableList(passengerManifests);
         geologicalDeposits = geologicalDeposits == null ? List.of() : List.copyOf(geologicalDeposits);
+        wildResourceStocks = immutableList(wildResourceStocks);
+        var wildStockIds = wildResourceStocks.stream().map(com.spaceconquest.engine.ecology.WildResourceStock::id)
+                .collect(java.util.stream.Collectors.toSet());
+        if (wildStockIds.size() != wildResourceStocks.size())
+            throw new IllegalArgumentException("Duplicate renewable wild resource stock id");
         asteroidMiningBases = immutableList(asteroidMiningBases);
         powerGrids = immutableList(powerGrids);
         industrialFacilities = immutableList(industrialFacilities);
@@ -162,7 +177,7 @@ public record GameState(
         marketAccounts = immutableList(marketAccounts);
         industryAccounts = immutableList(industryAccounts);
         corporateTaxAccounts = immutableList(corporateTaxAccounts);
-        launchUsageKg = immutableMap(launchUsageKg);
+        launchUsageKg = PhysicalUnitRounding.kilograms(launchUsageKg);
         launchActivities = immutableList(launchActivities);
         warDeclarations = immutableList(warDeclarations);
         diplomaticProposals = immutableList(diplomaticProposals);
@@ -179,6 +194,18 @@ public record GameState(
         return values == null ? List.of() : List.copyOf(values);
     }
 
+    private static void validateStationServiceOrders(
+            List<com.spaceconquest.engine.ship.StationServiceOrder> orders) {
+        var orderIds = new java.util.HashSet<String>();
+        var shipIds = new java.util.HashSet<String>();
+        for (var order : orders) {
+            if (!orderIds.add(order.id()))
+                throw new IllegalArgumentException("Duplicate station service order id: " + order.id());
+            if (!shipIds.add(order.shipId()))
+                throw new IllegalArgumentException("Ship already has a station service order: " + order.shipId());
+        }
+    }
+
     private static <K, V> Map<K, V> immutableMap(Map<K, V> values) {
         return values == null ? Map.of() : Collections.unmodifiableMap(new LinkedHashMap<>(values));
     }
@@ -193,7 +220,7 @@ public record GameState(
                 builder.corporations, builder.commercialHubs, builder.shadowSyndicates, builder.diplomaticRelations,
                 builder.systemGovernors, builder.researchProjects, builder.technologyExchangeRoutes, builder.shipDesigns,
                 builder.shipConstructionOrders, builder.fleets, builder.passengerManifests,
-                builder.geologicalDeposits, builder.asteroidMiningBases, builder.powerGrids, builder.industrialFacilities,
+                builder.geologicalDeposits, builder.wildResourceStocks, builder.asteroidMiningBases, builder.powerGrids, builder.industrialFacilities,
                 builder.facilityMarketHubIds,
                 builder.expansionProjects, builder.orbitalStations, builder.spaceElevators, builder.constructionProjects,
                 builder.sleeperAgents, builder.espionageOperations, builder.pirateBases, builder.terraformingProjects,
@@ -202,7 +229,7 @@ public record GameState(
                 builder.householdAccounts, builder.marketAccounts, builder.industryAccounts,
                 builder.corporateTaxAccounts, builder.launchUsageKg, builder.launchActivities,
                 builder.warDeclarations, builder.diplomaticProposals, builder.fleetEngagements,
-                builder.applicationOptimizations, builder.auxiliaryForces, builder.fleetServiceEvents, builder.researchHistory, builder.shipyardLedger, builder.shipMiningState, builder.businessLedger, builder.supplyDevelopmentPlans, builder.surveyTeams, builder.developmentKnowledge, builder.independentShips, builder.shipSalvageOrders, builder.researchInsights, builder.empirePolicySettings
+                builder.applicationOptimizations, builder.auxiliaryForces, builder.fleetServiceEvents, builder.researchHistory, builder.shipyardLedger, builder.shipMiningState, builder.businessLedger, builder.supplyDevelopmentPlans, builder.surveyTeams, builder.developmentKnowledge, builder.independentShips, builder.shipSalvageOrders, builder.researchInsights, builder.empirePolicySettings, builder.orbitalFreightOrders, builder.stationServiceOrders, builder.corporateMilitaryShipbuildingLicenses, builder.financialDebtLedger
         );
     }
 
@@ -231,6 +258,7 @@ public record GameState(
         private List<Fleet> fleets;
         private List<PassengerManifest> passengerManifests;
         private List<GeologicalDeposit> geologicalDeposits;
+        private List<com.spaceconquest.engine.ecology.WildResourceStock> wildResourceStocks;
         private List<AsteroidMiningBase> asteroidMiningBases;
         private List<PowerGridState> powerGrids;
         private List<IndustrialFacility> industrialFacilities;
@@ -272,6 +300,10 @@ public record GameState(
         private com.spaceconquest.engine.ship.ShipMiningState shipMiningState;
         private List<com.spaceconquest.engine.ship.IndependentShip> independentShips;
         private List<com.spaceconquest.engine.ship.ShipSalvageOrder> shipSalvageOrders;
+        private List<com.spaceconquest.engine.logistics.OrbitalFreightOrder> orbitalFreightOrders;
+        private List<com.spaceconquest.engine.ship.StationServiceOrder> stationServiceOrders;
+        private Map<String, String> corporateMilitaryShipbuildingLicenses;
+        private com.spaceconquest.engine.economy.FinancialDebtLedger financialDebtLedger;
         private List<com.spaceconquest.engine.technology.ResearchInsight> researchInsights;
         private List<com.spaceconquest.engine.governance.EmpirePolicySetting> empirePolicySettings;
 
@@ -294,10 +326,15 @@ public record GameState(
             this.fleets = state.fleets();
             this.independentShips = state.independentShips();
             this.shipSalvageOrders = state.shipSalvageOrders();
+            this.orbitalFreightOrders = state.orbitalFreightOrders();
+            this.stationServiceOrders = state.stationServiceOrders();
+            this.corporateMilitaryShipbuildingLicenses = state.corporateMilitaryShipbuildingLicenses();
+            this.financialDebtLedger = state.financialDebtLedger();
             this.researchInsights = state.researchInsights();
             this.empirePolicySettings = state.empirePolicySettings();
             this.passengerManifests = state.passengerManifests();
             this.geologicalDeposits = state.geologicalDeposits();
+            this.wildResourceStocks = state.wildResourceStocks();
             this.asteroidMiningBases = state.asteroidMiningBases();
             this.powerGrids = state.powerGrids();
             this.industrialFacilities = state.industrialFacilities();
@@ -355,10 +392,15 @@ public record GameState(
         public Builder fleets(List<Fleet> value) { this.fleets = value; return this; }
         public Builder independentShips(List<com.spaceconquest.engine.ship.IndependentShip> value) { this.independentShips = value; return this; }
         public Builder shipSalvageOrders(List<com.spaceconquest.engine.ship.ShipSalvageOrder> value) { this.shipSalvageOrders = value; return this; }
+        public Builder orbitalFreightOrders(List<com.spaceconquest.engine.logistics.OrbitalFreightOrder> value) { this.orbitalFreightOrders = value; return this; }
+        public Builder stationServiceOrders(List<com.spaceconquest.engine.ship.StationServiceOrder> value) { this.stationServiceOrders = value; return this; }
+        public Builder corporateMilitaryShipbuildingLicenses(Map<String, String> value) { this.corporateMilitaryShipbuildingLicenses = value; return this; }
+        public Builder financialDebtLedger(com.spaceconquest.engine.economy.FinancialDebtLedger value) { this.financialDebtLedger = value; return this; }
         public Builder researchInsights(List<com.spaceconquest.engine.technology.ResearchInsight> value) { this.researchInsights = value; return this; }
         public Builder empirePolicySettings(List<com.spaceconquest.engine.governance.EmpirePolicySetting> value) { this.empirePolicySettings = value; return this; }
         public Builder passengerManifests(List<PassengerManifest> value) { this.passengerManifests = value; return this; }
         public Builder geologicalDeposits(List<GeologicalDeposit> value) { this.geologicalDeposits = value; return this; }
+        public Builder wildResourceStocks(List<com.spaceconquest.engine.ecology.WildResourceStock> value) { this.wildResourceStocks = value; return this; }
         public Builder asteroidMiningBases(List<AsteroidMiningBase> value) { this.asteroidMiningBases = value; return this; }
         public Builder powerGrids(List<PowerGridState> value) { this.powerGrids = value; return this; }
         public Builder industrialFacilities(List<IndustrialFacility> value) { this.industrialFacilities = value; return this; }
@@ -474,6 +516,13 @@ public record GameState(
 
     public GameState withShipSalvageOrders(List<com.spaceconquest.engine.ship.ShipSalvageOrder> value) {
         return toBuilder().shipSalvageOrders(value).build();
+    }
+    public GameState withOrbitalFreightOrders(List<com.spaceconquest.engine.logistics.OrbitalFreightOrder> value) {
+        return toBuilder().orbitalFreightOrders(value).build();
+    }
+
+    public GameState withStationServiceOrders(List<com.spaceconquest.engine.ship.StationServiceOrder> value) {
+        return toBuilder().stationServiceOrders(value).build();
     }
 
     public GameState withApplicationOptimizations(List<ApplicationOptimization> value) {

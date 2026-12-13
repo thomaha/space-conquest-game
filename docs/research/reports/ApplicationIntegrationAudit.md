@@ -98,7 +98,7 @@ Verification includes paid scientist progress, command unlock gates, material-fu
 | `heavy_steel_titanium_alloying` | partial | Application research prerequisites | Discovery unlocks research of application-defined industrial processes. Descriptive factors do not grant automatic production bonuses. |
 | `crystal_lattice_tuning` | planned | None | Future work: this application has no operational consumer. Research does not currently provide its described gameplay effects. |
 | `radiation_ablative_shielding` | planned | None | Future work: this application has no operational consumer. Research does not currently provide its described gameplay effects. |
-| `orbital_drydocks` | planned | None | Future work: this application has no operational consumer. Research does not currently provide its described gameplay effects. |
+| `orbital_drydocks` | partial | AddStationModuleCommand / OrbitalStationView | Level-one research requirements gate installation of orbital shipyard grids and capital slipways. Yard performance and construction quantities remain defined in the `space_stations` application. |
 | `microgravity_foundry` | planned | None | Future work: this application has no operational consumer. Research does not currently provide its described gameplay effects. |
 | `asteroid_capture_processing` | planned | None | Future work: this application has no operational consumer. Research does not currently provide its described gameplay effects. |
 | `synthesis_metamaterials` | partial | IndustryMarketProcessor | Paid recipe inputs, outputs, workforce, power and application production modifiers work. Other descriptive factors are not automatic global bonuses. |

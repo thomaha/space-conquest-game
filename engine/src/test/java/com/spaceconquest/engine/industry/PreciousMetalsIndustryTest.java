@@ -4,6 +4,7 @@ import com.spaceconquest.engine.*;
 import com.spaceconquest.engine.economy.MarketAccount;
 import com.spaceconquest.engine.economy.MunicipalMaterialPolicy;
 import com.spaceconquest.engine.scenario.ScenarioFactoryAssets;
+import com.spaceconquest.engine.macrostructure.OrbitalStation;
 import com.spaceconquest.engine.technology.DevelopmentCatalogValidation;
 import com.spaceconquest.engine.technology.DevelopmentKnowledge;
 import java.util.*;
@@ -33,7 +34,8 @@ class PreciousMetalsIndustryTest {
             var account = result.industryAccounts().getFirst();
             recipe.outputsKg().forEach((id, kg) -> assertEquals(kg, account.producedKg().getOrDefault(id, 0.0), .001, app + "/" + id));
             assertConserved(state, recipe, account);
-            assertEquals(recipe.work().energyKwhPerBatch(), result.productionEnergyKwh().get("earth"), .001, app);
+            String body = app.equals("zero_g_platinum") ? "assay-orbital" : "earth";
+            assertEquals(recipe.work().energyKwhPerBatch(), result.productionEnergyKwh().get(body), .001, app);
             assertTrue(account.operatingCashCredits() >= 0, app);
             var generation = DevelopmentKnowledge.definition(app).generation(1);
             assertEquals(recipe, generation.recipe(), app);
@@ -343,6 +345,7 @@ class PreciousMetalsIndustryTest {
     }
 
     private GameState world(String app) throws Exception {
+        String body = app.equals("zero_g_platinum") ? "assay-orbital" : "earth";
         var recipe = recipe(app); var orders = new TreeMap<String, MarketOrder>();
         recipe.inputsKg().forEach((id, kg) -> orders.put(id, new MarketOrder(id, kg, 0, 1, 0)));
         recipe.outputsKg().forEach((id, kg) -> orders.compute(id, (key, old) -> old == null
@@ -357,17 +360,21 @@ class PreciousMetalsIndustryTest {
         }
         var owner = new Empire("owner", "Owner", "human", "Individualist", 1e12, 0,
                 List.of("sol"), List.of(), Map.of(), known, List.of());
-        var facility = ScenarioFactoryAssets.commission(new IndustrialFacility("factory", "earth", app, "owner",
+        var facility = ScenarioFactoryAssets.commission(new IndustrialFacility("factory", body, app, "owner",
                 IndustrialFacility.PUBLIC_STATE, 1, 1000, recipe.work().equipment().operatorProfession(), false, 0));
         var deposits = recipe.inputSources().stream().filter(i -> i.source() == ProcessInput.Source.DEPOSIT)
-                .map(i -> new GeologicalDeposit(i.materialId(), "earth", i.materialId(), i.kgPerBatch(),
+                .map(i -> new GeologicalDeposit(i.materialId(), body, i.materialId(), i.kgPerBatch(),
                         i.kgPerBatch(), 1, true, "owner")).toList();
+        var stations = body.equals("earth") ? List.<OrbitalStation>of() : List.of(new OrbitalStation(body,
+                "Assay orbital", "sol", "earth", "owner", OrbitalStation.OWNERSHIP_PUBLIC_STATE, 4,
+                List.of(), Map.of(), 0, 0, 0, 0, 100, 100, "steel", 1, true));
         return GameState.builder().solarSystems(DataModelLoader.loadSolarSystems()).empires(List.of(owner))
-                .industrialFacilities(List.of(facility)).geologicalDeposits(deposits)
-                .commercialHubs(List.of(new CommercialHub("hub", "earth", 0, 1e14,
+                .industrialFacilities(List.of(facility)).geologicalDeposits(deposits).orbitalStations(stations)
+                .commercialHubs(List.of(new CommercialHub("hub", body, 0, 1e14,
                         recipe.inputsKg().values().stream().mapToDouble(Double::doubleValue).sum(), 10, orders)))
                 .industryAccounts(List.of(IndustryAccount.empty("factory").withOperatingCash(1e12)))
-                .marketAccounts(List.of(new MarketAccount("hub", 0))).build();
+                .marketAccounts(List.of(new MarketAccount("hub", 0)))
+                .facilityMarketHubIds(Map.of("factory", "hub")).build();
     }
 
     private Map<String, MarketOrder> orders(GameState state) {

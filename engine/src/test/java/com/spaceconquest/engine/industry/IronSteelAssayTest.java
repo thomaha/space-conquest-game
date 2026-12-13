@@ -92,7 +92,13 @@ class IronSteelAssayTest {
                 Map.of("factory", new ProductionWork.EnergyBudget(template.work().energyKwhPerBatch(), 0)));
         var account = result.industryAccounts().getFirst();
         assertEquals(quoted.recipe().outputsKg().get("crude_steel") * .25, account.producedKg().get("crude_steel"), 1e-5);
-        assertEquals(quoted.recipe().inputsKg().values().stream().mapToDouble(Double::doubleValue).sum() * .25, account.inputCostsCredits(), 1e-5);
+        var billedMarket = market;
+        double inputBill = quoted.recipe().inputsKg().entrySet().stream().mapToDouble(input -> {
+            var order = billedMarket.activeOrders().get(input.getKey());
+            return input.getValue() * .25 * com.spaceconquest.engine.market.MarketHubPricing.buyerPrice(billedMarket,
+                    order == null ? 1 : order.pricePerKg());
+        }).sum();
+        assertEquals(inputBill, account.inputCostsCredits(), 1e-5);
         var remainingOxygen = result.hubs().getFirst().activeOrders().get("oxygen_gas");
         assertEquals(0, remainingOxygen == null ? 0 : remainingOxygen.supplyKg(), 1e-8);
         var steelOrder = result.hubs().getFirst().activeOrders().get("crude_steel");

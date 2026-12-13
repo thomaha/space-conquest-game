@@ -2,7 +2,7 @@
   "defaultTargetStockKg": 100.0,
   "refillDays": 30.0,
   "initialHubAccountCredits": 100000.0,
-  "defaultTransactionProfitMarginRate": 0.05,
+  "defaultTransactionProfitMarginRate": 0.005,
   "minimumTransactionProfitMarginRate": -1.0,
   "maximumTransactionProfitMarginRate": 1.0,
   "targetStockKgByMaterial": {
@@ -10,10 +10,15 @@
     "purified_water": 10000.0,
     "oxygen_gas": 1000.0,
     "consumer_goods": 5000.0,
+    "photovoltaic_panel_stock": 500.0,
     "refined_iron": 5000.0,
     "steel": 3000.0,
     "refined_aluminum": 2000.0,
     "refined_copper": 1000.0,
-    "silicon": 500.0
+    "silicon": 500.0,
+    "metalworking_tools_l1": 5000.0,
+    "aluminum_copper_ship_alloy": 5000.0,
+    "formed_ship_structure": 5000.0,
+    "mod_orbital_construction_module": 5000.0
   }
 }

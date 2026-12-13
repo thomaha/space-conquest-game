@@ -22,6 +22,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class MarketHubPricingTest {
     @Test
+    void defaultOwnerProfitMarginIsOneTenthOfTheFormerFivePercentBaseline() {
+        assertEquals(0.005, MarketStockpilePolicy.defaultTransactionProfitMarginRate(), 1e-12);
+    }
+
+    @Test
     void positiveMarginAddsOwnerProfitToBuyerPrice() {
         CommercialHub hub = hub(0.05);
 

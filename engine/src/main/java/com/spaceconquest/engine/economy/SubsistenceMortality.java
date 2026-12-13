@@ -31,7 +31,7 @@ public final class SubsistenceMortality {
         var systems = state.solarSystems().stream().map(s -> new SolarSystem(s.id(), s.name(), s.description(), s.x(), s.y(), s.z(),
                 s.sunMass(), s.sunDiameter(), s.sunColor(), s.planets().stream().map(p -> planet(p, deaths)).toList(),
                 s.asteroidBelts().stream().map(b -> new AsteroidBelt(b.id(), b.name(), b.description(), b.resources(),
-                        groups(b.id(), b.populations(), deaths), b.distanceKm())).toList())).toList();
+                        groups(b.id(), b.populations(), deaths), b.distanceKm())).toList(), s.ageBillionsOfYears())).toList();
         var stations = state.orbitalStations().stream().map(s -> s.withPopulations(groups(s.id(), s.populations(), deaths))).toList();
         return state.toBuilder().solarSystems(systems).orbitalStations(stations).householdAccounts(accounts).build();
     }
@@ -40,9 +40,11 @@ public final class SubsistenceMortality {
     }
     private static Planet planet(Planet p, Map<String, Long> deaths) {
         var moons = p.moons().stream().map(m -> new Moon(m.id(), m.name(), m.description(), m.mass(), m.gravity(), m.distance(),
-                m.diameter(), m.atmosphere(), m.hasLiquidWater(), m.waterLevel(), m.resources(), groups(m.id(), m.populations(), deaths))).toList();
+                m.diameter(), m.atmosphere(), m.hasLiquidWater(), m.waterLevel(), m.resources(),
+                groups(m.id(), m.populations(), deaths), m.geothermalPotentialIndex(), m.activeVolcanism())).toList();
         return new Planet(p.id(), p.name(), p.description(), p.mass(), p.gravity(), p.distance(), p.inclination(), p.diameter(),
-                p.type(), p.atmosphere(), p.hasLiquidWater(), p.waterLevel(), p.resources(), moons, groups(p.id(), p.populations(), deaths));
+                p.type(), p.atmosphere(), p.hasLiquidWater(), p.waterLevel(), p.resources(), moons,
+                groups(p.id(), p.populations(), deaths), p.geothermalPotentialIndex(), p.activeVolcanism());
     }
     private static List<Population> groups(String body, List<Population> populations, Map<String, Long> deaths) {
         return populations.stream().map(p -> {
@@ -60,8 +62,17 @@ public final class SubsistenceMortality {
                     .thenComparingInt(Integer::intValue)).toList();
             for (int age : order) if (remaining > 0 && removed.get(age) < p.ageGroups().get(age)) { removed.merge(age, 1L, Long::sum); remaining--; }
             var survivors = new TreeMap<Integer, Long>();
+            var disabledSurvivors = new TreeMap<Integer, Long>();
             p.ageGroups().forEach((age, count) -> { long alive = count - removed.get(age); if (alive > 0) survivors.put(age, alive); });
-            return new Population(p.raceId(), survivors);
+            p.disabledAgeGroups().forEach((age, disabled) -> {
+                long original = p.ageGroups().getOrDefault(age, 0L);
+                long lostAtAge = removed.getOrDefault(age, 0L);
+                long lostDisabled = original == 0 ? 0 : Math.min(disabled,
+                        Math.round(disabled * (double) lostAtAge / original));
+                long aliveDisabled = disabled - lostDisabled;
+                if (aliveDisabled > 0) disabledSurvivors.put(age, aliveDisabled);
+            });
+            return new Population(p.raceId(), survivors, disabledSurvivors);
         }).toList();
     }
 }

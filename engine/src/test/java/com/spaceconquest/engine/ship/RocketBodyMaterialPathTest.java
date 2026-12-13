@@ -16,16 +16,34 @@ import java.nio.file.Path;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class RocketBodyMaterialPathTest {
     @TempDir
     Path saveDirectory;
 
+    private static DevelopmentKnowledge blueprintKnowledge() {
+        var knowledge = DevelopmentKnowledge.empty();
+        var applications = new java.util.ArrayList<String>(List.of("spacecraft", "ship_structure_forming",
+                "reusable_silica_tps_tile_forming", "nomex_sip_felt_fabrication",
+                "rtv_silicone_adhesive_fabrication"));
+        applications.addAll(ChemicalFreighterCatalog.modules("mod_hydrolox_rocket").stream()
+                .map(ShipApplicationProduction::applicationId).filter(java.util.Objects::nonNull).toList());
+        for (String applicationId : applications) {
+            var definition = DevelopmentKnowledge.definition(applicationId);
+            var generation = definition == null ? null : definition.generation(1);
+            if (generation != null) for (var requirement : generation.productRequirements().entrySet())
+                knowledge = knowledge.learn("owner", requirement.getKey(), requirement.getValue());
+        }
+        return knowledge;
+    }
+
     @Test void frameMassUsesSelectedStockDensityForApplicationDefinedVolume() {
         var owner = new Empire("owner", "Owner", "human", "Individualist", 100, 0,
                 java.util.List.of("sol"), java.util.List.of(), java.util.Map.of(), java.util.List.of(), java.util.List.of());
-        var state = GameState.builder().empires(java.util.List.of(owner)).build();
+        var state = GameState.builder().empires(java.util.List.of(owner))
+                .developmentKnowledge(blueprintKnowledge()).build();
         var aluminum = HullTechnology.frame(state, "owner", "formed_ship_structure", 30);
         var aluminumLithium = HullTechnology.frame(state, "owner", "formed_aluminum_lithium_2195_structure", 30);
         var aluminumLithiumGradeTen = HullTechnology.frame(state, "owner",
@@ -95,13 +113,13 @@ class RocketBodyMaterialPathTest {
                 java.util.Map.of(), List.of("rocketry", "hydrolox_propulsion", "nuclear_fission", "electricity",
                 "solar_power", "industrial_production", "electronics", "electronic_computers"), List.of());
         var state = GameState.builder().solarSystems(DataModelLoader.loadSolarSystems()).empires(List.of(owner))
-                .developmentKnowledge(DevelopmentKnowledge.empty().learn("owner", "electronics", 2)).build();
+                .developmentKnowledge(blueprintKnowledge()).build();
         for (int grade : List.of(1, 10)) {
             var selectedStock = grade == 1 ? "formed_aluminum_lithium_2195_structure"
                     : "formed_aluminum_lithium_2195_structure_l" + grade;
             var specification = new ShipDesignSpecification("al-li-quote-l" + grade, "Al-Li freighter", "owner",
                     ShipRole.CARGO_TRANSPORT, selectedStock,
-                    ChemicalFreighterCatalog.modules("mod_hydrolox_rocket"), "steel", 0.5);
+                    ChemicalFreighterCatalog.modules("mod_hydrolox_rocket"), com.spaceconquest.engine.ArmorRating.defaultMaterialId(), 0.5);
             var evaluation = ShipBlueprintFactory.evaluate(state, specification);
             assertTrue(evaluation.valid(), evaluation.errors().toString());
 
@@ -125,24 +143,27 @@ class RocketBodyMaterialPathTest {
                 Map.of(), List.of("rocketry", "hydrolox_propulsion", "nuclear_fission", "electricity",
                 "solar_power", "industrial_production", "electronics", "electronic_computers"), List.of());
         var state = GameState.builder().solarSystems(DataModelLoader.loadSolarSystems()).empires(List.of(owner))
-                .developmentKnowledge(DevelopmentKnowledge.empty().learn("owner", "electronics", 2)).build();
+                .developmentKnowledge(blueprintKnowledge()).build();
         var modules = ChemicalFreighterCatalog.modules("mod_hydrolox_rocket");
         var steel = ShipBlueprintFactory.evaluate(state, new ShipDesignSpecification("steel-armor",
                 "Steel armored freighter", "owner", ShipRole.CARGO_TRANSPORT, "formed_ship_structure",
-                modules, "steel_armor_plate", 5));
+                modules, com.spaceconquest.engine.ArmorRating.defaultMaterialId(), 5));
         assertTrue(steel.valid(), steel.errors().toString());
         var steelArmor = steel.design().assembly().armor();
         assertEquals(steel.design().hullGeometry().externalSurfaceAreaM2()
-                        * com.spaceconquest.engine.ArmorRating.massKgPerSquareMeter("steel_armor_plate", 5),
-                steelArmor.materialsKg().get("steel_armor_plate"), 1e-6);
-        assertEquals(steelArmor.materialsKg().get("steel_armor_plate"),
-                ShipConstructionRequirements.estimate(steel.design()).materialsKg().get("steel_armor_plate"));
+                        * com.spaceconquest.engine.ArmorRating.massKgPerSquareMeter(
+                                com.spaceconquest.engine.ArmorRating.defaultMaterialId(), 5),
+                steelArmor.materialsKg().get(com.spaceconquest.engine.ArmorRating.defaultMaterialId()), 1e-6);
+        assertEquals(steelArmor.materialsKg().get(com.spaceconquest.engine.ArmorRating.defaultMaterialId()),
+                ShipConstructionRequirements.estimate(steel.design()).materialsKg()
+                        .get(com.spaceconquest.engine.ArmorRating.defaultMaterialId()));
         var thicker = ShipBlueprintFactory.evaluate(state, new ShipDesignSpecification("thicker-armor",
                 "Thicker armored freighter", "owner", ShipRole.CARGO_TRANSPORT, "formed_ship_structure",
-                modules, "steel_armor_plate", 10));
+                modules, com.spaceconquest.engine.ArmorRating.defaultMaterialId(), 10));
         assertTrue(thicker.valid(), thicker.errors().toString());
-        assertEquals(2 * steelArmor.materialsKg().get("steel_armor_plate"),
-                thicker.design().assembly().armor().materialsKg().get("steel_armor_plate"), 1e-6);
+        assertEquals(2 * steelArmor.materialsKg().get(com.spaceconquest.engine.ArmorRating.defaultMaterialId()),
+                thicker.design().assembly().armor().materialsKg()
+                        .get(com.spaceconquest.engine.ArmorRating.defaultMaterialId()), 1e-6);
         assertEquals(2 * steelArmor.workHours(), thicker.design().assembly().armor().workHours(), 1e-6);
 
         var geometry = steel.design().hullGeometry();
@@ -150,7 +171,7 @@ class RocketBodyMaterialPathTest {
                 geometry.diameterM() * 2, geometry.noseLengthM() * 2);
         var larger = ShipBlueprintFactory.evaluate(state, new ShipDesignSpecification("larger-hull",
                 "Larger armored freighter", "owner", ShipRole.CARGO_TRANSPORT, "formed_ship_structure",
-                modules, "steel_armor_plate", 5, null, List.of(), ShipMissionProfile.GENERAL_PURPOSE,
+                modules, com.spaceconquest.engine.ArmorRating.defaultMaterialId(), 5, null, List.of(), ShipMissionProfile.GENERAL_PURPOSE,
                 null, largerGeometry));
         assertTrue(larger.valid(), larger.errors().toString());
         assertTrue(larger.design().assembly().armor().materialsKg().get("steel_armor_plate")
@@ -158,7 +179,8 @@ class RocketBodyMaterialPathTest {
         assertTrue(larger.design().totalDryMassKg() > steel.design().totalDryMassKg());
 
         var steelAssembly = steel.design().assembly();
-        double requiredTi64Plate = steelAssembly.armor().materialsKg().get("steel_armor_plate");
+        double requiredTi64Plate = steelAssembly.armor().materialsKg()
+                .get(com.spaceconquest.engine.ArmorRating.defaultMaterialId());
         var ti64Armor = new ShipProductionReceipt(Map.of("titanium_6al4v_armor_plate", requiredTi64Plate),
                 steelAssembly.armor().workHours());
         var ti64Assembly = new ShipBlueprintAssembly(steelAssembly.frame(), ti64Armor, steelAssembly.returnProtection(),
@@ -192,18 +214,36 @@ class RocketBodyMaterialPathTest {
         var owner = new Empire("owner", "Owner", "human", "Individualist", 1e6, 0, List.of("sol"), List.of(),
                 Map.of(), unlocked, List.of());
         var state = GameState.builder().solarSystems(DataModelLoader.loadSolarSystems()).empires(List.of(owner))
-                .developmentKnowledge(DevelopmentKnowledge.empty().learn("owner", "electronics", 2)).build();
+                .developmentKnowledge(blueprintKnowledge()).build();
         var oneWay = ShipBlueprintFactory.evaluate(state, new ShipDesignSpecification("one-way", "One-way", "owner",
                 ShipRole.CARGO_TRANSPORT, "formed_ship_structure", ChemicalFreighterCatalog.modules("mod_hydrolox_rocket"),
-                "steel", 0.5));
+                com.spaceconquest.engine.ArmorRating.defaultMaterialId(), 0.5));
         assertTrue(oneWay.valid(), oneWay.errors().toString());
         assertTrue(oneWay.design().assembly().returnProtection().materialsKg().isEmpty());
         for (String stock : List.of("frci_silica_tps_tile_stock", "frci_silica_tps_tile_stock_l10")) {
             var specification = new ShipDesignSpecification("return-" + stock, "Returning freighter", "owner",
                     ShipRole.CARGO_TRANSPORT, "formed_ship_structure", ChemicalFreighterCatalog.modules("mod_hydrolox_rocket"),
-                    "steel", 0.5, oneWay.design().hullFrame().totalSlots(), List.of(), ShipMissionProfile.GENERAL_PURPOSE, stock);
+                    com.spaceconquest.engine.ArmorRating.defaultMaterialId(), 0.5, oneWay.design().hullFrame().totalSlots(), List.of(), ShipMissionProfile.GENERAL_PURPOSE, stock);
             var returning = ShipBlueprintFactory.evaluate(state, specification);
             assertTrue(returning.valid(), returning.errors().toString());
+            double wear = HullTechnology.assemblyTechnology(returning.design().hullFrame())
+                    .returnProtectionWearFractionPerEntry();
+            assertEquals(0.02, wear, 1e-9);
+            var worn = ShipModuleDamage.empty().atmosphericReentryWear(returning.design());
+            assertEquals(2.0, worn.returnProtectionDamage(), 1e-9);
+            int engineMount = returning.design().equippedModuleIds().indexOf("mod_hydrolox_rocket");
+            assertTrue(engineMount >= 0);
+            var engineWorn = ShipModuleDamage.empty().poweredHourWear(returning.design(), 24);
+            assertEquals(ShipModuleDamage.DURABILITY * 0.00001 * 24,
+                    engineWorn.damageByMount().get(engineMount), 1e-9);
+            assertSame(engineWorn, engineWorn.poweredHourWear(returning.design(), 0));
+            var materialsPerPoint = ShipModuleDamage.returnProtectionMaterialsPerPoint(returning.design());
+            returning.design().assembly().returnProtection().materialsKg().forEach((material, kg) ->
+                    assertEquals(kg / ShipModuleDamage.DURABILITY, materialsPerPoint.get(material), 1e-9));
+            var remainingModuleWear = new java.util.HashMap<>(worn.damageByMount());
+            remainingModuleWear.remove(ShipModuleDamage.RETURN_PROTECTION_MOUNT);
+            assertEquals(new ShipModuleDamage(remainingModuleWear),
+                    worn.repair(ShipModuleDamage.RETURN_PROTECTION_MOUNT, 2));
             double protectionKg = returning.design().assembly().returnProtection().materialsKg().get(stock);
             var geometry = HullTechnology.assemblyTechnology(returning.design().hullFrame());
             double expectedArea = returning.design().hullGeometry().externalSurfaceAreaM2();
@@ -228,7 +268,7 @@ class RocketBodyMaterialPathTest {
                     returning.design().hullGeometry().diameterM());
             var longerSpec = new ShipDesignSpecification("longer-" + stock, "Longer freighter", "owner",
                     ShipRole.CARGO_TRANSPORT, "formed_ship_structure", ChemicalFreighterCatalog.modules("mod_hydrolox_rocket"),
-                    "steel", 0.5, oneWay.design().hullFrame().totalSlots(), List.of(),
+                    com.spaceconquest.engine.ArmorRating.defaultMaterialId(), 0.5, oneWay.design().hullFrame().totalSlots(), List.of(),
                     ShipMissionProfile.GENERAL_PURPOSE, stock, longerGeometry);
             var longer = ShipBlueprintFactory.evaluate(state, longerSpec);
             assertTrue(longer.valid(), longer.errors().toString());
@@ -238,7 +278,7 @@ class RocketBodyMaterialPathTest {
                     > returning.design().assembly().returnProtection().materialsKg().get("nomex_sip_felt"));
             var undersized = new ShipDesignSpecification("undersized-" + stock, "Undersized freighter", "owner",
                     ShipRole.CARGO_TRANSPORT, "formed_ship_structure", ChemicalFreighterCatalog.modules("mod_hydrolox_rocket"),
-                    "steel", 0.5, oneWay.design().hullFrame().totalSlots(), List.of(),
+                    com.spaceconquest.engine.ArmorRating.defaultMaterialId(), 0.5, oneWay.design().hullFrame().totalSlots(), List.of(),
                     ShipMissionProfile.GENERAL_PURPOSE, stock, new ShipHullGeometry(1, 1));
             var rejected = ShipBlueprintFactory.evaluate(state, undersized);
             assertTrue(!rejected.valid());
@@ -251,12 +291,14 @@ class RocketBodyMaterialPathTest {
                 Map.of(), List.of("rocketry", "hydrolox_propulsion", "nuclear_fission", "electricity",
                 "solar_power", "industrial_production", "electronics", "electronic_computers"), List.of());
         var state = GameState.builder().solarSystems(DataModelLoader.loadSolarSystems()).empires(List.of(owner))
-                .developmentKnowledge(DevelopmentKnowledge.empty().learn("owner", "electronics", 2)).build();
+                .developmentKnowledge(blueprintKnowledge()).build();
         var modules = ChemicalFreighterCatalog.modules("mod_hydrolox_rocket");
         var source = ShipBlueprintFactory.evaluate(state, new ShipDesignSpecification("source", "Al-Li freighter", "owner",
-                ShipRole.CARGO_TRANSPORT, "formed_aluminum_lithium_2195_structure_l10", modules, "steel", 0.5)).design();
+                ShipRole.CARGO_TRANSPORT, "formed_aluminum_lithium_2195_structure_l10", modules,
+                com.spaceconquest.engine.ArmorRating.defaultMaterialId(), 0.5)).design();
         var target = ShipBlueprintFactory.evaluate(state, new ShipDesignSpecification("target", "Aluminum freighter", "owner",
-                ShipRole.CARGO_TRANSPORT, "formed_ship_structure", modules, "steel", 0.5)).design();
+                ShipRole.CARGO_TRANSPORT, "formed_ship_structure", modules,
+                com.spaceconquest.engine.ArmorRating.defaultMaterialId(), 0.5)).design();
         var sourceBill = ShipConstructionRequirements.estimate(source).materialsKg();
         var previous = ShipyardMaterialReceipt.capture(source, sourceBill);
         var changes = ShipModelComparison.compare(source, target);

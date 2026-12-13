@@ -1,0 +1,276 @@
+{
+  "referencePeriod": "2025/2026 fertilizer-use year",
+  "status": "forecast",
+  "population": 8300000000,
+  "measurementBasis": "million metric tonnes of plant nutrient, not physical fertilizer product",
+  "mineralNutrientDemandMt": {
+    "N": 120.0,
+    "P2O5": 48.5,
+    "K2O": 41.0,
+    "total": 209.5
+  },
+  "roundedNutrientShare": {
+    "N": 0.573,
+    "P2O5": 0.232,
+    "K2O": 0.196
+  },
+  "physicalProductMassMtRange": [490, 530],
+  "physicalProductMassRangeStatus": "rough cross-check only; supplied product totals use inconsistent bounds and overlapping compound-product categories",
+  "gameProxyAssayDiagnostic": {
+    "status": "diagnostic only; not a production or demand target",
+    "basis": "Hypothetical mass of existing game proxy goods required to carry the IFA nutrient forecast if each nutrient came only from that proxy",
+    "proxyMaterialIds": {
+      "N": "nitrates",
+      "P2O5": "phosphates",
+      "K2O": "potash"
+    },
+    "proxyNutrientAssays": {
+      "nitratesNMassFraction": 0.16,
+      "phosphatesPMassFraction": 0.18,
+      "potashKMassFraction": 0.52
+    },
+    "elementalToOxideMassFractions": {
+      "PInP2O5": 0.4364268,
+      "KInK2O": 0.8301513
+    },
+    "impliedProxyProductMassMt": {
+      "nitrates": 750.0,
+      "phosphates": 117.6,
+      "potash": 65.5,
+      "total": 933.0
+    },
+    "notes": [
+      "This conversion is a consistency warning, not an estimate of actual fertilizer product mix.",
+      "Existing proxy assays are not equivalent to the commercial product mix represented by IFA nutrient demand; compound fertilizers also carry multiple nutrients.",
+      "Do not use these implied proxy tonnes to scale recipes or add demand. Model nutrient flows directly or define actual fertilizer products before calibrating the crop chain."
+    ]
+  },
+  "implementedFarmInputMixAssayDiagnostic": {
+    "status": "diagnostic only; provisional nitrogen product mix and not an agronomic rate target",
+    "basis": "Current recipes allocate 73.8889% of their nitrogen to urea and 26.1111% to ammonium nitrate. The urea share is derived from the midpoint of the supplied 185–195 Mt physical urea-use estimate at the game's 46.6667% N assay; ammonium nitrate carries the remaining N as a proxy for all other nitrogen product forms.",
+    "productIds": {
+      "N": ["urea_fertilizer", "ammonium_nitrate_fertilizer"],
+      "P2O5": "phosphates",
+      "K2O": "potash"
+    },
+    "nutrientAssays": {
+      "ureaNitrogenMassFraction": 0.466666666667,
+      "ammoniumNitrateNitrogenMassFraction": 0.35,
+      "phosphatesPhosphorusMassFraction": 0.18,
+      "potashPotassiumMassFraction": 0.52
+    },
+    "nitrogenProductShares": {
+      "urea": 0.738888888889,
+      "ammonium_nitrate_proxy_for_other_products": 0.261111111111
+    },
+    "elementalToOxideMassFractions": {
+      "PInP2O5": 0.4364268,
+      "KInK2O": 0.8301513
+    },
+    "impliedMixedProductMassMt": {
+      "urea_fertilizer": 190.0,
+      "ammonium_nitrate_fertilizer_proxy": 89.52381,
+      "phosphates": 117.6,
+      "potash": 65.5,
+      "total": 462.62381
+    },
+    "notes": [
+      "The urea share reproduces the midpoint of the supplied physical-use range against the global 120 Mt nitrogen forecast. It is a chosen bridge into the game recipes, not a new source-specific agronomic recommendation.",
+      "The remaining nitrogen is represented by ammonium nitrate only because it is the other implemented manufactured nitrogen product. The 89.52 Mt result is not an estimate of real ammonium nitrate consumption; it stands in for all non-urea nitrogen sources in this simplified input mix.",
+      "The resulting product mass is below the rough 490–530 Mt global cross-check. The modeled phosphate proxy and missing compound products such as DAP, MAP and NPK prevent this from validating the full product mix.",
+      "The earlier 933 Mt diagnostic uses the retired 16% N nitrate proxy and is retained only as a legacy-proxy comparison."
+    ]
+  },
+  "productionPathAudit": {
+    "status": "first synthetic nitrogen route implemented; nutrient-basis calibration remains provisional",
+    "farmNitrogenInput": "urea_fertilizer plus ammonium_nitrate_fertilizer as a proxy for the non-urea share",
+    "legacyNitrateSupplyApplication": "nitrates_mining",
+    "availableNitrogenIntermediates": [
+      "industrial_ammonia_synthesis",
+      "industrial_nitric_acid_synthesis"
+    ],
+    "implementedConversion": "ammonium_nitrate_fertilizer_production converts industrial ammonia and nitric acid into farm-usable ammonium nitrate. urea_fertilizer_production converts industrial ammonia and carbon dioxide into urea fertilizer and captured chemical process water.",
+    "openingProductionSupplier": "opening_industry.json maps both ammonium nitrate and urea fertilizer to their production applications. Farm recipes now consume both while preserving each recipe's prior total nitrogen input, so opening planning can size a urea factory from farm demand.",
+    "remainingConversionGap": "The nitrogen mix is a first-pass model: urea follows the supplied 190 Mt midpoint while ammonium nitrate proxies for all non-urea nitrogen products. UAN, ammonium sulfate, direct ammonia and N-bearing phosphate products are not separate game products. Urea also depends on market carbon dioxide; opening industry provides a two-day reserve and carbon dioxide from cement, calcination and other operating processes is declared as a byproduct, but sustained supply has not been verified in a campaign.",
+    "farmRecipesUsingSyntheticNitrogen": [
+      "industrial_soil_cultivation",
+      "industrial_biomass_cultivation",
+      "automated_biosphere_macro_farms",
+      "hydroponic_growth_arrays",
+      "fully_automated_hydroponic_growth_arrays"
+    ],
+    "farmInputConversion": "The nitrogen mass in each cultivation recipe remains unchanged. It is now split as 73.8889% from pure urea at 46.6667% N and 26.1111% from pure ammonium nitrate at 35% N, replacing the former 16% N sodium-nitrate proxy.",
+    "nextCalibrationRequirement": "Verify that opening industrial byproducts sustain the new carbon-dioxide demand, reconcile the simplified residual nitrogen proxy with product-level IFA data, then calibrate farm nutrient rates separately from crop uptake."
+  },
+  "currentRecipeNutrientBasis": {
+    "status": "diagnostic only; legacy application quantities are not calibrated from the global benchmark",
+    "conversionBasis": {
+      "legacyNitrateProxyNMassFraction": 0.16,
+      "ureaFertilizerNMassFraction": 0.466666666667,
+      "ammoniumNitrateFertilizerNMassFraction": 0.35,
+      "phosphorusMassFractionInPhosphates": 0.18,
+      "phosphorusMassFractionInP2O5": 0.4364268,
+      "potassiumMassFractionInPotash": 0.52,
+      "potassiumMassFractionInK2O": 0.8301513
+    },
+    "perBatchMineralFertilizerNutrientsKg": [
+      { "applicationId": "industrial_soil_cultivation", "N": 192, "P2O5": 247.464, "K2O": 375.835 },
+      { "applicationId": "industrial_biomass_cultivation", "N": 384, "P2O5": 742.393, "K2O": 1127.505 },
+      { "applicationId": "automated_biosphere_macro_farms", "N": 400, "P2O5": 32.995, "K2O": 50.111 },
+      { "applicationId": "hydroponic_growth_arrays", "N": 100, "P2O5": 8.249, "K2O": 12.528 },
+      { "applicationId": "fully_automated_hydroponic_growth_arrays", "N": 100, "P2O5": 8.249, "K2O": 12.528 }
+    ],
+    "nonFertilizerNutrientInputsKg": [
+      { "applicationId": "industrial_soil_cultivation", "materialId": "field_crop_seed_stock", "N": 33.6 }
+    ],
+    "perBatchOutputContextKg": [
+      { "applicationId": "industrial_soil_cultivation", "outputsKg": { "food_matrix": 14400, "harvested_crops": 14400, "agricultural_biomass": 14400, "field_crop_seed_stock": 600 } },
+      { "applicationId": "industrial_biomass_cultivation", "outputsKg": { "agricultural_biomass": 120000 } },
+      { "applicationId": "automated_biosphere_macro_farms", "outputsKg": { "food_matrix": 4000, "harvested_crops": 2000, "agricultural_biomass": 1200, "oxygen_gas": 9739.74026, "cultivation_residue": 160 }, "environmentalLossesKg": { "purified_water": 2083.116883 } },
+      { "applicationId": "hydroponic_growth_arrays", "outputsKg": { "food_matrix": 1000, "harvested_crops": 500, "agricultural_biomass": 300, "oxygen_gas": 2434.935065, "cultivation_residue": 40 }, "environmentalLossesKg": { "purified_water": 1020.779221 } },
+      { "applicationId": "fully_automated_hydroponic_growth_arrays", "outputsKg": { "food_matrix": 1000, "harvested_crops": 500, "agricultural_biomass": 300, "oxygen_gas": 2434.935065, "cultivation_residue": 40 }, "environmentalLossesKg": { "purified_water": 1020.779221 } },
+      { "applicationId": "food_processing", "inputsKg": { "harvested_crops": 1000 }, "outputsKg": { "food_matrix": 800, "agricultural_biomass": 200 } }
+    ],
+    "notes": [
+      "perBatchMineralFertilizerNutrientsKg counts N, P and K supplied by fertilizer input materials only; it does not count nitrogen carried in crop seed stock or other non-fertilizer feed.",
+      "industrial_soil_cultivation also receives 600 kg field_crop_seed_stock at 5.6% N, adding 33.6 kg of non-fertilizer nitrogen per batch. This is recorded separately and excluded from mineral fertilizer demand comparisons.",
+      "Fertilizer nutrient inputs describe material entering one recipe batch, not nutrient uptake by crops.",
+      "The conventional soil and biomass recipes have substantially different nutrient ratios from automated and hydroponic recipes; batch outputs and crop roles also differ.",
+      "Soil and controlled-environment farms emit both food_matrix and harvested_crops; the separate food_processing recipe converts harvested_crops into 80% food_matrix and 20% agricultural_biomass by mass. Track this path explicitly when comparing nutrient inputs with edible output.",
+      "Do not change these rates until each recipe's food and biomass outputs, crop type, reuse, soil balance and nutrient losses are reconciled."
+    ]
+  },
+  "cropResidueRecoveryAudit": {
+    "status": "orbital recovery processor and fertilizer-derived residue composition are reconciled",
+    "residueMaterialId": "cultivation_residue",
+    "factoryRecipeConsumers": [],
+    "existingOrbitalRecoveryProcessor": {
+      "engineClass": "OrbitalResourceRecoveryProcessor",
+      "activation": "operational orbital station with a staffed resource-recovery module, an online controlled farm and a station commercial hub",
+      "feedKgPerFarmBatch": { "agricultural_biomass": 300, "cultivation_residue": 40 },
+      "recoveredProductsKgPerFarmBatch": { "ammonium_nitrate_fertilizer": 17.142857142857, "phosphates": 10, "potash": 10 },
+      "largeModuleOrganicCapacityKgPerDay": 40,
+      "unrecoveredFeedMassKgPerFarmBatch": 302.857142857143,
+      "recoveryBasis": "The configured products carry 6 kg N, 1.8 kg P and 5.2 kg K per batch, equal to half the N in 300 kg of 4% N biomass and half the P and K in the 40 kg residue assay. Ammonium nitrate replaces sodium nitrate so nutrient recovery does not require a sodium source. The processor checks available elemental assays before emitting these products."
+    },
+    "assayLevelFlowsKg": [
+      { "applicationId": "automated_biosphere_macro_farms", "inputPhosphorusKg": 14.4, "residuePhosphorusKg": 14.4, "inputPotassiumKg": 41.6, "residuePotassiumKg": 41.6 },
+      { "applicationId": "hydroponic_growth_arrays", "inputPhosphorusKg": 3.6, "residuePhosphorusKg": 3.6, "inputPotassiumKg": 10.4, "residuePotassiumKg": 10.4 },
+      { "applicationId": "fully_automated_hydroponic_growth_arrays", "inputPhosphorusKg": 3.6, "residuePhosphorusKg": 3.6, "inputPotassiumKg": 10.4, "residuePotassiumKg": 10.4 }
+    ],
+    "researchBasis": [
+      {
+        "source": "NASA NTRS 20040089205",
+        "url": "https://ntrs.nasa.gov/citations/20040089205",
+        "finding": "Crop-residue nutrient recovery was studied for recirculating hydroponics; aerobic bioreactor effluents supplied at least half of crop elemental mass needs in the reported wheat and potato studies."
+      },
+      {
+        "source": "NASA NTRS 19980007456",
+        "url": "https://ntrs.nasa.gov/citations/19980007456",
+        "finding": "The study compared water leaching and combustion followed by acid reconstitution as alternative nutrient-recovery methods from inedible crop residues."
+      },
+      {
+        "source": "NASA NTRS 19970001749",
+        "url": "https://ntrs.nasa.gov/citations/19970001749",
+        "finding": "An intermediate-scale aerobic bioreactor study reported recovery and recycling of over 80% of available potassium, calcium and other minerals, then used the effluent to regenerate a wheat hydroponic nutrient solution. This experimental result is not a game recovery factor and does not describe the current mineral-salt residue stream."
+      }
+    ],
+    "notes": [
+      "The current controlled-environment recipes assign the fertilizer-derived phosphorus and potassium to the cultivation_residue material according to the game assays and recipe quantities; this material is modeled as retained mineral salts rather than inedible crop biomass.",
+      "No factory production recipe consumes cultivation_residue, but the orbital life-support recovery processor does consume farm stock and returns nutrient products to the orbital market.",
+      "The orbital processor's configured 50% N/P/K recovery basis is an explicit game parameter and should not be confused with a real-world universal efficiency.",
+      "The cultivation_residue assay exactly matches the combined 20 kg phosphates and 20 kg potash inputs in controlled-environment farm recipes; macro-farm quantities scale by four.",
+      "The orbital processor returns half of the configured nutrient elements as reusable fertilizer products; its remaining feed becomes biological_recovery_residue."
+    ]
+  },
+  "nitrogenFertilizerProducts": [
+    {
+      "materialId": "ammonium_nitrate_fertilizer",
+      "implementedInGame": true,
+      "nutrientAssay": { "N": [0.335, 0.345] },
+      "pureCompoundNitrogenFraction": 0.35,
+      "reaction": "ammonia + nitric acid -> ammonium nitrate",
+      "stoichiometryPer1000KgPureProduct": {
+        "inputsKg": { "industrial_ammonia": 212.773, "nitric_acid": 787.227 },
+        "outputsKg": { "ammonium_nitrate": 1000.0 }
+      },
+      "gameAssayBalancedRecipePer50000Kg": {
+        "inputsKg": { "industrial_ammonia": 10625, "nitric_acid": 39375 },
+        "outputsKg": { "ammonium_nitrate_fertilizer": 50000 }
+      },
+      "availableGameIntermediates": ["industrial_ammonia", "nitric_acid"],
+      "sourceUrl": "https://www.epa.gov/sites/default/files/2020-09/documents/8.3_ammonium_nitrate.pdf"
+    },
+    {
+      "materialId": "urea_fertilizer",
+      "implementedInGame": true,
+      "applicationId": "urea_fertilizer_production",
+      "nutrientAssay": { "N": [0.46, 0.4666667] },
+      "chemicalFormula": "CO(NH2)2",
+      "reaction": "2 ammonia + carbon dioxide -> urea + water",
+      "stoichiometryPer1000KgPureProduct": {
+        "inputsKg": { "industrial_ammonia": 566.666667, "carbon_dioxide_gas": 733.333333 },
+        "outputsKg": { "urea_fertilizer": 1000.0, "chemical_process_water": 300.0 }
+      },
+      "gameAssayBalancedRecipePer50000Kg": {
+        "inputsKg": { "industrial_ammonia": 28333.333333, "carbon_dioxide_gas": 36666.666667 },
+        "outputsKg": { "urea_fertilizer": 50000.0, "chemical_process_water": 15000.0 }
+      },
+      "availableGameIntermediates": ["industrial_ammonia", "carbon_dioxide_gas"],
+      "processSourceUrl": "https://www.epa.gov/sites/default/files/2020-09/documents/8.2_urea.pdf",
+      "nutrientAssaySourceUrl": "https://www.fao.org/4/aq350e/aq350e.pdf"
+    }
+  ],
+  "reportedStraightNitrogenProductMixDiagnostic": {
+    "status": "indicative only; reported product ranges are not internally reconciled with the global nutrient total",
+    "basis": "The user-provided 2025/26 overview's global physical product ranges multiplied by the stated nitrogen assays. This excludes nitrogen in DAP, MAP and compound NPK products.",
+    "products": [
+      { "product": "urea", "physicalProductMassMt": [185, 195], "nitrogenMassFraction": [0.46, 0.46], "impliedNitrogenMt": [85.1, 89.7] },
+      { "product": "ammonium nitrate and calcium ammonium nitrate", "physicalProductMassMt": [40, 45], "nitrogenMassFraction": [0.27, 0.34], "impliedNitrogenMt": [10.8, 15.3] },
+      { "product": "urea ammonium nitrate solution", "physicalProductMassMt": [22, 25], "nitrogenMassFraction": [0.28, 0.32], "impliedNitrogenMt": [6.16, 8.0] },
+      { "product": "ammonium sulfate", "physicalProductMassMt": [25, 30], "nitrogenMassFraction": [0.21, 0.21], "impliedNitrogenMt": [5.25, 6.3] },
+      { "product": "direct anhydrous ammonia", "physicalProductMassMt": [5, 6], "nitrogenMassFraction": [0.82, 0.82], "impliedNitrogenMt": [4.1, 4.92] }
+    ],
+    "straightProductNitrogenTotalMtRange": [111.41, 124.22],
+    "comparisonNitrogenDemandMt": 120.0,
+    "notes": [
+      "The straight-product range already approaches or exceeds the 120 Mt global nitrogen forecast before nitrogen carried by phosphate and NPK fertilizers is added; product categories, production versus agricultural use and assay assumptions need reconciliation before they can define recipe shares.",
+      "Do not allocate these physical product tonnes as an additional demand sink or convert them directly into farm recipe shares. Use the nutrient total once and assign nutrient mass to non-overlapping product routes only after the global categories are reconciled.",
+      "This diagnostic now matches current farm recipe quantities and can trigger urea facility planning; it still does not validate crop rates or the global product mix.",
+      "IFA product consumption data excludes urea and ammonium nitrate used as feedstock for UAN manufacture. The supplied product ranges have not been reconciled to that accounting basis or to the nutrient forecast."
+    ],
+    "sourceUrls": [
+      "https://ifastat.org/fertilizer-reports-analysis/fertilizer-consumption",
+      "https://www.sunsirs.com/commodity-news/petail-27843.html",
+      "https://www.statista.com/statistics/1287028/global-urea-production/",
+      "https://www.fertilizer.org/wp-content/uploads/2025/02/2024_ifa_short_term_outlook_report.pdf"
+    ]
+  },
+  "recentCalendarYearActual": {
+    "year": 2024,
+    "status": "actual",
+    "mineralNutrientUseMt": {
+      "N": 115,
+      "P2O5": 44,
+      "K2O": 38,
+      "total": 197
+    }
+  },
+  "provisionalOrganicNutrientReturnsMt": {
+    "N": [110, 130],
+    "P2O5": [40, 50],
+    "K2OAtLeast": 100
+  },
+  "sourceUrls": [
+    "https://www.fertilizer.org/wp-content/uploads/2026/05/2026_IFA_Medium_Term_Outlook_Report_English.pdf",
+    "https://www.fao.org/statistics/highlights-archive/highlights-detail/inorganic-fertilizers.-2015-2024/",
+    "https://www.fao.org/statistics/highlights-archive/highlights-detail/cropland-nutrient-balance-%28global--regional-and-country-trends--1961-2023/"
+  ],
+  "notes": [
+    "The 2025/2026 values are a forecast in fertilizer-use-year terms; they are not a calendar-year observation.",
+    "The physical product mass range is uncertain and the supplied totals conflict; compound fertilizers contain multiple nutrients, so product categories must not be added across nutrient totals.",
+    "Ammonium nitrate is the current farm nitrogen input. Urea now has an implemented, researchable production route and an opening supplier mapping, but no farm recipe consumes it yet.",
+    "Organic nutrient returns are provisional and separate from purchased mineral fertilizer use; crop residues, manure, soil stocks and uptake require separate nutrient accounting.",
+    "Existing game mineral commodities are nutrient proxies, not a complete catalog of commercial fertilizer products or grades."
+  ]
+}

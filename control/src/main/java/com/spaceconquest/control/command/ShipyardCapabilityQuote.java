@@ -13,7 +13,8 @@ record ShipyardCapabilityQuote(GameCommand upgrade, ShipDesign design, ShipConst
         if (state == null || provider == null || designId == null || system == null || yard == null) return null;
         var source = state.shipDesigns().stream().filter(item -> designId.equals(item.id())).findFirst().orElse(null);
         var home = EconomicOwnership.empireFor(state, provider);
-        if (source == null || home == null || !ShipyardAccess.permitted(state, source.ownerEntityId(), provider, system)) return null;
+        if (source == null || home == null || !ShipyardAccess.permitted(state, source.ownerEntityId(), provider,
+                system)) return null;
         boolean publicYard = provider.equals(home.id());
         if (publicYard && !provider.equals(source.ownerEntityId())) return null;
         var existing = state.shipConstructionOrders().stream().filter(order -> designId.equals(order.designId())
@@ -60,7 +61,8 @@ record ShipyardCapabilityQuote(GameCommand upgrade, ShipDesign design, ShipConst
                 .mapToDouble(order -> Math.max(0, order.requiredWorkHours() - order.accumulatedWorkHours())).sum() + (existing == null ? work : 0);
         double days = upgrade.constructionDays() + queuedWork / capacity;
         double fees = proposed.yardContract() == null ? 0 : work * proposed.yardContract().feeCreditsPerWorkUnit();
-        double profit = fees * (1 - Math.clamp(home.corporateTaxRate(), 0, 1)) - cost - upgrade.dailyWages() * days;
+        double taxRate = publicYard ? 0.0 : home.corporateTaxRate();
+        double profit = BusinessProfitForecast.afterTax(fees, upgrade.dailyWages() * days, cost, taxRate);
         if (days > policy.maximumForecastDays() || !publicYard && profit < policy.minimumProfitCredits()) return null;
         return new ShipyardCapabilityQuote(upgrade.command(), design, existing == null ? proposed : null);
     }

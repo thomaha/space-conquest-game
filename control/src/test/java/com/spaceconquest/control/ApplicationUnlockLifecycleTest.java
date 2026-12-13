@@ -2,6 +2,9 @@ package com.spaceconquest.control;
 
 import com.spaceconquest.control.command.*;
 import com.spaceconquest.engine.*;
+import com.spaceconquest.engine.governance.DiplomaticParticipant;
+import com.spaceconquest.engine.governance.DiplomaticPact;
+import com.spaceconquest.engine.governance.DiplomaticProposal;
 import com.spaceconquest.engine.industry.*;
 import com.spaceconquest.engine.technology.*;
 import java.nio.file.Path;
@@ -35,7 +38,21 @@ class ApplicationUnlockLifecycleTest {
         }
         assertTrue(state.researchProjects().isEmpty()); assertTrue(state.empires().getFirst().unlockedTechIds().contains("solar_power"));
         queue.submit(new ResolveApplicationResearchCommand("owner", "solar_power", true)); state = queue.drainAndExecute(state);
-        assertTrue(build.validate(state)); queue.submit(build); state = queue.drainAndExecute(state);
+        assertTrue(build.validate(state));
+        var owner = state.empires().getFirst();
+        var outsideOwner = new Empire(owner.id(), owner.name(), owner.raceId(), owner.societyStructure(),
+                owner.treasuryCredits(), owner.corporateTaxRate(), List.of(), owner.ministries(),
+                owner.systemGovernorAssignments(), owner.unlockedTechIds(), owner.activeShipDesignIds());
+        var foreign = new Empire("foreign", "Foreign", "human", "Individualist", 1e6, 0,
+                List.of("sol"), List.of(), Map.of(), List.of(), List.of());
+        var unlicensed = state.toBuilder().empires(List.of(outsideOwner, foreign)).build();
+        assertFalse(build.validate(unlicensed));
+        var license = new DiplomaticProposal("construction-license", DiplomaticParticipant.empire(owner.id()),
+                DiplomaticParticipant.empire(foreign.id()), DiplomaticPact.CONSTRUCTION_LICENSE, 100,
+                DiplomaticProposal.STATUS_ACCEPTED);
+        var licensed = unlicensed.toBuilder().diplomaticProposals(List.of(license)).build();
+        assertTrue(build.validate(licensed));
+        queue.submit(build); state = queue.drainAndExecute(state);
         var project = state.expansionProjects().getFirst(); assertFalse(project.requiredMaterialsKg().isEmpty());
         var blocked = new IndustryProcessor().processIndustrialProduction(state.withCommercialHubs(List.of()));
         assertEquals(0, blocked.expansionProjects().getFirst().accumulatedWorkHours());
@@ -57,6 +74,9 @@ class ApplicationUnlockLifecycleTest {
     }
     @Test void recipesAndConstructionCannotSkipApplicationsOrInstallFutureWeaponsAsFactories() {
         var state = world(); var empire = state.empires().getFirst();
+        assertTrue(ProductionWork.definition("artisanal_capture_fisheries").populationInitiated());
+        assertFalse(new BuildFacilityCommand("owner", "research-world", "artisanal_capture_fisheries",
+                "farmer", 1).validate(state), "Population-led artisan activity is not a commissioned facility");
         assertTrue(new BuildFacilityCommand("owner", "research-world", com.spaceconquest.engine.ship.ShipyardWorkCapacity.SURFACE_SHIPYARD_APPLICATION_ID,
                 "industrial_worker", 1).validate(state));
         assertFalse(IndustryRecipeCatalog.isUnlocked(IndustryRecipeCatalog.find("water_electrolysis"), empire));
@@ -70,6 +90,27 @@ class ApplicationUnlockLifecycleTest {
                 IndustrialFacility.PUBLIC_STATE, 1, 100, "technician", false, 0)));
         assertFalse(new SetFacilityRecipeCommand("existing", "water_electrolysis").validate(state));
         assertFalse(new SetFacilityRecipeCommand("existing", "unknown_application").validate(state));
+    }
+
+    @Test void existingFacilityCannotBeSwitchedToPopulationInitiatedArtisanWork() {
+        var state = world();
+        var original = state.empires().getFirst();
+        var unlocked = new HashSet<>(original.unlockedTechIds());
+        unlocked.add("artisanal_capture_fisheries");
+        var owner = new Empire(original.id(), original.name(), original.raceId(), original.societyStructure(),
+                original.treasuryCredits(), original.corporateTaxRate(), original.controlledSystemIds(),
+                original.ministries(), original.systemGovernorAssignments(), List.copyOf(unlocked),
+                original.activeShipDesignIds());
+        var application = "artisanal_capture_fisheries";
+        var equipment = ProductionWork.initialEquipment(application);
+        var facility = new IndustrialFacility("legacy-artisan", "research-world", application, owner.id(),
+                IndustrialFacility.PUBLIC_STATE, 1, 100, equipment.operatorProfession(), false, 0, equipment);
+        state = state.toBuilder().empires(List.of(owner)).industrialFacilities(List.of(facility)).build();
+
+        assertTrue(ProductionWork.supports(facility, application));
+        assertFalse(new SetFacilityRecipeCommand(facility.id(), application).validate(state));
+        assertFalse(new PlaceFacilityOnTileCommand("research-world", 0, application, owner.id(),
+                IndustrialFacility.PUBLIC_STATE, 10, equipment.operatorProfession()).validate(state));
     }
 
     @Test void massDriverConstructionUsesItsUnlockApplicationRatherThanItsFacilityType() throws Exception {

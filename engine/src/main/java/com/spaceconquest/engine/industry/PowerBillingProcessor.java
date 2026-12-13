@@ -4,6 +4,10 @@ import com.spaceconquest.engine.Corporation;
 import com.spaceconquest.engine.Empire;
 import com.spaceconquest.engine.GameState;
 import com.spaceconquest.engine.economy.HouseholdAccount;
+import com.spaceconquest.engine.economy.HouseholdWaterPolicy;
+import com.spaceconquest.engine.economy.BusinessLedger;
+import com.spaceconquest.engine.economy.PlanetaryTransportPolicy;
+import com.spaceconquest.engine.economy.ServiceSectorAccount;
 import com.spaceconquest.engine.logistics.LaunchServiceActivity;
 
 import java.util.ArrayList;
@@ -14,9 +18,8 @@ import java.util.Map;
 
 /** Settles local electricity service before material production and credits generating plants. */
 public class PowerBillingProcessor {
-    public static final double PRICE_PER_KWH = 0.02;
     private static final double HOURS_PER_DAY = 24.0;
-    private static final double HOUSEHOLD_KW_PER_PERSON = 0.0000005;
+    private static final double HOUSEHOLD_KW_PER_PERSON = ElectricityDemandReference.load().residentialKwPerPerson();
 
     public record Result(List<Empire> empires, List<Corporation> corporations,
                          List<HouseholdAccount> households, List<PowerGridState> grids,
@@ -24,14 +27,17 @@ public class PowerBillingProcessor {
                          Map<String, Double> plantSales, Map<String, Double> imperialReceipts,
                          Map<String, Double> imperialExpenses, List<IndustryAccount> industryAccounts,
                          List<LaunchServiceActivity> launchActivities,
-                         Map<String, ProductionWork.EnergyBudget> productionEnergy) {}
+                         Map<String, ProductionWork.EnergyBudget> productionEnergy,
+                         Map<String, Double> transportElectricityCosts, BusinessLedger businessLedger) {}
 
     public static double householdDemandKwh(Empire empire, long headcount) {
-        if (empire == null || empire.unlockedTechIds() == null
-                || (empire.societyStructure() != null
-                        && empire.societyStructure().toLowerCase().contains("hive"))
-                || !empire.unlockedTechIds().contains("electricity")
-                || !empire.unlockedTechIds().contains("industrial_production")) return 0.0;
+        return householdDemandKwh(empire == null ? null : empire.unlockedTechIds(), empire != null
+                && empire.societyStructure() != null && empire.societyStructure().toLowerCase().contains("hive"), headcount);
+    }
+
+    public static double householdDemandKwh(List<String> unlockedTechnologies, boolean hive, long headcount) {
+        if (unlockedTechnologies == null || hive || !unlockedTechnologies.contains("electricity")
+                || !unlockedTechnologies.contains("industrial_production")) return 0.0;
         return Math.max(0L, headcount) * HOUSEHOLD_KW_PER_PERSON * HOURS_PER_DAY;
     }
 
@@ -39,7 +45,7 @@ public class PowerBillingProcessor {
                           List<IndustryAccount> generators, Map<String, Integer> paidWorkers) {
         return process(state, balance, generators, paidWorkers, GridSupplyPricing.tariffs(state, generators, balance));
     }
-    /** Settles an explicit tariff quote; used for fixed-price contracts and isolated settlement checks. */
+    /** Settles an explicit tariff quote; normal campaign billing uses the cost-derived tariff forecast. */
     public Result process(GameState state, PowerProcessor.DayResult balance,
                           List<IndustryAccount> generators, Map<String, Integer> paidWorkers, Map<String, Double> tariffs) {
         Ledger ledger = new Ledger(state);
@@ -50,11 +56,15 @@ public class PowerBillingProcessor {
         Map<String, Double> costs = new HashMap<>();
         Map<String, Integer> powered = new HashMap<>(balance.poweredWorkers());
         Map<String, ProductionWork.EnergyBudget> workEnergy = new HashMap<>();
+        var waterPolicy = HouseholdWaterPolicy.load();
+        var orbitalBodies = state.orbitalStations().stream().map(com.spaceconquest.engine.macrostructure.OrbitalStation::id)
+                .collect(java.util.stream.Collectors.toUnmodifiableSet());
         for (PowerGridState grid : balance.grids()) {
             double stored = state.powerGrids().stream()
                     .filter(prior -> prior.entityId().equals(grid.entityId()))
                     .mapToDouble(PowerGridState::currentStoredKwh).findFirst().orElse(0.0);
-            double available = Math.max(0.0, grid.totalGenerationKw() * HOURS_PER_DAY + stored);
+            double available = Math.max(0.0, grid.totalGenerationKw() * HOURS_PER_DAY
+                    + availableBatteryEnergy(state, grid.entityId(), stored));
             physical.put(grid.entityId(), Math.min(grid.totalDemandKw() * HOURS_PER_DAY, available));
             billable.put(grid.entityId(), Math.max(0.0, grid.totalGenerationKw() * HOURS_PER_DAY));
         }
@@ -63,14 +73,17 @@ public class PowerBillingProcessor {
         List<HouseholdAccount> households = new ArrayList<>();
         for (HouseholdAccount household : state.householdAccounts()) {
             String body = household.bodyId();
-            double tariff = tariffs.getOrDefault(body, PRICE_PER_KWH);
+            double tariff = tariffs.getOrDefault(body, 0.0);
             double desired = household.unmetBasicElectricityKwh();
             double delivered = Math.min(desired, physical.getOrDefault(body, 0.0));
             double priced = Math.min(delivered, billable.getOrDefault(body, 0.0));
-            double purchased = Math.min(priced, household.savingsCredits() / tariff);
+            double purchased = tariff <= 0 ? priced : Math.min(priced, household.savingsCredits() / tariff);
             double received = delivered - priced + purchased;
             double payment = purchased * tariff;
-            households.add(household.withElectricitySettlement(received, payment));
+            boolean orbital = orbitalBodies.contains(body);
+            households.add(household.withElectricitySettlement(received, payment,
+                    orbital ? waterPolicy.orbitalSanitationWellbeingPenalty() : waterPolicy.sanitationWellbeingPenalty(),
+                    orbital ? waterPolicy.orbitalSanitationHealthStress() : waterPolicy.sanitationHealthStress()));
             physical.merge(body, -received, Double::sum);
             billable.merge(body, -purchased, Double::sum);
             consumed.merge(body, received, Double::sum);
@@ -81,18 +94,91 @@ public class PowerBillingProcessor {
                 double energy = balance.productionEnergyKwh().getOrDefault(facility.id(), 0.0);
                 double priced = Math.min(energy, Math.max(0, billable.getOrDefault(facility.planetId(), 0.0)));
                 billable.merge(facility.planetId(), -priced, Double::sum);
-                workEnergy.put(facility.id(), new ProductionWork.EnergyBudget(energy, priced, tariffs.getOrDefault(facility.planetId(), PRICE_PER_KWH)));
+                if (state.orbitalStations().stream().anyMatch(station -> station.id().equals(facility.planetId())))
+                    consumed.merge(facility.planetId(), energy, Double::sum);
+                workEnergy.put(facility.id(), new ProductionWork.EnergyBudget(energy, priced, tariffs.getOrDefault(facility.planetId(), 0.0)));
                 continue;
             }
             billFacility(facility, paidWorkers, powered, billable, consumed,
-                    chargesByBody, costs, ledger, tariffs.getOrDefault(facility.planetId(), PRICE_PER_KWH));
+                    chargesByBody, costs, ledger, tariffs.getOrDefault(facility.planetId(), 0.0));
         }
+        TransportPowerSettlement transportPower = settleTransportElectricity(state, physical, billable,
+                consumed, chargesByBody, tariffs);
         Map<String, Double> sales = payGenerators(state, generators, chargesByBody, ledger);
-        List<PowerGridState> grids = settledGrids(state, balance.grids(), consumed);
+        List<PowerGridState> grids = settledGrids(state, balance.grids(), consumed, tariffs);
         return new Result(List.copyOf(ledger.empires.values()), List.copyOf(ledger.corporations.values()),
                 List.copyOf(households), grids, Map.copyOf(powered), Map.copyOf(costs), Map.copyOf(sales),
                 Map.copyOf(ledger.receipts), Map.copyOf(ledger.expenses), ledger.cash.snapshot(),
-                List.copyOf(launches), Map.copyOf(workEnergy));
+                List.copyOf(launches), Map.copyOf(workEnergy), transportPower.costs(), transportPower.ledger());
+    }
+
+    private TransportPowerSettlement settleTransportElectricity(GameState state,
+            Map<String, Double> physical, Map<String, Double> billable, Map<String, Double> consumed,
+            Map<String, Double> chargesByBody, Map<String, Double> tariffs) {
+        BusinessLedger business = state.businessLedger();
+        for (var entry : business.serviceSectorsByBody().entrySet())
+            business = business.withServiceSectorAccount(entry.getKey(),
+                    entry.getValue().beginTransportEnergySettlement());
+        Map<String, Double> payments = new HashMap<>();
+        Map<String, TransportPopulation> transportPopulation = transportPopulation(state);
+        for (String bodyId : physical.keySet()) {
+            TransportPopulation population = transportPopulation.get(bodyId);
+            if (population == null || population.residents() <= 0 || !population.electricityEnabled()) continue;
+            long residents = population.residents();
+            double requested = PlanetaryTransportPolicy.dailyElectricityDemandKwh(
+                    PlanetaryTransportPolicy.PERSONNEL, residents)
+                    + PlanetaryTransportPolicy.dailyElectricityDemandKwh(PlanetaryTransportPolicy.GOODS, residents);
+            double tariff = Math.max(1e-9, tariffs.getOrDefault(bodyId, 0.0));
+            ServiceSectorAccount account = business.serviceSectorAccount(bodyId);
+            double availableKwh = Math.min(Math.max(0, physical.getOrDefault(bodyId, 0.0)),
+                    Math.max(0, billable.getOrDefault(bodyId, 0.0)));
+            double paidKwh = Math.min(requested, Math.min(availableKwh,
+                    account.transportReserveCredits() / tariff));
+            double payment = paidKwh * tariff;
+            business = business.withServiceSectorAccount(bodyId,
+                    account.withTransportElectricitySettlement(payment, requested, paidKwh));
+            if (payment <= 0) continue;
+            physical.merge(bodyId, -paidKwh, Double::sum);
+            billable.merge(bodyId, -paidKwh, Double::sum);
+            consumed.merge(bodyId, paidKwh, Double::sum);
+            chargesByBody.merge(bodyId, payment, Double::sum);
+            payments.put(bodyId, payment);
+        }
+        return new TransportPowerSettlement(business, Map.copyOf(payments));
+    }
+
+    private Map<String, TransportPopulation> transportPopulation(GameState state) {
+        Map<String, Empire> ownerBySystem = new HashMap<>();
+        for (Empire empire : state.empires()) {
+            if (empire.controlledSystemIds() == null) continue;
+            for (String systemId : empire.controlledSystemIds()) ownerBySystem.putIfAbsent(systemId, empire);
+        }
+        Map<String, TransportPopulation> result = new HashMap<>();
+        for (var system : state.solarSystems()) {
+            Empire owner = ownerBySystem.get(system.id());
+            boolean enabled = owner != null && owner.unlockedTechIds().contains("electricity")
+                    && owner.unlockedTechIds().contains("industrial_production");
+            for (var planet : system.planets()) {
+                result.put(planet.id(), new TransportPopulation(planet.populations().stream()
+                        .mapToLong(com.spaceconquest.engine.Population::totalCount).sum(), enabled));
+                for (var moon : planet.moons()) result.put(moon.id(), new TransportPopulation(moon.populations()
+                        .stream().mapToLong(com.spaceconquest.engine.Population::totalCount).sum(), enabled));
+            }
+        }
+        return result;
+    }
+
+    private record TransportPopulation(long residents, boolean electricityEnabled) {}
+    private record TransportPowerSettlement(BusinessLedger ledger, Map<String, Double> costs) {}
+
+    private double availableBatteryEnergy(GameState state, String bodyId, double storedKwh) {
+        var station = state.orbitalStations().stream().filter(item -> item.id().equals(bodyId))
+                .findFirst().orElse(null);
+        if (station == null) return storedKwh;
+        double dischargeRateKw = station.modules().stream()
+                .filter(com.spaceconquest.engine.macrostructure.StationModule::isOnline)
+                .mapToDouble(com.spaceconquest.engine.macrostructure.StationModule::powerStorageDischargeKw).sum();
+        return Math.min(storedKwh, dischargeRateKw * HOURS_PER_DAY);
     }
 
     private List<LaunchServiceActivity> billLaunches(GameState state,
@@ -107,7 +193,7 @@ public class PowerBillingProcessor {
                     Math.max(0.0, physical.getOrDefault(activity.bodyId(), 0.0)));
             double priced = Math.min(delivered,
                     Math.max(0.0, billable.getOrDefault(activity.bodyId(), 0.0)));
-            double charge = Math.min(activity.powerCostCredits(), priced * tariffs.getOrDefault(activity.bodyId(), PRICE_PER_KWH));
+            double charge = Math.min(activity.powerCostCredits(), priced * tariffs.getOrDefault(activity.bodyId(), 0.0));
             double refund = activity.powerCostCredits() - charge;
             if (refund > 0.0) ledger.adjustProvider(state, activity, refund);
             physical.merge(activity.bodyId(), -delivered, Double::sum);
@@ -129,8 +215,7 @@ public class PowerBillingProcessor {
         boolean hive = IndustrialFacility.HIVE_GRID.equals(facility.ownershipType());
         int paid = hive ? Math.max(0, facility.allocatedWorkers())
                 : paidWorkers.getOrDefault(facility.id(), 0);
-        Empire technologyOwner = ledger.technologyOwner(facility);
-        if (!IndustryRecipeCatalog.isUnlocked(recipe, technologyOwner)
+        if (!IndustryRecipeCatalog.isUnlocked(ledger.state, facility)
                 || !com.spaceconquest.engine.economy.BusinessOperatingPlan.allowed(ledger.state, facility)
                 || facility.tier() < recipe.minTier() || workers <= 0 || paid <= 0) {
             powered.put(facility.id(), 0);
@@ -184,19 +269,37 @@ public class PowerBillingProcessor {
     }
 
     private List<PowerGridState> settledGrids(GameState state, List<PowerGridState> requested,
-                                              Map<String, Double> consumed) {
+                                              Map<String, Double> consumed, Map<String, Double> tariffs) {
         PowerProcessor processor = new PowerProcessor();
         List<PowerGridState> grids = new ArrayList<>();
         for (PowerGridState grid : requested) {
             PowerGridState prior = state.powerGrids().stream()
                     .filter(item -> item.entityId().equals(grid.entityId())).findFirst().orElse(null);
-            PowerGridState settled = processor.balanceGrid(grid.entityId(), grid.totalGenerationKw(),
-                    consumed.getOrDefault(grid.entityId(), 0.0) / HOURS_PER_DAY,
-                    prior == null ? 0.0 : prior.currentStoredKwh(), grid.batteryCapacityKwh());
-            grids.add(new PowerGridState(settled.entityId(), settled.totalGenerationKw(),
-                    settled.totalDemandKw(), settled.netBalanceKw(), settled.batteryCapacityKwh(),
-                    settled.currentStoredKwh(), grid.isDeficitBrownoutActive(),
-                    grid.lastCombatBatteryDrawKwh(), grid.combatIndustrySuspended()));
+            boolean stationGrid = state.orbitalStations().stream()
+                    .anyMatch(station -> station.id().equals(grid.entityId()));
+            if (stationGrid) {
+                if (prior != null && prior.combatPowerDispatchActive()) {
+                    grids.add(prior);
+                    continue;
+                }
+                var station = state.orbitalStations().stream()
+                        .filter(item -> item.id().equals(grid.entityId())).findFirst().orElseThrow();
+                double demand = consumed.getOrDefault(grid.entityId(), 0.0)
+                        + station.currentPowerDemandKw() * HOURS_PER_DAY;
+                PowerGridState settled = processor.balanceBodyGrid(state, grid.entityId(),
+                        grid.totalGenerationKw(), demand / HOURS_PER_DAY,
+                        prior == null ? 0 : prior.currentStoredKwh(), grid.batteryCapacityKwh());
+                settled = new PowerGridState(settled.entityId(), settled.totalGenerationKw(),
+                        settled.totalDemandKw(), settled.netBalanceKw(), settled.batteryCapacityKwh(),
+                        settled.currentStoredKwh(), settled.isDeficitBrownoutActive(),
+                        prior == null ? 0 : prior.lastCombatBatteryDrawKwh(),
+                        prior != null && prior.combatIndustrySuspended(), false,
+                        tariffs.getOrDefault(grid.entityId(), 0.0));
+                grids.add(settled);
+                continue;
+            }
+            grids.add(grid.withElectricityTariffCreditsPerKwh(
+                    tariffs.getOrDefault(grid.entityId(), 0.0)));
         }
         return List.copyOf(grids);
     }
@@ -214,15 +317,6 @@ public class PowerBillingProcessor {
             cash = new IndustryOperatingLedger(state.industryAccounts());
             for (Empire empire : state.empires()) empires.put(empire.id(), empire);
             for (Corporation corporation : state.corporations()) corporations.put(corporation.id(), corporation);
-        }
-
-        private Empire technologyOwner(IndustrialFacility facility) {
-            if (IndustrialFacility.PUBLIC_STATE.equals(facility.ownershipType())
-                    || IndustrialFacility.HIVE_GRID.equals(facility.ownershipType())) {
-                return empires.get(facility.ownerEntityId());
-            }
-            Corporation owner = corporations.get(facility.ownerEntityId());
-            return owner == null ? null : empires.get(owner.empireId());
         }
 
         private double ownerBalance(IndustrialFacility facility) {
@@ -243,7 +337,7 @@ public class PowerBillingProcessor {
                 corporations.put(owner.id(), new Corporation(owner.id(), owner.name(), owner.empireId(),
                         owner.headquartersEntityId(), owner.marketOrientation(),
                         Math.max(0.0, owner.liquidCapitalReserves() + delta), owner.ownedFacilityIds(),
-                        owner.ownedShipIds(), owner.claimedVeinIds()));
+                        owner.ownedShipIds(), owner.claimedVeinIds(), owner.controlledSystemIds()));
             }
         }
 
@@ -259,14 +353,14 @@ public class PowerBillingProcessor {
                 corporations.put(owner.id(), new Corporation(owner.id(), owner.name(), owner.empireId(),
                         owner.headquartersEntityId(), owner.marketOrientation(),
                         owner.liquidCapitalReserves() + delta, owner.ownedFacilityIds(),
-                        owner.ownedShipIds(), owner.claimedVeinIds()));
+                        owner.ownedShipIds(), owner.claimedVeinIds(), owner.controlledSystemIds()));
             } else if (empires.containsKey(activity.providerOwnerId())) {
                 Empire owner = empires.get(activity.providerOwnerId());
                 empires.put(owner.id(), new Empire(owner.id(), owner.name(), owner.raceId(),
                         owner.societyStructure(), owner.treasuryCredits() + delta,
                         owner.corporateTaxRate(), owner.controlledSystemIds(), owner.ministries(),
                         owner.systemGovernorAssignments(), owner.unlockedTechIds(),
-                        owner.activeShipDesignIds()));
+                        owner.activeShipDesignIds(), owner.corporateInterestExpenseDeductibility()));
             }
         }
     }

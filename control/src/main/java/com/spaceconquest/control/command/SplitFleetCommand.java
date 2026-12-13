@@ -18,5 +18,7 @@ public record SplitFleetCommand(String ownerEntityId, String sourceFleetId, List
                 && shipIds != null && shipIds.stream().allMatch(id -> com.spaceconquest.engine.galaxy
                 .CommandLinkCoverage.shipCanReceiveOrders(state, id));
     }
-    @Override public GameState apply(GameState state) { return FleetOrganization.split(state, ownerEntityId, sourceFleetId, shipIds, newFleetId, newFleetName); }
+    @Override public GameState apply(GameState state) {
+        return validate(state) ? FleetOrganization.split(state, ownerEntityId, sourceFleetId, shipIds, newFleetId, newFleetName) : state;
+    }
 }

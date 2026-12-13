@@ -28,6 +28,7 @@ public class DataModelLoaderTest {
         assertEquals(12742.0, earth.diameter());
         assertTrue(earth.hasLiquidWater());
         assertEquals(0.71, earth.waterLevel(), 0.001);
+        assertTrue(earth.activeVolcanism());
         
         assertEquals(1, earth.populations().size());
         Population humanPop = earth.populations().getFirst();
@@ -171,7 +172,10 @@ public class DataModelLoaderTest {
         assertFalse(refinedIron.foundInNature());
 
         Material gold = materials.stream().filter(m -> m.id().equals("gold")).findFirst().orElseThrow();
-        assertTrue(gold.foundInNature());
+        assertFalse(gold.foundInNature());
+
+        Material goldOre = materials.stream().filter(m -> m.id().equals("gold_ore")).findFirst().orElseThrow();
+        assertTrue(goldOre.foundInNature());
 
         Material helium3 = materials.stream().filter(m -> m.id().equals("helium_3")).findFirst().orElseThrow();
         assertTrue(helium3.foundInNature());
@@ -182,7 +186,7 @@ public class DataModelLoaderTest {
 
         Material silicon = materials.stream().filter(m -> m.id().equals("silicon")).findFirst().orElseThrow();
         assertFalse(silicon.foundInNature());
-        assertEquals("Silicon", silicon.name());
+        assertEquals("Electronic-grade silicon", silicon.name());
         assertEquals(100.0, silicon.composition().get("Si"));
 
         Material nickel = materials.stream().filter(m -> m.id().equals("nickel")).findFirst().orElseThrow();
@@ -263,7 +267,7 @@ public class DataModelLoaderTest {
 
         Material heavySands = materials.stream().filter(m -> m.id().equals("heavy_sands")).findFirst().orElseThrow();
         assertTrue(heavySands.foundInNature());
-        assertEquals(35.0, heavySands.composition().get("Ti"));
+        assertEquals(29.11037051196699, heavySands.composition().get("Ti"), 1e-12);
 
         Material chromiumOre = materials.stream().filter(m -> m.id().equals("chromium_ore")).findFirst().orElseThrow();
         assertTrue(chromiumOre.foundInNature());
@@ -291,7 +295,7 @@ public class DataModelLoaderTest {
 
         Material radSemiconductors = materials.stream().filter(m -> m.id().equals("radiation_hardened_semiconductors")).findFirst().orElseThrow();
         assertFalse(radSemiconductors.foundInNature());
-        assertEquals(49.0, radSemiconductors.composition().get("Si"));
+        assertEquals(48.9, radSemiconductors.composition().get("Si"));
 
         Material boronOre = materials.stream().filter(m -> m.id().equals("boron_ore")).findFirst().orElseThrow();
         assertTrue(boronOre.foundInNature());
@@ -489,7 +493,7 @@ public class DataModelLoaderTest {
     public void testLoadProfessions() throws IOException {
         List<Profession> professions = DataModelLoader.loadProfessions();
         assertNotNull(professions);
-        assertEquals(12, professions.size());
+        assertEquals(16, professions.size());
         for (Profession profession : professions) {
             assertTrue(profession.baseWageCreditsPerTurn() > 0,
                     profession.id() + " must declare a base wage in profession data");

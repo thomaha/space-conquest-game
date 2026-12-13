@@ -23,6 +23,28 @@
           }
         }
       ]
+    },
+    {
+      "id": "factory_idle_staffing",
+      "nameFieldId": "ui.empire.policies.factory_idle_staffing.name",
+      "descriptionFieldId": "ui.empire.policies.factory_idle_staffing.description",
+      "defaultOptionId": "retain_short_idle",
+      "options": [
+        {
+          "id": "release_immediately",
+          "nameFieldId": "ui.empire.policies.factory_idle_staffing.release_immediately.name",
+          "descriptionFieldId": "ui.empire.policies.factory_idle_staffing.release_immediately.description",
+          "effects": {},
+          "values": { "maximumIdleDays": 0, "maximumRetainedWorkforceFraction": 0 }
+        },
+        {
+          "id": "retain_short_idle",
+          "nameFieldId": "ui.empire.policies.factory_idle_staffing.retain_short_idle.name",
+          "descriptionFieldId": "ui.empire.policies.factory_idle_staffing.retain_short_idle.description",
+          "effects": {},
+          "values": { "maximumIdleDays": 3, "maximumRetainedWorkforceFraction": 0.25 }
+        }
+      ]
     }
   ]
 }

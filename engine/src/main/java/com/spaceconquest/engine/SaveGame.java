@@ -62,6 +62,7 @@ public record SaveGame(
         List<Fleet> fleets,
         List<PassengerManifest> passengerManifests,
         List<GeologicalDeposit> geologicalDeposits,
+        List<com.spaceconquest.engine.ecology.WildResourceStock> wildResourceStocks,
         List<AsteroidMiningBase> asteroidMiningBases,
         List<PowerGridState> powerGrids,
         List<IndustrialFacility> industrialFacilities,
@@ -104,9 +105,13 @@ public record SaveGame(
         List<com.spaceconquest.engine.ship.IndependentShip> independentShips,
         List<com.spaceconquest.engine.ship.ShipSalvageOrder> shipSalvageOrders,
         List<com.spaceconquest.engine.technology.ResearchInsight> researchInsights,
-        List<com.spaceconquest.engine.governance.EmpirePolicySetting> empirePolicySettings
+        List<com.spaceconquest.engine.governance.EmpirePolicySetting> empirePolicySettings,
+        List<com.spaceconquest.engine.logistics.OrbitalFreightOrder> orbitalFreightOrders,
+        List<com.spaceconquest.engine.ship.StationServiceOrder> stationServiceOrders,
+        Map<String, String> corporateMilitaryShipbuildingLicenses,
+        com.spaceconquest.engine.economy.FinancialDebtLedger financialDebtLedger
 ) {
-    public static final int CURRENT_VERSION = 1;
+    public static final int CURRENT_VERSION = 6;
 
     public SaveGame {
         if (developmentKnowledge == null) developmentKnowledge = com.spaceconquest.engine.technology.DevelopmentKnowledge.empty();
@@ -116,6 +121,10 @@ public record SaveGame(
         shipSalvageOrders = shipSalvageOrders == null ? List.of() : List.copyOf(shipSalvageOrders);
         researchInsights = researchInsights == null ? List.of() : List.copyOf(researchInsights);
         empirePolicySettings = empirePolicySettings == null ? List.of() : List.copyOf(empirePolicySettings);
+        orbitalFreightOrders = orbitalFreightOrders == null ? List.of() : List.copyOf(orbitalFreightOrders);
+        stationServiceOrders = stationServiceOrders == null ? List.of() : List.copyOf(stationServiceOrders);
+        if (financialDebtLedger == null) financialDebtLedger = com.spaceconquest.engine.economy.FinancialDebtLedger.empty();
+        if (corporateMilitaryShipbuildingLicenses == null) corporateMilitaryShipbuildingLicenses = Map.of();
         facilityMarketHubIds = facilityMarketHubIds == null ? Map.of() : Map.copyOf(facilityMarketHubIds);
         if (businessLedger == null) businessLedger = com.spaceconquest.engine.economy.BusinessLedger.empty();
         if (version != CURRENT_VERSION) throw new IllegalArgumentException("Unsupported save format version: " + version);
@@ -133,6 +142,7 @@ public record SaveGame(
         if (fleets == null) fleets = List.of();
         if (passengerManifests == null) passengerManifests = List.of();
         if (geologicalDeposits == null) geologicalDeposits = List.of();
+        if (wildResourceStocks == null) wildResourceStocks = List.of();
         if (asteroidMiningBases == null) asteroidMiningBases = List.of();
         if (powerGrids == null) powerGrids = List.of();
         if (industrialFacilities == null) industrialFacilities = List.of();
@@ -155,7 +165,7 @@ public record SaveGame(
         if (marketAccounts == null) marketAccounts = List.of();
         if (industryAccounts == null) industryAccounts = List.of();
         if (corporateTaxAccounts == null) corporateTaxAccounts = List.of();
-        if (launchUsageKg == null) launchUsageKg = Map.of();
+        launchUsageKg = com.spaceconquest.engine.PhysicalUnitRounding.kilograms(launchUsageKg);
         if (launchActivities == null) launchActivities = List.of();
         if (warDeclarations == null) warDeclarations = List.of();
         if (diplomaticProposals == null) diplomaticProposals = List.of();
@@ -181,7 +191,7 @@ public record SaveGame(
                 state.solarSystems(), state.empires(), state.corporations(), state.commercialHubs(),
                 state.shadowSyndicates(), state.diplomaticRelations(), state.systemGovernors(), state.researchProjects(),
                 state.technologyExchangeRoutes(), state.shipDesigns(), state.shipConstructionOrders(),
-                state.fleets(), state.passengerManifests(), state.geologicalDeposits(), state.asteroidMiningBases(),
+                state.fleets(), state.passengerManifests(), state.geologicalDeposits(), state.wildResourceStocks(), state.asteroidMiningBases(),
                 state.powerGrids(), state.industrialFacilities(), state.facilityMarketHubIds(), state.expansionProjects(), state.orbitalStations(),
                 state.spaceElevators(), state.constructionProjects(), state.sleeperAgents(), state.espionageOperations(),
                 state.pirateBases(), state.terraformingProjects(), state.megastructures(), state.galacticCommunity(),
@@ -190,7 +200,7 @@ public record SaveGame(
                 state.householdAccounts(), state.marketAccounts(), state.industryAccounts(),
                 state.corporateTaxAccounts(), state.launchUsageKg(), state.launchActivities(),
                 state.warDeclarations(), state.diplomaticProposals(),
-                state.fleetEngagements(), state.applicationOptimizations(), state.auxiliaryForces(), state.fleetServiceEvents(), state.researchHistory(), state.shipyardLedger(), state.shipMiningState(), state.businessLedger(), state.supplyDevelopmentPlans(), state.surveyTeams(), state.developmentKnowledge(), state.independentShips(), state.shipSalvageOrders(), state.researchInsights(), state.empirePolicySettings()
+                state.fleetEngagements(), state.applicationOptimizations(), state.auxiliaryForces(), state.fleetServiceEvents(), state.researchHistory(), state.shipyardLedger(), state.shipMiningState(), state.businessLedger(), state.supplyDevelopmentPlans(), state.surveyTeams(), state.developmentKnowledge(), state.independentShips(), state.shipSalvageOrders(), state.researchInsights(), state.empirePolicySettings(), state.orbitalFreightOrders(), state.stationServiceOrders(), state.corporateMilitaryShipbuildingLicenses(), state.financialDebtLedger()
         );
     }
 
@@ -212,7 +222,7 @@ public record SaveGame(
                 systemGovernors, researchProjects, technologyExchangeRoutes,
                 shipDesigns,
                 shipConstructionOrders,
-                fleets, passengerManifests, geologicalDeposits, asteroidMiningBases, powerGrids, industrialFacilities,
+                fleets, passengerManifests, geologicalDeposits, wildResourceStocks, asteroidMiningBases, powerGrids, industrialFacilities,
                 facilityMarketHubIds,
                 expansionProjects, orbitalStations, spaceElevators, constructionProjects,
                 sleeperAgents, espionageOperations, pirateBases, terraformingProjects,
@@ -220,7 +230,7 @@ public record SaveGame(
                 systemEconomies, courierShips, planetaryBalanceSheets, imperialBalanceSheets,
                 householdAccounts, marketAccounts, industryAccounts, corporateTaxAccounts,
                 launchUsageKg, launchActivities, warDeclarations, diplomaticProposals,
-                fleetEngagements, applicationOptimizations, auxiliaryForces, fleetServiceEvents, researchHistory, shipyardLedger, shipMiningState, businessLedger, supplyDevelopmentPlans, surveyTeams, developmentKnowledge, independentShips, shipSalvageOrders, researchInsights, empirePolicySettings
+                fleetEngagements, applicationOptimizations, auxiliaryForces, fleetServiceEvents, researchHistory, shipyardLedger, shipMiningState, businessLedger, supplyDevelopmentPlans, surveyTeams, developmentKnowledge, independentShips, shipSalvageOrders, researchInsights, empirePolicySettings, orbitalFreightOrders, stationServiceOrders, corporateMilitaryShipbuildingLicenses, financialDebtLedger
         );
     }
 }

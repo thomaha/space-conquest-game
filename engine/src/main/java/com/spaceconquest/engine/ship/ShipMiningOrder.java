@@ -1,5 +1,7 @@
 package com.spaceconquest.engine.ship;
 
+import com.spaceconquest.engine.PhysicalUnitRounding;
+
 /** Saved extraction intent. Travel and sale remain separately paid commands. */
 public record ShipMiningOrder(String ownerId, String shipId, String depositId, String preferredMaterialId,
         long lastWorkedTurn, double extractedKg, String status, String selectedDepositId,
@@ -21,6 +23,7 @@ public record ShipMiningOrder(String ownerId, String shipId, String depositId, S
     }
 
     public ShipMiningOrder {
+        extractedKg = PhysicalUnitRounding.kilograms(extractedKg);
         if (ownerId == null || shipId == null || depositId == null || ownerId.isBlank() || shipId.isBlank() || depositId.isBlank()
                 || !Double.isFinite(extractedKg) || extractedKg < 0) throw new IllegalArgumentException("Invalid mining order");
         status = status == null ? "" : status;

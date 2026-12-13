@@ -14,12 +14,20 @@ import java.util.List;
 
 /** Starts a timed journey between two sites in the fleet's current system. */
 public record MoveFleetLocalCommand(String fleetId, FleetLocation.Kind targetKind,
-                                    String targetEntityId, boolean emergencyOverride, Double targetParkingAltitudeKm) implements GameCommand {
+                                    String targetEntityId, boolean emergencyOverride, Double targetParkingAltitudeKm,
+                                    boolean partialBerthService) implements GameCommand {
+    public MoveFleetLocalCommand(String fleetId, FleetLocation.Kind targetKind, String targetEntityId,
+                                 boolean emergencyOverride, Double targetParkingAltitudeKm) {
+        this(fleetId, targetKind, targetEntityId, emergencyOverride, targetParkingAltitudeKm, false);
+    }
     public MoveFleetLocalCommand(String fleetId, FleetLocation.Kind targetKind, String targetEntityId, boolean emergencyOverride) {
         this(fleetId, targetKind, targetEntityId, emergencyOverride, null);
     }
     public MoveFleetLocalCommand(String fleetId, FleetLocation.Kind targetKind, String targetEntityId) {
         this(fleetId, targetKind, targetEntityId, false);
+    }
+    public static MoveFleetLocalCommand forStationService(String fleetId, String stationId) {
+        return new MoveFleetLocalCommand(fleetId, FleetLocation.Kind.DOCKED, stationId, false, null, true);
     }
     private Fleet planningFleet(Fleet fleet) {
         return emergencyOverride ? fleet.withFuelPolicy(new com.spaceconquest.engine.ship.FleetFuelPolicy(0, 0, 0)) : fleet;
@@ -32,7 +40,7 @@ public record MoveFleetLocalCommand(String fleetId, FleetLocation.Kind targetKin
                 || !Double.isFinite(targetParkingAltitudeKm) || targetParkingAltitudeKm <= 0)) return false;
         Fleet fleet = state.fleets().stream().filter(item -> fleetId.equals(item.id()))
                 .findFirst().orElse(null);
-        if (fleet == null || !com.spaceconquest.engine.galaxy.CommandLinkCoverage.canReceiveOrders(state, fleet)
+        if (fleet == null || !mayReceiveMovementOrder(state, fleet)
                 || fleet.isInWarp() || fleet.location().inTransit() && !com.spaceconquest.engine.ship.RecoveredParkingTravel.ready(fleet)
                 || fleet.targetSystemId() != null && !fleet.targetSystemId().isBlank()) return false;
         if (state.shipSalvageOrders().stream().anyMatch(order -> fleet.ships().stream()
@@ -44,7 +52,8 @@ public record MoveFleetLocalCommand(String fleetId, FleetLocation.Kind targetKin
             return false;
         FleetLocation.Site destination = destination();
         if (fleet.location().isAt(destination)) return false;
-        var plan = LocalTravel.plan(state, planningFleet(fleet), destination);
+        if (partialBerthService && targetKind != FleetLocation.Kind.DOCKED) return false;
+        var plan = movementPlan(state, planningFleet(fleet), destination);
         if (plan == null || !ShipPowerForecast.ready(
                 ShipPowerForecast.departure(state, fleet, destination, plan, null))) return false;
         if (!PassengerDepartureReadiness.ready(state, fleet, plan.days())) return false;
@@ -66,6 +75,14 @@ public record MoveFleetLocalCommand(String fleetId, FleetLocation.Kind targetKin
                 targetEntityId));
     }
 
+    private boolean mayReceiveMovementOrder(GameState state, Fleet fleet) {
+        if (com.spaceconquest.engine.galaxy.CommandLinkCoverage.canReceiveOrders(state, fleet)) return true;
+        var saved = state.shipyardLedger().travelIntents().get(fleet.id());
+        return saved != null && fleet.ownerEntityId().equals(saved.ownerId())
+                && fleet.currentSystemId().equals(saved.systemId())
+                && targetKind == saved.destinationKind() && targetEntityId.equals(saved.yardId());
+    }
+
     @Override
     public GameState apply(GameState state) {
         if (!validate(state)) return state;
@@ -81,7 +98,7 @@ public record MoveFleetLocalCommand(String fleetId, FleetLocation.Kind targetKin
             Fleet fleet = fleets.get(index);
             if (!fleetId.equals(fleet.id())) continue;
             FleetLocation.Site destination = destination();
-            LocalTravel.Plan plan = LocalTravel.plan(paid, planningFleet(fleet), destination);
+            LocalTravel.Plan plan = movementPlan(paid, planningFleet(fleet), destination);
             fleets.set(index, LocalTravel.depart(fleet.withInterceptOrder(null), destination, plan));
             break;
         }
@@ -90,5 +107,10 @@ public record MoveFleetLocalCommand(String fleetId, FleetLocation.Kind targetKin
 
     private FleetLocation.Site destination() {
         return new FleetLocation.Site(targetKind, targetEntityId, targetParkingAltitudeKm);
+    }
+
+    private LocalTravel.Plan movementPlan(GameState state, Fleet fleet, FleetLocation.Site destination) {
+        return partialBerthService ? LocalTravel.stationServicePlan(state, fleet, destination)
+                : LocalTravel.plan(state, fleet, destination);
     }
 }

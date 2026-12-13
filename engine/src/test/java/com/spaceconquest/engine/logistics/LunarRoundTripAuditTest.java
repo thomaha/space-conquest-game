@@ -7,6 +7,7 @@ import com.spaceconquest.engine.industry.IndustryMarketProcessor;
 import com.spaceconquest.engine.macrostructure.OrbitalStation;
 import com.spaceconquest.engine.macrostructure.StationModule;
 import com.spaceconquest.engine.ship.*;
+import com.spaceconquest.engine.technology.DevelopmentKnowledge;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -195,7 +196,8 @@ class LunarRoundTripAuditTest {
             if (candidate.battery()) modules.add(ShipComponentCatalog.BATTERY_ID);
             int slots = modules.stream().map(ShipComponentCatalog::module).mapToInt(ShipModule::slotCost).sum();
             var design = ShipBlueprintFactory.evaluate(state, new ShipDesignSpecification("tanker-design", candidate.name(),
-                    "supplier-owner", ShipRole.CARGO_TRANSPORT, "steel", modules, "steel", .5));
+                    "supplier-owner", ShipRole.CARGO_TRANSPORT, HullTechnology.baselineStructuralMaterialId(), modules,
+                    ArmorRating.defaultMaterialId(), .5));
             if (!design.valid()) {
                 assertEquals("Three tanks with battery", candidate.name());
                 assertTrue(design.errors().stream().anyMatch(error -> error.contains("slots")));
@@ -339,7 +341,8 @@ class LunarRoundTripAuditTest {
                 ShipComponentCatalog.FISSION_REACTOR_ID, ShipComponentCatalog.REACTOR_TANK_ID));
         for (int tank = 0; tank < 4; tank++) modules.add(PropulsionCatalog.FUEL_TANK_MODULE_ID);
         var design = ShipBlueprintFactory.evaluate(state, new ShipDesignSpecification("tanker-design", "Improved tanker",
-                "supplier-owner", ShipRole.CARGO_TRANSPORT, "steel", modules, "steel", .5,
+                "supplier-owner", ShipRole.CARGO_TRANSPORT, HullTechnology.baselineStructuralMaterialId(), modules,
+                ArmorRating.defaultMaterialId(), .5,
                 modules.stream().map(ShipComponentCatalog::module).mapToInt(ShipModule::slotCost).sum()));
         assertTrue(design.valid(), design.errors().toString());
         state = state.withShipDesigns(state.shipDesigns().stream().map(item -> item.id().equals("tanker-design") ? design.design() : item).toList());
@@ -763,14 +766,19 @@ class LunarRoundTripAuditTest {
 
     private GameState world() throws Exception {
         var tech = List.of("rocketry", "spacecraft", "large_hull_engineering", "hydrolox_propulsion", "electricity", "solar_power", "industrial_production",
-                "space_stations", "nuclear_fission");
+                "electronics", "electronic_computers",
+                "space_stations", "nuclear_fission", "solar_panel_manufacturing");
         var owners = List.of(owner("supplier-owner", tech), owner("trader-owner", tech), owner("provider", tech));
+        var development = DevelopmentKnowledge.empty();
+        for (String ownerId : List.of("supplier-owner", "trader-owner"))
+            development = development.learn(ownerId, "electronics", 10).learn(ownerId, "electronic_computers", 10);
         var low = new HashMap<String, Double>(PropulsionCatalog.drive("mod_chemical_rocket").propellantMaterials(4000000));
         PropulsionCatalog.drive("mod_hydrolox_rocket").propellantMaterials(990000).forEach((id, kg) -> low.merge(id, kg, Double::sum));
         GOODS.forEach((id, kg) -> low.put(id, kg * 3));
         var depot = new HashMap<String, Double>();
         depot.put("hydrogen_gas", 10000000.0); depot.put("refined_uranium", 20000.0);
         var state = GameState.builder().solarSystems(DataModelLoader.loadSolarSystems()).empires(owners)
+                .developmentKnowledge(development)
                 .orbitalStations(List.of(port("low-port", "earth", 500), port("depot-port", "earth", 2000), port("moon-port", "moon", 500)))
                 .commercialHubs(List.of(market("low-market", "low-port", low, 0),
                         market("depot-market", "depot-port", depot, 1), market("moon-market", "moon-port", Map.of(), 3)))
@@ -785,12 +793,14 @@ class LunarRoundTripAuditTest {
         tankerModules.add(PropulsionCatalog.FUEL_TANK_MODULE_ID);
         tankerModules.add(PropulsionCatalog.FUEL_TANK_MODULE_ID);
         var designs = new ArrayList<ShipDesign>();
+        String baselineStructuralStock = HullTechnology.baselineStructuralMaterialId();
+        String baselineArmorPlate = ArmorRating.defaultMaterialId();
         var specifications = List.of(new ShipDesignSpecification("supplier-design", "Supplier", "supplier-owner", ShipRole.CARGO_TRANSPORT,
-                        "steel", supplierModules, "steel", .5),
+                        baselineStructuralStock, supplierModules, baselineArmorPlate, .5),
                 new ShipDesignSpecification("tanker-design", "Lunar tanker", "supplier-owner", ShipRole.CARGO_TRANSPORT,
-                        "steel", tankerModules, "steel", .5),
+                        baselineStructuralStock, tankerModules, baselineArmorPlate, .5),
                 new ShipDesignSpecification("trader-design", "Lunar freighter", "trader-owner", ShipRole.CARGO_TRANSPORT,
-                        "steel", ChemicalFreighterCatalog.modules("mod_hydrolox_rocket"), "steel", .5));
+                        baselineStructuralStock, ChemicalFreighterCatalog.modules("mod_hydrolox_rocket"), baselineArmorPlate, .5));
         for (var specification : specifications) {
             var fitted = new ShipDesignSpecification(specification.id(), specification.name(), specification.ownerEntityId(), specification.role(),
                     specification.hullMaterialId(), specification.moduleIds(), specification.armorMaterialId(), specification.armorThicknessCm(),

@@ -4,6 +4,7 @@ import com.spaceconquest.engine.*;
 import com.spaceconquest.engine.economy.LocalMaterialSales;
 import com.spaceconquest.engine.industry.*;
 import com.spaceconquest.engine.galaxy.CommandLinkCoverage;
+import com.spaceconquest.engine.macrostructure.StationModule;
 import com.spaceconquest.engine.market.MarketPurchaseQueue;
 import com.spaceconquest.engine.ship.*;
 import org.junit.jupiter.api.Test;
@@ -15,6 +16,34 @@ import java.util.Set;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ShipMiningProcessorTest {
+    @Test void corporateMiningPrefersBeltWithOwnedGenericMiningStation() {
+        var currentBelt = new AsteroidBelt("current-belt", "Current", "", List.of(), List.of(), 100_000_000.0);
+        var stationBelt = new AsteroidBelt("station-belt", "Station belt", "", List.of(), List.of(), 200_000_000.0);
+        var system = new SolarSystem("system", "System", "", 0, 0, 0, 1, 1, "yellow", List.of(),
+                List.of(currentBelt, stationBelt));
+        var modules = List.of(
+                stationModule("logistics", StationModule.TYPE_LOGISTICS, 0, 0),
+                stationModule("storage", StationModule.TYPE_STORAGE, 2_000, 0),
+                stationModule("hangar", StationModule.TYPE_CIVILIAN_HANGAR, 0, 1_000));
+        var station = new com.spaceconquest.engine.macrostructure.OrbitalStation("station", "Mining station",
+                "system", "station-belt", "owner", "PUBLIC_STATE", 10, modules, Map.of(), 0, 0,
+                0, 0, 100, 100, "steel", 0, true, List.of(), null, null, OreInventory.empty(), Map.of());
+        var fleet = new Fleet("fleet", "Miner", "owner", "system", "", 0, 0, 0, false, "PASSIVE", List.of(),
+                FleetLocation.at(FleetLocation.Site.deepSpace("current-belt")));
+        var state = GameState.builder().solarSystems(List.of(system)).orbitalStations(List.of(station)).build();
+
+        assertEquals("station-belt", ShipMiningProcessor.preferredCorporateBelt(
+                state, "owner", fleet, "current-belt"));
+        var disabledHangar = new StationModule("hangar", "hangar", StationModule.TYPE_CIVILIAN_HANGAR,
+                1, 0, 0, 0, Map.of(), "", 0, false, 0, 0, 0, 1_000);
+        var unavailable = station.withCombatState(station.currentHullHealth(), station.currentShieldHealth(),
+                station.storedCargoKg(), station.modules().stream().map(module ->
+                        StationModule.TYPE_CIVILIAN_HANGAR.equalsIgnoreCase(module.type())
+                                ? disabledHangar : module).toList());
+        assertEquals("current-belt", ShipMiningProcessor.preferredCorporateBelt(
+                state.withOrbitalStations(List.of(unavailable)), "owner", fleet, "current-belt"));
+    }
+
     @Test void anyResourceSearchSkipsUnprofitableFindsAndRetriesAfterMarketImproves() {
         var belt = new AsteroidBelt("belt", "Belt", "", List.of("iron_ore", "nickel_ore"), List.of());
         var system = new SolarSystem("system", "System", "", 0, 0, 0, SolarRadiation.SOLAR_MASS_KG,
@@ -476,6 +505,62 @@ class ShipMiningProcessorTest {
         assertEquals(1000, delivered.shipMiningState().orders().get("miner").extractedKg(), 1e-9);
         assertEquals(100, updatedShip.currentFuelKg(), 1e-9);
         assertEquals(900, delivered.asteroidMiningBases().getFirst().storedFuelKg(), 1e-9);
+    }
+
+    @Test void fullMinerUsesGenericStationCargoAndFuelModules() {
+        var belt = new AsteroidBelt("belt", "Belt", "", List.of("nickel_ore"), List.of());
+        var system = new SolarSystem("system", "System", "", 0, 0, 0, 1, 1, "yellow", List.of(), List.of(belt));
+        var assay = new OreAssay(Map.of("Ni", 60.0, "Fe", 40.0));
+        var ship = new ShipInstance("miner", "design", "owner", 100, 0, 0, Map.of("nickel_ore", 1000.0),
+                0, "", ShipInstance.MODE_CONSCIOUS, null, null, null,
+                new OreInventory(List.of(new OreLot("nickel_ore", "lot", 1000, assay))));
+        var fleet = new Fleet("fleet", "Miner", "owner", "system", "", 0, 0, 0, false, "PASSIVE", List.of(ship),
+                FleetLocation.at(FleetLocation.Site.docked("station")));
+        var design = new ShipDesign("design", "Miner", "owner", ShipRole.MINING_SHIP, "steel",
+                List.of("mod_chemical_rocket"), "steel", 0, 5000, 1000, 100, 0, 1, 0, 0, true, false);
+        var modules = List.of(stationModule("hangar", StationModule.TYPE_CIVILIAN_HANGAR, 2000, 1000));
+        var station = new com.spaceconquest.engine.macrostructure.OrbitalStation("station", "Mining station",
+                "system", null, "owner", "PUBLIC_STATE", 10, modules, Map.of(), 0, 0, 0, 0,
+                100, 100, "steel", 0, true, List.of(), null, null, OreInventory.empty(),
+                Map.of("rp1_kerosene", 280.0, "liquid_oxygen", 720.0));
+        var order = new ShipMiningOrder("owner", "miner", "belt", null, -1, 1000, "Cargo hold full", "lot");
+        var state = GameState.builder().solarSystems(List.of(system)).shipDesigns(List.of(design)).fleets(List.of(fleet))
+                .orbitalStations(List.of(station)).geologicalDeposits(List.of(new GeologicalDeposit("lot", "belt",
+                        "nickel_ore", 1000, 1000, 1, true, "owner")))
+                .shipMiningState(new ShipMiningState(Map.of("miner", order))).build();
+
+        var delivered = ShipMiningProcessor.powerAndAdvance(state);
+
+        var updatedStation = delivered.orbitalStations().getFirst();
+        var updatedShip = delivered.fleets().getFirst().ships().getFirst();
+        assertEquals(1000, updatedStation.storedCargoKg().get("nickel_ore"), 1e-9);
+        assertEquals(1000, updatedStation.storedCargoMassKg(), 1e-9);
+        assertEquals(1000, updatedStation.storedOreInventory().massKg("nickel_ore"), 1e-9);
+        assertEquals(assay, updatedStation.storedOreInventory().lots().getFirst().assay());
+        assertEquals(0, updatedShip.storedCargoKg().getOrDefault("nickel_ore", 0.0), 1e-9);
+        assertEquals(100, updatedShip.currentFuelKg(), 1e-9);
+        assertEquals(900, updatedStation.storedFuelMassKg(), 1e-9);
+
+        var disabledHangar = new StationModule("hangar", "hangar", StationModule.TYPE_CIVILIAN_HANGAR,
+                1, 0, 0, 0, Map.of(), "", 0, false, 0, 0, 2_000, 1_000);
+        var unavailable = station.withCombatState(station.currentHullHealth(), station.currentShieldHealth(),
+                station.storedCargoKg(), List.of(disabledHangar));
+        var blocked = ShipMiningProcessor.powerAndAdvance(state.withOrbitalStations(List.of(unavailable)));
+        assertEquals(1_000, blocked.fleets().getFirst().ships().getFirst().storedCargoKg().get("nickel_ore"), 1e-9);
+        assertEquals(0, blocked.orbitalStations().getFirst().storedCargoMassKg(), 1e-9);
+        assertEquals(1_000, blocked.orbitalStations().getFirst().storedFuelMassKg(), 1e-9);
+    }
+
+    private static StationModule stationModule(String id, String type, double cargoKg, double fuelKg) {
+        var module = new StationModule(id, id, type, 1, 0, 0, 0, Map.of(), "", 0, true,
+                0, 0, cargoKg, fuelKg);
+        return StationModule.TYPE_CIVILIAN_HANGAR.equalsIgnoreCase(type)
+                || StationModule.TYPE_MILITARY_HANGAR.equalsIgnoreCase(type)
+                ? module.withShipBerthCapacitySlots(30)
+                        .withServiceRates(new com.spaceconquest.engine.macrostructure.StationServiceRates(
+                                1_000, 1_000, 1))
+                        .withPayroll(100, 0)
+                : module;
     }
 
 }

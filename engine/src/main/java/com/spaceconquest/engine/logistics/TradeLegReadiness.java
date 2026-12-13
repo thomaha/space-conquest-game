@@ -10,7 +10,9 @@ import java.util.Map;
 
 /** Bounded next-port checks and tick-owned fueling. Automated freight also uses TradeReturnFuel. */
 public final class TradeLegReadiness {
-    public record Report(boolean ready, String explanation) {}
+    public record Report(boolean ready, String explanation, double journeyDays) {
+        public Report(boolean ready, String explanation) { this(ready, explanation, Double.NaN); }
+    }
     private TradeLegReadiness() {}
 
     /** Provisional three-leg allocation retains two thirds for the crossing and destination approach. */
@@ -27,7 +29,7 @@ public final class TradeLegReadiness {
         for (var ship : fleet.ships()) {
             var design = FleetSupplySimulation.design(state, ship);
             if (design == null) return null;
-            double reserve = LocalTravel.requiredPropellantKg(design, ship, FleetLocation.Site.deepSpace(), site) * 1.05;
+            double reserve = LocalTravel.requiredPropellantKg(state, design, ship, FleetLocation.Site.deepSpace(), site) * 1.05;
             if (site.kind() != FleetLocation.Kind.SURFACE && LocalSiteGeometry.position(state, system, site) != null)
                 reserve = Math.max(reserve, ship.currentFuelKg() / 2);
             approach.put(ship.id(), reserve);
@@ -36,6 +38,15 @@ public final class TradeLegReadiness {
     }
 
     public static Report inspect(GameState state, Fleet fleet, CommercialHub destination) {
+        return inspect(state, fleet, destination, true);
+    }
+
+    static Report inspectForFuel(GameState state, Fleet fleet, CommercialHub destination) {
+        return inspect(state, fleet, destination, false);
+    }
+
+    static Report inspect(GameState state, Fleet fleet, CommercialHub destination,
+                          boolean includePassengerSupplies) {
         var site = destination == null ? null : FleetPositioning.hubSite(state, destination);
         String system = destination == null ? null : FleetPositioning.systemForHub(state, destination);
         if (site == null || system == null) return new Report(false, "Waiting: destination port is unavailable.");
@@ -54,7 +65,8 @@ public final class TradeLegReadiness {
             if (!ShipPowerForecast.ready(ShipPowerForecast.departure(state, fleet, site, local, null)))
                 return new Report(false, "Local leg requires electricity and an arrival reserve.");
             var arrival = LocalTravel.arrivalPreview(state, fleet, site, local);
-            return TradeArrivalReadiness.inspect(state, fleet, arrival, destination, Math.ceil(local.days()));
+            return TradeArrivalReadiness.inspect(state, fleet, arrival, destination, Math.ceil(local.days()),
+                    includePassengerSupplies);
         }
         Fleet crossingFleet = fleet;
         double journeyDays = 0;
@@ -95,7 +107,7 @@ public final class TradeLegReadiness {
             return new Report(false, "Waiting: destination approach electricity and 48-hour port reserve are insufficient.");
         arrival = LocalTravel.arrivalPreview(state, arrival, site, dock);
         return TradeArrivalReadiness.inspect(state, fleet, arrival, destination,
-                journeyDays + Math.ceil(plan.days()) + Math.ceil(dock.days()));
+                journeyDays + Math.ceil(plan.days()) + Math.ceil(dock.days()), includePassengerSupplies);
     }
 
     private static Fleet consumeLocal(GameState state, Fleet fleet, double hours) {
@@ -114,6 +126,15 @@ public final class TradeLegReadiness {
 
     /** Claims prepaid local reserves, then retains new purchases only if the complete next leg is safe. */
     public static GameState prepare(GameState state, Fleet fleet, CommercialHub destination) {
+        return prepare(state, fleet, destination, true);
+    }
+
+    static GameState prepareForFreight(GameState state, Fleet fleet, CommercialHub destination) {
+        return prepare(state, fleet, destination, false);
+    }
+
+    private static GameState prepare(GameState state, Fleet fleet, CommercialHub destination,
+                                     boolean includePassengerSupplies) {
         state = TradeReturnFuel.claim(state, fleet);
         fleet = find(state, fleet.id());
         var snapshot = state;
@@ -123,16 +144,17 @@ public final class TradeLegReadiness {
         boolean full = TradeFuelEconomy.preferFull(state, fleet, port)
                 || fleet.ships().stream().allMatch(ship -> FleetSupplySimulation.design(snapshot, ship) != null
                         && FleetSupplySimulation.design(snapshot, ship).powerProfile() == null);
-        if (inspect(state, fleet, destination).ready()) return full ? prepareFull(state, fleet, destination) : state;
+        if (inspect(state, fleet, destination, includePassengerSupplies).ready())
+            return full ? prepareFull(state, fleet, destination, includePassengerSupplies) : state;
         if (fleet.hasInterstellarOrder() || fleet.location().inTransit()) return state;
         if (fleet.location().current().kind() == FleetLocation.Kind.DEEP_SPACE) return state;
-        if (full) return prepareFull(state, fleet, destination);
-        var supplied = TradeReturnFuelSizing.prepare(state, fleet, destination);
+        if (full) return prepareFull(state, fleet, destination, includePassengerSupplies);
+        var supplied = TradeReturnFuelSizing.prepare(state, fleet, destination, includePassengerSupplies);
         if (supplied == null) return state;
         GameState current = state;
         for (var ship : fleet.ships()) {
             var allowance = supplied.ships().stream().filter(item -> item.id().equals(ship.id())).findFirst().orElseThrow();
-            current = buyLargest(current, ship.id(), port.entityId(), allowance.currentFuelKg() - ship.currentFuelKg(), null);
+            current = buyLargest(current, ship.id(), port.id(), allowance.currentFuelKg() - ship.currentFuelKg(), null);
             var profile = FleetSupplySimulation.design(state, ship).powerProfile();
             if (profile == null) continue;
             for (String id : List.of(ShipPowerProcessor.reserves(ship).chemicalMixture(), ShipPowerProcessor.reserves(ship).reactorFuel())) {
@@ -141,10 +163,11 @@ public final class TradeLegReadiness {
                 double additional = fuel.materials(1).keySet().stream().mapToDouble(material ->
                         Math.max(0, ShipPowerProcessor.reserves(allowance).generatorMaterialsKg().getOrDefault(material, 0.0)
                                 - ShipPowerProcessor.reserves(ship).generatorMaterialsKg().getOrDefault(material, 0.0))).sum();
-                current = buyLargest(current, ship.id(), port.entityId(), additional, id);
+                current = buyLargest(current, ship.id(), port.id(), additional, id);
             }
         }
-        return inspect(current, find(current, fleet.id()), destination).ready() ? current : state;
+        return inspect(current, find(current, fleet.id()), destination, includePassengerSupplies).ready()
+                ? current : state;
     }
 
     /** Full working-store attempt, isolated by the caller when used only for forecasting. */
@@ -164,9 +187,22 @@ public final class TradeLegReadiness {
 
     static GameState prepareFull(GameState state, Fleet fleet, CommercialHub destination,
                                  MarketPurchaseQueue sharedPurchases) {
+        return prepareFull(state, fleet, destination, sharedPurchases, true);
+    }
+
+    private static GameState prepareFull(GameState state, Fleet fleet, CommercialHub destination,
+                                         boolean includePassengerSupplies) {
+        return prepareFull(state, fleet, destination, null, includePassengerSupplies);
+    }
+
+    private static GameState prepareFull(GameState state, Fleet fleet, CommercialHub destination,
+                                         MarketPurchaseQueue sharedPurchases,
+                                         boolean includePassengerSupplies) {
         if (fleet.hasInterstellarOrder() || fleet.location().inTransit()
                 || fleet.location().current().kind() == FleetLocation.Kind.DEEP_SPACE) return state;
-        String source = fleet.location().current().entityId();
+        var port = state.commercialHubs().stream().filter(hub -> FleetPositioning.atHub(state, fleet, hub))
+                .findFirst().orElse(null);
+        String source = port == null ? fleet.location().current().entityId() : port.id();
         GameState current = state;
         for (var original : fleet.ships()) {
             var ship = find(current, fleet.id()).ships().stream().filter(item -> item.id().equals(original.id())).findFirst().orElseThrow();
@@ -186,7 +222,8 @@ public final class TradeLegReadiness {
             }
         }
         if (sharedPurchases != null) return current;
-        return inspect(current, find(current, fleet.id()), destination).ready() ? current : state;
+        return inspect(current, find(current, fleet.id()), destination, includePassengerSupplies).ready()
+                ? current : state;
     }
 
     private static Fleet find(GameState state, String id) {

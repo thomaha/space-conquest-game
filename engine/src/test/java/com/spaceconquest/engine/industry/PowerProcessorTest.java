@@ -80,13 +80,38 @@ public class PowerProcessorTest {
         GameState unchargedState = empty.toBuilder().powerGrids(List.of(uncharged)).build();
         var charging = powerProcessor.balanceDay(unchargedState, Map.of("station", 110.0), Map.of())
                 .grids().getFirst();
-        assertEquals(240, charging.currentStoredKwh(), 1e-9);
+        assertEquals(216, charging.currentStoredKwh(), 1e-9,
+                "the station storage charge path applies the 90% charging efficiency");
 
         GameState chargedState = empty.toBuilder().powerGrids(List.of(charging)).build();
-        var discharging = powerProcessor.balanceDay(chargedState, Map.of("station", 90.0), Map.of())
+        var discharging = powerProcessor.balanceDay(chargedState, Map.of("station", 91.0), Map.of())
                 .grids().getFirst();
         assertEquals(0, discharging.currentStoredKwh(), 1e-9);
         assertFalse(discharging.isDeficitBrownoutActive());
+    }
+
+    @Test
+    void orbitalBatteryDispatchRespectsItsPowerRateWhenCoveringStationLoads() {
+        var control = new com.spaceconquest.engine.macrostructure.StationModule("control", "Control",
+                com.spaceconquest.engine.macrostructure.StationModule.TYPE_CONTROL, 1, 100, 10, 0,
+                Map.of(), "technician", 0, true);
+        var battery = new com.spaceconquest.engine.macrostructure.StationModule("battery", "Battery",
+                com.spaceconquest.engine.macrostructure.StationModule.TYPE_POWER, 1, 100, 0, 0,
+                100, Map.of(), "technician", 0, true, 0, 0, 0, 0, 0, 0, 0,
+                null, null, null, null, 0, null, 1, 1);
+        var station = new com.spaceconquest.engine.macrostructure.OrbitalStation("station", "Station", "sys",
+                "orbit", "empire", com.spaceconquest.engine.macrostructure.OrbitalStation.OWNERSHIP_PUBLIC_STATE,
+                4, List.of(control, battery), Map.of(), 0, 10, 0, 0, 100, 100, "steel", 1, true);
+        var state = GameState.builder().orbitalStations(List.of(station))
+                .powerGrids(List.of(new PowerGridState("station", 0, 10, -10, 100, 100, false))).build();
+
+        var result = powerProcessor.balanceDay(state, Map.of("station", 0.0), Map.of())
+                .grids().getFirst();
+
+        assertEquals(76, result.currentStoredKwh(), 1e-9,
+                "a 1 kW discharge limit supplies 24 kWh over one day");
+        assertTrue(result.isDeficitBrownoutActive(),
+                "stored energy cannot cover a 10 kW load through a 1 kW battery output");
     }
 
     @Test
@@ -136,7 +161,7 @@ public class PowerProcessorTest {
 
         var result = powerProcessor.balanceDay(state, Map.of("earth", 25.0 / 48),
                 Map.of("farm", 100, "smelter", 100));
-        assertEquals(50, result.poweredWorkers().get("farm"));
+        assertEquals(71, result.poweredWorkers().get("farm"));
         assertEquals(0, result.poweredWorkers().get("smelter"));
         assertEquals(12.5, result.productionEnergyKwh().get("farm"), 0.001);
         assertEquals(25.0 / 48, result.grids().getFirst().totalGenerationKw(), 0.001);
@@ -163,18 +188,24 @@ public class PowerProcessorTest {
         var systems = com.spaceconquest.engine.DataModelLoader.loadSolarSystems();
         var state = GameState.builder().solarSystems(systems).empires(List.of(empire))
                 .industrialFacilities(List.of(first, second)).commercialHubs(List.of(hub)).build();
-        double request = ProductionWork.requestedKw(state, first, first.allocatedWorkers());
-        assertTrue(request > 0);
+        double firstRequest = ProductionWork.requestedKw(state, first, first.allocatedWorkers());
+        double secondRequest = ProductionWork.requestedKw(state, second, second.allocatedWorkers());
+        assertTrue(firstRequest > 0);
         long population = systems.stream().filter(system -> system.id().equals("sol")).flatMap(system -> system.planets().stream())
                 .filter(planet -> planet.id().equals("earth")).flatMap(planet -> planet.populations().stream())
                 .mapToLong(com.spaceconquest.engine.Population::totalCount).sum();
-        double baselineKw = PowerBillingProcessor.householdDemandKwh(empire, population) / PowerProcessor.HOURS_PER_DAY;
-        var result = powerProcessor.balanceDay(state, Map.of("earth", baselineKw + request),
+        var electricityReference = ElectricityDemandReference.load();
+        double worldEndUseKw = electricityReference.endUseShares().keySet().stream()
+                .mapToDouble(electricityReference::kwPerPerson).sum() * population;
+        double baselineKw = Math.max(0, worldEndUseKw - firstRequest - secondRequest);
+        var result = powerProcessor.balanceDay(state, Map.of("earth", baselineKw + firstRequest),
                 Map.of("module_a", first.allocatedWorkers(), "module_b", second.allocatedWorkers()));
 
-        assertEquals(0.5, result.productionEnergyKwh().get("module_a") / (request * 24), 1e-6);
-        assertEquals(0.5, result.productionEnergyKwh().get("module_b") / (request * 24), 1e-6);
+        assertEquals(0.5, result.productionEnergyKwh().get("module_a") / (firstRequest * 24), 1e-6);
+        assertEquals(0.5, result.productionEnergyKwh().get("module_b") / (secondRequest * 24), 1e-6);
         assertEquals(first.allocatedWorkers() / 2, result.poweredWorkers().get("module_a"));
         assertEquals(second.allocatedWorkers() / 2, result.poweredWorkers().get("module_b"));
+        assertEquals(baselineKw + firstRequest, result.grids().getFirst().totalGenerationKw(), 1e-6);
     }
+
 }

@@ -6,6 +6,7 @@ import java.util.Map;
 /** Sparse persistent damage by blueprint mount index; absent mounts are undamaged. */
 public record ShipModuleDamage(Map<Integer, Double> damageByMount) {
     public static final double DURABILITY = 100;
+    public static final int RETURN_PROTECTION_MOUNT = Integer.MAX_VALUE;
     public ShipModuleDamage {
         var clean = new HashMap<Integer, Double>();
         if (damageByMount != null) damageByMount.forEach((mount, damage) -> {
@@ -17,6 +18,15 @@ public record ShipModuleDamage(Map<Integer, Double> damageByMount) {
     }
     public static ShipModuleDamage empty() { return new ShipModuleDamage(Map.of()); }
     public double condition(int mount) { return 1 - damageByMount.getOrDefault(mount, 0.0) / DURABILITY; }
+    public double returnProtectionDamage() { return damageByMount.getOrDefault(RETURN_PROTECTION_MOUNT, 0.0); }
+
+    public static Map<String, Double> returnProtectionMaterialsPerPoint(ShipDesign design) {
+        if (design == null || design.assembly() == null) return Map.of();
+        var receipt = design.assembly().returnProtection().materialsKg();
+        var perPoint = new HashMap<String, Double>();
+        receipt.forEach((material, kg) -> perPoint.put(material, kg / DURABILITY));
+        return Map.copyOf(perPoint);
+    }
 
     /** General hits spread collateral damage; targeted hits disable mounts in blueprint order. */
     public ShipModuleDamage hit(ShipDesign design, double hullDamage, String targetedStat) {
@@ -81,6 +91,45 @@ public record ShipModuleDamage(Map<Integer, Double> damageByMount) {
         if (remaining <= 1e-9) damage.remove(mount); else damage.put(mount, remaining);
         return new ShipModuleDamage(damage);
     }
+
+    /** Applies application-defined mount durability loss after one atmospheric return. */
+    public ShipModuleDamage atmosphericReentryWear(ShipDesign design) {
+        if (design == null) return this;
+        var damage = new HashMap<>(damageByMount);
+        for (int mount = 0; mount < design.equippedModuleIds().size(); mount++) {
+            ShipModule module = damageableModule(design, design.equippedModuleIds().get(mount));
+            if (module == null) continue;
+            double fraction = module.operationalStats().getOrDefault("atmosphericReentryWearFraction", 0.0);
+            if (!Double.isFinite(fraction) || fraction < 0 || fraction > 1)
+                throw new IllegalArgumentException("Invalid atmospheric reentry wear for " + module.id());
+            if (fraction > 0 && condition(mount) > 0) damage.merge(mount, DURABILITY * fraction, Double::sum);
+        }
+        if (design.assembly() != null && design.hullFrame() != null
+                && !design.assembly().returnProtection().materialsKg().isEmpty()) {
+            double fraction = HullTechnology.assemblyTechnology(design.hullFrame()).returnProtectionWearFractionPerEntry();
+            if (fraction > 0) damage.merge(RETURN_PROTECTION_MOUNT, DURABILITY * fraction, Double::sum);
+        }
+        return damage.equals(damageByMount) ? this : new ShipModuleDamage(damage);
+    }
+
+    /** Applies application-defined propulsion mount wear for hours the ship actually moved under power. */
+    public ShipModuleDamage poweredHourWear(ShipDesign design, double poweredHours) {
+        if (design == null || !Double.isFinite(poweredHours) || poweredHours < 0)
+            throw new IllegalArgumentException("Invalid powered-hour wear inputs");
+        if (poweredHours == 0) return this;
+        var damage = new HashMap<>(damageByMount);
+        for (int mount = 0; mount < design.equippedModuleIds().size(); mount++) {
+            ShipModule module = damageableModule(design, design.equippedModuleIds().get(mount));
+            if (module == null || condition(mount) <= 0) continue;
+            double fractionPerHour = module.operationalStats().getOrDefault("poweredHourWearFraction", 0.0);
+            if (!Double.isFinite(fractionPerHour) || fractionPerHour < 0 || fractionPerHour > 1)
+                throw new IllegalArgumentException("Invalid powered-hour wear for " + module.id());
+            if (fractionPerHour > 0)
+                damage.merge(mount, DURABILITY * fractionPerHour * poweredHours, Double::sum);
+        }
+        return damage.equals(damageByMount) ? this : new ShipModuleDamage(damage);
+    }
+
     /** Explicit revision mapping; unchanged individual hardware retains damage even after reordering. */
     public ShipModuleDamage remap(ShipDesign source, ShipDesign target) {
         return remap(source, target, source == null || source.assembly() == null || target == null || target.assembly() == null ? Map.of() : target.assembly().identities().stream()
@@ -102,6 +151,11 @@ public record ShipModuleDamage(Map<Integer, Double> damageByMount) {
                 double value = damageByMount.getOrDefault(oldIndex, 0.0);
                 if (value > 0) damage.put(index, value);
             }
+        }
+        if (java.util.Objects.equals(source.returnProtectionMaterialId(), target.returnProtectionMaterialId())
+                && source.assembly().returnProtection().materialsKg().equals(target.assembly().returnProtection().materialsKg())) {
+            double returnWear = returnProtectionDamage();
+            if (returnWear > 0) damage.put(RETURN_PROTECTION_MOUNT, returnWear);
         }
         return new ShipModuleDamage(damage);
     }

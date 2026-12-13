@@ -2,25 +2,28 @@
     "defaultStratum":  "basic",
     "strata":  {
                    "basic":  {
-                                 "consumerKgPerPersonDay":  0.005,
+                                 "consumerKgPerPersonDay":  0.25,
                                  "luxuryKgPerPersonDay":  0.0,
                                  "durableUseMultiplier": 3.0
                              },
                    "comfortable":  {
-                                       "consumerKgPerPersonDay":  0.0075,
+                                       "consumerKgPerPersonDay":  0.375,
                                        "luxuryKgPerPersonDay":  0.001,
                                        "durableUseMultiplier": 2.0
                                    },
                    "affluent":  {
-                                    "consumerKgPerPersonDay":  0.01,
+                                    "consumerKgPerPersonDay":  0.5,
                                     "luxuryKgPerPersonDay":  0.003,
                                     "durableUseMultiplier": 1.0
                                 }
                },
     "professionStrata":  {
                              "laborer":  "basic",
+                             "artisan":  "basic",
                              "miner":  "basic",
                              "farmer":  "basic",
+                             "service_worker":  "basic",
+                             "professional_service_worker":  "affluent",
                              "technician":  "comfortable",
                              "police":  "comfortable",
                              "teacher":  "comfortable",
@@ -28,24 +31,38 @@
                              "soldier":  "comfortable",
                              "ship_crew":  "comfortable",
                              "engineer":  "affluent",
-                             "medic":  "affluent",
+                             "medical_worker":  "affluent",
                              "bureaucrat":  "affluent",
                              "scientist":  "affluent",
                              "ship_captain":  "affluent",
                              "executive":  "affluent"
                          },
+    "professionConsumerGoodsMultipliers":  {
+                                                 "artisan":  0.5
+                                             },
     "durables":  {
                      "consumer_goods":  {
-                                            "serviceLifeDays":  730,
+                                            "serviceLifeDays":  1826.25,
+                                            "stockTargetDays":  730,
                                             "acquisitionDays":  365,
-                                            "collectionFraction":  0.8,
+                                            "collectionFraction":  0.22,
                                             "discardedMaterialId":  "discarded_consumer_goods"
                                         },
                      "luxury_goods":  {
                                           "serviceLifeDays":  1095,
+                                            "stockTargetDays":  1095,
                                           "acquisitionDays":  365,
-                                          "collectionFraction":  0.85,
-                                          "discardedMaterialId":  "discarded_luxury_goods"
+                                          "collectionFraction":  0.22,
+                                          "discardedMaterialId":  "discarded_luxury_goods",
+                                          "embeddedComponents":  {
+                                              "ndfeb_magnets":  {
+                                                  "kgPerKg":  0.00125,
+                                                  "discardedMaterialId":  "discarded_ndfeb_magnet_assemblies",
+                                                  "collectionFraction":  0.04,
+                                                  "collectionApplicationId":  "household_ndfeb_magnet_preparation",
+                                                  "collectionFractionPerLevel":  0.04
+                                              }
+                                          }
                                       }
                  }
 }

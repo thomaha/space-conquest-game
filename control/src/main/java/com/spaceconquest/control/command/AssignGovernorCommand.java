@@ -57,7 +57,7 @@ public record AssignGovernorCommand(
                         e.id(), e.name(), e.raceId(), e.societyStructure(),
                         e.treasuryCredits(), e.corporateTaxRate(),
                         e.controlledSystemIds(), e.ministries(), govAssignments,
-                        e.unlockedTechIds(), e.activeShipDesignIds()
+                        e.unlockedTechIds(), e.activeShipDesignIds(), e.corporateInterestExpenseDeductibility()
                 ));
             } else {
                 updatedEmpires.add(e);

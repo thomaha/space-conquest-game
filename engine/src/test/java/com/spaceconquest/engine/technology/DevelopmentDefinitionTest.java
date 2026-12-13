@@ -330,8 +330,8 @@ class DevelopmentDefinitionTest {
         var perOwner = new HashMap<String, Integer>(); perOwner.put(APP, 2);
         var map = new HashMap<String, Map<String, Integer>>(); map.put("owner", perOwner);
         var known = new DevelopmentKnowledge(map); perOwner.put(APP, 99); map.clear();
-        assertEquals(2, known.levelsByEmpire().get("owner").get(APP));
-        assertThrows(UnsupportedOperationException.class, () -> known.levelsByEmpire().get("owner").put(APP, 3));
+        assertEquals(2, known.levelsByOwner().get("owner").get(APP));
+        assertThrows(UnsupportedOperationException.class, () -> known.levelsByOwner().get("owner").put(APP, 3));
         assertThrows(IllegalArgumentException.class, () -> new ResearchGeneration(0, false));
     }
 

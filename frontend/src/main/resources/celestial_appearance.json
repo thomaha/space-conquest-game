@@ -1,0 +1,51 @@
+{
+  "planetTypes": {
+    "barren": { "color": "#777c86", "surface": "CRATERS" },
+    "dwarf_planet": { "color": "#858b90", "surface": "CRATERS" },
+    "protoplanet": { "color": "#a47b64", "surface": "CRATERS" },
+    "terrestrial": { "color": "#457b54", "surface": "CONTINENTS" },
+    "toxic": { "color": "#b4a966", "surface": "CONTINENTS" },
+    "gas_giant": { "color": "#c57945", "surface": "BANDS" },
+    "ice_giant": { "color": "#78bfc8", "surface": "BANDS" },
+    "default": { "color": "#b3b3b3", "surface": "CRATERS" }
+  },
+  "atmospheres": {
+    "dense_co2": "#e8cf9d",
+    "thin_co2": "#d8c5a6",
+    "trace_co2": "#d7b88d",
+    "nitrogen_oxygen": "#84bce0",
+    "trace_oxygen": "#9dbbe0",
+    "trace_nitrogen": "#b7ced9",
+    "dense_nitrogen_methane": "#8fc6bd",
+    "trace_nitrogen_methane": "#a1b9c3",
+    "hydrogen_helium": "#cbd9ea",
+    "hydrogen_helium_methane": "#9cc7d5",
+    "trace_sulfur": "#e2ca70",
+    "trace_water_vapor": "#b0d7ed",
+    "default": "#c8d4df"
+  },
+  "surface": {
+    "waterColor": "#4169e1",
+    "waterBlend": 0.8,
+    "ironTint": "#cd5c5c",
+    "ironBlend": 0.4,
+    "sulfurTint": "#daa520",
+    "sulfurBlend": 0.3,
+    "landColor": "#8fae74",
+    "landBlend": 0.46,
+    "landOpacity": 0.58,
+    "gasBandOpacity": 0.35,
+    "craterFill": "#23272c",
+    "craterFillOpacity": 0.18,
+    "craterRim": "#e2dccf",
+    "craterRimOpacity": 0.18,
+    "volcanismHotspotColor": "#ff642f",
+    "volcanismHotspotOpacity": 0.7,
+    "volcanismHotspotRadiusFactor": 0.14,
+    "atmosphereGlowOpacity": 0.30,
+    "atmosphereMoonGlowOpacity": 0.25,
+    "atmosphereShellOpacity": 0.82,
+    "moonWaterColor": "#778d9d",
+    "moonRockColor": "#89847b"
+  }
+}

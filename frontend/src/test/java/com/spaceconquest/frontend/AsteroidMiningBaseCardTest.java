@@ -64,6 +64,24 @@ class AsteroidMiningBaseCardTest {
         assertEquals(1000, state.fleets().getFirst().ships().getFirst().oreInventory().massKg("nickel_ore"), 1e-9);
     }
 
+    @Test void genericMiningStationSummaryShowsItsCivilianHangarAndFuelCapacity() throws Exception {
+        var initial = beltWorld(false);
+        var blueprint = ShipyardTechnology.stationBlueprint("asteroid_mining_station");
+        var station = new com.spaceconquest.engine.macrostructure.OrbitalStation("station", "Mining station",
+                "belt-system", "belt", "owner", "PUBLIC_STATE", blueprint.occupiedSlots(), blueprint.modules(),
+                Map.of(), 0, 0, 0, 0, 100, 100, "steel", 0, true);
+        var state = initial.toBuilder().asteroidMiningBases(List.of()).orbitalStations(List.of(station)).build();
+        fx(() -> {
+            var card = AsteroidMiningBaseCard.create(state, state.fleets().getFirst(), "owner",
+                    () -> state, new HumanController(), new Label());
+            var services = (Label) card.lookup("#asteroid-base-station-services");
+            assertNotNull(services);
+            assertTrue(services.getText().contains(LocalizationCatalog.text("ui.common.installed")));
+            assertTrue(services.getText().contains(String.format(java.util.Locale.getDefault(), "%,.0f",
+                    station.fuelStorageCapacityKg())));
+        });
+    }
+
     @SuppressWarnings("unchecked")
     @Test void beltCardQueuesRefuelingFromStoredBasePropellant() throws Exception {
         var initialState = fuelBeltWorld();
@@ -99,7 +117,7 @@ class AsteroidMiningBaseCardTest {
         });
 
         var owner = new Empire("owner", "Owner", "human", "Individualist", 0, 0, List.of("belt-system"),
-                List.of(), Map.of(), List.of("space_mining", "rocketry", "orbital_station_assembly", "robotics",
+                List.of(), Map.of(), List.of("space_mining", "rocketry", "space_stations", "orbital_station_assembly", "robotics",
                 "asteroid_belt_logistics",
                 com.spaceconquest.engine.technology.AsteroidMiningBaseCatalog.APPLICATION_ID,
                 com.spaceconquest.engine.ship.ShipyardTechnology.REUSABLE_ORBITAL_CONSTRUCTION_APPLICATION), List.of());
@@ -155,7 +173,7 @@ class AsteroidMiningBaseCardTest {
     @Test void constructionPickerIncludesIndependentConstructorAtTheBelt() throws Exception {
         var initial = beltWorld(true);
         var owner = new Empire("owner", "Owner", "human", "Individualist", 0, 0,
-                List.of("belt-system"), List.of(), Map.of(), List.of("space_mining", "rocketry",
+                List.of("belt-system"), List.of(), Map.of(), List.of("space_mining", "rocketry", "space_stations",
                 "orbital_station_assembly", "robotics", "asteroid_belt_logistics",
                 com.spaceconquest.engine.technology.AsteroidMiningBaseCatalog.APPLICATION_ID,
                 ShipyardTechnology.REUSABLE_ORBITAL_CONSTRUCTION_APPLICATION), List.of());
@@ -186,9 +204,9 @@ class AsteroidMiningBaseCardTest {
         var consumed = Map.of(requirement.getKey(), requirement.getValue() / 2.0);
         var project = new com.spaceconquest.engine.macrostructure.ConstructionDeploymentProject(
                 "progress-project", "builder", "belt-system", "belt",
-                com.spaceconquest.engine.macrostructure.ConstructionDeploymentProject.TYPE_ASTEROID_MINING_BASE,
+                com.spaceconquest.engine.macrostructure.ConstructionDeploymentProject.TYPE_ORBITAL_STATION,
                 2, capability.constructionWork(), "owner", capability.constructionMaterialsKg(), consumed,
-                "Outer depot", "PRIVATE", null, null, 0, null, 0, 0, false);
+                "Outer depot", "PRIVATE", null, null, 0, null, 0, 0, false, null, "asteroid_mining_station");
         var state = initial.withConstructionProjects(List.of(project));
         fx(() -> {
             var card = AsteroidMiningBaseCard.create(state, state.fleets().getFirst(), "owner",
@@ -216,7 +234,7 @@ class AsteroidMiningBaseCardTest {
         var withoutModule = builderFleet.withShips(List.of(builder.withCargo(cargo)));
         var state = initial.withFleets(List.of(withoutModule)).withEmpires(List.of(new Empire("owner", "Owner",
                 "human", "Individualist", 0, 0, List.of("belt-system"), List.of(), Map.of(), List.of(
-                "space_mining", "rocketry", "orbital_station_assembly", "robotics", "asteroid_belt_logistics",
+                "space_mining", "rocketry", "space_stations", "orbital_station_assembly", "robotics", "asteroid_belt_logistics",
                 com.spaceconquest.engine.technology.AsteroidMiningBaseCatalog.APPLICATION_ID), List.of())));
         var controller = new HumanController();
         fx(() -> {
@@ -241,8 +259,8 @@ class AsteroidMiningBaseCardTest {
                 new OreAssay(Map.of("Ni", 80.0, "Fe", 20.0)))));
         var project = new com.spaceconquest.engine.macrostructure.ConstructionDeploymentProject("backlog",
                 "", "belt-system", "belt", com.spaceconquest.engine.macrostructure.ConstructionDeploymentProject
-                .TYPE_ASTEROID_MINING_BASE, 1, 1, "owner", Map.of(), Map.of(), "Mining base", "PRIVATE",
-                null, null, 0, "steel", 0, 0, true).withDeliveryState(true,
+                .TYPE_ORBITAL_STATION, 1, 1, "owner", Map.of(), Map.of(), "Mining base", "PRIVATE",
+                null, null, 0, "steel", 0, 0, true, null, "asteroid_mining_station").withDeliveryState(true,
                 Map.of("steel", 100.0, "nickel_ore", 12.0), Map.of("steel_scrap", 200.0), ore);
         var state = initial.withConstructionProjects(List.of(project));
         var controller = new HumanController();

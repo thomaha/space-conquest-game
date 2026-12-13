@@ -5,39 +5,52 @@ import com.spaceconquest.engine.industry.OreLot;
 import java.util.ArrayList;
 import java.util.Map;
 
-/** Saved belt-local stockpile that retains the source assay and identity of every ore lot. */
+/** Saved belt-local stockpile retaining ore assays and the base's construction material bill. */
 public record AsteroidMiningBase(String id, String name, String beltId, String systemId,
                                  String ownerEntityId, double storageCapacityKg,
                                  OreInventory oreInventory, Map<String, Double> fuelInventoryKg,
-                                 Map<String, Double> storedMaterialsKg) {
+                                 Map<String, Double> storedMaterialsKg,
+                                 Map<String, Double> constructionMaterialSourcesKg) {
     public AsteroidMiningBase(String id, String name, String beltId, String systemId,
                               String ownerEntityId, double storageCapacityKg, OreInventory oreInventory) {
-        this(id, name, beltId, systemId, ownerEntityId, storageCapacityKg, oreInventory, Map.of(), Map.of());
+        this(id, name, beltId, systemId, ownerEntityId, storageCapacityKg, oreInventory, Map.of(), Map.of(), Map.of());
     }
 
     public AsteroidMiningBase(String id, String name, String beltId, String systemId,
-            String ownerEntityId, double storageCapacityKg, OreInventory oreInventory,
-            Map<String, Double> fuelInventoryKg) {
+                              String ownerEntityId, double storageCapacityKg, OreInventory oreInventory,
+                              Map<String, Double> fuelInventoryKg) {
         this(id, name, beltId, systemId, ownerEntityId, storageCapacityKg, oreInventory,
-                fuelInventoryKg, Map.of());
+                fuelInventoryKg, Map.of(), Map.of());
+    }
+
+    public AsteroidMiningBase(String id, String name, String beltId, String systemId,
+                              String ownerEntityId, double storageCapacityKg, OreInventory oreInventory,
+                              Map<String, Double> fuelInventoryKg, Map<String, Double> storedMaterialsKg) {
+        this(id, name, beltId, systemId, ownerEntityId, storageCapacityKg, oreInventory,
+                fuelInventoryKg, storedMaterialsKg, Map.of());
     }
 
     public AsteroidMiningBase {
+        storageCapacityKg = PhysicalUnitRounding.kilograms(storageCapacityKg);
         if (id == null || id.isBlank() || name == null || name.isBlank() || beltId == null || beltId.isBlank()
                 || systemId == null || systemId.isBlank() || ownerEntityId == null || ownerEntityId.isBlank()
                 || !Double.isFinite(storageCapacityKg) || storageCapacityKg <= 0)
             throw new IllegalArgumentException("Invalid asteroid mining base");
         oreInventory = oreInventory == null ? OreInventory.empty() : oreInventory;
-        fuelInventoryKg = fuelInventoryKg == null ? Map.of() : Map.copyOf(fuelInventoryKg);
-        storedMaterialsKg = storedMaterialsKg == null ? Map.of() : Map.copyOf(storedMaterialsKg);
-        if (fuelInventoryKg.entrySet().stream().anyMatch(entry -> entry.getKey() == null || entry.getKey().isBlank()
-                || entry.getValue() == null || !Double.isFinite(entry.getValue()) || entry.getValue() < 0)
-                || storedMaterialsKg.entrySet().stream().anyMatch(entry -> entry.getKey() == null
-                || entry.getKey().isBlank() || entry.getValue() == null
-                || !Double.isFinite(entry.getValue()) || entry.getValue() < 0)
-                || storedKg(oreInventory) + storedFuelKg(fuelInventoryKg) + mass(storedMaterialsKg)
+        fuelInventoryKg = clean(PhysicalUnitRounding.kilograms(fuelInventoryKg));
+        storedMaterialsKg = clean(PhysicalUnitRounding.kilograms(storedMaterialsKg));
+        constructionMaterialSourcesKg = clean(PhysicalUnitRounding.kilograms(constructionMaterialSourcesKg));
+        if (storedKg(oreInventory) + storedFuelKg(fuelInventoryKg) + mass(storedMaterialsKg)
                 > storageCapacityKg + 1e-6)
             throw new IllegalArgumentException("Asteroid mining base storage exceeds its capacity");
+    }
+
+    private static Map<String, Double> clean(Map<String, Double> values) {
+        Map<String, Double> result = values == null ? Map.of() : Map.copyOf(values);
+        if (result.entrySet().stream().anyMatch(entry -> entry.getKey() == null || entry.getKey().isBlank()
+                || entry.getValue() == null || !Double.isFinite(entry.getValue()) || entry.getValue() < 0))
+            throw new IllegalArgumentException("Invalid asteroid base material manifest");
+        return result;
     }
 
     public double storedKg() { return storedKg(oreInventory) + storedFuelKg(fuelInventoryKg) + mass(storedMaterialsKg); }
@@ -50,15 +63,13 @@ public record AsteroidMiningBase(String id, String name, String beltId, String s
     public double storedMaterialKg(String materialId) { return storedMaterialsKg.getOrDefault(materialId, 0.0); }
 
     public AsteroidMiningBase add(OreInventory incoming) {
-        return new AsteroidMiningBase(id, name, beltId, systemId, ownerEntityId, storageCapacityKg,
-                oreInventory.plus(incoming), fuelInventoryKg, storedMaterialsKg);
+        return copy(oreInventory.plus(incoming), fuelInventoryKg, storedMaterialsKg);
     }
 
     public AsteroidMiningBase addFuel(Map<String, Double> incoming) {
         var updated = new java.util.HashMap<>(fuelInventoryKg);
         incoming.forEach((material, amount) -> updated.merge(material, amount, Double::sum));
-        return new AsteroidMiningBase(id, name, beltId, systemId, ownerEntityId, storageCapacityKg,
-                oreInventory, updated, storedMaterialsKg);
+        return copy(oreInventory, updated, storedMaterialsKg);
     }
 
     public AsteroidMiningBase removeFuel(Map<String, Double> outgoing) {
@@ -67,15 +78,17 @@ public record AsteroidMiningBase(String id, String name, String beltId, String s
             double remaining = updated.getOrDefault(material, 0.0) - amount;
             if (remaining <= 1e-9) updated.remove(material); else updated.put(material, remaining);
         });
-        return new AsteroidMiningBase(id, name, beltId, systemId, ownerEntityId, storageCapacityKg,
-                oreInventory, updated, storedMaterialsKg);
+        return copy(oreInventory, updated, storedMaterialsKg);
     }
 
     public AsteroidMiningBase addStoredMaterials(Map<String, Double> incoming) {
         var updated = new java.util.HashMap<>(storedMaterialsKg);
         incoming.forEach((material, amount) -> updated.merge(material, amount, Double::sum));
-        return new AsteroidMiningBase(id, name, beltId, systemId, ownerEntityId, storageCapacityKg,
-                oreInventory, fuelInventoryKg, updated);
+        return copy(oreInventory, fuelInventoryKg, updated);
+    }
+
+    public AsteroidMiningBase withStoredMaterials(Map<String, Double> materialsKg) {
+        return copy(oreInventory, fuelInventoryKg, materialsKg == null ? Map.of() : materialsKg);
     }
 
     public AsteroidMiningBase removeStoredMaterial(String materialId, double quantityKg) {
@@ -86,8 +99,7 @@ public record AsteroidMiningBase(String id, String name, String beltId, String s
         var updated = new java.util.HashMap<>(storedMaterialsKg);
         double remaining = Math.max(0, available - quantityKg);
         if (remaining <= 1e-6) updated.remove(materialId); else updated.put(materialId, remaining);
-        return new AsteroidMiningBase(id, name, beltId, systemId, ownerEntityId, storageCapacityKg,
-                oreInventory, fuelInventoryKg, updated);
+        return copy(oreInventory, fuelInventoryKg, updated);
     }
 
     public AsteroidMiningBase remove(String materialId, double quantityKg) {
@@ -104,8 +116,17 @@ public record AsteroidMiningBase(String id, String name, String beltId, String s
         double materialMass = storedMaterialKg(materialId) * ratio;
         if (materialMass <= 1e-6) remainingMaterials.remove(materialId);
         else remainingMaterials.put(materialId, materialMass);
+        return copy(new OreInventory(remaining), fuelInventoryKg, remainingMaterials);
+    }
+
+    public AsteroidMiningBase withConstructionMaterialSources(Map<String, Double> materialsKg) {
         return new AsteroidMiningBase(id, name, beltId, systemId, ownerEntityId, storageCapacityKg,
-                new OreInventory(remaining), fuelInventoryKg, remainingMaterials);
+                oreInventory, fuelInventoryKg, storedMaterialsKg, materialsKg);
+    }
+
+    private AsteroidMiningBase copy(OreInventory ore, Map<String, Double> fuel, Map<String, Double> stored) {
+        return new AsteroidMiningBase(id, name, beltId, systemId, ownerEntityId, storageCapacityKg,
+                ore, fuel, stored, constructionMaterialSourcesKg);
     }
 
     private static double storedKg(OreInventory inventory) {

@@ -1,5 +1,7 @@
 package com.spaceconquest.engine.ship;
 
+import com.spaceconquest.engine.GameState;
+import com.spaceconquest.engine.PhysicalUnitRounding;
 import com.spaceconquest.engine.industry.OreInventory;
 import java.util.HashMap;
 
@@ -8,11 +10,15 @@ final class FleetSupplyCargo {
     record Transfer(ShipInstance supplier, ShipInstance receiver) {}
     private FleetSupplyCargo() {}
 
-    static Transfer transfer(ShipInstance supplier, ShipInstance receiver, ShipDesign design,
+    static Transfer transfer(GameState state, ShipInstance supplier, ShipInstance receiver, ShipDesign design,
                              String materialId, double kg) {
+        kg = PhysicalUnitRounding.kilograms(kg);
+        if (kg <= 0) return null;
         if (supplier == null || receiver == null || design == null || !supplier.ownerEntityId().equals(receiver.ownerEntityId())
-                || !Double.isFinite(kg) || kg <= 0 || supplier.storedCargoKg().getOrDefault(materialId, 0.0) + 1e-8 < kg
-                || mass(receiver) + kg > design.maxCargoMassKg() + 1e-8) return null;
+                || !Double.isFinite(kg) || kg <= 0
+                || ShipCargoAvailability.ownerCargoKg(state, supplier, materialId) + 1e-8 < kg
+                || supplier.storedCargoKg().getOrDefault(materialId, 0.0) + 1e-8 < kg
+                || ShipPayloadCapacity.remainingKg(design, receiver) + 1e-8 < kg) return null;
         var source = new HashMap<>(supplier.storedCargoKg());
         double remaining = source.get(materialId) - kg;
         if (remaining <= 1e-8) source.remove(materialId); else source.put(materialId, remaining);
@@ -26,7 +32,6 @@ final class FleetSupplyCargo {
         return new Transfer(copy(supplier, source, sourceOre), copy(receiver, target, targetOre));
     }
 
-    private static double mass(ShipInstance ship) { return ship.storedCargoKg().values().stream().mapToDouble(Double::doubleValue).sum(); }
     private static OreInventory tracked(OreInventory inventory, String id, double movedKg, double bulkKg) {
         double trackedKg = inventory.massKg(id);
         if (trackedKg <= 0 || bulkKg <= 0) return OreInventory.empty();

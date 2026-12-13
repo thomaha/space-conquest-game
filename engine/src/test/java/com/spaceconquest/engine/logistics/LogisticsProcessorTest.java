@@ -61,8 +61,9 @@ public class LogisticsProcessorTest {
         assertEquals(100, stock.supplyKg(), 1e-8);
         assertEquals(25, stock.oreInventory().elementsKg("copper_ore", 100).get("Cu"), 1e-8);
         assertEquals(92000, cash(delivered, "target"), 1e-8);
-        assertEquals(101100, delivered.empires().getFirst().treasuryCredits(), 1e-8);
-        assertEquals(carrierCreditsBeforeDelivery + 6900,
+        // Both hubs are in the carrier's home system; an import tariff does not apply.
+        assertEquals(100000, delivered.empires().getFirst().treasuryCredits(), 1e-8);
+        assertEquals(carrierCreditsBeforeDelivery + 8000,
                 delivered.corporations().getFirst().liquidCapitalReserves(), 1e-8);
     }
 
@@ -122,6 +123,131 @@ public class LogisticsProcessorTest {
         assertEquals(0, blocked.tradeRoutes().getFirst().onboardKg(), 0.001);
         assertEquals(state.corporations(), blocked.corporations());
         assertEquals(drySource, blocked.commercialHubs().getFirst());
+    }
+
+    @Test
+    void deliveryKeepsPassengerProvisionsWhenTheyShareFreightMaterial() throws Exception {
+        var sourceStation = station("source_station");
+        var destinationStation = station("destination_station");
+        var human = com.spaceconquest.engine.DataModelLoader.loadRaces().stream()
+                .filter(race -> race.id().equals("human")).findFirst().orElseThrow();
+        String water = com.spaceconquest.engine.economy.HouseholdWaterPolicy.load().potableMaterialId();
+        var source = new CommercialHub("source", sourceStation.id(), 0, 10_000, 0, 10,
+                Map.of(water, new MarketOrder(water, 0, 0, 1, 0)));
+        var destination = new CommercialHub("destination", destinationStation.id(), 0,
+                10_000, 0, 10, Map.of(water, new MarketOrder(water, 0, 100, 2, 0)));
+        var empire = new Empire("emp", "Empire", "human", "Individualist",
+                100_000, 0, List.of("sol"), List.of(), Map.of(), List.of(), List.of());
+        var design = new ShipDesign("crew_freighter", "Crewed freighter", "emp",
+                ShipRole.CARGO_TRANSPORT, "steel", List.of(), "steel", 0,
+                1_000, 100, 0, 0, 1, 0, 0, true, false);
+        var ship = new ShipInstance("crew_ship", design.id(), "emp", 100, 0, 0,
+                Map.of(water, 100.0), 2, human.id(), ShipInstance.MODE_CONSCIOUS, null, null);
+        var fleet = new Fleet("crew_fleet", "Crewed freighter", "emp", "sol", "",
+                0, 0, 0, false, "PASSIVE", List.of(ship),
+                FleetLocation.at(FleetLocation.Site.docked(destinationStation.id())));
+        var manifest = Map.of(water, new TradeCargo(10, 20));
+        var route = new TradeRoute("route", "Water freight", "emp", source.id(), destination.id(),
+                water, 10, 0, 1_000, List.of(ship.id()), 0, true, TradeRoute.DELIVERING,
+                10, 20, 0, 0, false, "", manifest);
+        var state = GameState.builder().orbitalStations(List.of(sourceStation, destinationStation))
+                .commercialHubs(List.of(source, destination)).empires(List.of(empire))
+                .shipDesigns(List.of(design)).fleets(List.of(fleet))
+                .passengerManifests(List.of(new com.spaceconquest.engine.habitation.PassengerManifest(
+                        ship.id(), "earth", "mars", human.id(), Map.of(25, 2L))))
+                .tradeRoutes(List.of(route)).marketAccounts(List.of(new MarketAccount(source.id(), 0),
+                        new MarketAccount(destination.id(), 100_000))).build();
+
+        var delivered = new LogisticsProcessor().processTradeRoutes(state).state();
+
+        assertEquals(90, delivered.fleets().getFirst().ships().getFirst()
+                .storedCargoKg().get(water), 1e-8);
+        assertEquals(10, delivered.commercialHubs().stream().filter(hub -> hub.id().equals(destination.id()))
+                .findFirst().orElseThrow().activeOrders().get(water).supplyKg(), 1e-8);
+    }
+
+    @Test
+    void orbitalPickupRequiresFuelBeforeFreightIsLoaded() {
+        Planet earth = new Planet("earth", "Earth", "", 1, 9.81, 1, 0,
+                12_742, "terrestrial", "breathable", true, 1, List.of(), List.of(), List.of());
+        Planet mars = new Planet("mars", "Mars", "", 1, 3.71, 1, 0,
+                6_779, "terrestrial", "none", false, 1, List.of(), List.of(), List.of());
+        SolarSystem sol = new SolarSystem("sol", "Sol", "", 0, 0, 0,
+                1, 1, "Yellow", List.of(earth, mars), List.of());
+        CommercialHub origin = new CommercialHub("earth_market", "earth", 0,
+                3_000_000, 2_000_100, 10, Map.of(
+                "steel", new MarketOrder("steel", 100, 0, 1, 0),
+                "rp1_kerosene", new MarketOrder("rp1_kerosene", 1_000_000, 0, 1, 0),
+                "liquid_oxygen", new MarketOrder("liquid_oxygen", 1_000_000, 0, 1, 0)));
+        CommercialHub destination = new CommercialHub("mars_market", "mars", 0,
+                1_000, 0, 10, Map.of("steel", new MarketOrder("steel", 0, 100, 1, 0)));
+        Empire empire = new Empire("emp", "Empire", "human", "Individualist",
+                1_000_000_000, 0.1, List.of("sol"), List.of(), Map.of(), List.of(), List.of());
+        ShipDesign design = new ShipDesign("rocket_freighter", "Rocket freighter", "emp",
+                ShipRole.CARGO_TRANSPORT, "steel", List.of("mod_chemical_rocket"), "steel",
+                0, 1_000, 100, 100, 0, 1, 0, 500_000, true, true);
+        ShipInstance ship = new ShipInstance("ship", design.id(), "emp", 100, 0, 0, Map.of());
+        Fleet fleet = new Fleet("fleet", "Freighter", "emp", "sol", "",
+                0, 0, 0, false, "PASSIVE", List.of(ship),
+                FleetLocation.at(FleetLocation.Site.orbit("earth")));
+        TradeRoute route = new TradeRoute("route", "Earth to Mars", "emp", origin.id(),
+                destination.id(), "steel", 20, 0, 1_000, List.of(ship.id()), 0, true);
+        GameState state = GameState.builder().solarSystems(List.of(sol))
+                .commercialHubs(List.of(origin, destination)).empires(List.of(empire))
+                .industrialFacilities(List.of(new IndustrialFacility("terminal", "earth",
+                        "cargo_terminal", "emp", IndustrialFacility.PUBLIC_STATE,
+                        1, 50, "technician", false, 0.0)))
+                .industryAccounts(List.of(com.spaceconquest.engine.industry.IndustryAccount.empty("terminal")
+                        .withPaidWorkers(50)))
+                .marketAccounts(List.of(new MarketAccount(origin.id(), 0),
+                        new MarketAccount(destination.id(), 1_000)))
+                .shipDesigns(List.of(design)).fleets(List.of(fleet)).tradeRoutes(List.of(route)).build();
+
+        GameState waiting = new LogisticsProcessor().processTradeRoutes(state).state();
+
+        assertEquals(0, waiting.tradeRoutes().getFirst().onboardKg(), 1e-6);
+        assertEquals(TradeRoute.LOADING, waiting.tradeRoutes().getFirst().phase());
+        assertTrue(waiting.tradeRoutes().getFirst().status().startsWith("Waiting:"));
+        assertEquals(state.commercialHubs(), waiting.commercialHubs());
+        assertEquals(state.marketAccounts(), waiting.marketAccounts());
+        assertEquals(0, waiting.fleets().getFirst().ships().getFirst().currentFuelKg(), 1e-6);
+
+        Fleet onPad = fleet.withLocation(FleetLocation.at(FleetLocation.Site.surface("earth")));
+        GameState prepared = TradeLegReadiness.prepare(state.withFleets(List.of(onPad)), onPad, destination);
+        Fleet fueled = prepared.fleets().getFirst();
+        assertTrue(TradeLegReadiness.inspect(prepared, fueled, destination).ready());
+        GameState inOrbit = prepared.withFleets(List.of(fueled.withLocation(
+                FleetLocation.at(FleetLocation.Site.orbit("earth")))));
+        LogisticsProcessor processor = new LogisticsProcessor();
+        var basket = processor.previewBasket(inOrbit, route, Map.of("steel", 20.0));
+        assertNotNull(basket);
+        assertEquals(20, basket.route().onboardKg(), 0.001);
+        GameState loaded = processor.processTradeRoutes(inOrbit).state();
+        assertEquals(20, loaded.tradeRoutes().getFirst().onboardKg(), 0.001);
+        assertTrue(loaded.fleets().getFirst().location().inTransit());
+        assertTrue(loaded.fleets().getFirst().ships().getFirst().currentFuelKg()
+                <= fueled.ships().getFirst().currentFuelKg() + 1e-6);
+    }
+
+    @Test
+    void tradeReadinessRejectsPassengerTripWithoutOwnerSupplies() throws Exception {
+        var human = com.spaceconquest.engine.DataModelLoader.loadRaces().stream()
+                .filter(race -> race.id().equals("human")).findFirst().orElseThrow();
+        ShipDesign design = new ShipDesign("crew_design", "Crewed freighter", "owner",
+                ShipRole.CARGO_TRANSPORT, "steel", List.of("mod_crewed_command_capsule"),
+                "steel", 0, 1_000, 100, 0, 0, 1, 0, 0, true, false);
+        ShipInstance ship = new ShipInstance("crew_ship", design.id(), "owner", 100, 0, 0,
+                Map.of(), 2, human.id(), ShipInstance.MODE_CONSCIOUS, null, null);
+        Fleet fleet = new Fleet("crew_fleet", "Crewed freighter", "owner", "sol", "",
+                0, 0, 0, false, "PASSIVE", List.of(ship));
+        GameState state = GameState.builder().shipDesigns(List.of(design)).fleets(List.of(fleet))
+                .passengerManifests(List.of(new com.spaceconquest.engine.habitation.PassengerManifest(
+                        ship.id(), "earth", "mars", human.id(), Map.of(25, 2L)))).build();
+
+        var readiness = TradeArrivalReadiness.inspect(state, fleet, fleet, null, 5);
+
+        assertFalse(readiness.ready());
+        assertTrue(readiness.explanation().contains("passenger"));
     }
 
     @Test
@@ -215,10 +341,10 @@ public class LogisticsProcessorTest {
         GameState partlySold = processor.processTradeRoutes(arrived).state();
         assertEquals(10, partlySold.tradeRoutes().getFirst().onboardKg(), 0.001);
         assertEquals(21, partlySold.tradeRoutes().getFirst().onboardCostCredits(), 0.001);
-        assertEquals(17.95, partlySold.tradeRoutes().getFirst().dailyOperatingResultCredits(), 0.001);
-        assertEquals(996.95, partlySold.corporations().getFirst().liquidCapitalReserves(), 0.001);
+        assertEquals(19.0, partlySold.tradeRoutes().getFirst().dailyOperatingResultCredits(), 0.001);
+        assertEquals(998.0, partlySold.corporations().getFirst().liquidCapitalReserves(), 0.001);
         assertEquals(0, cash(partlySold, destination.id()), 0.001);
-        assertEquals(openingNetWorth + 17.95, CorporateValuation.value(partlySold,
+        assertEquals(openingNetWorth + 19.0, CorporateValuation.value(partlySold,
                 partlySold.corporations().getFirst()).netWorthCredits(), 0.001);
         assertEquals(openingCredits, trackedCredits(partlySold), 0.001);
         assertEquals(openingSteel, trackedMaterial(partlySold, "steel"), 0.001);
@@ -230,7 +356,7 @@ public class LogisticsProcessorTest {
                 new MarketAccount(destination.id(), 40)));
         GameState completed = processor.processTradeRoutes(funded).state();
         assertEquals(20, completed.tradeRoutes().getFirst().totalVolumeMovedKg(), 0.001);
-        assertEquals(35.9, completed.tradeRoutes().getFirst().cumulativeOperatingResultCredits(), 0.001);
+        assertEquals(38.0, completed.tradeRoutes().getFirst().cumulativeOperatingResultCredits(), 0.001);
         assertEquals(0, completed.tradeRoutes().getFirst().onboardKg(), 0.001);
         assertEquals(0, completed.fleets().getFirst().ships().getFirst().storedCargoKg()
                 .get("steel"), 0.001);
@@ -355,7 +481,7 @@ public class LogisticsProcessorTest {
         assertEquals(984, delivery.state().marketAccounts().stream().filter(account ->
                 destination.id().equals(account.hubId())).findFirst().orElseThrow()
                 .unsettledSalesCredits(), 0.001);
-        assertEquals(16 - 0.32 - dispatched.tradeRoutes().getFirst().onboardCostCredits(),
+        assertEquals(16 - dispatched.tradeRoutes().getFirst().onboardCostCredits(),
                 delivery.state().tradeRoutes().getFirst().dailyOperatingResultCredits(), 0.001);
 
         GameState noFreighter = state.withFleets(List.of());

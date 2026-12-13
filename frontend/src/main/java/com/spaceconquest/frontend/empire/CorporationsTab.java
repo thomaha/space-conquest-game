@@ -1,12 +1,15 @@
 package com.spaceconquest.frontend.empire;
 
 import com.spaceconquest.engine.Corporation;
+import com.spaceconquest.engine.GameState;
+import com.spaceconquest.control.command.SetCorporateMilitaryShipbuildingLicenseCommand;
 import com.spaceconquest.engine.economy.CorporateValuation;
 import com.spaceconquest.frontend.CorporateDisplayNames;
 import com.spaceconquest.frontend.LocalizationCatalog;
 import com.spaceconquest.frontend.MarketOrientationDisplayNames;
 import javafx.geometry.Insets;
 import javafx.scene.control.ScrollPane;
+import javafx.scene.control.Button;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
 import javafx.scene.paint.Color;
@@ -76,6 +79,22 @@ public class CorporationsTab {
         details.setFill(Color.WHITE);
         
         card.getChildren().addAll(name, details);
+        GameState state = parent.getLatestGameState();
+        if (state != null && parent.getHumanController() != null) {
+            boolean active = parent.getPlayerEmpireId().equals(
+                    state.corporateMilitaryShipbuildingLicenses().get(corp.id()));
+            Text licenseStatus = new Text(LocalizationCatalog.text(active
+                    ? "ui.corporations.military_shipbuilding_license.active"
+                    : "ui.corporations.military_shipbuilding_license.unavailable"));
+            licenseStatus.setFill(Color.WHITE);
+            card.getChildren().add(licenseStatus);
+            Button license = new Button(LocalizationCatalog.text(active
+                    ? "ui.corporations.military_shipbuilding_license.revoke"
+                    : "ui.corporations.military_shipbuilding_license.grant"));
+            license.setOnAction(event -> parent.getHumanController().stageCommand(
+                    new SetCorporateMilitaryShipbuildingLicenseCommand(parent.getPlayerEmpireId(), corp.id(), !active)));
+            card.getChildren().add(license);
+        }
         return card;
     }
 }

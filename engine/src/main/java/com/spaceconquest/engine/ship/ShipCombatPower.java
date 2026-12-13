@@ -7,6 +7,9 @@ public final class ShipCombatPower {
                          int pointDefenseInterceptions, double paidPointDefenseKwh, java.util.List<ShipPointDefense.Shot> pointDefenseShots,
                          java.util.List<WeaponHit> directHits) {
         public Result {
+            requestedWeaponKwh = com.spaceconquest.engine.PhysicalUnitRounding.kilowattHours(requestedWeaponKwh);
+            paidWeaponKwh = com.spaceconquest.engine.PhysicalUnitRounding.kilowattHours(paidWeaponKwh);
+            paidPointDefenseKwh = com.spaceconquest.engine.PhysicalUnitRounding.kilowattHours(paidPointDefenseKwh);
             missileLaunches = java.util.List.copyOf(missileLaunches);
             pointDefenseShots = java.util.List.copyOf(pointDefenseShots);
             directHits = java.util.List.copyOf(directHits);
@@ -36,6 +39,13 @@ public final class ShipCombatPower {
         return round(ship, design, hours, firing, false, separationMeters).firepower();
     }
 
+    /** Quotes firepower while retaining full cargo mass for power demand and filtering only usable ammunition. */
+    public static double fundedFirepower(ShipInstance ship, ShipDesign design, double hours, boolean firing,
+                                         double separationMeters, java.util.Map<String, Double> usableCargoKg) {
+        return roundThreats(ship, design, hours, firing, false, separationMeters, java.util.List.of(), 0,
+                usableCargoKg).firepower();
+    }
+
     /** Fleet policy can defer optional recharge without changing paid firing or emitter upkeep. */
     public static Result round(ShipInstance original, ShipDesign design, double hours, boolean firing, boolean recharge) {
         return round(original, design, hours, firing, recharge, 0);
@@ -60,21 +70,32 @@ public final class ShipCombatPower {
     public static Result roundThreats(ShipInstance original, ShipDesign design, double hours, boolean firing, boolean recharge,
                                double separationMeters, java.util.List<ShipPointDefense.Threat> incomingThreats,
                                double externalPowerKw) {
+        return roundThreats(original, design, hours, firing, recharge, separationMeters, incomingThreats,
+                externalPowerKw, original == null ? java.util.Map.of() : original.storedCargoKg());
+    }
+
+    /** Resolves combat using only the supplied cargo balance for ammunition while preserving the ship's full physical load. */
+    public static Result roundThreats(ShipInstance original, ShipDesign design, double hours, boolean firing, boolean recharge,
+                               double separationMeters, java.util.List<ShipPointDefense.Threat> incomingThreats,
+                               double externalPowerKw, java.util.Map<String, Double> usableCargoKg) {
         if (!Double.isFinite(hours) || hours <= 0) throw new IllegalArgumentException("Invalid combat duration");
         if (!Double.isFinite(externalPowerKw) || externalPowerKw < 0) throw new IllegalArgumentException("Invalid external power");
-        if (design == null || design.powerProfile() == null) return legacy(original, design, firing, separationMeters);
+        if (original == null || usableCargoKg == null) throw new IllegalArgumentException("Combat cargo balance is required");
+        if (design == null || design.powerProfile() == null)
+            return legacy(original, original.withCargo(usableCargoKg), design, firing, separationMeters);
         var p = design.powerProfile(original);
         var activity = firing || !incomingThreats.isEmpty() ? ShipServicePower.Activity.COMBAT : ShipServicePower.Activity.ESCAPE;
         var ship = original.withPowerState(OrbitalPowerAccounting.startDay(ShipPowerProcessor.reserves(original)));
+        var ammunitionShip = ship.withCargo(usableCargoKg);
         double essential = p.essentialKw(ship, design), cargo = ShipPowerProcessor.cargoKw(p, ship, design);
         var upkeep = ShipPowerProcessor.allocate(p, ship.powerState(), hours, externalPowerKw, essential, cargo, 0, 0, ShipServicePower.SHIELDS, activity);
         var directQuote = firing && upkeep.interval().supplied() && capturedWeapons(design)
-                ? ShipDirectWeapons.plan(design, ship.withPowerState(upkeep.interval().state()), separationMeters, Double.POSITIVE_INFINITY)
+                ? ShipDirectWeapons.plan(design, ammunitionShip.withPowerState(upkeep.interval().state()), separationMeters, Double.POSITIVE_INFINITY)
                 : ShipDirectWeapons.Plan.empty();
         var candidates = firing && upkeep.interval().supplied() && capturedWeapons(design)
-                ? ShipMissileWeapons.candidates(design, ship.withPowerState(upkeep.interval().state()), separationMeters) : java.util.List.<ShipMissileWeapons.Launch>of();
+                ? ShipMissileWeapons.candidates(design, ammunitionShip.withPowerState(upkeep.interval().state()), separationMeters) : java.util.List.<ShipMissileWeapons.Launch>of();
         double directCost = directQuote.energyKwh();
-        var defenseShip = ship.withPowerState(upkeep.interval().state());
+        var defenseShip = ammunitionShip.withPowerState(upkeep.interval().state());
         var defensePlan = upkeep.interval().supplied() && capturedWeapons(design)
                 ? ShipPointDefense.planThreats(design, defenseShip, incomingThreats, Double.POSITIVE_INFINITY) : java.util.List.<ShipPointDefense.Shot>of();
         double requested = defensePlan.stream().mapToDouble(ShipPointDefense.Shot::energyKwh).sum() + directCost + candidates.stream().mapToDouble(ShipMissileWeapons.Launch::energyKwh).sum();
@@ -143,10 +164,13 @@ public final class ShipCombatPower {
                 directPlan.hits());
     }
 
-    private static Result legacy(ShipInstance ship, ShipDesign design, boolean firing, double meters) {
-        var plan = firing && ShipWeaponRange.directFirepower(design, ship, meters) > 0
-                ? ShipDirectWeapons.plan(design, ship, meters, Double.POSITIVE_INFINITY) : ShipDirectWeapons.Plan.empty();
-        return new Result(plan.consume(ship), plan.damage(), 0, 0, plan.damage(), java.util.List.of(), 0, 0, java.util.List.of(), plan.hits());
+    private static Result legacy(ShipInstance original, ShipInstance ammunitionShip, ShipDesign design,
+                                 boolean firing, double meters) {
+        var plan = firing && ShipWeaponRange.directFirepower(design, ammunitionShip, meters) > 0
+                ? ShipDirectWeapons.plan(design, ammunitionShip, meters, Double.POSITIVE_INFINITY)
+                : ShipDirectWeapons.Plan.empty();
+        return new Result(plan.consume(original), plan.damage(), 0, 0, plan.damage(), java.util.List.of(), 0, 0,
+                java.util.List.of(), plan.hits());
     }
 
     private static boolean requiredSupplied(ShipPowerProcessor.Allocation allocation) {

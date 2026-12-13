@@ -28,17 +28,38 @@ class AIFacilityLogisticsTest {
         var ship = new ShipInstance("ship", design.id(), "owner", 100, 0, 1000, Map.of()).withPowerState(power);
         var fleet = new Fleet("fleet", "Freighter", "owner", "a", "", 0, 0, 0, false, "PASSIVE", List.of(ship), FleetLocation.at(FleetLocation.Site.docked("port-a")));
         var source = port("source", "port-a", 10000, 20, 2);
+        var factory = com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(
+                new IndustrialFacility("factory", "port-b", "cannon_ammunition_mfg", "owner", IndustrialFacility.PUBLIC_STATE, 1, 1, "industrial_worker", false, 0));
+        var generator = com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(new IndustrialFacility(
+                "generator", "port-b", "combustion_power", "owner", IndustrialFacility.PUBLIC_STATE,
+                1, 100, "technician", false, 0));
         var destination = port("destination", "port-b", 0, 4, 10).withStockTargets(
                 Map.of("cannon_round", new com.spaceconquest.engine.market.HubStockTarget(150, 150, true)));
+        var maintenanceNeeds = new HashMap<String, Double>();
+        var maintenanceState = GameState.builder().industrialFacilities(List.of(factory, generator)).build();
+        for (var facility : List.of(factory, generator))
+            com.spaceconquest.engine.industry.FacilityMaintenancePolicy.dailyMaterialRequirements(maintenanceState, facility)
+                    .forEach((material, dailyKg) -> maintenanceNeeds.merge(material, dailyKg * 365, Double::sum));
+        if (!maintenanceNeeds.isEmpty()) {
+            var orders = new HashMap<>(destination.activeOrders());
+            double stored = destination.currentStoredWeightKg();
+            for (var entry : maintenanceNeeds.entrySet()) {
+                var previous = orders.get(entry.getKey());
+                orders.put(entry.getKey(), new MarketOrder(entry.getKey(), entry.getValue(),
+                        previous == null ? 0 : previous.demandKg(), previous == null ? 1 : previous.pricePerKg(),
+                        previous == null ? 0 : previous.shortcomingScore()));
+                stored += entry.getValue();
+            }
+            destination = destination.withInventory(0, stored, orders);
+        }
         var state = GameState.builder().empires(List.of(owner)).shipDesigns(List.of(design)).fleets(List.of(fleet))
                 .solarSystems(List.of(new SolarSystem("a", "A", "", 0, 0, 0, 1, 1, "Yellow", List.of(planet("planet-a")), List.of()),
                         new SolarSystem("b", "B", "", 1e6 / InterstellarTravel.METERS_PER_LIGHT_YEAR, 0, 0, 1, 1, "Yellow", List.of(planet("planet-b")), List.of())))
                 .orbitalStations(List.of(station("port-a", "a"), station("port-b", "b").withPopulations(List.of(new Population("human", Map.of(25, 20000L))))))
                 .systemEconomies(List.of(SystemEconomy.createDefault("a", "owner", 1000), SystemEconomy.createDefault("b", "owner", 1000))).commercialHubs(List.of(source, destination)).marketAccounts(List.of(new MarketAccount("source", 20000), new MarketAccount("destination", 20000)))
-                .industrialFacilities(List.of(com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(new IndustrialFacility("factory", "port-b", "cannon_ammunition_mfg", "owner", IndustrialFacility.PUBLIC_STATE, 1, 1, "industrial_worker", false, 0)),
-                        com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(new IndustrialFacility(
-                                "generator", "port-b", "combustion_power", "owner", IndustrialFacility.PUBLIC_STATE,
-                                1, 100, "technician", false, 0))))
+                .industrialFacilities(List.of(factory, generator))
+                .powerGrids(List.of(new PowerGridState("port-a", 0, 0, 0, 0, 0, false),
+                        new PowerGridState("port-b", 0, 0, 0, 0, 0, false)))
                 // The isolated factory pays the local plant's full tariff while waiting for its carrier.
                 .industryAccounts(List.of(IndustryAccount.empty("factory").withOperatingCash(100000), IndustryAccount.empty("generator").withOperatingCash(100000))).build();
         var paid = new HouseholdEconomyProcessor().process(state, DataModelLoader.loadRaces());
@@ -50,7 +71,18 @@ class AIFacilityLogisticsTest {
     }
     private OrbitalStation station(String id, String system) {
         var control = new StationModule(id + "-control", "Control", StationModule.TYPE_CONTROL, 1, 100, 0, 0, Map.of(), "technician", 0, true);
-        return new OrbitalStation(id, id, system, "", "owner", "PUBLIC_STATE", 10, List.of(control), Map.of(), 0, 0, 0, 0, 100, 100, "steel", 0, true);
+        var docking = new StationModule(id + "-docking", "Docking port", StationModule.TYPE_DOCKING_PORT,
+                1, 0, 0, 0, Map.of(), "", 0, true);
+        var habitation = new StationModule(id + "-habitation", "Habitation", StationModule.TYPE_HABITATION,
+                1, 100, 0, 0, Map.of(), "", 0, true).withHabitationAtmosphereProfile("oxygen")
+                .withHabitationCapacityResidents(20000);
+        var lifeSupport = new StationModule(id + "-life-support", "Life support", StationModule.TYPE_LIFE_SUPPORT,
+                1, 100, 0, 0, Map.of(), "", 0, true, 0, 0, 0, 0, 20000)
+                .withHabitationAtmosphereProfile("oxygen");
+        var power = new StationModule(id + "-power", "Test power", StationModule.TYPE_POWER,
+                1, 100, 0, 10000, Map.of(), "", 0, true);
+        return new OrbitalStation(id, id, system, "", "owner", "PUBLIC_STATE", 10,
+                List.of(control, docking, habitation, lifeSupport, power), Map.of(), 10000, 0, 0, 0, 100, 100, "steel", 0, true);
     }
     private CommercialHub port(String id, String body, double steel, double demand, double price) {
         var orders = new HashMap<String, MarketOrder>(); orders.put("steel", new MarketOrder("steel", steel, demand, price, 1));
@@ -81,21 +113,12 @@ class AIFacilityLogisticsTest {
         var file = directory.resolve("supply.scsave").toFile(); var saves = new SaveGameManager(directory); saves.save(file, dispatched, 1, GameClock.START_TIME.plusDays(1).toString());
         var engine = new SpaceConquestEngine(42); engine.applyGameState(saves.load(file).toGameState(dispatched.turn(), dispatched.status()));
         double produced = 0;
-        var report = new StringBuilder("Day,phase,onboard,moved,system,inTransit,crossing,fuel,steel,produced,paidWorkers,powerCosts,operatingCash,generatedKwh,residents,workingAge\n");
         for (int day = 0; day < 25; day++) {
             engine.stepTurn(); var state = engine.getGameState();
             produced += state.industryAccounts().stream().filter(account -> account.facilityId().equals("factory")).mapToDouble(account -> account.producedKg().getOrDefault("cannon_round", 0.0)).sum();
-            var current = state.tradeRoutes().getFirst(); var carrier = state.fleets().getFirst();
-            var factory = state.industryAccounts().stream().filter(account -> account.facilityId().equals("factory")).findFirst().orElseThrow();
-            var generator = state.industryAccounts().stream().filter(account -> account.facilityId().equals("generator")).findFirst().orElseThrow();
-            report.append(day + "," + current.phase() + "," + current.onboardKg() + "," + current.totalVolumeMovedKg() + "," + carrier.currentSystemId()
-                    + "," + carrier.location().inTransit() + "," + carrier.hasInterstellarOrder() + "," + carrier.ships().getFirst().currentFuelKg()
-                    + "," + state.commercialHubs().stream().filter(hub -> hub.id().equals("destination")).findFirst().orElseThrow().activeOrders().get("steel").supplyKg() + "," + produced
-                    + "," + factory.paidWorkers() + "," + factory.powerCostsCredits() + "," + factory.operatingCashCredits() + "," + generator.generatedKwh()
-                    + "," + state.orbitalStations().getLast().residentCount() + "," + state.householdAccounts().stream().mapToLong(value -> value.employment().workingAge()).sum() + "\n");
         }
-        java.nio.file.Files.writeString(Path.of("target/ai-facility-logistics.csv"), report);
-        var end = engine.getGameState(); assertTrue(end.tradeRoutes().getFirst().totalVolumeMovedKg() > 0, end.tradeRoutes().getFirst().status()); assertTrue(produced > 0, "Paid factory output");
+        var end = engine.getGameState(); assertTrue(end.tradeRoutes().getFirst().totalVolumeMovedKg() > 0, end.tradeRoutes().getFirst().status());
+        assertTrue(produced > 0, "Factory resumes paid production after receiving steel and retained maintenance stock");
         var recipe = IndustryRecipeCatalog.find("cannon_ammunition_mfg");
         assertEquals(steel(initial) - produced * recipe.inputsKg().get("steel") / recipe.outputsKg().get("cannon_round"), steel(end), .001);
         assertEquals(TradeRoute.LOADING, end.tradeRoutes().getFirst().phase()); assertFalse(end.tradeRoutes().getFirst().carrierCommitted());
@@ -112,6 +135,24 @@ class AIFacilityLogisticsTest {
         assertSame(depleted, command.apply(depleted));
         var funded = command.apply(state); assertSame(funded, command.apply(funded));
         assertTrue(new EmpireLogisticsPlanner().plan(funded, funded.empires().getFirst()).commands().isEmpty());
+    }
+    @Test void aiSupplyBundlesConcurrentHubNeedsIntoOneFreightLoad() throws Exception {
+        var opening = world();
+        var destination = opening.commercialHubs().stream().filter(hub -> hub.id().equals("destination")).findFirst().orElseThrow();
+        var orders = new HashMap<>(destination.activeOrders());
+        var oldFuel = orders.get("hydrocarbons");
+        orders.put("hydrocarbons", new MarketOrder("hydrocarbons", 0.5, 5, oldFuel.pricePerKg(), 0));
+        var updated = destination.withInventory(opening.turn(), destination.currentStoredWeightKg() - oldFuel.supplyKg() + 0.5, orders);
+        var state = opening.withCommercialHubs(opening.commercialHubs().stream()
+                .map(hub -> hub.id().equals(updated.id()) ? updated : hub).toList()).withTurn(1);
+        var command = new RequestAIFacilitySupplyCommand("owner", "destination", "steel", "ship", 0);
+        assertTrue(command.validate(state));
+        var dispatched = command.apply(state);
+        var route = dispatched.tradeRoutes().getFirst();
+        assertTrue(route.cargoManifest().containsKey("steel"));
+        assertTrue(route.cargoManifest().containsKey("hydrocarbons"));
+        assertTrue(route.onboardKg() <= ShipPayloadCapacity.remainingKg(state.shipDesigns().getFirst(), state.fleets().getFirst().ships().getFirst()));
+        assertTrue(dispatched.fleets().getFirst().ships().getFirst().storedCargoKg().keySet().containsAll(route.cargoManifest().keySet()));
     }
     @Test void controllerReservesTheIdleTraderWhileObservingAndThenDispatchesSupply() throws Exception {
         var state = world(); var queue = new CommandQueue(); var controller = new EmpireAIController("owner", queue);

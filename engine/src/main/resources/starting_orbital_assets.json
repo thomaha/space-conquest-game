@@ -9,7 +9,9 @@
       "crewCount": 6,
       "provisionsDays": 60,
       "moduleTemplateIds": [
+        "starter_docking_port",
         "orbital_solar_array",
+        "orbital_power_storage",
         "starter_research_laboratory",
         "compact_provisions_storage"
       ]

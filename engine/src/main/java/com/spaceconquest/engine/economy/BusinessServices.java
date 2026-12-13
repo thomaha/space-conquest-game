@@ -5,20 +5,31 @@ import com.spaceconquest.engine.industry.*;
 import com.spaceconquest.engine.market.*;
 import java.util.*;
 
-/** Pays generic service invoices into a separate clearing balance and carries genuinely unfunded bills. */
+/** Settles facility service invoices locally and carries genuinely unfunded bills. */
 public final class BusinessServices {
     public record Result(GameState state, Map<String, Double> paidByOwner) {}
     private BusinessServices() {}
     public static String ownerPrefix(String owner) { return owner.length() + ":" + owner + ":"; }
     public static String facilityBill(String owner, String asset) { return ownerPrefix(owner) + "facility:" + asset; }
+    public static String factoryServiceBill(String owner, String asset) { return ownerPrefix(owner) + "factory-service:" + asset; }
+    public static String factoryTransportBill(String owner, String asset) { return ownerPrefix(owner) + "factory-transport:" + asset; }
     public static String shipBill(String owner, String asset) { return ownerPrefix(owner) + "ship:" + asset; }
     public static Result settle(GameState state) {
         var due = new HashMap<>(state.businessLedger().unpaidExpenses());
+        var dueCreditors = new HashMap<>(state.businessLedger().unpaidExpenseCreditors());
         var paidByOwner = new HashMap<String, Double>(); var transport = new HashMap<String, Double>();
+        var cashServicePayments = new HashMap<String, Double>();
+        var factoryServiceReceipts = new HashMap<String, Double>();
+        var factoryTransportReceipts = new HashMap<String, Double>();
+        var factoryCategoryReceipts = new HashMap<String, Map<String, ServiceCategoryReceipt>>();
         var activeBills = new HashSet<String>();
         var accounts = new LinkedHashMap<String, IndustryAccount>();
         state.industryAccounts().forEach(a -> accounts.put(a.facilityId(), a));
+        Map<String, Double> inputCostsByBody = inputCostsByBody(state, accounts);
+        Map<String, Double> electricityPrices = GridSupplyPricing.postedTariffs(state);
+        Set<String> planetarySurfaceBodies = PlanetaryTransportPolicy.planetarySurfaceBodyIds(state.solarSystems());
         double clearing = state.businessLedger().serviceClearingCredits();
+        var financialJournal = state.financialDebtLedger();
         for (var facility : state.industrialFacilities()) {
             if (IndustrialFacility.HIVE_GRID.equals(facility.ownershipType()) || facility.tier() <= 0) continue;
             var account = accounts.getOrDefault(facility.id(), IndustryAccount.empty(facility.id()));
@@ -31,10 +42,78 @@ public final class BusinessServices {
             double payment = Math.min(available, invoice);
             if (privateOwner) state = BusinessCash.change(state, facility.ownerEntityId(), -payment);
             else account = account.withOperatingCash(account.operatingCashCredits() - payment);
-            accounts.put(facility.id(), account.withMaintenanceCost(payment));
+            double maintenancePayment = alreadyPaid + payment;
+            if (maintenancePayment > 0) {
+                String payerType = privateOwner ? servicePayerType(state, facility.ownerEntityId()) : "INDUSTRY_ACCOUNT";
+                String payerId = privateOwner ? facility.ownerEntityId() : facility.id();
+                String payerCash = privateOwner ? "CASH" : "OPERATING_CASH";
+                financialJournal = financialJournal.recordCashTransfer(payerType, payerId, payerCash,
+                        "SERVICE_SECTOR", facility.planetId(), "CASH", maintenancePayment, state.turn(),
+                        "FACILITY_MAINTENANCE_SERVICE_PAYMENT", facility.id());
+                factoryServiceReceipts.merge(facility.planetId(), maintenancePayment, Double::sum);
+            }
+            double requiredMaintenance = FacilitySupplyPricing.declaredMaintenance(facility);
+            double paidMaintenanceFraction = requiredMaintenance <= 1e-9 ? 1.0
+                    : Math.clamp((alreadyPaid + payment) / requiredMaintenance, 0, 1);
+            accounts.put(facility.id(), account.withMaintenanceCost(payment)
+                    .withMaintenanceCoverage(Math.min(account.maintenanceCoverageFraction(), paidMaintenanceFraction)));
             due.put(bill, Math.max(0, invoice - payment));
-            clearing += alreadyPaid + payment;
+            dueCreditors.put(bill, new BusinessCreditor("SERVICE_SECTOR", facility.planetId()));
             paidByOwner.merge(facility.ownerEntityId(), alreadyPaid + payment, Double::sum);
+
+            String factoryBill = factoryServiceBill(facility.ownerEntityId(), facility.id());
+            String factoryFreightBill = factoryTransportBill(facility.ownerEntityId(), facility.id());
+            activeBills.add(factoryBill);
+            activeBills.add(factoryFreightBill);
+            var servicePolicy = ServiceSectorPolicy.load();
+            var categoryPolicy = ServiceCategoryPolicy.load();
+            var operatingDecision = state.businessLedger().operatingDecisions().get(facility.id());
+            double optionalServiceUnits = FactoryServicePurchasePolicy.optionalUnits(servicePolicy,
+                    categoryPolicy, facility.applicationId(), operatingDecision, account.paidWorkers());
+            Map<String, Double> categoryDemand = new HashMap<>(
+                    categoryPolicy.factoryDemand(account.paidWorkers(), facility.applicationId()));
+            double requiredServiceUnits = categoryDemand.values().stream().mapToDouble(Double::doubleValue).sum();
+            double serviceInvoice = due.getOrDefault(factoryBill, 0.0)
+                    + categoryPolicy.requirementCredits(categoryDemand)
+                    + optionalServiceUnits * categoryPolicy.requirementCredits(categoryDemand)
+                    / Math.max(1e-9, requiredServiceUnits);
+            double freightCost = due.getOrDefault(factoryFreightBill, 0.0)
+                    + freightInvoice(state, facility, account, inputCostsByBody, planetarySurfaceBodies,
+                    electricityPrices);
+            double factoryAvailable = privateOwner ? Math.max(0, EconomicOwnership.cash(state, facility.ownerEntityId()))
+                    : Math.max(0, account.operatingCashCredits());
+            double servicePayment = Math.min(factoryAvailable, serviceInvoice);
+            double freightPayment = Math.min(Math.max(0, factoryAvailable - servicePayment), freightCost);
+            double factoryPayment = servicePayment + freightPayment;
+            if (privateOwner) {
+                state = BusinessCash.change(state, facility.ownerEntityId(), -factoryPayment);
+                financialJournal = recordFactoryPayment(financialJournal, state, facility, factoryPayment);
+            } else {
+                account = account.withOperatingCash(account.operatingCashCredits() - factoryPayment);
+                accounts.put(facility.id(), account);
+                if (factoryPayment > 0) financialJournal = financialJournal.recordCashTransfer("INDUSTRY_ACCOUNT",
+                        facility.id(), "OPERATING_CASH", "SERVICE_SECTOR", facility.planetId(), "CASH",
+                        factoryPayment, state.turn(), "FACTORY_SERVICE_PAYMENT", facility.id());
+            }
+            if (factoryPayment > 0) {
+                if (servicePayment > 0) factoryServiceReceipts.merge(facility.planetId(), servicePayment, Double::sum);
+                if (freightPayment > 0) factoryTransportReceipts.merge(facility.planetId(), freightPayment, Double::sum);
+                if (optionalServiceUnits > 0 && requiredServiceUnits > 0) {
+                    double optionalPerUnit = optionalServiceUnits / requiredServiceUnits;
+                    categoryDemand.replaceAll((category, units) -> units * (1 + optionalPerUnit));
+                }
+                if (servicePayment > 0) factoryCategoryReceipts.merge(facility.planetId(),
+                        ServiceReceiptAllocation.split(servicePayment,
+                                categoryPolicy.valueWeightedDemand(categoryDemand),
+                                ServiceReceiptAllocation.Payer.FACTORY), ServiceReceiptAllocation::plus);
+                paidByOwner.merge(facility.ownerEntityId(), factoryPayment, Double::sum);
+                transport.merge(facility.ownerEntityId(), factoryPayment, Double::sum);
+            }
+            due.put(factoryBill, Math.max(0, serviceInvoice - servicePayment));
+            due.put(factoryFreightBill, Math.max(0, freightCost - freightPayment));
+            BusinessCreditor serviceCreditor = new BusinessCreditor("SERVICE_SECTOR", facility.planetId());
+            dueCreditors.put(factoryBill, serviceCreditor);
+            dueCreditors.put(factoryFreightBill, serviceCreditor);
         }
         var policy = SupplyPricingPolicy.current();
         for (var fleet : state.fleets()) {
@@ -47,13 +126,26 @@ public final class BusinessServices {
                         * policy.transportMaintenanceDailyFraction() + (working ? policy.transportOperatingCreditsPerDay() : 0);
                 double payment = Math.min(Math.max(0, EconomicOwnership.cash(state, fleet.ownerEntityId())), invoice);
                 state = BusinessCash.change(state, fleet.ownerEntityId(), -payment);
+                String providerBodyId = localServiceProviderId(state, fleet);
+                if (payment > 0 && providerBodyId != null) {
+                    financialJournal = financialJournal.recordCashTransfer(servicePayerType(state, fleet.ownerEntityId()),
+                            fleet.ownerEntityId(), "SERVICE_SECTOR", providerBodyId, payment, state.turn(),
+                            "SHIP_OPERATING_SERVICE_PAYMENT", ship.id());
+                    factoryServiceReceipts.merge(providerBodyId, payment, Double::sum);
+                } else {
+                    cashServicePayments.merge(fleet.ownerEntityId(), payment, Double::sum);
+                    clearing += payment;
+                }
                 due.put(bill, Math.max(0, invoice - payment));
-                clearing += payment;
+                dueCreditors.put(bill, providerBodyId == null
+                        ? new BusinessCreditor("SERVICE_CLEARING", "global")
+                        : new BusinessCreditor("SERVICE_SECTOR", providerBodyId));
                 paidByOwner.merge(fleet.ownerEntityId(), payment, Double::sum);
                 transport.merge(fleet.ownerEntityId(), payment, Double::sum);
             }
         }
         due.entrySet().removeIf(e -> e.getValue() <= 1e-9);
+        dueCreditors.keySet().retainAll(due.keySet());
         var books = new HashMap<>(state.businessLedger().accounts());
         var owners = new HashSet<>(books.keySet()); state.empires().forEach(e -> owners.add(e.id())); state.corporations().forEach(c -> owners.add(c.id()));
         // A sale or removal does not transfer the former owner's old invoices to the new owner.
@@ -61,13 +153,100 @@ public final class BusinessServices {
             if (activeBills.contains(bill) || !bill.startsWith(ownerPrefix(owner))) continue;
             double payment = Math.min(Math.max(0, EconomicOwnership.cash(state, owner)), due.get(bill));
             state = BusinessCash.change(state, owner, -payment); clearing += payment;
+            cashServicePayments.merge(owner, payment, Double::sum);
             due.put(bill, due.get(bill) - payment);
             paidByOwner.merge(owner, payment, Double::sum); transport.merge(owner, payment, Double::sum);
         }
         due.entrySet().removeIf(e -> e.getValue() <= 1e-9);
+        dueCreditors.keySet().retainAll(due.keySet());
         for (String owner : owners) books.put(owner, books.getOrDefault(owner, BusinessAccount.empty())
                 .withTransportPayment(transport.getOrDefault(owner, 0.0)));
+        for (var payment : new TreeMap<>(cashServicePayments).entrySet()) {
+            String payerType = servicePayerType(state, payment.getKey());
+            financialJournal = financialJournal.recordBusinessClearingPayment(payerType, payment.getKey(),
+                    payment.getValue(), state.turn());
+        }
+        for (var receipt : factoryServiceReceipts.entrySet()) {
+            var account = state.businessLedger().serviceSectorAccount(receipt.getKey())
+                    .receiveFactoryPayment(receipt.getValue(),
+                            factoryCategoryReceipts.getOrDefault(receipt.getKey(), Map.of()), state.turn());
+            double transportReceipt = factoryTransportReceipts.getOrDefault(receipt.getKey(), 0.0);
+            if (transportReceipt > 0) account = account.receiveFactoryPayment(transportReceipt, state.turn())
+                    .withAdditionalTransportReserve(transportReceipt)
+                    .withPrivateTransportReceipt(transportReceipt);
+            state = state.toBuilder().businessLedger(state.businessLedger()
+                    .withServiceSectorAccount(receipt.getKey(), account)).build();
+        }
+        for (var receipt : factoryTransportReceipts.entrySet()) {
+            if (factoryServiceReceipts.containsKey(receipt.getKey())) continue;
+            var account = state.businessLedger().serviceSectorAccount(receipt.getKey())
+                    .receiveFactoryPayment(receipt.getValue(), state.turn())
+                    .withAdditionalTransportReserve(receipt.getValue())
+                    .withPrivateTransportReceipt(receipt.getValue());
+            state = state.toBuilder().businessLedger(state.businessLedger()
+                    .withServiceSectorAccount(receipt.getKey(), account)).build();
+        }
         return new Result(state.toBuilder().industryAccounts(List.copyOf(accounts.values())).businessLedger(new BusinessLedger(books, due,
-                clearing, state.businessLedger().contracts(), state.businessLedger().lastClosedTurn(), state.businessLedger().operatingDecisions(), state.businessLedger().constructionTeams())).build(), Map.copyOf(paidByOwner));
+                clearing, state.businessLedger().contracts(), state.businessLedger().lastClosedTurn(),
+                state.businessLedger().operatingDecisions(), state.businessLedger().constructionTeams(),
+                state.businessLedger().serviceSectorsByBody(),
+                state.businessLedger().unpaidPublicProfitTaxByFacility(),
+                state.businessLedger().publicProfitTaxOwnerByFacility(),
+                state.businessLedger().publicProfitTaxBodyByFacility(), dueCreditors))
+                .financialDebtLedger(financialJournal).build(), Map.copyOf(paidByOwner));
+    }
+
+    private static Map<String, Double> inputCostsByBody(GameState state, Map<String, IndustryAccount> accounts) {
+        var totals = new HashMap<String, Double>();
+        for (IndustrialFacility facility : state.industrialFacilities()) {
+            if (facility.tier() <= 0 || IndustrialFacility.HIVE_GRID.equals(facility.ownershipType())) continue;
+            double cost = accounts.getOrDefault(facility.id(), IndustryAccount.empty(facility.id())).inputCostsCredits();
+            totals.merge(facility.planetId(), Math.max(0, cost), Double::sum);
+        }
+        return totals;
+    }
+
+    private static double freightInvoice(GameState state, IndustrialFacility facility, IndustryAccount account,
+                                         Map<String, Double> inputCostsByBody, Set<String> planetarySurfaceBodies,
+                                         Map<String, Double> electricityPrices) {
+        if (!planetarySurfaceBodies.contains(facility.planetId())) return 0.0;
+        double bodyInputs = inputCostsByBody.getOrDefault(facility.planetId(), 0.0);
+        if (bodyInputs <= 0 || account.inputCostsCredits() <= 0) return 0;
+        double bodyFreightCost = com.spaceconquest.engine.economy.PlanetaryTransportPolicy
+                .bodyPopulation(state, facility.planetId())
+                * com.spaceconquest.engine.economy.PlanetaryTransportPolicy.dailyTransportCostPerResident(
+                com.spaceconquest.engine.economy.PlanetaryTransportPolicy.GOODS, facility.planetId(),
+                state.commercialHubs(), com.spaceconquest.engine.economy.PlanetaryTransportPolicy
+                        .biofuelShare(state, facility.planetId()),
+                electricityPrices.getOrDefault(facility.planetId(), 0.0))
+                * com.spaceconquest.engine.economy.PlanetaryTransportPolicy.privateTransportShare(
+                state, facility.planetId());
+        return bodyFreightCost * account.inputCostsCredits() / bodyInputs;
+    }
+
+    private static com.spaceconquest.engine.economy.FinancialDebtLedger recordFactoryPayment(
+            com.spaceconquest.engine.economy.FinancialDebtLedger journal, GameState state,
+            IndustrialFacility facility, double payment) {
+        if (payment <= 0) return journal;
+        return journal.recordCashTransfer(servicePayerType(state, facility.ownerEntityId()),
+                facility.ownerEntityId(), "SERVICE_SECTOR", facility.planetId(), payment, state.turn(),
+                "FACTORY_SERVICE_PAYMENT", facility.id());
+    }
+
+    private static String servicePayerType(GameState state, String ownerId) {
+        if (state.corporations().stream().anyMatch(corporation -> corporation.id().equals(ownerId)))
+            return "CORPORATION";
+        if (state.empires().stream().anyMatch(empire -> empire.id().equals(ownerId)) ) return "EMPIRE";
+        return "ENTITY";
+    }
+
+    private static String localServiceProviderId(GameState state, com.spaceconquest.engine.ship.Fleet fleet) {
+        var site = fleet.location().current();
+        return switch (site.kind()) {
+            case SURFACE, ORBIT -> site.entityId();
+            case DOCKED -> state.orbitalStations().stream().anyMatch(station -> station.id().equals(site.entityId()))
+                    ? site.entityId() : null;
+            case DEEP_SPACE -> null;
+        };
     }
 }

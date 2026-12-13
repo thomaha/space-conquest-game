@@ -20,7 +20,7 @@ public final class FleetInterceptProcessor {
                 && state.shipDesigns().stream().anyMatch(design -> ship.designId().equals(design.id())
                 && fleet.ownerEntityId().equals(design.ownerEntityId())
                 && PropulsionCatalog.mainDrive(design.equippedModuleIds()) != null
-                && ShipCapabilities.combat(design)))
+                && ShipCombatPolicy.canInitiateAttack(design)))
                 && state.tradeRoutes().stream().noneMatch(route -> (route.isActive() || route.onboardKg() > 0
                 || !TradeRoute.LOADING.equals(route.phase())) && route.assignedFreighterIds().stream()
                 .anyMatch(id -> fleet.ships().stream().anyMatch(ship -> id.equals(ship.id()))));

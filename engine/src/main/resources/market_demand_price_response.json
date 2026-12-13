@@ -3,8 +3,8 @@
   "minimumDemandMultiplier": 0.25,
   "maximumDemandMultiplier": 2.0,
   "elasticityByResourceId": {
-    "food_matrix": 0.05,
-    "purified_water": 0.05,
+    "food_matrix": 0.0,
+    "purified_water": 0.0,
     "oxygen_gas": 0.0,
     "consumer_goods": 0.6,
     "luxury_goods": 1.0

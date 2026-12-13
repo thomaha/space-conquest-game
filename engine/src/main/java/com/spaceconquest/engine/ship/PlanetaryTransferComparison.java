@@ -88,12 +88,14 @@ public final class PlanetaryTransferComparison {
         double reserve = fleet.fuelPolicy().reserveKg(state, fleet, ship);
         double usable = Math.max(0, ship.currentFuelKg() - reserve);
         var feeds = PropulsionCatalog.reactorFuels(drive.moduleId(), design);
-        var feed = feeds.stream().filter(item -> ship.storedCargoKg().getOrDefault(item.materialId(), 0.0) > 0)
+        var feed = feeds.stream().filter(item -> ShipCargoAvailability.ownerCargoKg(
+                        state, ship, item.materialId()) > 0)
                 .max(java.util.Comparator.comparingDouble(PropulsionCatalog.ReactorFuel::exhaustMultiplier)).orElse(null);
         double exhaust = drive.exhaustVelocityMps() * (feed == null ? 1 : feed.exhaustMultiplier());
         double required = mass * -Math.expm1(-orbit.totalDeltaVMps() / exhaust);
         boolean feedFits = feeds.isEmpty() || feed != null && (feed.kgPerPropellantKg() == 0
-                || (required + reserve) * feed.kgPerPropellantKg() <= ship.storedCargoKg().getOrDefault(feed.materialId(), 0.0));
+                || (required + reserve) * feed.kgPerPropellantKg()
+                <= ShipCargoAvailability.ownerCargoKg(state, ship, feed.materialId()));
         double thrust = ShipPowerProcessor.poweredThrust(design, ship,
                 ShipSolarEnvironment.journey(state, fleet, FleetLocation.Site.orbit(orbit.targetId())));
         double acceleration = thrust / mass;

@@ -102,8 +102,29 @@ class OrbitalLifeSupportRecoveryProcessorTest {
         double oxygenDemand = RespirationPolicy.load().forRace(human).requiredKg(600).get("oxygen_gas");
         assertEquals(oxygenDemand * 0.47, recovered.storedCargoKg().get("oxygen_gas"), 1e-8);
         assertEquals(oxygenDemand * 0.47 * 0.25, recovered.storedCargoKg().get("methane_gas"), 1e-8);
-        assertTrue(recovered.storedCargoKg().get("carbon_dioxide_gas") < 600,
+        assertTrue(recovered.storedCargoKg().getOrDefault("carbon_dioxide_gas", 0.0) < 600,
                 "captured carbon dioxide should be consumed by the Sabatier recovery step");
+    }
+
+    @Test
+    void breathingCo2RecoveryDoesNotFillOrbitalStorageOverTime() throws Exception {
+        Race human = human();
+        StationModule lifeSupport = com.spaceconquest.engine.ship.ShipyardTechnology
+                .stationModuleTemplate("orbital_life_support").module().withPayroll(6, 0);
+        OrbitalStation orbital = station(lifeSupport, Map.of("purified_water", 1_000.0), 6);
+        GameState state = GameState.builder().orbitalStations(List.of(orbital))
+                .householdAccounts(List.of(householdWithWastewater("station", human.id(), 6, 1))).build();
+
+        for (int day = 0; day < 365; day++) {
+            state = new OrbitalRespirationGasCaptureProcessor().process(state, List.of(human));
+            state = new OrbitalRespirationOxygenRecoveryProcessor().process(state, List.of(human));
+        }
+
+        OrbitalStation afterYear = state.orbitalStations().getFirst();
+        assertTrue(afterYear.storedCargoKg().getOrDefault("carbon_dioxide_gas", 0.0) < 1e-6,
+                "the life-support loop should capture only the CO2 its oxygen recovery can process");
+        assertTrue(afterYear.storedCargoMassKg() < afterYear.cargoCapacityKg(),
+                "breathing byproducts must not consume all provision storage and block resupply");
     }
 
     @Test

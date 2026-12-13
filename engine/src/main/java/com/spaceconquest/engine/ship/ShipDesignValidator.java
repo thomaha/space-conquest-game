@@ -50,6 +50,8 @@ public class ShipDesignValidator {
             double thrust,
             double maxCargo,
             double fuelCapacity,
+            double batteryCapacityKwh,
+            double batteryDischargeKw,
             int maxComplexity
     ) {}
 
@@ -172,10 +174,11 @@ public class ShipDesignValidator {
                     structuralIntegrity, MIN_STRUCTURAL_INTEGRITY_THRESHOLD));
         }
 
-        double powerBalance = agg.powerOutput() - agg.powerDraw() - 2;
+        double batteryOutput = agg.batteryCapacityKwh() > 0 ? agg.batteryDischargeKw() : 0;
+        double powerBalance = agg.powerOutput() + batteryOutput - agg.powerDraw() - 2;
         if (powerBalance < 0.0) {
-            errors.add(String.format("Power grid deficit: output (%.1f kW) is less than total draw (%.1f kW)",
-                    agg.powerOutput(), agg.powerDraw() + 2));
+            errors.add(String.format("Power grid deficit: generation and battery discharge (%.1f kW) are less than total draw (%.1f kW)",
+                    agg.powerOutput() + batteryOutput, agg.powerDraw() + 2));
         }
 
         int allowedComplexity = Math.max(1, maxManufacturingComplexity);
@@ -212,6 +215,8 @@ public class ShipDesignValidator {
         double thrust = 0.0;
         double maxCargo = 0.0;
         double fuelCapacity = 0.0;
+        double batteryCapacityKwh = 0.0;
+        double batteryDischargeKw = 0.0;
         int highestModuleComplexity = 1;
 
         if (modules != null) {
@@ -224,13 +229,15 @@ public class ShipDesignValidator {
                 highestModuleComplexity = Math.max(highestModuleComplexity, mod.complexityLevel());
 
                 Map<String, Double> stats = mod.operationalStats();
+                batteryCapacityKwh += stats.getOrDefault("batteryKwh", 0.0);
+                batteryDischargeKw += stats.getOrDefault("dischargeKw", 0.0);
                 if (stats.containsKey("cargoCapacityKg")) maxCargo += stats.get("cargoCapacityKg");
                 if (stats.containsKey("fuelCapacityKg")) fuelCapacity += stats.get("fuelCapacityKg");
             }
         }
         return new ModuleAggregation(
                 totalSlots, dryMass, powerDraw, powerOutput, thrust,
-                maxCargo, fuelCapacity, highestModuleComplexity
+                maxCargo, fuelCapacity, batteryCapacityKwh, batteryDischargeKw, highestModuleComplexity
         );
     }
 

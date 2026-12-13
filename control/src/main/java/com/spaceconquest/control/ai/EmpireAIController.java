@@ -16,6 +16,7 @@ import com.spaceconquest.engine.GameState;
 import com.spaceconquest.engine.Technology;
 import com.spaceconquest.engine.community.GalacticResolution;
 import com.spaceconquest.engine.governance.DiplomacyProcessor;
+import com.spaceconquest.engine.governance.DiplomaticPact;
 import com.spaceconquest.engine.governance.DiplomaticProposal;
 import com.spaceconquest.engine.megastructure.Megastructure;
 import org.apache.logging.log4j.LogManager;
@@ -47,6 +48,7 @@ public class EmpireAIController implements Controller {
     public String getEmpireId() {
         return empireId;
     }
+
 
     @Override
     public void onGameStateUpdate(GameState state) {
@@ -142,6 +144,10 @@ public class EmpireAIController implements Controller {
                     .filter(candidate -> candidate.id().equals(proposal.senderEmpireId())).findFirst().orElse(null);
             boolean accepted = diplomacy.evaluateProposalAcceptance(
                     proposal, sender, empire, state.diplomaticRelations(), 1.0);
+            if (accepted && DiplomaticPact.MILITARY_CONSTRUCTION_LICENSE.equalsIgnoreCase(proposal.proposalType())) {
+                accepted = com.spaceconquest.engine.macrostructure.ConstructionAccessPolicy
+                        .militaryLicenseTrustSatisfied(state, proposal.sender(), proposal.receiver());
+            }
             commandQueue.submit(new ResolveDiplomaticProposalCommand(proposal.id(), empireId, accepted));
         }
     }

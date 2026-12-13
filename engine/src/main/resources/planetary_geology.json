@@ -14,10 +14,101 @@
     "ice_giant": 0.65,
     "gas_giant": 0.5
   },
+  "volcanicActivityChanceByType": {
+    "terrestrial": 0.75,
+    "ocean": 0.65,
+    "desert": 0.45,
+    "barren": 0.4,
+    "toxic": 0.55,
+    "lava": 1.0,
+    "protoplanet": 0.85,
+    "ice": 0.18,
+    "dwarf_planet": 0.1,
+    "moon": 0.0,
+    "ice_giant": 0.0,
+    "gas_giant": 0.0
+  },
+  "tidalVolcanismChanceByParentType": {
+    "terrestrial": 0.03,
+    "ocean": 0.04,
+    "desert": 0.02,
+    "barren": 0.03,
+    "toxic": 0.03,
+    "lava": 0.02,
+    "protoplanet": 0.05,
+    "ice": 0.05,
+    "dwarf_planet": 0.03,
+    "ice_giant": 0.4,
+    "gas_giant": 0.45
+  },
+  "geothermalMassReferenceKg": 5.972e24,
+  "geothermalMassExponent": 0.25,
+  "minimumGeothermalMassFactor": 0.25,
+  "maximumGeothermalMassFactor": 2.0,
+  "geothermalAgeReferenceGyr": 4.5,
+  "geothermalAgeDecayPerGyr": 0.16,
+  "minimumGeothermalAgeFactor": 0.3,
+  "maximumGeothermalAgeFactor": 1.5,
+  "tidalAgeDecayPerGyr": 0.035,
+  "minimumTidalAgeFactor": 0.65,
+  "maximumTidalAgeFactor": 1.2,
+  "tidalActivityCloseOrbitParentDiameters": 2.0,
+  "tidalActivityFarOrbitParentDiameters": 10.0,
+  "activeVolcanismMinimumPotentialFraction": 0.1,
+  "geothermalPotentialIndexByType": {
+    "terrestrial": {
+      "minimum": 0.25,
+      "maximum": 1.75
+    },
+    "ocean": {
+      "minimum": 0.25,
+      "maximum": 1.75
+    },
+    "desert": {
+      "minimum": 0.1,
+      "maximum": 1.25
+    },
+    "barren": {
+      "minimum": 0.1,
+      "maximum": 1.5
+    },
+    "toxic": {
+      "minimum": 0.5,
+      "maximum": 3.0
+    },
+    "lava": {
+      "minimum": 4.0,
+      "maximum": 10.0
+    },
+    "protoplanet": {
+      "minimum": 3.0,
+      "maximum": 8.0
+    },
+    "ice": {
+      "minimum": 0.0,
+      "maximum": 0.75
+    },
+    "dwarf_planet": {
+      "minimum": 0.0,
+      "maximum": 0.75
+    },
+    "moon": {
+      "minimum": 0.0,
+      "maximum": 2.0
+    },
+    "ice_giant": {
+      "minimum": 0.0,
+      "maximum": 0.0
+    },
+    "gas_giant": {
+      "minimum": 0.0,
+      "maximum": 0.0
+    }
+  },
   "resourceTagsByType": {
-    "terrestrial": ["iron_ore", "silicates", "aluminum_ore", "copper_ore", "carbon", "nickel_ore", "magnesium_ore", "zinc_ore", "lead_ore", "chromium_ore", "tin_ore", "manganese_ore", "titanium_ore", "quartz_rock", "sulfur", "cement_clay", "limestone", "rock_salt", "nitrates", "phosphates", "potash", "water_ice"],
-    "desert": ["iron_ore", "silicates", "aluminum_ore", "copper_ore", "carbon", "nickel_ore", "magnesium_ore", "zinc_ore", "lead_ore", "chromium_ore", "tin_ore", "manganese_ore", "titanium_ore", "quartz_rock", "sulfur", "cement_clay", "limestone", "rock_salt", "phosphates", "water_ice", "magnesium_brine", "lithium_salar_brine"],
-    "ocean": ["iron_ore", "silicates", "aluminum_ore", "copper_ore", "carbon", "nickel_ore", "magnesium_ore", "zinc_ore", "lead_ore", "chromium_ore", "tin_ore", "manganese_ore", "titanium_ore", "quartz_rock", "sulfur", "cement_clay", "limestone", "rock_salt", "nitrates", "phosphates", "potash", "water_ice", "magnesium_brine"],
+    "terrestrial": ["iron_ore", "silicates", "aluminum_ore", "copper_ore", "carbon", "nickel_ore", "magnesium_ore", "zinc_ore", "lead_ore", "chromium_ore", "tin_ore", "manganese_ore", "titanium_ore", "quartz_rock", "sand_gravel", "sulfur", "cement_clay", "limestone", "rock_salt", "nitrates", "phosphates", "potash", "water_ice", "barite_ore", "celestite_ore"],
+    "desert": ["iron_ore", "silicates", "aluminum_ore", "copper_ore", "carbon", "nickel_ore", "magnesium_ore", "zinc_ore", "lead_ore", "chromium_ore", "tin_ore", "manganese_ore", "titanium_ore", "quartz_rock", "sand_gravel", "sulfur", "cement_clay", "limestone", "rock_salt", "phosphates", "water_ice", "magnesium_brine", "lithium_salar_brine", "barite_ore", "celestite_ore"],
+    "ocean": ["iron_ore", "silicates", "aluminum_ore", "copper_ore", "carbon", "nickel_ore", "magnesium_ore", "zinc_ore", "lead_ore", "chromium_ore", "tin_ore", "manganese_ore", "titanium_ore", "quartz_rock", "sand_gravel", "sulfur", "cement_clay", "limestone", "rock_salt", "nitrates", "phosphates", "potash", "water_ice", "magnesium_brine", "barite_ore", "celestite_ore"],
     "lava": ["iron_ore", "silicates", "aluminum_ore", "copper_ore", "nickel_ore", "magnesium_ore", "chromium_ore", "manganese_ore", "titanium_ore", "quartz_rock", "sulfur"],
     "ice": ["iron_ore", "silicates", "aluminum_ore", "carbon", "nickel_ore", "magnesium_ore", "titanium_ore", "quartz_rock", "water_ice", "methane_ice", "ammonia_ice", "carbon_dioxide_ice", "carbon_monoxide_ice"],
     "gas_giant": ["hydrogen_gas", "helium_gas"],
@@ -29,18 +120,125 @@
     "moon": ["iron_ore", "silicates", "aluminum_ore", "copper_ore", "carbon", "nickel_ore", "magnesium_ore", "chromium_ore", "titanium_ore", "quartz_rock", "sulfur", "water_ice"]
   },
   "minorResourceChanceByType": {
-    "terrestrial": {"rare_earth_fluorides": 0.22, "gold_ore": 0.16, "silver_ore": 0.2, "uranium_ore": 0.12, "thorium_ore": 0.12, "lithium_ore": 0.28, "copper_cobalt_ore": 0.2, "copper_cobalt_sulfide_ore": 0.18, "hydrocarbons": 0.35},
-    "desert": {"rare_earth_fluorides": 0.18, "gold_ore": 0.14, "silver_ore": 0.16, "uranium_ore": 0.12, "thorium_ore": 0.12, "lithium_ore": 0.3, "copper_cobalt_ore": 0.16, "copper_cobalt_sulfide_ore": 0.12, "hydrocarbons": 0.2},
-    "ocean": {"rare_earth_fluorides": 0.16, "gold_ore": 0.12, "silver_ore": 0.15, "uranium_ore": 0.12, "thorium_ore": 0.12, "lithium_ore": 0.24, "copper_cobalt_ore": 0.18, "copper_cobalt_sulfide_ore": 0.12, "hydrocarbons": 0.24},
-    "lava": {"rare_earth_fluorides": 0.2, "gold_ore": 0.12, "silver_ore": 0.14, "uranium_ore": 0.1, "thorium_ore": 0.1, "lithium_ore": 0.18, "copper_cobalt_ore": 0.25, "copper_cobalt_sulfide_ore": 0.22},
-    "ice": {"rare_earth_fluorides": 0.04, "gold_ore": 0.02, "silver_ore": 0.03, "uranium_ore": 0.02, "thorium_ore": 0.02, "lithium_ore": 0.05, "copper_cobalt_ore": 0.03, "copper_cobalt_sulfide_ore": 0.01},
+    "terrestrial": {
+      "rare_earth_fluorides": 0.22,
+      "gold_ore": 0.16,
+      "silver_ore": 0.2,
+      "uranium_ore": 0.12,
+      "thorium_ore": 0.12,
+      "lithium_ore": 0.28,
+      "copper_cobalt_ore": 0.2,
+      "copper_cobalt_sulfide_ore": 0.18,
+      "hydrocarbons": 0.35,
+      "thermal_coal": 0.35,
+      "natural_gas": 0.3,
+      "barite_ore": 0.22,
+      "celestite_ore": 0.18
+    },
+    "desert": {
+      "rare_earth_fluorides": 0.18,
+      "gold_ore": 0.14,
+      "silver_ore": 0.16,
+      "uranium_ore": 0.12,
+      "thorium_ore": 0.12,
+      "lithium_ore": 0.3,
+      "copper_cobalt_ore": 0.16,
+      "copper_cobalt_sulfide_ore": 0.12,
+      "hydrocarbons": 0.2,
+      "thermal_coal": 0.1,
+      "natural_gas": 0.12,
+      "barite_ore": 0.12,
+      "celestite_ore": 0.1
+    },
+    "ocean": {
+      "rare_earth_fluorides": 0.16,
+      "gold_ore": 0.12,
+      "silver_ore": 0.15,
+      "uranium_ore": 0.12,
+      "thorium_ore": 0.12,
+      "lithium_ore": 0.24,
+      "copper_cobalt_ore": 0.18,
+      "copper_cobalt_sulfide_ore": 0.12,
+      "hydrocarbons": 0.24,
+      "thermal_coal": 0.2,
+      "natural_gas": 0.18,
+      "barite_ore": 0.16,
+      "celestite_ore": 0.12
+    },
+    "lava": {
+      "rare_earth_fluorides": 0.2,
+      "gold_ore": 0.12,
+      "silver_ore": 0.14,
+      "uranium_ore": 0.1,
+      "thorium_ore": 0.1,
+      "lithium_ore": 0.18,
+      "copper_cobalt_ore": 0.25,
+      "copper_cobalt_sulfide_ore": 0.22
+    },
+    "ice": {
+      "rare_earth_fluorides": 0.04,
+      "gold_ore": 0.02,
+      "silver_ore": 0.03,
+      "uranium_ore": 0.02,
+      "thorium_ore": 0.02,
+      "lithium_ore": 0.05,
+      "copper_cobalt_ore": 0.03,
+      "copper_cobalt_sulfide_ore": 0.01
+    },
     "gas_giant": {},
     "ice_giant": {},
-    "dwarf_planet": {"rare_earth_fluorides": 0.03, "gold_ore": 0.02, "silver_ore": 0.03, "uranium_ore": 0.02, "thorium_ore": 0.02, "lithium_ore": 0.05, "copper_cobalt_ore": 0.03, "copper_cobalt_sulfide_ore": 0.02},
-    "protoplanet": {"rare_earth_fluorides": 0.24, "gold_ore": 0.18, "silver_ore": 0.2, "uranium_ore": 0.1, "thorium_ore": 0.1, "lithium_ore": 0.18, "copper_cobalt_ore": 0.22, "copper_cobalt_sulfide_ore": 0.2},
-    "barren": {"rare_earth_fluorides": 0.14, "gold_ore": 0.12, "silver_ore": 0.14, "uranium_ore": 0.08, "thorium_ore": 0.08, "lithium_ore": 0.22, "copper_cobalt_ore": 0.18, "copper_cobalt_sulfide_ore": 0.1},
-    "toxic": {"rare_earth_fluorides": 0.1, "gold_ore": 0.08, "silver_ore": 0.1, "uranium_ore": 0.08, "thorium_ore": 0.08, "lithium_ore": 0.16, "copper_cobalt_ore": 0.12, "copper_cobalt_sulfide_ore": 0.08},
-    "moon": {"rare_earth_fluorides": 0.04, "gold_ore": 0.02, "silver_ore": 0.04, "uranium_ore": 0.02, "thorium_ore": 0.02, "lithium_ore": 0.05, "copper_cobalt_ore": 0.04, "copper_cobalt_sulfide_ore": 0.02}
+    "dwarf_planet": {
+      "rare_earth_fluorides": 0.03,
+      "gold_ore": 0.02,
+      "silver_ore": 0.03,
+      "uranium_ore": 0.02,
+      "thorium_ore": 0.02,
+      "lithium_ore": 0.05,
+      "copper_cobalt_ore": 0.03,
+      "copper_cobalt_sulfide_ore": 0.02
+    },
+    "protoplanet": {
+      "rare_earth_fluorides": 0.24,
+      "gold_ore": 0.18,
+      "silver_ore": 0.2,
+      "uranium_ore": 0.1,
+      "thorium_ore": 0.1,
+      "lithium_ore": 0.18,
+      "copper_cobalt_ore": 0.22,
+      "copper_cobalt_sulfide_ore": 0.2
+    },
+    "barren": {
+      "rare_earth_fluorides": 0.14,
+      "gold_ore": 0.12,
+      "silver_ore": 0.14,
+      "uranium_ore": 0.08,
+      "thorium_ore": 0.08,
+      "lithium_ore": 0.22,
+      "copper_cobalt_ore": 0.18,
+      "copper_cobalt_sulfide_ore": 0.1,
+      "thermal_coal": 0.08,
+      "natural_gas": 0.05
+    },
+    "toxic": {
+      "rare_earth_fluorides": 0.1,
+      "gold_ore": 0.08,
+      "silver_ore": 0.1,
+      "uranium_ore": 0.08,
+      "thorium_ore": 0.08,
+      "lithium_ore": 0.16,
+      "copper_cobalt_ore": 0.12,
+      "copper_cobalt_sulfide_ore": 0.08
+    },
+    "moon": {
+      "rare_earth_fluorides": 0.04,
+      "gold_ore": 0.02,
+      "silver_ore": 0.04,
+      "uranium_ore": 0.02,
+      "thorium_ore": 0.02,
+      "lithium_ore": 0.05,
+      "copper_cobalt_ore": 0.04,
+      "copper_cobalt_sulfide_ore": 0.02
+    }
   },
   "reserveMultipliersByResource": {
     "rare_earth_fluorides": 0.08,
@@ -50,6 +248,7 @@
     "thorium_ore": 0.02,
     "lithium_ore": 0.2,
     "copper_cobalt_ore": 0.2,
-    "copper_cobalt_sulfide_ore": 0.2
+    "copper_cobalt_sulfide_ore": 0.2,
+    "celestite_ore": 0.12
   }
 }

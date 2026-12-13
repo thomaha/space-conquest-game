@@ -10,11 +10,56 @@ import java.util.*;
 /** Immutable discarded quote. Inspecting never purchases, reserves a ship or changes its model. */
 public record ShipRefitQuote(String shipId, String sourceDesignId, String targetDesignId, String yardId, String providerId,
         ShipModelComparison comparison, ShipModuleDamage retainedDamage, Double materialCostCredits, double serviceFeeCredits,
-        double estimatedYardOperatingCredits, double workDays, double queuedDays, List<String> blockers) {
+        double estimatedYardOperatingCredits, double workDays, double queuedDays, List<String> blockers,
+        ShipDesign resolvedTargetDesign) {
     public ShipRefitQuote { blockers = List.copyOf(blockers); }
+    public ShipRefitQuote(String shipId, String sourceDesignId, String targetDesignId, String yardId, String providerId,
+            ShipModelComparison comparison, ShipModuleDamage retainedDamage, Double materialCostCredits,
+            double serviceFeeCredits, double estimatedYardOperatingCredits, double workDays, double queuedDays,
+            List<String> blockers) {
+        this(shipId, sourceDesignId, targetDesignId, yardId, providerId, comparison, retainedDamage,
+                materialCostCredits, serviceFeeCredits, estimatedYardOperatingCredits, workDays, queuedDays, blockers, null);
+    }
     public boolean ready() { return comparison != null && !comparison.noChange() && blockers.isEmpty(); }
+    public boolean canWaitForStock() {
+        return comparison != null && !comparison.noChange() && !blockers.isEmpty()
+                && blockers.stream().allMatch(ShipRefitQuote::stockBlocker);
+    }
+    public boolean financingEligible() {
+        return comparison != null && !comparison.noChange() && materialCostCredits != null
+                && blockers.size() == 1 && blockers.getFirst().startsWith(
+                "Current funds do not cover materials, service and the estimated ongoing yard operating cost.");
+    }
     public Double estimatedCostCredits() { return materialCostCredits == null ? null : materialCostCredits + serviceFeeCredits + estimatedYardOperatingCredits; }
     public static ShipRefitQuote inspect(GameState state, String owner, String shipId, String targetId) {
+        return inspect(state, owner, shipId, targetId, true);
+    }
+    public static ShipRefitQuote inspectRequested(GameState state, String owner, String shipId, String targetId) {
+        return inspect(state, owner, shipId, targetId, false);
+    }
+    public static ShipRefitQuote inspectAtBase(GameState state, String owner, String shipId, String targetId,
+            FleetLocation.Kind kind, String baseId, boolean bestAvailable) {
+        var independent = state == null ? null : state.independentShips().stream()
+                .filter(item -> shipId.equals(item.id())).findFirst().orElse(null);
+        if (independent != null && kind != null && baseId != null) {
+            var projectedShip = new IndependentShip(independent.ship(), independent.systemId(),
+                    independent.coordinateX(), independent.coordinateY(),
+                    FleetLocation.at(new FleetLocation.Site(kind, baseId, null)),
+                    independent.combatTargetSubsystem(), independent.fuelPolicy(), IndependentShipNavigation.stationary());
+            var projectedState = state.withIndependentShips(state.independentShips().stream()
+                    .map(item -> shipId.equals(item.id()) ? projectedShip : item).toList());
+            return bestAvailable ? inspect(projectedState, owner, shipId, targetId, true)
+                    : inspectRequested(projectedState, owner, shipId, targetId);
+        }
+        var fleet = ShipMiningProcessor.fleet(state, shipId);
+        if (fleet == null || kind == null || baseId == null) return blocked(shipId, targetId, "Refit ship or destination base unavailable.");
+        var arrived = fleet.withLocation(FleetLocation.at(new FleetLocation.Site(kind, baseId, null)));
+        var projected = state.withFleets(state.fleets().stream()
+                .map(item -> item.id().equals(fleet.id()) ? arrived : item).toList());
+        return bestAvailable ? inspect(projected, owner, shipId, targetId)
+                : inspectRequested(projected, owner, shipId, targetId);
+    }
+    private static ShipRefitQuote inspect(GameState state, String owner, String shipId, String targetId, boolean allowDowngrade) {
         if (state == null || owner == null || shipId == null || targetId == null) return blocked(shipId, targetId, "Choose an owned ship and target model.");
         var fleet = ShipMiningProcessor.fleet(state, shipId);
         var home = EconomicOwnership.empireFor(state, owner);
@@ -27,11 +72,10 @@ public record ShipRefitQuote(String shipId, String sourceDesignId, String target
                 && owner.equals(model.ownerEntityId()) && !model.isRealizedEquipmentSnapshot()).findFirst().orElse(null);
         if (source == null || targetBlueprint == null || source.assembly() == null || source.hullFrame() == null)
             return blocked(shipId, targetId, "Owned source and target models need captured assemblies and hulls.");
-        var targetEvaluation = ShipBlueprintFactory.resolveForRefit(state, targetBlueprint, targetBlueprint.id());
-        if (!targetEvaluation.valid()) return blocked(shipId, targetId,
-                "The target loadout is not buildable: " + String.join("; ", targetEvaluation.errors()));
-        var target = targetEvaluation.design();
-        var changes = ShipModelComparison.compare(source, target); var mapped = ship.moduleDamage().remap(source, target, changes.retainedIdentities());
+        var selection = ShipRefitEquipmentSelection.select(state, fleet, owner, shipId, source, targetBlueprint, allowDowngrade);
+        if (selection == null) return blocked(shipId, targetId, "The target loadout is not buildable with researched equipment.");
+        var target = selection.design();
+        var changes = selection.comparison(); var mapped = ship.moduleDamage().remap(source, target, changes.retainedIdentities());
         var reasons = new ArrayList<String>(); String yard = fleet.location().current().entityId();
         if (fleet.ships().stream().anyMatch(member -> state.shipSalvageOrders().stream()
                 .anyMatch(order -> order.shipId().equals(member.id()))))
@@ -44,14 +88,21 @@ public record ShipRefitQuote(String shipId, String sourceDesignId, String target
         if (!home.controlledSystemIds().contains(fleet.currentSystemId())) reasons.add("The ship is outside controlled territory.");
         if (!FleetReturnTravel.available(fleet) || fleet.isInWarp() || fleet.location().inTransit()) reasons.add("Finish current travel before refitting.");
         if (fleet.location().current().kind() != FleetLocation.Kind.DOCKED && fleet.location().current().kind() != FleetLocation.Kind.SURFACE) reasons.add("Dock or land at an accessible shipyard first.");
+        if (fleet.location().current().kind() == FleetLocation.Kind.DOCKED && state.orbitalStations().stream()
+                .filter(station -> yard.equals(station.id())).noneMatch(StationDockingCapacity::hasDockingService))
+            reasons.add("Station has no operational docking or hangar service.");
+        if (fleet.location().current().kind() == FleetLocation.Kind.DOCKED
+                && !StationDockingCapacity.shipHasStationBerth(state, fleet, shipId, yard))
+            reasons.add("The ship does not have an assigned station berth.");
         if (state.shipyardLedger().deployments().containsKey(shipId)) reasons.add("Finish the pending commissioning deployment before refitting.");
         if (!ship.supplyState().orders().isEmpty() || state.tradeRoutes().stream().anyMatch(route -> route.carrierCommitted() && route.assignedFreighterIds().contains(shipId))) reasons.add("Release the ship's committed supply or trade service before refitting.");
         if (!researched(state, owner, target, home)) reasons.add("Target model requires unavailable research or engineering capability.");
         reasons.addAll(com.spaceconquest.engine.ship.ShipRefitStores.blockers(state, ship, source, target, changes, mapped));
-        if (changes.noChange()) return new ShipRefitQuote(shipId, source.id(), targetId, yard, "", changes, mapped, 0.0, 0, 0, 0, 0, List.of("No equipment or structural refit is required."));
+        if (changes.noChange()) return new ShipRefitQuote(shipId, source.id(), targetId, yard, "", changes, mapped, 0.0, 0, 0, 0, 0,
+                List.of("No equipment or structural refit is required."), target);
         String provider = provider(state, owner, fleet.currentSystemId(), yard, target);
-        if (provider == null) return new ShipRefitQuote(shipId, source.id(), targetId, yard, "", changes, mapped, null, 0, 0, Double.POSITIVE_INFINITY, 0,
-                append(reasons, "No operational accessible yard at this site supports the target complexity."));
+        if (provider == null) return new ShipRefitQuote(shipId, source.id(), targetId, yard, "", changes, mapped, null, 0, 0,
+                Double.POSITIVE_INFINITY, 0, append(reasons, "No operational accessible yard at this site supports the target complexity."), target);
         var capacity = ShipyardWorkCapacity.forYard(state, provider, fleet.currentSystemId(), yard);
         double days = capacity.workPerDay() > 0 ? changes.total().workHours() / capacity.workPerDay() : Double.POSITIVE_INFINITY;
         double pending = state.shipConstructionOrders().stream().filter(order -> fleet.currentSystemId().equals(order.systemId()) && yard.equals(order.yardBodyId()))
@@ -62,16 +113,22 @@ public record ShipRefitQuote(String shipId, String sourceDesignId, String target
         var contract = provider.equals(owner) ? null : new ShipyardContract(provider, ShipyardAccessPolicy.current().feeCreditsPerWorkUnit(), 0);
         double fee = contract == null ? 0 : changes.total().workHours() * contract.feeCreditsPerWorkUnit();
         var held = ShipyardPayments.pay(state, owner, contract, changes.total().workHours()); Double materialCost = null;
+        ConstructionMaterials.Purchase materialPurchase = null;
         if (held == null) reasons.add("The quoted service fee is not funded.");
         else {
-            var purchase = materialPreview(held, fleet, owner, shipId, changes.total().materialsKg());
-            if (purchase.covers(changes.total().materialsKg())) materialCost = EconomicOwnership.cash(held, owner) - EconomicOwnership.cash(purchase.state(), owner);
-            else reasons.add("The complete material bill is not funded from accessible stock.");
+            materialPurchase = materialPreview(held, fleet, owner, shipId, changes.total().materialsKg());
+            if (materialPurchase.covers(changes.total().materialsKg()))
+                materialCost = EconomicOwnership.cash(held, owner) - EconomicOwnership.cash(materialPurchase.state(), owner);
         }
         double operations = provider.equals(owner) && Double.isFinite(days) ? Math.ceil(days) * operatingCost(state, provider, yard) : 0;
         if (materialCost != null && EconomicOwnership.cash(state, owner) < materialCost + fee + operations && !"Hive Mind".equalsIgnoreCase(home.societyStructure()))
             reasons.add("Current funds do not cover materials, service and the estimated ongoing yard operating cost.");
-        return new ShipRefitQuote(shipId, source.id(), targetId, yard, provider, changes, mapped, materialCost, fee, operations, days, queue, reasons);
+        if (materialPurchase != null && !materialPurchase.covers(changes.total().materialsKg()))
+            reasons.add("The selected equipment and structural bill is not available at this dock; stock it here or move the ship to a supplied dock.");
+        return new ShipRefitQuote(shipId, source.id(), targetId, yard, provider, changes, mapped, materialCost, fee, operations, days, queue, reasons, target);
+    }
+    private static boolean stockBlocker(String reason) {
+        return reason.startsWith("The selected equipment and structural bill is not available at this dock;");
     }
     private static boolean researched(GameState state, String owner, ShipDesign target, Empire home) {
         var modules = target.equippedModuleIds(); var known = home.unlockedTechIds();
@@ -84,7 +141,7 @@ public record ShipRefitQuote(String shipId, String sourceDesignId, String target
                 && ChemicalFreighterCatalog.researched(modules, known) && ShipRepairModuleCatalog.researched(modules, known) && ShipMiningModuleCatalog.researched(modules, known);
     }
     /** Discarded forecast excludes cargo whose carrier is reserved for another service. */
-    private static ConstructionMaterials.Purchase materialPreview(GameState state, Fleet fleet, String owner, String shipId, Map<String, Double> bill) {
+    static ConstructionMaterials.Purchase materialPreview(GameState state, Fleet fleet, String owner, String shipId, Map<String, Double> bill) {
         var reserved = new HashSet<>(state.shipyardLedger().deployments().keySet());
         reserved.add(shipId);
         state.shipConstructionOrders().stream().filter(order -> order.refit() != null).forEach(order -> reserved.add(order.refit().shipId()));
@@ -95,10 +152,10 @@ public record ShipRefitQuote(String shipId, String sourceDesignId, String target
                 ? ConstructionMaterials.buyOrbitalUpTo(preview, fleet.currentSystemId(), fleet.location().current().entityId(), owner, bill, Double.MAX_VALUE)
                 : ConstructionMaterials.buyUpTo(preview, fleet.location().current().entityId(), owner, bill);
     }
-    static String provider(GameState state, String owner, String system, String yard, ShipDesign target) {
+    public static String provider(GameState state, String owner, String system, String yard, ShipDesign target) {
         var candidates = new TreeSet<String>();
         state.orbitalStations().stream().filter(station -> yard.equals(station.id()) && system.equals(station.systemId())
-                && station.isOperational() && station.modules().stream().anyMatch(module ->
+                && station.isOperational() && StationDockingCapacity.hasDockingService(station) && station.modules().stream().anyMatch(module ->
                 ShipyardTechnology.shipRefitWorkPerDay(module) > 0
                         || ShipyardTechnology.yard(module.type()) != null
                         && ShipyardTechnology.yard(module.type()).buildsShips()))
@@ -121,6 +178,7 @@ public record ShipRefitQuote(String shipId, String sourceDesignId, String target
     }
     private static List<String> append(List<String> reasons, String value) { var copy = new ArrayList<>(reasons); copy.add(value); return List.copyOf(copy); }
     private static ShipRefitQuote blocked(String ship, String target, String reason) {
-        return new ShipRefitQuote(ship, "", target, "", "", null, ShipModuleDamage.empty(), null, 0, 0, Double.POSITIVE_INFINITY, 0, List.of(reason));
+        return new ShipRefitQuote(ship, "", target, "", "", null, ShipModuleDamage.empty(), null, 0, 0,
+                Double.POSITIVE_INFINITY, 0, List.of(reason), null);
     }
 }

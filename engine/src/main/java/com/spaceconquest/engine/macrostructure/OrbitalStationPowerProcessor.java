@@ -42,12 +42,8 @@ public final class OrbitalStationPowerProcessor {
         double capacityKwh = installedCapacityKwh(powered);
         double dischargeRateKw = powered.modules().stream().filter(StationModule::isOnline)
                 .mapToDouble(StationModule::powerStorageDischargeKw).sum();
-        double chargeRateKw = powered.modules().stream().filter(StationModule::isOnline)
-                .mapToDouble(StationModule::powerStorageChargeKw).sum();
         if (capacityKwh <= 0 && priorGrid == null) return;
-        double nextStoredKwh = combatActive ? Math.min(capacityKwh, storedKwh)
-                : dailyStoredCharge(storedKwh, capacityKwh, powered.currentPowerDemandKw(),
-                powered.currentPowerGenerationKw(), chargeRateKw, dischargeRateKw);
+        double nextStoredKwh = Math.min(capacityKwh, storedKwh);
         double availableBatteryKw = Math.min(dischargeRateKw, storedKwh / 24);
         boolean brownout = powered.currentPowerDemandKw()
                 > powered.currentPowerGenerationKw() + availableBatteryKw + 1e-9;
@@ -56,24 +52,15 @@ public final class OrbitalStationPowerProcessor {
                 - powered.currentPowerDemandKw(), capacityKwh, nextStoredKwh,
                 combatActive ? priorGrid != null && priorGrid.isDeficitBrownoutActive() : brownout,
                 priorGrid == null ? 0 : priorGrid.lastCombatBatteryDrawKwh(),
-                combatActive && priorGrid != null && priorGrid.combatIndustrySuspended());
+                combatActive && priorGrid != null && priorGrid.combatIndustrySuspended(), combatActive,
+                priorGrid == null ? 0 : priorGrid.electricityTariffCreditsPerKwh());
         grids.removeIf(item -> prior.id().equals(item.entityId()));
         grids.add(grid);
-    }
-
-    private double dailyStoredCharge(double storedKwh, double capacityKwh, double demandKw,
-                                     double generationKw, double chargeRateKw, double dischargeRateKw) {
-        double deficitKw = Math.max(0, demandKw - generationKw);
-        double dischargedKwh = Math.min(storedKwh, Math.min(dischargeRateKw, deficitKw) * 24);
-        double afterDischargeKwh = storedKwh - dischargedKwh;
-        double surplusKw = Math.max(0, generationKw - demandKw);
-        double chargedKwh = Math.min(chargeRateKw, surplusKw) * 24
-                * com.spaceconquest.engine.ship.ShipPowerProcessor.CHARGING_EFFICIENCY;
-        return Math.clamp(afterDischargeKwh + chargedKwh, 0, capacityKwh);
     }
 
     private double installedCapacityKwh(OrbitalStation station) {
         return station.modules().stream()
                 .mapToDouble(StationModule::powerStorageCapacityKwh).sum();
     }
+
 }

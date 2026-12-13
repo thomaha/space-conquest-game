@@ -19,6 +19,6 @@ public record AttachIndependentShipCommand(String ownerEntityId, String shipId,
     }
 
     @Override public GameState apply(GameState state) {
-        return FleetOrganization.attachIndependent(state, ownerEntityId, shipId, targetFleetId);
+        return validate(state) ? FleetOrganization.attachIndependent(state, ownerEntityId, shipId, targetFleetId) : state;
     }
 }

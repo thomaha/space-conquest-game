@@ -70,7 +70,7 @@ Draft: Define application-backed construction materials, installation work, cons
 
 [MarketProcessor](../../../engine/src/main/java/com/spaceconquest/engine/market/MarketProcessor.java) assigns fixed reference prices by switch with a default of 10 credits/kg. Spot prices range from roughly 0.4 to 2 times that reference. Factories buy inputs at retail spot prices and sell outputs at 80% of spot. Neither the reference price nor the wholesale share is derived from production cost.
 
-Several ordinary processes lose money at baseline prices and baseline recipe staffing. Illustrative results below include 24-hour recipe electricity at 0.02 credits/kWh and the current profession wage. They exclude maintenance, capital, transport and taxes, assume tier 1 and no research improvements and assume all output sells. These are diagnostic examples, not assertions about every current campaign price or staffing configuration.
+Several ordinary processes lose money at baseline prices and baseline recipe staffing. Illustrative results below include 24-hour recipe electricity at the historical comparison rate of 0.02 credits/kWh and the recorded profession wage. They exclude maintenance, capital, transport and taxes, assume tier 1 and no research improvements and assume all output sells. These are diagnostic examples, not assertions about current dynamic campaign tariffs, prices or staffing configurations.
 
 | Process | Output per baseline batch | Wholesale proceeds | Inputs | Wages | Electricity | Contribution |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |

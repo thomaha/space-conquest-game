@@ -39,7 +39,7 @@ public final class OrbitalDocking {
     static LocalTravel.Plan plan(GameState state, Fleet fleet, FleetLocation.Site target, LocalTravel.Plan nativePlan, boolean economical) {
         var original = nativePlan.orbital();
         double departure = Math.max(86400, Math.ceil(original.maneuvers().get(1).seconds() / 86400) * 86400);
-        var projected = fleet.withShips(fleet.ships().stream().map(ship -> OrbitalPowerAccounting.captureProjection(ship,
+        var projected = fleet.withShips(fleet.ships().stream().map(ship -> OrbitalPowerAccounting.captureProjection(state, ship,
                 FleetSupplySimulation.design(state, ship), original, departure).ship()).toList());
         var parked = captured(state, projected, original, departure, false);
         var future = state.withTurn(state.turn() + Math.round(departure / 86400));
@@ -112,7 +112,8 @@ public final class OrbitalDocking {
             var feed = physical.reactorFuelKg().get(ship.id());
             if (propulsion == null || ship.currentFuelKg() + 1e-6 < physical.propellantKg().getOrDefault(ship.id(), 0.0)
                     + propulsion.protectedPropellantKg() || feed != null
-                    && ship.storedCargoKg().getOrDefault(feed.materialId(), 0.0) + 1e-6 < feed.quantityKg()) return parked;
+                    && ShipCargoAvailability.ownerCargoKg(state, ship, feed.materialId()) + 1e-6
+                    < feed.quantityKg()) return parked;
         }
         if (!ShipPowerForecast.ready(ShipPowerForecast.departure(future, parked, destination, plan, null))) return parked;
         var moved = LocalTravel.depart(parked, destination, plan);

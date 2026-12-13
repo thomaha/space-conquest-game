@@ -1,5 +1,7 @@
 package com.spaceconquest.engine.market;
 
+import com.spaceconquest.engine.PhysicalUnitRounding;
+
 import java.util.Map;
 
 /** Data-defined local stockpile targets and market account startup capital. */
@@ -10,7 +12,8 @@ public record MarketStockpileConfiguration(double defaultTargetStockKg, double r
                                             double maximumTransactionProfitMarginRate,
                                             Map<String, Double> targetStockKgByMaterial) {
     public MarketStockpileConfiguration {
-        targetStockKgByMaterial = targetStockKgByMaterial == null ? Map.of() : Map.copyOf(targetStockKgByMaterial);
+        defaultTargetStockKg = PhysicalUnitRounding.kilograms(defaultTargetStockKg);
+        targetStockKgByMaterial = PhysicalUnitRounding.kilograms(targetStockKgByMaterial);
         if (!Double.isFinite(defaultTargetStockKg) || defaultTargetStockKg <= 0
                 || !Double.isFinite(refillDays) || refillDays <= 0
                 || !Double.isFinite(initialHubAccountCredits) || initialHubAccountCredits < 0

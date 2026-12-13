@@ -3,6 +3,7 @@ package com.spaceconquest.frontend;
 import com.spaceconquest.engine.Empire;
 import com.spaceconquest.engine.GameState;
 import com.spaceconquest.engine.ship.ShipComponentCatalog;
+import com.spaceconquest.engine.ship.ShipDesignDesignation;
 import javafx.application.Platform;
 import javafx.scene.control.Button;
 import javafx.scene.control.ComboBox;
@@ -44,6 +45,23 @@ class ShipDesignerColonizationChoiceTest {
     }
 
     @Test
+    void designerExposesCivilianOrMilitaryDesignationBeforeBuildQueueing() throws Exception {
+        onFxThread(() -> {
+            var view = designer(List.of("rocketry"));
+            var choice = designationChoice(view);
+            assertEquals(List.of(ShipDesignDesignation.CIVILIAN, ShipDesignDesignation.MILITARY),
+                    choice.getItems());
+            assertEquals(ShipDesignDesignation.CIVILIAN, choice.getValue());
+        });
+    }
+
+    @Test
+    void civilianWeaponLimitDiagnosticIsLocalized() {
+        assertEquals("A civilian design can install at most 2 weapon modules.",
+                ShipDesignValidationText.translate("Civilian designs may install at most 2 weapon modules"));
+    }
+
+    @Test
     void moduleAppearsInTheInstalledListAfterAddingAndDisappearsAfterRemoval() throws Exception {
         onFxThread(() -> {
             String module = ShipComponentCatalog.BATTERY_ID;
@@ -78,6 +96,17 @@ class ShipDesignerColonizationChoiceTest {
             Field field = ShipDesignerView.class.getDeclaredField("colonizationModuleRow");
             field.setAccessible(true);
             return (HBox) field.get(view);
+        } catch (ReflectiveOperationException failure) {
+            throw new AssertionError(failure);
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private ComboBox<ShipDesignDesignation> designationChoice(ShipDesignerView view) {
+        try {
+            Field field = ShipDesignerView.class.getDeclaredField("designationChoice");
+            field.setAccessible(true);
+            return (ComboBox<ShipDesignDesignation>) field.get(view);
         } catch (ReflectiveOperationException failure) {
             throw new AssertionError(failure);
         }

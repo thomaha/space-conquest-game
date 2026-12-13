@@ -8,7 +8,12 @@ public record HubStockHistory(List<Day> days) {
     public static final int WINDOW_DAYS = 30;
     private static final int MAX_FLOW_LAYERS = 64;
     // Keep the incomplete current day in addition to the completed rolling window.
-    public record Flow(double withdrawnKg, double deliveredKg, boolean stockout) {}
+    public record Flow(double withdrawnKg, double deliveredKg, boolean stockout) {
+        public Flow {
+            withdrawnKg = com.spaceconquest.engine.PhysicalUnitRounding.kilograms(withdrawnKg);
+            deliveredKg = com.spaceconquest.engine.PhysicalUnitRounding.kilograms(deliveredKg);
+        }
+    }
     public record Day(long turn, Map<String, Flow> materials) {
         public Day { materials = materials instanceof FlowMap ? materials : Map.copyOf(materials); }
     }
@@ -132,9 +137,10 @@ public record HubStockHistory(List<Day> days) {
                                      String material, double previous, double next, boolean observeUnchanged) {
         if (!observeUnchanged && base.containsKey(material) && previous == next) return;
         var old = changes.getOrDefault(material, base.getOrDefault(material, new Flow(0, 0, false)));
+        // A newly stocked material is not a stockout; record only an observed empty closing balance.
         changes.put(material, new Flow(old.withdrawnKg() + Math.max(0, previous - next),
                 old.deliveredKg() + Math.max(0, next - previous),
-                old.stockout() || previous <= 1e-6 || next <= 1e-6));
+                old.stockout() || next <= 1e-6));
     }
 
     private static Map<String, Flow> layered(Map<String, Flow> base, Map<String, Flow> changes) {

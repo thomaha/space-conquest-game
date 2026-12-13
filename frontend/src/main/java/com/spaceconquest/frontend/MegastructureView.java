@@ -226,14 +226,24 @@ public class MegastructureView {
         Button buildBtn = new Button(LocalizationCatalog.text("ui.megastructure.authorize"));
         buildBtn.setStyle("-fx-background-color: #8e44ad; -fx-text-fill: white; -fx-font-weight: bold;");
         buildBtn.setOnAction(e -> {
-            if (humanController != null) {
-                humanController.stageCommand(new BuildMegastructureCommand(
-                        playerEmpireId, typeCombo.getValue(), sysCombo.getValue(), "star_" + sysCombo.getValue(), "Megastructure " + typeCombo.getValue()
-                ));
-                feedbackLabel.setText(LocalizationCatalog.format("ui.megastructure.authorized",
-                        MegastructureDisplayNames.type(typeCombo.getValue()), FleetDisplayNames.system(snapshot, sysCombo.getValue())));
-                feedbackLabel.setTextFill(Color.LIGHTGREEN);
+            if (humanController == null || snapshot == null || sysCombo.getValue() == null) return;
+            var command = new BuildMegastructureCommand(playerEmpireId, typeCombo.getValue(), sysCombo.getValue(),
+                    "star_" + sysCombo.getValue(), "Megastructure " + typeCombo.getValue());
+            if (command.validate(snapshot)) {
+                humanController.stageCommand(command);
+                showMegastructureQueued(typeCombo.getValue(), sysCombo.getValue());
+                return;
             }
+            double cash = snapshot.empires().stream().filter(empire -> playerEmpireId.equals(empire.id()))
+                    .mapToDouble(com.spaceconquest.engine.Empire::treasuryCredits).findFirst().orElse(0.0);
+            double cost = com.spaceconquest.engine.economy.InvestmentProjectPricing.current()
+                    .megastructureConstructionCredits();
+            double shortfall = Math.max(0.0, cost - cash);
+            if (shortfall <= 0.0) return;
+            var result = InvestmentLoanConfirmation.offer(humanController, snapshot, "EMPIRE", playerEmpireId,
+                    "megastructure_construction", shortfall, command);
+            if (result == InvestmentLoanConfirmation.Result.STAGED) showFinancedPurchaseQueued();
+            else if (result == InvestmentLoanConfirmation.Result.NO_OFFER) showLoanUnavailable();
         });
 
         grid.add(sysLbl, 0, 0);
@@ -246,5 +256,21 @@ public class MegastructureView {
 
         section.getChildren().addAll(title, grid, actions);
         return section;
+    }
+
+    private void showMegastructureQueued(String type, String systemId) {
+        feedbackLabel.setText(LocalizationCatalog.format("ui.megastructure.authorized",
+                MegastructureDisplayNames.type(type), FleetDisplayNames.system(snapshot, systemId)));
+        feedbackLabel.setTextFill(Color.LIGHTGREEN);
+    }
+
+    private void showFinancedPurchaseQueued() {
+        feedbackLabel.setText(LocalizationCatalog.text("ui.finance.loan.confirmed"));
+        feedbackLabel.setTextFill(Color.LIGHTGREEN);
+    }
+
+    private void showLoanUnavailable() {
+        feedbackLabel.setText(LocalizationCatalog.text("ui.finance.loan.unavailable"));
+        feedbackLabel.setTextFill(Color.SALMON);
     }
 }

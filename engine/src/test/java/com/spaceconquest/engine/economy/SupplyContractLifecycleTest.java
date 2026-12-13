@@ -31,7 +31,8 @@ class SupplyContractLifecycleTest {
         for (int day = 0; day < 9; day++) engine.stepTurn();
         var growing = engine.getGameState();
         assertTrue(growing.businessLedger().contracts().stream().allMatch(c -> c.deliveredKg() == 0));
-        assertTrue(growing.industryAccounts().stream().filter(a -> a.facilityId().equals("producer")).findFirst().orElseThrow().farmingState().cultivatedBatches() > 0);
+        var farm = growing.industryAccounts().stream().filter(a -> a.facilityId().equals("producer")).findFirst().orElseThrow();
+        assertTrue(farm.farmingState().cultivatedBatches() > 0);
         var saves = new SaveGameManager(directory); var file = directory.resolve("growing.scsave").toFile();
         saves.save(file, growing, 1, GameClock.START_TIME.toString());
         var resumed = new SpaceConquestEngine(42); resumed.applyGameState(saves.load(file).toGameState(growing.turn(), growing.status()));
@@ -45,11 +46,13 @@ class SupplyContractLifecycleTest {
         assertTrue(produced > 0);
         var originalOrders = end.businessLedger().contracts().stream().filter(c -> c.id().startsWith("harvest-0-")).toList();
         assertEquals(state.businessLedger().contracts().size(), originalOrders.size());
-        assertTrue(originalOrders.stream().allMatch(c -> SupplyContract.FULFILLED.equals(c.status())), originalOrders.toString());
-        assertEquals(0, originalOrders.stream().mapToDouble(SupplyContract::escrowCredits).sum());
+        assertTrue(originalOrders.stream().allMatch(c -> c.deliveredKg() > 0), originalOrders.toString());
+        assertTrue(originalOrders.stream().allMatch(c -> SupplyContract.OPEN.equals(c.status())), originalOrders.toString());
+        assertTrue(originalOrders.stream().mapToDouble(SupplyContract::escrowCredits).sum() > 0);
         assertEquals(engine.getGameState().businessLedger(), end.businessLedger());
         assertEquals(engine.getGameState().corporations(), end.corporations());
-        assertTrue(end.businessLedger().serviceClearingCredits() > 0);
+        assertEquals(0, end.businessLedger().serviceClearingCredits(),
+                "local facility upkeep is credited to the local service provider");
     }
     @Test void expiryRefundsOnlyUnspentEscrowAndAnUnfundedRequestCreatesNothing() throws Exception {
         var initial = BusinessTestWorld.create("hydroponic_growth_arrays"); var state = contractHarvest(initial);
@@ -96,8 +99,12 @@ class SupplyContractLifecycleTest {
         var facilities = new ArrayList<>(state.industrialFacilities()); facilities.set(0, smelter);
         var hub = state.commercialHubs().getFirst(); var orders = new HashMap<>(hub.activeOrders());
         orders.put("iron_ore", new MarketOrder("iron_ore", 1e6, 0, 2, 0)); orders.put("carbon", new MarketOrder("carbon", 1e6, 0, 2, 0));
+        orders.put("metallurgical_coke", new MarketOrder("metallurgical_coke", 1e6, 0, 2, 0));
+        orders.put("limestone", new MarketOrder("limestone", 1e6, 0, 2, 0));
         state = state.toBuilder().industrialFacilities(facilities).commercialHubs(List.of(hub.withInventory(0,
                 orders.values().stream().mapToDouble(MarketOrder::supplyKg).sum(), orders))).build();
+        state = BusinessTestWorld.stockMaintenanceMaterials(state);
+        hub = state.commercialHubs().getFirst(); orders = new HashMap<>(hub.activeOrders());
         var withConsumer = new ArrayList<>(facilities);
         withConsumer.add(new IndustrialFacility("consumer", original.planetId(), original.applicationId(), original.ownerEntityId(), original.ownershipType(),
                 original.tier(), original.allocatedWorkers(), original.workerProfessionId(), false, 0, original.productionEquipment()));
@@ -109,16 +116,28 @@ class SupplyContractLifecycleTest {
         assertTrue(automatic.businessLedger().contracts().stream().anyMatch(c -> c.facilityId().equals("producer")
                 && c.materialId().equals("carbon_dioxide_gas") && c.escrowCredits() > 0));
         assertEquals(autoStart.commercialHubs(), automatic.commercialHubs());
-        var contracted = SupplyProcurement.accept(state, "byproduct", "producer", "hub", "carbon_dioxide_gas", 10, 100000, 20);
-        assertNotSame(state, contracted);
-        var engine = new SpaceConquestEngine(42); engine.applyGameState(contracted); engine.stepTurn();
-        var end = engine.getGameState(); var receipt = end.industryAccounts().stream().filter(a -> a.facilityId().equals("producer")).findFirst().orElseThrow();
-        assertTrue(receipt.producedKg().getOrDefault("carbon_dioxide_gas", 0.0) >= 10);
-        assertEquals(10, receipt.soldKg().get("carbon_dioxide_gas"), 1e-8);
-        double iron = receipt.producedKg().getOrDefault("refined_iron", 0.0);
-        assertTrue(iron > 0);
-        assertEquals(iron, receipt.unsoldStockKg().getOrDefault("refined_iron", 0.0)
-                + receipt.soldKg().getOrDefault("refined_iron", 0.0), 1e-8);
-        assertEquals(SupplyContract.FULFILLED, end.businessLedger().contracts().getFirst().status());
+        var engine = new SpaceConquestEngine(42); engine.applyGameState(automatic);
+        double carbonProduced = 0, carbonSold = 0, pigIronProduced = 0, pigIronSold = 0;
+        for (int day = 0; day < 20; day++) {
+            engine.stepTurn();
+            var daily = engine.getGameState().industryAccounts().stream()
+                    .filter(account -> account.facilityId().equals("producer")).findFirst().orElseThrow();
+            carbonProduced += daily.producedKg().getOrDefault("carbon_dioxide_gas", 0.0);
+            carbonSold += daily.soldKg().getOrDefault("carbon_dioxide_gas", 0.0);
+            pigIronProduced += daily.producedKg().getOrDefault("pig_iron", 0.0);
+            pigIronSold += daily.soldKg().getOrDefault("pig_iron", 0.0);
+        }
+        var end = engine.getGameState();
+        var receipt = end.industryAccounts().stream().filter(account -> account.facilityId().equals("producer")).findFirst().orElseThrow();
+        var byproductOrder = end.businessLedger().contracts().stream()
+                .filter(contract -> contract.facilityId().equals("producer")
+                        && contract.materialId().equals("carbon_dioxide_gas"))
+                .findFirst().orElseThrow();
+        assertTrue(byproductOrder.deliveredKg() > 0);
+        assertTrue(carbonProduced > 0);
+        assertTrue(pigIronProduced > 0);
+        assertTrue(carbonProduced >= carbonSold);
+        assertTrue(byproductOrder.deliveredKg() <= carbonSold);
+        assertEquals(pigIronProduced, pigIronSold + receipt.unsoldStockKg().getOrDefault("pig_iron", 0.0), 1e-6);
     }
 }

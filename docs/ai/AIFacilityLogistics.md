@@ -10,7 +10,7 @@ Existing hub stock targets remain authoritative. Otherwise logistics_policy.json
 
 The planner considers idle empire-owned single-ship cargo fleets at controlled hubs. It can dispatch from the current surplus hub or reposition to another controlled source. It preserves local demand reserves, explicit source targets and other saved source claims, then checks cargo capacity, source inventory, destination buying funds and physically funded travel. The ordinary LogisticsProcessor preview also secures the return with carried stores or a paid destination fuel reservation. Failed previews discard cargo purchases, fuel purchases and proposed stock targets.
 
-RequestAIFacilitySupplyCommand recomputes the quote on the command tick. Departure spending and the remaining treasury must satisfy resource-defined limits. The resulting fixed route is inactive while DELIVERING: it finishes this paid delivery and return but does not automatically load another shipment. TradeRoute.carrierCommitted prevents another route from assigning its ship until the return finishes.
+RequestAIFacilitySupplyCommand recomputes the quote on the command tick. It bundles the selected shortage with other current shortages at the same hub, subject to source reserves, destination stock targets and storage, buyer funding and the ship's shared freight capacity. Departure spending and the remaining treasury must satisfy resource-defined limits. The resulting fixed route is inactive while DELIVERING: it finishes this paid delivery and return but does not automatically load another shipment. TradeRoute.carrierCommitted prevents another route from assigning its ship until the return finishes.
 
 ## Repositioning and saved claims
 
@@ -39,12 +39,14 @@ The initial logistics_policy.json values are limited test settings:
 | treasuryReserveCredits | 10000 | Minimum treasury after dispatch |
 | maximumShipmentPreviews | 8 | Bound on physical shipment previews per planner call |
 | maximumRepositionDays | 30 | Maximum forecast empty-trip duration and saved reservation lifetime |
+| maintenanceReorderDays | 180 | Maintenance-material reserve level that triggers a shipment |
+| maintenanceTargetDays | 1825 | Maintenance-material reserve target, about five years |
 
 Production rates, recipes and generation fuel remain defined by technological applications. Logistics thresholds can be tuned independently without changing production code. Resources load at startup; restart after editing them.
 
 ## Bounded verification
 
-AIFacilityLogisticsTest saves a paid inter-system shipment and advances the loaded game through 25 normal engine days. It verifies delivery of 12 kg steel, 15 kg of paid ammunition production, steel conservation through recipe consumption and the carrier's completed return. It writes control/target/ai-facility-logistics.csv with daily movement, stock, staffing, cash and generation receipts.
+AIFacilityLogisticsTest saves a paid inter-system shipment and advances the loaded game through 25 normal engine days. It verifies delivery of steel, paid ammunition production, steel conservation through recipe consumption and the carrier's completed return. A separate direct-dispatch check verifies that simultaneous steel and hydrocarbon needs travel in one manifest within the shared cargo capacity. Its orbital factory and generator begin with one year of their data-derived construction-material maintenance stock so the campaign test isolates recipe-input resupply and production rather than assuming upkeep materials appear at the destination.
 
 Additional checks cover duplicate queued requests, stale ownership, insufficient treasury, retained source reserves, inbound cargo, missing travel fuel, occupied carriers, absent residents, generation-fuel priority, explicit stock targets and observation resets. Existing TradeReturnFuelTest verifies unavailable return-fuel rejection and private paid reservations. The controller reserves a feasible carrier during the observation window so generic roaming assignment does not take it first.
 
@@ -54,4 +56,4 @@ AIFacilityRepositionTest starts the carrier at the needy destination, saves the 
 
 Supply dispatch uses available cargo ships at controlled hubs and can reposition them. A separate persistent-shortage planner can construct corporate or public cargo ships; see [AITransportConstruction.md](AITransportConstruction.md). It does not retask player routes. It chooses the first feasible candidate in priority order rather than optimizing an entire transport network. One command is proposed per supply planner call and dispatch remains subject to later market and travel conditions. Buyer funding can change before unloading; the normal route then waits or returns according to existing logistics rules. Pending source-arrival commands take priority over new shortage observations.
 
-Orbital facilities can receive shipments when staffed and funded. Existing automatic operating-capital recovery still handles planetary and lunar facilities; this pass does not extend that recovery to stations. This is a limited feasibility check, not full weapon or economy balance.
+Orbital facilities can receive shipments when staffed and funded. Existing automatic operating-capital recovery still handles planetary and lunar facilities; this pass does not extend that recovery to stations. Direct and repositioned AI dispatches bundle recipe inputs, generation fuel and construction-material maintenance reserves at one destination. A repositioned carrier rechecks shortages, reserves, storage and funding on arrival before buying the basket. The persistent-shortage planner will not construct a dedicated carrier solely for maintenance-only stock because that stock can ride with regular freight. This is a limited feasibility check, not full weapon or economy balance.

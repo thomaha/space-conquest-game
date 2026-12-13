@@ -21,6 +21,6 @@ public record MergeFleetsCommand(String ownerEntityId, String sourceFleetId, Str
                 && com.spaceconquest.engine.galaxy.CommandLinkCoverage.canReceiveOrders(state, target);
     }
     @Override public GameState apply(GameState state) {
-        return FleetOrganization.transfer(state, ownerEntityId, sourceFleetId, targetFleetId, ships(state));
+        return validate(state) ? FleetOrganization.transfer(state, ownerEntityId, sourceFleetId, targetFleetId, ships(state)) : state;
     }
 }

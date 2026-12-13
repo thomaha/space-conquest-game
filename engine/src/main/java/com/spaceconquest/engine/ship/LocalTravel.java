@@ -45,7 +45,29 @@ public final class LocalTravel {
     }
 
     public static Plan plan(GameState state, Fleet fleet, FleetLocation.Site destination) {
+        return plan(state, fleet, destination, false);
+    }
+
+    /** Plans a service detour when at least part of an oversized fleet can take available station berths. */
+    public static Plan stationServicePlan(GameState state, Fleet fleet, FleetLocation.Site destination) {
+        return plan(state, fleet, destination, true);
+    }
+
+    public static Plan repairPlan(GameState state, Fleet fleet, FleetLocation.Site destination) {
+        return stationServicePlan(state, fleet, destination);
+    }
+
+    private static Plan plan(GameState state, Fleet fleet, FleetLocation.Site destination,
+                             boolean allowPartialStationService) {
         if (ShipRefitPlan.reserved(state, fleet)) return null;
+        if (destination != null && destination.kind() == FleetLocation.Kind.DOCKED) {
+            var station = state == null ? null : state.orbitalStations().stream()
+                    .filter(item -> destination.entityId().equals(item.id())).findFirst().orElse(null);
+            boolean berthingAvailable = allowPartialStationService
+                    ? StationDockingCapacity.hasAnyBerth(state, station, fleet)
+                    : StationDockingCapacity.canDockAt(state, destination.entityId(), fleet);
+            if (!berthingAvailable) return null;
+        }
         if (state != null && fleet != null && destination != null && RecoveredParkingTravel.ready(fleet))
             return OrbitalTravel.preview(state, fleet, destination).plan();
         if (state == null || fleet == null || destination == null
@@ -73,7 +95,7 @@ public final class LocalTravel {
                 return null;
             PropulsionCatalog.Drive drive = PropulsionCatalog.mainDrive(design.equippedModuleIds());
             if (drive == null || deltaV == 0.0) continue;
-            PropulsionCatalog.ReactorFuel fuel = PropulsionCatalog.availableReactorFuel(drive, ship, design);
+            PropulsionCatalog.ReactorFuel fuel = PropulsionCatalog.availableReactorFuel(state, drive, ship, design);
             if (!PropulsionCatalog.reactorFuels(drive.moduleId(), design).isEmpty() && fuel == null)
                 return null;
             double exhaust = drive.exhaustVelocityMps()
@@ -93,7 +115,7 @@ public final class LocalTravel {
             propellant.put(ship.id(), required);
             if (fuel != null && fuel.kgPerPropellantKg() > 0.0) {
                 double reactorKg = required * fuel.kgPerPropellantKg();
-                if (ship.storedCargoKg().getOrDefault(fuel.materialId(), 0.0)
+                if (ShipCargoAvailability.ownerCargoKg(state, ship, fuel.materialId())
                         + EPSILON_KG < reactorKg) return null;
                 reactor.put(ship.id(), new InterstellarTravel.ReactorFuelUse(
                         fuel.materialId(), reactorKg));
@@ -106,9 +128,16 @@ public final class LocalTravel {
     public static double requiredPropellantKg(ShipDesign design, ShipInstance ship,
                                               FleetLocation.Site origin,
                                               FleetLocation.Site destination) {
+        return requiredPropellantKg(null, design, ship, origin, destination);
+    }
+
+    public static double requiredPropellantKg(GameState state, ShipDesign design, ShipInstance ship,
+                                              FleetLocation.Site origin, FleetLocation.Site destination) {
         PropulsionCatalog.Drive drive = PropulsionCatalog.mainDrive(design.equippedModuleIds());
         if (drive == null) return 0.0;
-        PropulsionCatalog.ReactorFuel fuel = PropulsionCatalog.availableReactorFuel(drive, ship, design);
+        PropulsionCatalog.ReactorFuel fuel = state == null
+                ? PropulsionCatalog.availableReactorFuel(drive, ship, design)
+                : PropulsionCatalog.availableReactorFuel(state, drive, ship, design);
         if (fuel == null && !PropulsionCatalog.reactorFuels(drive.moduleId(), design).isEmpty())
             fuel = PropulsionCatalog.reactorFuels(drive.moduleId(), design).getFirst();
         double exhaust = drive.exhaustVelocityMps()
@@ -153,7 +182,7 @@ public final class LocalTravel {
     /** Immutable arrival projection for planning a subsequent leg; does not advance the live fleet. */
     public static Fleet arrivalPreview(GameState state, Fleet fleet, FleetLocation.Site destination, Plan plan) {
         if (plan.orbital() == null) return projectedArrival(LocalSpacePowerForecast.consume(state, fleet, destination, plan), destination, plan);
-        return fleet.withShips(fleet.ships().stream().map(ship -> OrbitalPowerAccounting.projection(ship,
+        return fleet.withShips(fleet.ships().stream().map(ship -> OrbitalPowerAccounting.projection(state, ship,
                 FleetSupplySimulation.design(state, ship), plan.orbital(), 0, 0,
                 !fleet.hasInterstellarOrder() && FleetShieldPolicy.recharge(state, fleet, true)).ship()).toList()).withLocation(FleetLocation.at(destination));
     }

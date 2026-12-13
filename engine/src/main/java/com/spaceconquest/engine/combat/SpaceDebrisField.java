@@ -5,6 +5,7 @@ import com.spaceconquest.engine.ship.ShipInstance;
 import com.spaceconquest.engine.ship.LocalSiteGeometry;
 import com.spaceconquest.engine.macrostructure.OrbitalStation;
 import com.spaceconquest.engine.industry.OreInventory;
+import com.spaceconquest.engine.PhysicalUnitRounding;
 
 import java.util.HashMap;
 import java.util.List;
@@ -33,6 +34,8 @@ public record SpaceDebrisField(String id, String ownerEntityId, String sourceDes
     }
 
     public SpaceDebrisField {
+        debrisMassKg = PhysicalUnitRounding.kilograms(debrisMassKg);
+        hazardMassKg = PhysicalUnitRounding.kilograms(hazardMassKg);
         if (id == null || id.isBlank() || systemId == null || systemId.isBlank()
                 || !Double.isFinite(debrisMassKg) || debrisMassKg < 0
                 || !Double.isFinite(destructionSeverity) || destructionSeverity < 0 || destructionSeverity > 1
@@ -43,7 +46,7 @@ public record SpaceDebrisField(String id, String ownerEntityId, String sourceDes
         sourceDesignId = sourceDesignId == null ? "" : sourceDesignId;
         siteKind = siteKind == null ? "" : siteKind;
         siteEntityId = siteEntityId == null ? "" : siteEntityId;
-        recoverableMaterialsKg = recoverableMaterialsKg == null ? Map.of() : Map.copyOf(recoverableMaterialsKg);
+        recoverableMaterialsKg = PhysicalUnitRounding.kilograms(recoverableMaterialsKg);
         foreignApplicationIds = foreignApplicationIds == null ? List.of() : foreignApplicationIds.stream().distinct().toList();
         recoverableOreInventory = recoverableOreInventory == null ? OreInventory.empty() : recoverableOreInventory;
         if (recoverableMaterialsKg.entrySet().stream().anyMatch(e -> e.getKey() == null || e.getKey().isBlank()
@@ -170,7 +173,9 @@ public record SpaceDebrisField(String id, String ownerEntityId, String sourceDes
 
     private static double destructionSeverity(ShipInstance ship, ShipDesign design) {
         int modules = Math.max(1, design.equippedModuleIds().size());
-        return Math.clamp((double) ship.moduleDamage().damageByMount().size() / modules, 0.0, 1.0);
+        long damagedModules = ship.moduleDamage().damageByMount().keySet().stream()
+                .filter(mount -> mount >= 0 && mount < modules).count();
+        return Math.clamp((double) damagedModules / modules, 0.0, 1.0);
     }
 
     private static Map<String, Double> fallbackMaterials(ShipDesign design) {

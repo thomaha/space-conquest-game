@@ -63,7 +63,8 @@ class ThoriumResearchProgressionTest {
         state = state.toBuilder().empires(List.of(owner(researched))).build();
         var powered = processor.process(state, Map.of("reactor", 100), Map.of(), false);
         assertEquals(10000, powered.generationKw().get("earth"), 1e-6);
-        assertEquals(20, powered.accounts().getFirst().inputCostsCredits(), 1e-6);
+        assertEquals(10 * com.spaceconquest.engine.market.MarketHubPricing.buyerPrice(hub, 2),
+                powered.accounts().getFirst().inputCostsCredits(), 1e-6);
         assertEquals(0, powered.hubs().getFirst().activeOrders().get("refined_thorium").supplyKg(), 1e-6);
         state = state.withCommercialHubs(List.of(hub.withInventory(0, 10,
                 Map.of("refined_uranium", new MarketOrder("refined_uranium", 10, 0, 2, 0)))));

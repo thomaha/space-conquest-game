@@ -33,10 +33,10 @@ final class FactorySpecificationCard {
         if (generation.recipe() != null) {
             var recipe = generation.recipe(); var work = recipe.work();
             double batches = equipment.ratedWorkPerDay() * scale / work.workPerBatch();
-            if (work.minimumProcessingDays() > 0) batches = Math.min(batches, equipment.parallelLines() * scale / work.minimumProcessingDays());
-            if (recipe.farming() != null) batches = Math.min(batches, equipment.parallelLines() * scale / recipe.farming().growingDays());
+            if (work.minimumProcessingDays() > 0) batches = Math.min(batches, equipment.effectiveLines() * scale / work.minimumProcessingDays());
+            if (recipe.farming() != null) batches = Math.min(batches, equipment.effectiveLines() * scale / recipe.farming().growingDays());
             if (work.residenceDays() > 0) {
-                batches = Math.min(batches, equipment.parallelLines() * scale / work.residenceDays());
+                batches = Math.min(batches, equipment.effectiveLines() * scale / work.residenceDays());
                 result.add(LocalizationCatalog.format("ui.industry.factory_spec.residence", work.residenceDays()));
             }
             result.add(LocalizationCatalog.format("ui.industry.factory_spec.rated_production", number(batches)));

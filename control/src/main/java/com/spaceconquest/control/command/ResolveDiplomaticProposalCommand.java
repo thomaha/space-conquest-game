@@ -35,14 +35,14 @@ public record ResolveDiplomaticProposalCommand(
                 proposalId.equals(proposal.id())
                         && new DiplomaticParticipant(receiverType, receiverEmpireId).equals(proposal.receiver())
                         && proposal.isPendingAtTurn(state.turn())
-                        && exists(state, proposal.sender())
-                        && exists(state, proposal.receiver())
                         && validParties(state, proposal)
-                        && !DiplomacyProcessor.TOTAL_WAR.equalsIgnoreCase(new DiplomacyProcessor()
-                        .getDiplomaticTier(proposal.sender(), proposal.receiver(), state.diplomaticRelations()))
-                        && !DiplomacyProcessor.TOTAL_WAR.equalsIgnoreCase(
+                        && (!accepted || !DiplomacyProcessor.TOTAL_WAR.equalsIgnoreCase(
                         new DiplomacyProcessor().getDiplomaticTier(proposal.sender(), proposal.receiver(),
-                                state.diplomaticRelations())));
+                                state.diplomaticRelations())))
+                        && (!accepted || !DiplomaticPact.MILITARY_CONSTRUCTION_LICENSE
+                        .equalsIgnoreCase(proposal.proposalType())
+                        || com.spaceconquest.engine.macrostructure.ConstructionAccessPolicy
+                        .militaryLicenseTrustSatisfied(state, proposal.sender(), proposal.receiver())));
     }
 
     private static boolean validParties(GameState state, DiplomaticProposal proposal) {
@@ -76,7 +76,9 @@ public record ResolveDiplomaticProposalCommand(
                 .toList());
         GameState resolved = state.toBuilder().diplomaticProposals(updated).build();
         if (!accepted) return resolved;
-        if (DiplomaticPact.SENSOR_DATA_SHARING.equalsIgnoreCase(selected.proposalType())) return resolved;
+        if (DiplomaticPact.SENSOR_DATA_SHARING.equalsIgnoreCase(selected.proposalType())
+                || DiplomaticPact.CIVILIAN_CONSTRUCTION_LICENSE.equalsIgnoreCase(selected.proposalType())
+                || DiplomaticPact.MILITARY_CONSTRUCTION_LICENSE.equalsIgnoreCase(selected.proposalType())) return resolved;
 
         String tier = DiplomaticPact.MUTUAL_TRADE_AGREEMENT.equalsIgnoreCase(selected.proposalType())
                 ? DiplomacyProcessor.COMMERCIAL_ALLIANCE

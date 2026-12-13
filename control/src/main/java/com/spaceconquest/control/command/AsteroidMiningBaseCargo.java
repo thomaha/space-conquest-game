@@ -63,11 +63,6 @@ final class AsteroidMiningBaseCargo {
         return FleetReturnTravel.replace(state, fleet.withShips(fleet.ships().stream()
                 .map(item -> updated.id().equals(item.id()) ? updated : item).toList()));
     }
-    static double cargoMass(ShipInstance ship) {
-        return ship.storedCargoKg().values().stream().mapToDouble(Double::doubleValue).sum()
-                + ship.passengerCount() * 80.0;
-    }
-
     static Set<String> fuelMaterials(GameState state, ShipInstance ship) {
         var design = ship == null ? null : FleetSupplySimulation.design(state, ship);
         var drive = design == null ? null : PropulsionCatalog.mainDrive(design.equippedModuleIds());

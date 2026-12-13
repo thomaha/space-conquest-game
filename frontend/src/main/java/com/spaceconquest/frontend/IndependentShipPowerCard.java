@@ -2,6 +2,7 @@ package com.spaceconquest.frontend;
 
 import com.spaceconquest.control.HumanController;
 import com.spaceconquest.control.command.ChargeShipBatteryCommand;
+import com.spaceconquest.control.command.InvestmentOrderPurchaseQuote;
 import com.spaceconquest.control.command.RefuelShipCommand;
 import com.spaceconquest.control.command.ResupplyShipPowerCommand;
 import com.spaceconquest.control.command.SetShipSolarArraysCommand;
@@ -83,16 +84,18 @@ final class IndependentShipPowerCard {
                 profile.chemicalKw() > 0 ? 1000 : 10, 1);
         quantity.setEditable(true);
         var buy = new Button(LocalizationCatalog.text("ui.ship.power.buy_electrical_fuel"));
-        buy.setDisable(source.getValue() == null || fuel.getValue() == null
-                || !new ResupplyShipPowerCommand(ship.id(), source.getValue(), fuel.getValue(), quantity.getValue()).validate(state));
+        Runnable refresh = () -> buy.setDisable(!canBuyPowerFuel(state, ship, source.getValue(),
+                fuel.getValue(), quantity.getValue()));
+        refresh.run();
+        source.valueProperty().addListener((observable, old, selected) -> refresh.run());
+        fuel.valueProperty().addListener((observable, old, selected) -> refresh.run());
+        quantity.valueProperty().addListener((observable, old, selected) -> refresh.run());
         CommandLinkStatus.gateIndependentShip(state, ship, buy);
         buy.setOnAction(event -> {
             var command = new ResupplyShipPowerCommand(ship.id(), source.getValue(), fuel.getValue(), quantity.getValue());
-            if (!command.validate(state)) return;
-            controller.stageCommand(command);
-            feedback.setText(LocalizationCatalog.format("ui.ship.power.electrical_fuel_queued",
-                    FleetDisplayNames.ship(state, ship.ship().id())));
-            buy.setDisable(true);
+            ShipPowerCard.submitPaidShipOrder(state, ship.ship(), controller, feedback, command,
+                    "ship_generator_fuel_purchase", "ui.ship.power.electrical_fuel_queued",
+                    "ui.ship.power.electrical_fuel_unavailable");
         });
         box.getChildren().add(new HBox(6, source, fuel, quantity, buy));
     }
@@ -114,18 +117,28 @@ final class IndependentShipPowerCard {
         CommandLinkStatus.gateIndependentShip(state, ship, buy);
         buy.setOnAction(event -> {
             var command = new RefuelShipCommand(ship.id(), source.getValue(), quantity.getValue());
-            if (!command.validate(state)) return;
-            controller.stageCommand(command);
-            feedback.setText(LocalizationCatalog.format("ui.ship.power.main_propellant_queued",
-                    FleetDisplayNames.ship(state, ship.ship().id())));
-            buy.setDisable(true);
+            ShipPowerCard.submitPaidShipOrder(state, ship.ship(), controller, feedback, command,
+                    "ship_propellant_purchase", "ui.ship.power.main_propellant_queued",
+                    "ui.ship.power.main_propellant_unavailable");
         });
         box.getChildren().add(new HBox(6, source, quantity, buy));
     }
 
     private static boolean canRefuel(GameState state, IndependentShip ship, String source, Double quantity) {
-        return source != null && quantity != null
-                && new RefuelShipCommand(ship.id(), source, quantity).validate(state);
+        if (source == null || quantity == null) return false;
+        var command = new RefuelShipCommand(ship.id(), source, quantity);
+        String ownerId = ship.ship().ownerEntityId();
+        return InvestmentLoanConfirmation.canSubmitOrOffer(state,
+                InvestmentOrderPurchaseQuote.ownerType(state, ownerId), ownerId, command);
+    }
+
+    private static boolean canBuyPowerFuel(GameState state, IndependentShip ship, String source,
+                                            String fuelId, Double quantity) {
+        if (source == null || fuelId == null || quantity == null) return false;
+        var command = new ResupplyShipPowerCommand(ship.id(), source, fuelId, quantity);
+        String ownerId = ship.ship().ownerEntityId();
+        return InvestmentLoanConfirmation.canSubmitOrOffer(state,
+                InvestmentOrderPurchaseQuote.ownerType(state, ownerId), ownerId, command);
     }
 
     private static ComboBox<String> sources(GameState state, IndependentShip ship) {
@@ -151,20 +164,13 @@ final class IndependentShipPowerCard {
                 .map(com.spaceconquest.engine.CommercialHub::id).sorted().forEach(choices.getItems()::add);
         state.commercialHubs().stream().filter(hub -> hub.entityId().equals(local))
                 .map(com.spaceconquest.engine.CommercialHub::id).findFirst().ifPresent(choices::setValue);
-        if (choices.getValue() == null) state.orbitalStations().stream().filter(station -> station.id().equals(local))
-                .map(station -> station.planetOrbitId()).filter(id -> !id.isBlank())
-                .flatMap(body -> state.commercialHubs().stream().filter(hub -> body.equals(hub.entityId())))
-                .map(com.spaceconquest.engine.CommercialHub::id).findFirst().ifPresent(choices::setValue);
         return choices;
     }
 
     private static boolean reachableMarket(GameState state, IndependentShip ship, String entityId) {
         return ship.location().stationaryAt(FleetLocation.Site.surface(entityId))
                 || ship.location().stationaryAt(FleetLocation.Site.orbit(entityId))
-                || ship.location().stationaryAt(FleetLocation.Site.docked(entityId))
-                || state.orbitalStations().stream().anyMatch(station ->
-                entityId.equals(station.planetOrbitId())
-                        && ship.location().stationaryAt(FleetLocation.Site.docked(station.id())));
+                || ship.location().stationaryAt(FleetLocation.Site.docked(entityId));
     }
 
     private static void addBatteryControls(VBox box, GameState state, IndependentShip ship,
@@ -177,14 +183,20 @@ final class IndependentShipPowerCard {
         quantity.setEditable(true);
         var command = new ChargeShipBatteryCommand(ship.id(), source, quantity.getValue());
         var charge = new Button(LocalizationCatalog.text("ui.ship.power.buy_grid_electricity"));
-        charge.setDisable(!command.validate(state));
+        String ownerId = ship.ship().ownerEntityId();
+        charge.setDisable(!InvestmentLoanConfirmation.canSubmitOrOffer(state,
+                InvestmentOrderPurchaseQuote.ownerType(state, ownerId), ownerId, command));
+        quantity.valueProperty().addListener((observable, old, selected) -> {
+            var updated = new ChargeShipBatteryCommand(ship.id(), source, selected);
+            charge.setDisable(!InvestmentLoanConfirmation.canSubmitOrOffer(state,
+                    InvestmentOrderPurchaseQuote.ownerType(state, ownerId), ownerId, updated));
+        });
         CommandLinkStatus.gateIndependentShip(state, ship, charge);
         charge.setOnAction(event -> {
             var selected = new ChargeShipBatteryCommand(ship.id(), source, quantity.getValue());
-            if (!selected.validate(state)) return;
-            controller.stageCommand(selected);
-            feedback.setText(LocalizationCatalog.format("ui.ship.power.charge_queued", FleetDisplayNames.ship(state, ship.ship().id())));
-            charge.setDisable(true);
+            ShipPowerCard.submitPaidShipOrder(state, ship.ship(), controller, feedback, selected,
+                    "ship_grid_electricity_purchase", "ui.ship.power.charge_queued",
+                    "ui.ship.power.charge_unavailable");
         });
         box.getChildren().add(new HBox(6, quantity, charge));
     }

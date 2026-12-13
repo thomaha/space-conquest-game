@@ -45,7 +45,8 @@ public record StartResearchCommand(
         }
         var empire = state.empires().stream().filter(value -> empireId.equals(value.id())).findFirst().orElse(null);
         if (empire == null) return false;
-        var existing = state.researchProjects().stream().filter(project -> empireId.equals(project.empireId())
+        var existing = state.researchProjects().stream().filter(project -> project.ownerType() == com.spaceconquest.engine.technology.ResearchOwnerType.EMPIRE
+                && empireId.equals(project.empireId())
                 && targetTechOrAppId.equals(project.targetTechOrAppId()) && project.isApplication() == isApplication).findFirst().orElse(null);
         if (assignedScientists == 0) return existing != null;
         try {
@@ -76,7 +77,8 @@ public record StartResearchCommand(
         long availableScientists = ResearchWorkforce.capacity(state, empire);
 
         long currentlyAssigned = state.researchProjects().stream()
-                .filter(p -> p.empireId().equals(empireId) && !p.targetTechOrAppId().equals(targetTechOrAppId))
+                .filter(p -> p.ownerType() == com.spaceconquest.engine.technology.ResearchOwnerType.EMPIRE
+                        && p.empireId().equals(empireId) && !p.targetTechOrAppId().equals(targetTechOrAppId))
                 .mapToLong(p -> Math.max(0, p.assignedScientists()))
                 .sum();
 
@@ -101,7 +103,8 @@ public record StartResearchCommand(
                 + (effectiveGeneration(state).refinement() ? " refinement." : " development.")), isApplication ? targetTechOrAppId : null) : decision;
 
         for (ResearchProject project : state.researchProjects()) {
-            if (project.empireId().equals(empireId) && project.targetTechOrAppId().equals(targetTechOrAppId)) {
+            if (project.ownerType() == com.spaceconquest.engine.technology.ResearchOwnerType.EMPIRE
+                    && project.empireId().equals(empireId) && project.targetTechOrAppId().equals(targetTechOrAppId)) {
                 updatedProjects.add(new ResearchProject(
                         project.id(),
                         empireId,
@@ -142,7 +145,8 @@ public record StartResearchCommand(
             ));
         }
 
-        var previous = state.researchProjects().stream().filter(project -> empireId.equals(project.empireId()) && targetTechOrAppId.equals(project.targetTechOrAppId())).findFirst().orElse(null);
+        var previous = state.researchProjects().stream().filter(project -> project.ownerType() == com.spaceconquest.engine.technology.ResearchOwnerType.EMPIRE
+                && empireId.equals(project.empireId()) && targetTechOrAppId.equals(project.targetTechOrAppId())).findFirst().orElse(null);
         if (previous != null && previous.assignedScientists() == assignedScientists) return state;
         var kind = previous == null ? com.spaceconquest.engine.technology.ResearchEvent.Kind.STARTED
                 : assignedScientists == 0 ? com.spaceconquest.engine.technology.ResearchEvent.Kind.PAUSED
@@ -152,14 +156,16 @@ public record StartResearchCommand(
         if (previous == null && isApplication) {
             updated = ResearchInsightBank.applyToProject(updated, empireId, targetTechOrAppId);
         }
-        var project = updated.researchProjects().stream().filter(value -> empireId.equals(value.empireId()) && targetTechOrAppId.equals(value.targetTechOrAppId())).findFirst().orElseThrow();
+        var project = updated.researchProjects().stream().filter(value -> value.ownerType() == com.spaceconquest.engine.technology.ResearchOwnerType.EMPIRE
+                && empireId.equals(value.empireId()) && targetTechOrAppId.equals(value.targetTechOrAppId())).findFirst().orElseThrow();
         return com.spaceconquest.engine.technology.ResearchHistory.record(updated,
                 new com.spaceconquest.engine.technology.ResearchEvent(state.turn(), empireId, project.id(), targetTechOrAppId, kind, receipt, null));
     }
 
     private com.spaceconquest.engine.technology.ResearchGeneration effectiveGeneration(GameState state) {
         if (generation != null) return generation;
-        var existing = state.researchProjects().stream().filter(p -> p.empireId().equals(empireId)
+        var existing = state.researchProjects().stream().filter(p -> p.ownerType() == com.spaceconquest.engine.technology.ResearchOwnerType.EMPIRE
+                && p.empireId().equals(empireId)
                 && p.targetTechOrAppId().equals(targetTechOrAppId)).findFirst().orElse(null);
         if (existing != null) return existing.generation();
         if (com.spaceconquest.engine.technology.DevelopmentKnowledge.definition(targetTechOrAppId) == null) return null;

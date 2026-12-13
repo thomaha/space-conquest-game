@@ -88,11 +88,15 @@ public record ExpandOrbitalStationFrameCommand(String stationId, int addedSlots,
 
     private boolean hasConstructionResearch(GameState state, OrbitalStation station) {
         String application = ShipyardTechnology.stationBlueprintApplication(blueprintId);
-        return state.empires().stream().anyMatch(empire -> empire.controlledSystemIds().contains(station.systemId())
+        var empire = com.spaceconquest.engine.economy.EconomicOwnership.empireFor(state, station.ownerEntityId());
+        boolean corporate = state.corporations().stream().anyMatch(corporation ->
+                corporation.id().equals(station.ownerEntityId()));
+        return empire != null
+                && (!corporate || com.spaceconquest.engine.economy.EconomicOwnership.corporationsAllowed(empire))
+                && com.spaceconquest.engine.macrostructure.ConstructionAccessPolicy.canConstruct(
+                state, station.ownerEntityId(), station.systemId())
                 && empire.unlockedTechIds().contains("space_stations")
-                && (application == null || empire.unlockedTechIds().contains(application))
-                && (empire.id().equals(station.ownerEntityId()) || state.corporations().stream().anyMatch(corporation ->
-                corporation.id().equals(station.ownerEntityId()) && empire.id().equals(corporation.empireId()))));
+                && (application == null || empire.unlockedTechIds().contains(application));
     }
 
     private OrbitalStation station(GameState state) {

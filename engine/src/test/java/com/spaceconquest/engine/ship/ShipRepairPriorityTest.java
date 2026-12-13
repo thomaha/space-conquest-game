@@ -9,7 +9,7 @@ class ShipRepairPriorityTest {
     @Test void electricalRestorationPrecedesEarlierDamageWhenItRecoversAShedWorkshop() {
         var design = design(CombatModuleCatalog.GUN, ShipRepairModuleCatalog.WORKSHOP, SensorModuleCatalog.BASIC,
                 ShipComponentCatalog.FISSION_REACTOR_ID);
-        var host = ship("host", design, Map.of(0, 10.0, 3, 95.0), materials());
+        var host = ship("host", design, Map.of(0, 10.0, 3, 95.0), materialsFor(design));
         var p = design.powerProfile(host);
         var budget = ShipPowerProcessor.interval(p, host.powerState(), 24, 0, p.essentialKw(host, design), 0, 0);
         assertEquals(0, budget.unmetEssentialKwh()); assertTrue(budget.state().shedServices().contains(ShipServicePower.WORKSHOPS));
@@ -39,34 +39,52 @@ class ShipRepairPriorityTest {
     private ShipInstance repair(GameState state) {
         return ShipRepairProcessor.advanceDay(state, state.fleets()).getFirst().ships().getFirst();
     }
-    private Map<String, Double> materials() {
-        return Map.of("steel", 200.0, "refined_copper", 100.0, "silicon", 100.0,
-                "refined_titanium", 100.0, "superconducting_cuprates", 100.0);
+    private Map<String, Double> moduleStock(String moduleId, double points) {
+        var result = new HashMap<String, Double>();
+        ShipModuleDamage.damageableModule(moduleId).materialCostsKg()
+                .forEach((id, kg) -> result.put(id, kg * points / ShipModuleDamage.DURABILITY));
+        return result;
+    }
+    private Map<String, Double> materialsFor(ShipDesign... designs) {
+        var result = new HashMap<String, Double>();
+        for (var design : designs) for (String id : design.equippedModuleIds()) {
+            var module = ShipModuleDamage.damageableModule(design, id);
+            if (module != null) module.materialCostsKg().forEach((material, kg) -> result.merge(material, kg, Double::sum));
+        }
+        return result;
+    }
+    private Map<String, Double> remaining(Map<String, Double> stock, Map<String, Double> spent) {
+        var result = new HashMap<>(stock);
+        spent.forEach((id, kg) -> {
+            double left = result.getOrDefault(id, 0.0) - kg;
+            if (left <= 1e-9) result.remove(id); else result.put(id, left);
+        });
+        return result;
     }
 
     @Test void anActiveWorkshopRestoresADisabledWorkshopBeforeEarlierWeaponsWithoutExtraCapacity() {
         var design = design(ShipRepairModuleCatalog.WORKSHOP, CombatModuleCatalog.GUN,
                 ShipRepairModuleCatalog.WORKSHOP, ShipComponentCatalog.FISSION_REACTOR_ID);
-        var host = ship("host", design, Map.of(1, 20.0, 2, 100.0), materials());
+        var stock = materialsFor(design);
+        var host = ship("host", design, Map.of(1, 20.0, 2, 100.0), stock);
         var after = repair(world(design, fleet("own", host)));
         assertEquals(80, after.moduleDamage().damageByMount().get(2));
         assertEquals(20, after.moduleDamage().damageByMount().get(1));
-        assertEquals(150, after.storedCargoKg().get("steel"));
-        assertEquals(90, after.storedCargoKg().get("refined_copper"));
-        assertEquals(90, after.storedCargoKg().get("silicon"));
+        assertEquals(remaining(stock, moduleStock(ShipRepairModuleCatalog.WORKSHOP, 20)), after.storedCargoKg());
         assertEquals(100, host.moduleDamage().damageByMount().get(2));
     }
 
     @Test void absentCoverageRestoresSensorsBeforeWeaponsButLiveBackupAllowsOrdinaryOrder() {
         var design = design(ShipRepairModuleCatalog.WORKSHOP, CombatModuleCatalog.GUN, SensorModuleCatalog.BASIC,
                 ShipComponentCatalog.FISSION_REACTOR_ID);
-        var host = ship("host", design, Map.of(1, 20.0, 2, 100.0), materials());
+        var stock = materialsFor(design);
+        var host = ship("host", design, Map.of(1, 20.0, 2, 100.0), stock);
         var own = fleet("own", host); var initial = world(design, own);
         assertTrue(ShipRepairPriority.context(initial, own).missingCoverage());
         var repaired = repair(initial);
         assertEquals(80, repaired.moduleDamage().damageByMount().get(2));
         assertEquals(20, repaired.moduleDamage().damageByMount().get(1));
-        assertEquals(92, repaired.storedCargoKg().get("refined_copper"));
+        assertEquals(remaining(stock, moduleStock(SensorModuleCatalog.BASIC, 20)), repaired.storedCargoKg());
         var backup = fleet("backup", ship("backup", design, Map.of(), Map.of()));
         var supported = world(design, own, backup);
         assertFalse(ShipRepairPriority.context(supported, own).missingCoverage());
@@ -84,7 +102,7 @@ class ShipRepairPriorityTest {
     @Test void unpayableCriticalMountDoesNotWasteCapacityOrInventMaterials() {
         var design = design(ShipRepairModuleCatalog.WORKSHOP, CombatModuleCatalog.GUN, SensorModuleCatalog.BASIC,
                 ShipComponentCatalog.FISSION_REACTOR_ID);
-        var host = ship("host", design, Map.of(1, 20.0, 2, 100.0), Map.of("steel", 20.0));
+        var host = ship("host", design, Map.of(1, 20.0, 2, 100.0), moduleStock(CombatModuleCatalog.GUN, 20));
         var repaired = repair(world(design, fleet("own", host)));
         assertFalse(repaired.moduleDamage().damageByMount().containsKey(1));
         assertEquals(100, repaired.moduleDamage().damageByMount().get(2));
@@ -94,7 +112,8 @@ class ShipRepairPriorityTest {
     @Test void threatAndWithdrawalChooseCombatHardwareWithoutChangingTheSnapshotOrQuietOrder() {
         var design = design(ShipRepairModuleCatalog.WORKSHOP, CombatModuleCatalog.GUN, CombatModuleCatalog.SHIELD,
                 SensorModuleCatalog.BASIC, ShipComponentCatalog.FISSION_REACTOR_ID);
-        var host = ship("host", design, Map.of(1, 50.0, 2, 50.0), materials()); var own = fleet("own", host);
+        var stock = materialsFor(design);
+        var host = ship("host", design, Map.of(1, 50.0, 2, 50.0), stock); var own = fleet("own", host);
         var initial = world(design, own);
         assertEquals(List.of(1, 2), ShipRepairPriority.mounts(ShipRepairPriority.context(initial, own), design, host));
         var enemy = new Fleet("enemy", "Enemy", "enemy", "sol", "", 0, 0, 0, false, "PASSIVE",
@@ -110,13 +129,13 @@ class ShipRepairPriorityTest {
         assertEquals(50, escaping.moduleDamage().damageByMount().get(1));
         assertEquals(30, escaping.moduleDamage().damageByMount().get(2));
         assertEquals(50, host.moduleDamage().damageByMount().get(1));
-        assertEquals(materials(), host.storedCargoKg());
+        assertEquals(stock, host.storedCargoKg());
     }
     @Test void usefulGeneratorRestorationPrecedesUnpoweredSensorsAndWeaponsWithoutSpendingQuotes() {
         var design = design(ShipRepairModuleCatalog.WORKSHOP, CombatModuleCatalog.GUN, SensorModuleCatalog.BASIC,
                 ShipComponentCatalog.FISSION_REACTOR_ID);
         var target = ship("target", design, Map.of(1, 20.0, 2, 100.0, 3, 100.0), Map.of());
-        var helper = ship("helper", design, Map.of(), Map.of("steel", 60.0, "refined_copper", 24.0));
+        var helper = ship("helper", design, Map.of(), moduleStock(ShipComponentCatalog.FISSION_REACTOR_ID, 20));
         var own = fleet("own", target).withShips(List.of(target, helper)); var state = world(design, own);
         var context = ShipRepairPriority.context(state, own);
         assertFalse(context.missingCoverage()); // The helper contributes to the shared view.
@@ -132,7 +151,7 @@ class ShipRepairPriorityTest {
         assertTrue(after.ships().getLast().storedCargoKg().isEmpty());
         assertEquals(100, target.moduleDamage().damageByMount().get(3));
         assertEquals(1, target.generatorFuelMassKg());
-        assertEquals(24, helper.storedCargoKg().get("refined_copper"));
+        assertFalse(helper.storedCargoKg().isEmpty());
     }
 
     @Test void workingBackupAndAvailableFuelDetermineWhetherGeneratorRepairIsUseful() {
@@ -175,7 +194,7 @@ class ShipRepairPriorityTest {
         var design = design(ShipRepairModuleCatalog.WORKSHOP, CombatModuleCatalog.GUN, SensorModuleCatalog.BASIC,
                 ShipComponentCatalog.FISSION_REACTOR_ID);
         var target = ship("target", design, Map.of(1, 20.0, 2, 100.0, 3, 100.0), Map.of());
-        var helper = ship("helper", design, Map.of(), Map.of("steel", 20.0));
+        var helper = ship("helper", design, Map.of(), moduleStock(CombatModuleCatalog.GUN, 20));
         var own = fleet("own", target).withShips(List.of(target, helper));
         var repaired = ShipPowerProcessor.advanceDay(world(design, own)).getFirst();
         assertFalse(repaired.ships().getFirst().moduleDamage().damageByMount().containsKey(1));

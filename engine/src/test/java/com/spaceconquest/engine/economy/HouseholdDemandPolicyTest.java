@@ -12,7 +12,26 @@ import static org.junit.jupiter.api.Assertions.*;
 class HouseholdDemandPolicyTest {
     @TempDir Path directory;
 
-    @Test void differentStrataHaveDifferentPaidLocalDemandAtEqualHeadcount() throws Exception {
+    @Test void consumerGoodsUseTheHigherContemporaryReplacementAllowance() {
+        var policy = HouseholdDemandPolicy.load();
+        assertEquals(250, policy.needs("farmer", 1_000).consumerKg(), 1e-9);
+        assertEquals(375, policy.needs("technician", 1_000).consumerKg(), 1e-9);
+        assertEquals(500, policy.needs("scientist", 1_000).consumerKg(), 1e-9);
+    }
+
+    @Test void globalStrataAnimalFoodDemandMatchesCombinedAnimalSourceOutputScale() {
+        var policy = HouseholdNeedsPolicy.load();
+        double annualKgPerResident = Map.of("basic", 0.57, "comfortable", 0.33, "affluent", 0.10)
+                .entrySet().stream().mapToDouble(entry -> 365.0
+                        * policy.preferenceForStratum(entry.getKey()).dailyEnergyKcal()
+                        * policy.animalSourceFood().dailyEnergyShare().get(entry.getKey())
+                        / policy.animalSourceFood().kilocaloriesPerKg() * entry.getValue()).sum();
+
+        assertEquals(201.0, annualKgPerResident, 5.0,
+                "The blended animal-source basket should reflect combined global milk, meat, egg and aquatic output");
+    }
+
+    @Test void differentStrataHaveDifferentForecastDemandAtEqualHeadcount() throws Exception {
         double previousConsumer = 0, previousLuxury = -1;
         for (String profession : List.of("farmer", "technician", "scientist")) {
             var state = world(profession, 10_000, 1_000);
@@ -24,18 +43,129 @@ class HouseholdDemandPolicyTest {
             assertTrue(consumer > previousConsumer);
             assertTrue(luxury > previousLuxury);
             var result = new HouseholdEconomyProcessor().process(state, races);
-            var hub = result.commercialHubs().getFirst();
-            assertEquals(consumer, 10_000 - hub.activeOrders().get("consumer_goods").supplyKg(), 1e-9);
-            assertEquals(luxury, 1_000 - hub.activeOrders().get("luxury_goods").supplyKg(), 1e-9);
             var household = result.householdAccounts().getFirst();
-            assertTrue(household.secondaryNeedsMetFraction() > 0 && household.secondaryNeedsMetFraction() < 1);
-            if (luxury == 0) assertEquals(1, household.luxuryNeedsMetFraction());
-            else assertTrue(household.luxuryNeedsMetFraction() > 0 && household.luxuryNeedsMetFraction() < 1);
+            assertTrue(household.secondaryNeedsMetFraction() > 0 && household.secondaryNeedsMetFraction() < 1,
+                    profession + " household secondary fulfillment=" + household.secondaryNeedsMetFraction());
+            if (HouseholdDemandPolicy.load().stratum(profession).equals("basic"))
+                assertEquals(1, household.luxuryNeedsMetFraction(),
+                        "Optional Exclusive food is not a luxury need for the Basic stratum");
             assertEquals(0, household.welfareIncomeCredits());
-            assertEquals(10_000 - household.savingsCredits(), household.marketSpendingCredits(), 1e-9);
+            assertEquals(10_000 - household.savingsCredits(),
+                    household.marketSpendingCredits() + household.serviceSpendingCredits(), 1e-9);
             assertEquals(household.marketSpendingCredits(), result.marketAccounts().getFirst().unsettledSalesCredits(), 1e-9);
             previousConsumer = consumer; previousLuxury = luxury;
         }
+    }
+
+    @Test void stapleForecastRemainsWhenPreferredFoodIsUnavailable() throws Exception {
+        var races = DataModelLoader.loadRaces();
+        var state = world("scientist", 10_000, 0);
+        var hub = state.commercialHubs().getFirst();
+        var emptyPreferredOrders = new HashMap<>(hub.activeOrders());
+        emptyPreferredOrders.put("fine_food", emptyPreferredOrders.get("fine_food").withSupply(0));
+        emptyPreferredOrders.put("exclusive_food", emptyPreferredOrders.get("exclusive_food").withSupply(0));
+        var emptyPreferredHub = hub.withInventory(0, hub.currentStoredWeightKg()
+                - hub.activeOrders().get("fine_food").supplyKg()
+                - hub.activeOrders().get("exclusive_food").supplyKg(), emptyPreferredOrders);
+        var noPreferredFood = state.withCommercialHubs(List.of(emptyPreferredHub));
+        double fallbackDemand = new MarketDemandProcessor().refresh(noPreferredFood, races)
+                .getFirst().activeOrders().get("food_matrix").demandKg();
+        assertTrue(fallbackDemand > 0,
+                "Households still need staple food when their preferred prepared foods are unavailable");
+    }
+
+    @Test void optionalConsumerGoodsPurchasesWaitUntilServicePaymentIsAttempted() throws Exception {
+        var state = world("farmer", 100_000_000, 10_000);
+        var account = new HouseholdEconomyProcessor().process(state, DataModelLoader.loadRaces())
+                .householdAccounts().getFirst();
+        double serviceRequirement = ServiceCategoryPolicy.load().residentRequirementCredits(1_000, "basic")
+                * ServiceSectorPolicy.load().householdServiceRequirementShare();
+        double privateTransport = 1_000 * PlanetaryTransportPolicy.dailyTransportCostPerResident(
+                PlanetaryTransportPolicy.PERSONNEL, "earth", state.commercialHubs(),
+                PlanetaryTransportPolicy.biofuelShare(state, "earth"), 0)
+                * PlanetaryTransportPolicy.privateTransportShare(state, "earth");
+        double baselinePurchase = HouseholdDemandPolicy.load()
+                .purchases("farmer", 1_000, HouseholdDurables.empty()).consumerKg();
+
+        assertEquals(serviceRequirement + privateTransport, account.serviceSpendingCredits(), 1e-6);
+        assertTrue(account.durables().assets().massKg("consumer_goods") > baselinePurchase);
+    }
+
+    @Test void existingArtisansCraftFromTheirPopulationGroupsSharedInventory() throws Exception {
+        var state = world("farmer", 10_000, 0);
+        var original = state.householdAccounts().getFirst();
+        var employment = new HouseholdEmployment(1_000, 0, 0, 0, 1, 0,
+                Map.of("consumer_goods", 1L));
+        var artisanGroup = new HouseholdAccount(original.bodyId(), original.systemId(), original.empireId(),
+                original.raceId(), original.professionId(), original.headcount(), original.savingsCredits(),
+                original.wageIncomeCredits(), original.welfareIncomeCredits(), original.incomeTaxPaidCredits(),
+                original.marketSpendingCredits(), original.serviceSpendingCredits(), original.unmetBasicKg(),
+                original.secondaryNeedsMetFraction(), original.luxuryNeedsMetFraction(),
+                original.electricitySpendingCredits(), original.unmetBasicElectricityKwh(), original.wellbeing(),
+                employment, original.durables(), original.water(), original.skills(), original.welfareClaimCredits(),
+                original.transportSpendingCredits(), original.selfEmploymentIncomeCredits(), original.foodPantry(),
+                new HouseholdArtisanInventory(Map.of("sawn_timber", 10.0)));
+        state = state.withHouseholdAccounts(List.of(artisanGroup));
+
+        var result = new HouseholdEconomyProcessor().process(state, DataModelLoader.loadRaces());
+
+        var settled = result.householdAccounts().getFirst();
+        assertEquals(9.99, settled.artisanInventory().stockKg().get("sawn_timber"), 1e-9);
+        assertTrue(settled.durables().assets().massKg("consumer_goods") > 0);
+        assertEquals(1, settled.employment().artisanWorkers());
+    }
+
+    @Test void establishedArtisanFarmerStoresItsSeasonalHarvestForLaterProcessing() throws Exception {
+        var initial = world("farmer", 10_000, 0);
+        var original = initial.householdAccounts().getFirst();
+        var farmerEmployment = new HouseholdEmployment(1_000, 0, 0, 0, 2, 0,
+                Map.of("farming", 1L, "food_processing:food_matrix", 1L));
+        var farmer = new HouseholdAccount(original.bodyId(), original.systemId(), original.empireId(),
+                original.raceId(), original.professionId(), original.headcount(), original.savingsCredits(),
+                original.wageIncomeCredits(), original.welfareIncomeCredits(), original.incomeTaxPaidCredits(),
+                original.marketSpendingCredits(), original.serviceSpendingCredits(), original.unmetBasicKg(),
+                original.secondaryNeedsMetFraction(), original.luxuryNeedsMetFraction(),
+                original.electricitySpendingCredits(), original.unmetBasicElectricityKwh(), original.wellbeing(),
+                farmerEmployment, original.durables(), original.water(), original.skills(),
+                original.welfareClaimCredits(), original.transportSpendingCredits(),
+                original.selfEmploymentIncomeCredits(), original.foodPantry(),
+                new HouseholdArtisanInventory(Map.of(), 0.5));
+        initial = initial.withHouseholdAccounts(List.of(farmer));
+        var system = initial.solarSystems().getFirst();
+        var body = system.planets().getFirst();
+        var nitrogenOxygenWorld = new Planet(body.id(), body.name(), body.description(), body.mass(), body.gravity(),
+                body.distance(), body.inclination(), body.diameter(), body.type(), "nitrogen_oxygen",
+                body.hasLiquidWater(), body.waterLevel(), body.resources(), body.moons(), body.populations(),
+                body.geothermalPotentialIndex());
+        var farmingSystem = new SolarSystem(system.id(), system.name(), system.description(), system.x(), system.y(),
+                system.z(), system.sunMass(), system.sunDiameter(), system.sunColor(), List.of(nitrogenOxygenWorld),
+                system.asteroidBelts());
+        var state = initial.toBuilder().solarSystems(List.of(farmingSystem)).turn(180).build();
+
+        var settled = new HouseholdEconomyProcessor().process(state, DataModelLoader.loadRaces())
+                .householdAccounts().getFirst();
+
+        assertEquals(1, settled.employment().artisanWorkers());
+        assertEquals(0.5, settled.artisanInventory().farmlandHectares(), 1e-9);
+        assertEquals(20.0, settled.artisanInventory().stockKg().getOrDefault("harvested_crops", 0.0), 1e-9,
+                "Freshly harvested crops remain stored when no full-day food-processing workers are assigned");
+    }
+
+    @Test void optionalConsumerGoodsDoNotPreemptUnmetEssentialNeeds() throws Exception {
+        var state = world("farmer", 100_000, 10_000);
+        var hub = state.commercialHubs().getFirst();
+        var orders = new HashMap<>(hub.activeOrders());
+        orders.put("food_matrix", new MarketOrder("food_matrix", 0, 0, 4, 0));
+        var unavailableFoodHub = new CommercialHub(hub.id(), hub.entityId(), hub.transactionTariffRate(),
+                hub.storageCapacityKg(), hub.currentStoredWeightKg(), hub.logisticsRangeUnits(), orders)
+                .withTransactionProfitMarginRate(0);
+        state = state.withCommercialHubs(List.of(unavailableFoodHub));
+
+        var account = new HouseholdEconomyProcessor().process(state, DataModelLoader.loadRaces())
+                .householdAccounts().getFirst();
+
+        assertTrue(account.unmetBasicKg().getOrDefault("food_matrix", 0.0) > 0);
+        assertEquals(0, account.durables().assets().massKg("consumer_goods"));
     }
 
     @Test void absentLuxuryDoesNotPenalizeBasicStrataOrCreateAnUnfundedBasicNeed() throws Exception {
@@ -55,13 +185,57 @@ class HouseholdDemandPolicyTest {
         var state = world("scientist", 0, 1_000);
         var result = new HouseholdEconomyProcessor().process(state, DataModelLoader.loadRaces());
         var household = result.householdAccounts().getFirst();
-        assertEquals(600, household.welfareIncomeCredits(), 1e-9);
-        assertEquals(600, household.marketSpendingCredits(), 1e-9);
+        assertEquals(2_600, household.welfareIncomeCredits(), 1e-9);
+        assertEquals(2_600, household.marketSpendingCredits(), 1e-9);
         assertEquals(0, household.savingsCredits());
         assertTrue(household.unmetBasicKg().isEmpty());
         assertEquals(0, household.secondaryNeedsMetFraction());
         assertEquals(0, household.luxuryNeedsMetFraction());
         assertEquals(1_000, result.commercialHubs().getFirst().activeOrders().get("luxury_goods").supplyKg());
+    }
+
+    @Test void welfareAllocationScalesPayoutsIndependentlyOfHealthFunding() throws Exception {
+        var state = world("scientist", 0, 1_000);
+        var system = state.solarSystems().getFirst();
+        var planet = system.planets().getFirst();
+        var retirees = new Population("human", Map.of(80, 1_000L));
+        var retiredPlanet = new Planet(planet.id(), planet.name(), planet.description(), planet.mass(),
+                planet.gravity(), planet.distance(), planet.inclination(), planet.diameter(), planet.type(),
+                planet.atmosphere(), planet.hasLiquidWater(), planet.waterLevel(), planet.resources(),
+                planet.moons(), List.of(retirees), planet.geothermalPotentialIndex());
+        var retiredSystem = new SolarSystem(system.id(), system.name(), system.description(), system.x(),
+                system.y(), system.z(), system.sunMass(), system.sunDiameter(), system.sunColor(),
+                List.of(retiredPlanet), system.asteroidBelts());
+        state = state.toBuilder().solarSystems(List.of(retiredSystem)).build();
+        var base = SystemEconomy.createDefault("sol", "owner", 1_000);
+        var fullState = state.withSystemEconomies(List.of(base));
+        var halfWelfareState = state.withSystemEconomies(List.of(withHealthAndWelfareAllocations(base, 1, 0.5)));
+        var halfHealthState = state.withSystemEconomies(List.of(withHealthAndWelfareAllocations(base, 0.5, 1)));
+        var processor = new HouseholdEconomyProcessor();
+        var fullAccount = processor.process(fullState, DataModelLoader.loadRaces()).householdAccounts().getFirst();
+        var halfWelfareAccount = processor.process(halfWelfareState, DataModelLoader.loadRaces())
+                .householdAccounts().getFirst();
+        double fullPayout = fullAccount.welfareIncomeCredits();
+        double halfPayout = halfWelfareAccount.welfareIncomeCredits();
+        double healthOnlyPayout = processor.process(halfHealthState, DataModelLoader.loadRaces())
+                .householdAccounts().getFirst().welfareIncomeCredits();
+
+        assertEquals(fullPayout * 0.5, halfPayout, 1e-9);
+        assertEquals(fullPayout, healthOnlyPayout, 1e-9);
+        assertEquals(fullAccount.welfareClaimCredits(), halfWelfareAccount.welfareClaimCredits(), 1e-9);
+    }
+
+    private SystemEconomy withHealthAndWelfareAllocations(SystemEconomy source, double health, double welfare) {
+        return new SystemEconomy(source.systemId(), source.empireId(), source.educationAllocation(),
+                source.lawAndOrderAllocation(), health, source.infrastructureAllocation(),
+                source.planetaryMilitiasAllocation(), source.totalBudgetCredits(),
+                source.accumulatedMilitiaInvestment(), source.educationLevel(), source.lawAndOrderLevel(),
+                source.healthAndWelfareLevel(), source.infrastructureLevel(), source.planetaryMilitiaLevel(),
+                source.employedTeachers(), source.employedScientists(), source.employedPolice(),
+                source.employedMedicalWorkers(), source.employedEngineers(), source.employedTechnicians(),
+                source.employedSoldiers(), source.recruitableSoldiers(), source.taxRate(),
+                source.empireContributionRate(), source.budgetCreditsPerResident(),
+                source.householdServiceRequirementShare(), welfare);
     }
 
     @Test void remoteLuxuryStockDoesNotSatisfyLocalHouseholds() throws Exception {
@@ -89,9 +263,11 @@ class HouseholdDemandPolicyTest {
         state = state.toBuilder().householdAccounts(households).build();
         var forecast = new MarketDemandProcessor().refresh(state, DataModelLoader.loadRaces()).getFirst();
         for (String material : List.of("consumer_goods", "luxury_goods")) {
-            double desired = forecast.activeOrders().get(material).demandKg();
-            assertEquals(desired, hub.activeOrders().get(material).demandKg(), 1e-9);
-            assertEquals(desired * 7, hub.activeOrders().get(material).supplyKg(), 1e-9);
+            double openingDemand = hub.activeOrders().get(material).demandKg();
+            double currentForecast = forecast.activeOrders().get(material).demandKg();
+            assertTrue(openingDemand > 0);
+            assertTrue(currentForecast > 0);
+            assertEquals(openingDemand * 7, hub.activeOrders().get(material).supplyKg(), 1e-9);
         }
         households.forEach(a -> { assertFalse(a.durables().assets().lots().isEmpty()); assertEquals(1, a.secondaryNeedsMetFraction()); });
         var policy = HouseholdDemandPolicy.load();
@@ -111,7 +287,7 @@ class HouseholdDemandPolicyTest {
     @Test void startingPossessionsRespectStrataAndRemainFiniteAfterWear() {
         var endowment = com.spaceconquest.engine.scenario.StartingHouseholdEndowment.load();
         var policy = HouseholdDemandPolicy.load();
-        for (String profession : List.of("farmer", "technician", "scientist")) {
+        for (String profession : List.of("artisan", "farmer", "technician", "scientist")) {
             var goods = endowment.possessions(profession, 1000);
             var daily = policy.needs(profession, 1000);
             assertEquals(daily.consumerKg() * 730, goods.assets().massKg("consumer_goods"), 1e-9);
@@ -125,14 +301,23 @@ class HouseholdDemandPolicyTest {
                     + worn.collected().lots().stream().mapToDouble(l -> l.massKg()).sum()
                     + worn.wasteElementsKg().values().stream().mapToDouble(Double::doubleValue).sum(), 1e-8);
         }
+        assertEquals(policy.needs("farmer", 1000).consumerKg() * 0.5,
+                policy.needs("artisan", 1000).consumerKg(), 1e-9);
+        assertEquals(policy.needs("farmer", 1000).luxuryKg(),
+                policy.needs("artisan", 1000).luxuryKg(), 1e-9);
         assertTrue(endowment.possessions("scientist", 0).assets().lots().isEmpty());
         var depleted = new com.spaceconquest.engine.scenario.StartingHouseholdEndowment(
                 Map.of("consumer_goods", 0.5, "luxury_goods", 0.25));
-        assertEquals(0.5, policy.fulfillment("consumer_goods", 10, depleted.possessions("scientist", 1000)), 1e-9);
+        double dailyConsumerGoods = policy.needs("scientist", 1000).consumerKg();
+        assertEquals(0.5, policy.fulfillment("consumer_goods", dailyConsumerGoods,
+                depleted.possessions("scientist", 1000)), 1e-9);
     }
 
     @Test void currentFormatSavePreservesHouseholdDemandAndFulfillment() throws Exception {
         var state = world("scientist", 10_000, 0);
+        state = state.withHouseholdAccounts(state.householdAccounts().stream().map(account ->
+                account.withArtisanInventory(new HouseholdArtisanInventory(Map.of("sawn_timber", 3.5))))
+                .toList());
         var result = new HouseholdEconomyProcessor().process(state, DataModelLoader.loadRaces());
         state = state.toBuilder().householdAccounts(result.householdAccounts()).commercialHubs(result.commercialHubs())
                 .marketAccounts(result.marketAccounts()).build();

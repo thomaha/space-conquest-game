@@ -1,0 +1,22 @@
+{
+  "workerShare": 0.05,
+  "routes": [
+    {"materialId": "gold_ore", "rawOreKgPerMinerYear": 21000, "seasonStartDay": 0, "seasonDays": 365},
+    {"materialId": "copper_cobalt_ore", "rawOreKgPerMinerYear": 22857, "seasonStartDay": 0, "seasonDays": 365},
+    {"materialId": "tin_ore", "rawOreKgPerMinerYear": 17500, "seasonStartDay": 0, "seasonDays": 365},
+    {"materialId": "aluminum_ore", "rawOreKgPerMinerYear": 130435, "seasonStartDay": 0, "seasonDays": 365},
+    {"materialId": "rock_salt", "rawOreKgPerMinerYear": 40909, "seasonStartDay": 0, "seasonDays": 365},
+    {"materialId": "bulk_chromite_ore", "rawOreKgPerMinerYear": 25000, "seasonStartDay": 0, "seasonDays": 365},
+    {"materialId": "iron_ore", "rawOreKgPerMinerYear": 150000, "seasonStartDay": 0, "seasonDays": 365},
+    {"materialId": "manganese_ore", "rawOreKgPerMinerYear": 150000, "seasonStartDay": 0, "seasonDays": 365},
+    {"materialId": "limestone", "rawOreKgPerMinerYear": 266667, "seasonStartDay": 0, "seasonDays": 365},
+    {"materialId": "gypsum", "rawOreKgPerMinerYear": 266667, "seasonStartDay": 0, "seasonDays": 365},
+    {"materialId": "cement_clay", "rawOreKgPerMinerYear": 83333, "seasonStartDay": 0, "seasonDays": 365},
+    {"materialId": "silver_ore", "rawOreKgPerMinerYear": 34615, "seasonStartDay": 0, "seasonDays": 365},
+    {"materialId": "thermal_coal", "rawOreKgPerMinerYear": 112500, "seasonStartDay": 0, "seasonDays": 365},
+    {"materialId": "metallurgical_coal", "rawOreKgPerMinerYear": 112500, "seasonStartDay": 0, "seasonDays": 365},
+    {"materialId": "tungsten_ore", "rawOreKgPerMinerYear": 41200, "seasonStartDay": 0, "seasonDays": 365},
+    {"materialId": "construction_aggregate", "rawOreKgPerMinerYear": 81000, "seasonStartDay": 0, "seasonDays": 365},
+    {"materialId": "sand_gravel", "rawOreKgPerMinerYear": 275000, "seasonStartDay": 0, "seasonDays": 365}
+  ]
+}

@@ -21,12 +21,14 @@ final class TransportFacilityCard {
         var empire = state.empires().stream().filter(e -> e.id().equals(owner)).findFirst().orElse(null);
         boolean researched = ApplicationProduction.isAvailable(empire, app.id());
         String system = ConstructionMaterials.systemForBody(state, site);
-        boolean controlled = empire != null && system != null && empire.controlledSystemIds().contains(system);
+        boolean constructionAccess = empire != null && system != null
+                && com.spaceconquest.engine.macrostructure.ConstructionAccessPolicy
+                .canConstruct(state, owner, system);
         var hub = state.commercialHubs().stream().filter(h -> h.entityId().equals(site)).findFirst().orElse(null);
         var rows = new ArrayList<FactoryBuildBrowser.Choice>();
         for (String type : types) {
             var command = command(owner, site, app, type); var bill = materials(state, owner, type);
-            boolean eligible = researched && controlled && command.validate(state);
+            boolean eligible = researched && constructionAccess && command.validate(state);
             boolean stocked = eligible && hub != null && bill.entrySet().stream().allMatch(e -> hub.activeOrders().containsKey(e.getKey()) && hub.activeOrders().get(e.getKey()).supplyKg() + 1e-6 >= e.getValue());
             rows.add(new FactoryBuildBrowser.Choice(app, LocalizationCatalog.text(!researched ? "ui.industry.build.choice.research_required"
                     : !eligible ? "ui.industry.build.choice.construction_site_unavailable"

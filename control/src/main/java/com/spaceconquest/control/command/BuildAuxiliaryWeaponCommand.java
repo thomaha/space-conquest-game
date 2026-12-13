@@ -12,11 +12,16 @@ public record BuildAuxiliaryWeaponCommand(String ownerId, String systemId, Strin
         if (state == null || ownerId == null || systemId == null || bodyId == null || chassisApplicationId == null
                 || weaponApplicationId == null || units <= 0) return false;
         try {
-            var owner = state.empires().stream().filter(e -> e.id().equals(ownerId)
-                    && e.controlledSystemIds().contains(systemId)).findFirst().orElse(null);
+            var owner = state.empires().stream().filter(e -> e.id().equals(ownerId)).findFirst().orElse(null);
+            boolean siteAccess = com.spaceconquest.engine.macrostructure.ConstructionAccessPolicy
+                    .canConstruct(state, ownerId, systemId,
+                            com.spaceconquest.engine.macrostructure.ConstructionAccessPolicy.ConstructionType.MILITARY);
+            boolean knownSite = systemId.equals(com.spaceconquest.engine.industry.ConstructionMaterials
+                    .systemForBody(state, bodyId));
             var app = AuxiliaryApplicationCatalog.application(chassisApplicationId);
             var weapon = CombatModuleCatalog.moduleForApplication(weaponApplicationId);
-            if (owner == null || app == null || !AuxiliaryApplicationCatalog.researched(state, ownerId, chassisApplicationId)
+            if (owner == null || !siteAccess || !knownSite || app == null
+                    || !AuxiliaryApplicationCatalog.researched(state, ownerId, chassisApplicationId)
                     || !CombatModuleCatalog.researched(java.util.List.of(weapon.id()), owner.unlockedTechIds())
                     || !ShipApplicationProduction.requirementsMet(state, ownerId, weaponApplicationId)
                     || carrierShipId != null && !com.spaceconquest.engine.galaxy.CommandLinkCoverage

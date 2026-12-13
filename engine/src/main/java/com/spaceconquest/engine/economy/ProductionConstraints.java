@@ -16,11 +16,11 @@ public final class ProductionConstraints {
     private ProductionConstraints() {}
     public static List<Constraint> inspect(GameState state, IndustrialFacility facility, GridSupplyPricing.Forecast forecast) {
         var result = new ArrayList<Constraint>();
-        var owner = EconomicOwnership.empireFor(state, facility.ownerEntityId());
-        var facilityPlan = IndustryRecipeCatalog.planForFacility(state, facility);
+        var inputInventory = facilityInputStock(state, facility);
+        var facilityPlan = IndustryRecipeCatalog.planForFacility(state, facility, inputInventory);
         var recipe = facilityPlan.recipe();
         if (recipe == null) return generator(state, facility);
-        if (!IndustryRecipeCatalog.isUnlocked(state, facility, owner)) result.add(new Constraint("Research", facility.applicationId(), 1, 0));
+        if (!IndustryRecipeCatalog.isUnlocked(state, facility)) result.add(new Constraint("Research", facility.applicationId(), 1, 0));
         if (facility.tier() < recipe.minTier())
             result.add(new Constraint("Manufacturing capacity", facility.applicationId(), recipe.minTier(), Math.max(0, facility.tier())));
         else if (!FacilityManufacturingCapacity.canOperate(state, facility))
@@ -35,11 +35,11 @@ public final class ProductionConstraints {
             if (!quote.blocker().isEmpty()) result.add(new Constraint("Work or site", quote.blocker(), 1, 0));
         } else {
             batches = Math.max(0, facility.allocatedWorkers()) * facility.getEffectiveThroughputMultiplier()
-                    * (owner == null ? 1 : recipe.technologyMultiplier(owner)) / recipe.workersPerBatch();
+                    * recipe.technologyMultiplier(state, facility.ownerEntityId()) / recipe.workersPerBatch();
             energy = PowerProcessor.requestedIndustryKw(facility, facility.allocatedWorkers()) * 24;
         }
         var materialCatalog = MaterialGradePolicy.catalog();
-        var marketStock = MaterialGradePolicy.marketStock(state, facility, hub);
+        var marketStock = marketStockWithFacilityInventory(state, facility, hub, inputInventory);
         var inputPlan = MaterialGradePolicy.planMarketInputs(recipe.inputsKg(), batches, marketStock, materialCatalog);
         var shortfalls = MaterialGradePolicy.marketShortfallsKg(recipe.inputsKg(), batches, marketStock, materialCatalog);
         shortfalls.forEach((material, missing) -> add(result, "Material", material,
@@ -52,7 +52,7 @@ public final class ProductionConstraints {
             supportedBatches = Math.min(supportedBatches, available / input.kgPerBatch());
         }
         double inputCostPerBatch = inputPlan.batches() <= 0 ? 0
-                : inputPlan.costCredits() / inputPlan.batches();
+                : unstockedInputCost(inputPlan, inputInventory, marketStock) / inputPlan.batches();
         double inputs = inputCostPerBatch * supportedBatches;
         // Input-aware grid requests shrink before dispatch; absent inputs are not evidence of a power shortage.
         add(result, "Electricity", "kWh", batches <= 0 ? 0 : energy * supportedBatches / batches,
@@ -67,6 +67,32 @@ public final class ProductionConstraints {
                 com.spaceconquest.engine.market.MarketStoragePolicy.availableKg(state, hub));
         return List.copyOf(result);
     }
+
+    private static Map<String, Double> facilityInputStock(GameState state, IndustrialFacility facility) {
+        return state.industryAccounts().stream().filter(account -> account.facilityId().equals(facility.id()))
+                .findFirst().map(IndustryAccount::inputStockKg).orElse(Map.of());
+    }
+
+    private static Map<String, MaterialGradePolicy.MarketStock> marketStockWithFacilityInventory(
+            GameState state, IndustrialFacility facility, com.spaceconquest.engine.CommercialHub hub,
+            Map<String, Double> inventory) {
+        var available = new HashMap<>(MaterialGradePolicy.marketStock(state, facility, hub));
+        inventory.forEach((id, kg) -> {
+            var market = available.get(id);
+            available.put(id, new MaterialGradePolicy.MarketStock(Math.max(0, kg)
+                    + (market == null ? 0 : market.availableKg()), market == null ? 0 : market.pricePerKg()));
+        });
+        return available;
+    }
+
+    private static double unstockedInputCost(MaterialGradePolicy.InputPlan plan, Map<String, Double> inventory,
+                                              Map<String, MaterialGradePolicy.MarketStock> stock) {
+        return plan.purchaseKg().entrySet().stream().mapToDouble(entry -> {
+            double purchasedKg = Math.max(0, entry.getValue() - inventory.getOrDefault(entry.getKey(), 0.0));
+            var market = stock.get(entry.getKey());
+            return purchasedKg * (market == null ? 0 : market.pricePerKg());
+        }).sum();
+    }
     private static void add(List<Constraint> result, String kind, String resource, double required, double available) {
         if (required > 0 && available + required * 1e-9 < required)
             result.add(new Constraint(kind, resource, required, Math.max(0, available)));
@@ -75,9 +101,7 @@ public final class ProductionConstraints {
         var plant = PowerPlantCatalog.forFacility(facility);
         if (plant == null) return List.of();
         var result = new ArrayList<Constraint>();
-        var owner = EconomicOwnership.empireFor(state, facility.ownerEntityId());
-        if (owner == null || !owner.unlockedTechIds().contains("electricity") || !owner.unlockedTechIds().contains(plant.requiredTechnology())
-                || !com.spaceconquest.engine.technology.ApplicationProduction.isAvailable(owner, facility.applicationId()))
+        if (!generatorResearchAvailable(state, facility, plant))
             result.add(new Constraint("Research", facility.applicationId(), 1, 0));
         if (facility.tier() <= 0 || !FacilityManufacturingCapacity.canOperate(state, facility))
             result.add(new Constraint("Manufacturing capacity", facility.applicationId(), 1, 0));
@@ -96,5 +120,15 @@ public final class ProductionConstraints {
         if (!IndustrialFacility.HIVE_GRID.equals(facility.ownershipType()))
             add(result, "Rated generator funding", "credits", cost, FacilitySupplyPricing.cash(state, facility));
         return List.copyOf(result);
+    }
+    private static boolean generatorResearchAvailable(GameState state, IndustrialFacility facility,
+                                                      PowerPlantCatalog.Plant plant) {
+        String ownerId = facility.ownerEntityId();
+        var ownerType = com.spaceconquest.engine.technology.ApplicationProduction.researchOwnerType(state, ownerId);
+        var knowledge = state.developmentKnowledge();
+        return knowledge.level(state, ownerId, "electricity") > 0
+                && knowledge.level(state, ownerId, plant.requiredTechnology()) > 0
+                && com.spaceconquest.engine.technology.ApplicationProduction.isAvailable(
+                state, ownerId, ownerType, facility.applicationId());
     }
 }

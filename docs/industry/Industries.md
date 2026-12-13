@@ -171,7 +171,7 @@ The financial flows, capital investments, and output distribution of an expandin
 
 ##### Private corporate industries
 - **Management framework:** Managed autonomously by private corporate syndicates using their aggregated liquid capital reserves. The corporate AI independently evaluates local *Market Shortcoming Scores* to initiate and fund expansions where profitable production deficits exist.
-- **Local sale settlement:** A private facility receives 80% of the hub's posted retail spot price for goods it sells to the same-body hub. The hub retains the other 20% as a merchant margin. Local sales do not incur freight charges or a gross transaction tariff. VAT remains draft.
+- **Local sale settlement:** A private facility receives 80% of the hub's posted retail spot price for goods it sells to the same-body hub. The hub retains the other 20% as a merchant margin. Its separate owner-controlled transaction profit setting is applied on top of that retail price; the default is 0.5%. Hub cash is not automatically swept to its owner. The owner can withdraw it by reducing the hub working-funds target in the market capital controls, while retaining enough for planned purchases. Local sales do not incur freight charges or a gross transaction tariff. VAT remains draft.
 - **Profit tax and reinvestment:** The corporation pays profit tax on positive realized earnings after input costs, wages and carried losses. The remaining credits stay in its reserves for later investments. Unpaid assessed tax carries forward as a corporate liability.
 
 ##### The hive mind exception

@@ -69,15 +69,19 @@ public record ScanAnomalyCommand(
                 updatedEmpires.add(new Empire(
                         e.id(), e.name(), e.raceId(), e.societyStructure(),
                         newTreasury, e.corporateTaxRate(), e.controlledSystemIds(),
-                        e.ministries(), e.systemGovernorAssignments(), techs, e.activeShipDesignIds()
+                        e.ministries(), e.systemGovernorAssignments(), techs, e.activeShipDesignIds(), e.corporateInterestExpenseDeductibility()
                 ));
             } else {
                 updatedEmpires.add(e);
             }
         }
 
+        var ledger = Anomaly.REWARD_CREDITS.equalsIgnoreCase(scanRes.rewardType())
+                ? state.financialDebtLedger().recordExplorationReward(empireId, scanRes.rewardAmount(),
+                state.turn(), anomaly.id()) : state.financialDebtLedger();
         return state.toBuilder()
                 .empires(updatedEmpires)
+                .financialDebtLedger(ledger)
                 .build();
     }
 }

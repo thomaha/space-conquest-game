@@ -13,7 +13,8 @@ public final class ShipConstructionReadiness {
         String problem = order.retirement() != null ? order.retirement().problem(state, order, design)
                 : order.refit() != null ? order.refit().problem(state, order, design) : null;
         if (problem != null) return blocked(problem);
-        if (!ShipyardAccess.permitted(state, order.ownerEntityId(), provider, order.systemId())) return blocked("Yard access unavailable");
+        if (!ShipyardAccess.permitted(state, order.ownerEntityId(), provider, order.systemId(),
+                order.constructionType())) return blocked("Yard access unavailable");
         if (ShipManufacturingCapacity.forYard(state, provider, order.systemId(), order.yardBodyId()) < ShipManufacturingCapacity.requiredComplexity(design)) return blocked("Waiting for manufacturing capability");
         double capacity = ShipyardWorkCapacity.forYard(state, provider, order.systemId(), order.yardBodyId()).workPerDay();
         if (capacity <= 0) return blocked("Missing paid workforce or operational yard");

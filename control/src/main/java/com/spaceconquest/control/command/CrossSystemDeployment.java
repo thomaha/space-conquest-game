@@ -83,7 +83,7 @@ final class CrossSystemDeployment {
                 double occupied = power.generatorMaterialsKg().entrySet().stream().filter(entry -> profile.fuels().values().stream().filter(item -> (item.oxidizerId() == null) == reactor)
                         .anyMatch(item -> entry.getKey().equals(item.materialId()) || entry.getKey().equals(item.oxidizerId()))).mapToDouble(java.util.Map.Entry::getValue).sum();
                 double room = (reactor ? profile.reactorTankKg() : profile.generatorTankKg()) - occupied;
-                if (room > 0) current = new ResupplyShipPowerCommand(ship.id(), source, feed, room).apply(current);
+                if (room > 0) current = new ResupplyDeploymentPowerCommand(fleet.ownerEntityId(), ship.id(), source, feed, room).apply(current);
             }
             double input = Math.max(0, profile.batteryKwh() - power.batteryChargeKwh()) / ShipPowerProcessor.CHARGING_EFFICIENCY;
             if (Double.isFinite(input) && input > 0) current = new ChargeShipBatteryCommand(ship.id(), source, input).apply(current);

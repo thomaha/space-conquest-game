@@ -78,11 +78,15 @@ final class BaseRepairPayment {
         var empires = state.empires().stream().map(empire -> !owner.equals(empire.id()) ? empire :
                 new Empire(empire.id(), empire.name(), empire.raceId(), empire.societyStructure(),
                         Math.max(0, empire.treasuryCredits() - credits), empire.corporateTaxRate(), empire.controlledSystemIds(),
-                        empire.ministries(), empire.systemGovernorAssignments(), empire.unlockedTechIds(), empire.activeShipDesignIds())).toList();
+                        empire.ministries(), empire.systemGovernorAssignments(), empire.unlockedTechIds(), empire.activeShipDesignIds(), empire.corporateInterestExpenseDeductibility())).toList();
         var corporations = state.corporations().stream().map(corporation -> !owner.equals(corporation.id()) ? corporation :
                 new Corporation(corporation.id(), corporation.name(), corporation.empireId(), corporation.headquartersEntityId(),
                         corporation.marketOrientation(), Math.max(0, corporation.liquidCapitalReserves() - credits),
-                        corporation.ownedFacilityIds(), corporation.ownedShipIds(), corporation.claimedVeinIds())).toList();
-        return state.toBuilder().empires(empires).corporations(corporations).marketAccounts(accounts).build();
+                        corporation.ownedFacilityIds(), corporation.ownedShipIds(), corporation.claimedVeinIds(), corporation.controlledSystemIds())).toList();
+        boolean corporationPayer = state.corporations().stream().anyMatch(item -> owner.equals(item.id()));
+        var ledger = state.financialDebtLedger().recordHubServicePayment(
+                corporationPayer ? "CORPORATION" : "EMPIRE", owner, hub, credits, state.turn(), "ship_repair_labor");
+        return state.toBuilder().empires(empires).corporations(corporations).marketAccounts(accounts)
+                .financialDebtLedger(ledger).build();
     }
 }

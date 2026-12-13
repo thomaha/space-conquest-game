@@ -72,6 +72,7 @@ public final class FleetProtectionProcessor {
         var sites = new ArrayList<FleetLocation.Site>();
         var body = MovingFleetEscape.body(state, fleet);
         state.orbitalStations().stream().filter(station -> station.isOperational()
+                && StationDockingCapacity.hasDockingService(station)
                 && fleet.ownerEntityId().equals(station.ownerEntityId()) && fleet.currentSystemId().equals(station.systemId())
                 && (body == null ? station.planetOrbitId() == null || station.planetOrbitId().isBlank()
                     || station.systemId().equals(station.planetOrbitId()) : body.id().equals(station.planetOrbitId())))

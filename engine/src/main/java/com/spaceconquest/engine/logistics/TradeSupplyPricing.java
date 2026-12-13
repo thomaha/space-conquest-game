@@ -16,8 +16,8 @@ public final class TradeSupplyPricing {
         var seller = source.activeOrders().get(material); var buyer = target.activeOrders().get(material);
         if (design == null || seller == null || buyer == null || buyer.demandKg() <= 0 || seller.supplyKg() <= 0
                 || state.tradeRoutes().stream().anyMatch(r -> r.assignedFreighterIds().contains(ship.id()) && (r.onboardKg() > 0 || r.supplyReservation() != null))) return null;
-        double occupied = ship.storedCargoKg().values().stream().mapToDouble(Double::doubleValue).sum();
-        double quantity = Math.min(Math.min(seller.supplyKg(), buyer.demandKg()), design.maxCargoMassKg() - occupied);
+        double quantity = Math.min(Math.min(seller.supplyKg(), buyer.demandKg()),
+                FreightCapacity.remainingKg(design, ship));
         quantity = Math.min(quantity, HubReplenishment.requestedKg(state, target, material, null));
         if (quantity <= 1e-6) return null;
         var route = new TradeRoute("offer-" + ship.id(), "Supply offer", fleet.ownerEntityId(), source.id(), target.id(),

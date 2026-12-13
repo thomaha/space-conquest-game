@@ -33,7 +33,7 @@ public record FleetServiceStatus(String phase, String mission, String destinatio
             }
             if (assignment != null && assignment.stage() == FleetProtectionAssignment.Stage.REPAIRING
                     && ship.currentHullHealth() < ShipConstructionProcessor.COMMISSIONED_HULL_HEALTH) repair = true;
-            for (var weapon : ShipWeaponReadiness.inspect(design, ship, true).weapons()) {
+            for (var weapon : ShipWeaponReadiness.inspect(state, design, ship, true).weapons()) {
                 if (weapon.blocker() == ShipWeaponReadiness.Blocker.NONE) continue;
                 blockers.add(ship.id() + " / " + weapon.name() + ": " + weapon.status());
                 if (weapon.blocker() == ShipWeaponReadiness.Blocker.AMMUNITION)

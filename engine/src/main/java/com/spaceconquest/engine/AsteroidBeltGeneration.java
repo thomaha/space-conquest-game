@@ -33,6 +33,18 @@ public final class AsteroidBeltGeneration {
         return List.copyOf(belts);
     }
 
+    public static AsteroidBelt guaranteedOuterBelt(String systemId, double starMassKg, double luminosity,
+                                                    List<Planet> planets, List<Material> naturalMaterials,
+                                                    RandomGenerator random) {
+        if (systemId == null || systemId.isBlank() || planets == null || naturalMaterials == null || random == null)
+            return null;
+        double orbit = stableOuterOrbit(starMassKg, luminosity, planets);
+        if (!Double.isFinite(orbit) || orbit <= 0) return null;
+        return new AsteroidBelt(systemId + "_outer_belt", "Outer icy belt",
+                "A cold planetesimal belt beyond the major planets.", resources(naturalMaterials, true, random),
+                List.of(), orbit);
+    }
+
     public static boolean dynamicallyStable(SolarSystem system, AsteroidBelt belt) {
         return system != null && belt != null && belt.distanceKm() != null
                 && stableAgainstPlanets(system.sunMass(), system.planets(), belt.distanceKm());

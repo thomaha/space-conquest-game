@@ -136,7 +136,6 @@ class PropulsionApplicationDataTest {
             String suffix = grade == 1 ? "" : "_l" + grade;
             String moduleId = "mod_chemical_rocket" + suffix;
             String electronicsId = grade == 1 ? "electronics" : "electronics_l" + grade;
-            String computersId = grade == 1 ? "electronic_computers" : "electronic_computers_l" + grade;
             var generation = application.development().generation(grade);
             var module = ShipApplicationProduction.technologyModule(moduleId);
             assertNotNull(module);
@@ -146,7 +145,9 @@ class PropulsionApplicationDataTest {
             assertEquals(grade - 1, generation.equipment().getFirst().minimumLevel());
             assertEquals(4000, generation.recipe().outputsKg().get(moduleId), 1e-9);
             assertEquals(200, generation.recipe().inputsKg().get(electronicsId), 1e-9);
-            assertEquals(50, generation.recipe().inputsKg().get(computersId), 1e-9);
+            String computerId = computerInputId(generation.recipe().inputsKg());
+            assertTrue(generation.recipe().inputsKg().get(computerId) > 0);
+            assertTrue(MaterialGradePolicy.minimumGrade(computerId, DataModelLoader.loadMaterials()) <= grade);
             assertEquals(grade, MaterialGradePolicy.minimumGrade(moduleId, DataModelLoader.loadMaterials()));
             assertEquals("rp1_kerosene", PropulsionCatalog.drive(moduleId).propellantId());
             assertEquals(3400, PropulsionCatalog.drive(moduleId).exhaustVelocityMps(), 1e-9);
@@ -200,7 +201,6 @@ class PropulsionApplicationDataTest {
             String suffix = grade == 1 ? "" : "_l" + grade;
             String moduleId = baseModuleId + suffix;
             String electronicsId = grade == 1 ? "electronics" : "electronics_l" + grade;
-            String computersId = grade == 1 ? "electronic_computers" : "electronic_computers_l" + grade;
             var generation = application.development().generation(grade);
             var module = ShipApplicationProduction.technologyModule(moduleId);
             assertNotNull(module);
@@ -212,10 +212,19 @@ class PropulsionApplicationDataTest {
                     .stream().mapToDouble(Double::doubleValue).sum(), 1e-9);
             assertEquals(massKg, generation.recipe().outputsKg().get(moduleId), 1e-9);
             assertTrue(generation.recipe().inputsKg().containsKey(electronicsId));
-            assertTrue(generation.recipe().inputsKg().containsKey(computersId));
+            String computerId = computerInputId(generation.recipe().inputsKg());
+            assertTrue(generation.recipe().inputsKg().get(computerId) > 0);
+            assertTrue(MaterialGradePolicy.minimumGrade(computerId, materials) <= grade);
             assertEquals(grade, MaterialGradePolicy.minimumGrade(moduleId, materials));
             assertEquals(exhaustVelocityMps, PropulsionCatalog.drive(moduleId).exhaustVelocityMps(), 1e-9);
             assertTrue(PropulsionCatalog.availableMainDriveIds().contains(moduleId));
         }
+    }
+
+    private String computerInputId(java.util.Map<String, Double> inputsKg) {
+        var ids = inputsKg.keySet().stream().filter(id -> id.equals("electronic_computers")
+                || id.startsWith("electronic_computers_l")).toList();
+        assertEquals(1, ids.size());
+        return ids.getFirst();
     }
 }

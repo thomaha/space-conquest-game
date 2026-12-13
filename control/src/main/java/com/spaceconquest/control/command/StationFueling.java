@@ -2,7 +2,6 @@ package com.spaceconquest.control.command;
 
 import com.spaceconquest.engine.GameState;
 import com.spaceconquest.engine.macrostructure.OrbitalStation;
-import com.spaceconquest.engine.macrostructure.StationModule;
 import com.spaceconquest.engine.ship.*;
 import java.util.*;
 
@@ -31,10 +30,10 @@ final class StationFueling {
         return fleet == null ? null : fleet.ships().stream().filter(ship -> shipId.equals(ship.id())).findFirst().orElse(null);
     }
 
-    static boolean docksideFuelService(OrbitalStation station) {
-        return station != null && station.isOperational() && station.fuelStorageCapacityKg() > 0
-                && station.modules().stream().anyMatch(module -> module.isOnline()
-                && StationModule.TYPE_CIVILIAN_HANGAR.equalsIgnoreCase(module.type()));
+    static boolean docksideFuelService(GameState state, OrbitalStation station, String shipId) {
+        return station != null && station.fuelStorageCapacityKg() > 0
+                && StationServiceOrderProcessor.hasServiceBerth(state, shipId,
+                        StationServiceOrder.ServiceType.STATION_FUEL);
     }
 
     static Set<String> knownFuelIds() {
@@ -58,24 +57,23 @@ final class StationFueling {
         var design = ship == null ? null : state.shipDesigns().stream()
                 .filter(item -> ship.designId().equals(item.id())).findFirst().orElse(null);
         var drive = design == null ? null : PropulsionCatalog.mainDrive(design.equippedModuleIds());
-        if (!docksideFuelService(station) || !ownerId.equals(station.ownerEntityId())
+        if (!docksideFuelService(state, station, shipId) || !ownerId.equals(station.ownerEntityId())
                 || fleet == null || fleet.hasInterstellarOrder() || !station.systemId().equals(fleet.currentSystemId())
                 || !fleet.location().stationaryAt(FleetLocation.Site.docked(station.id()))
                 || ship == null || !ownerId.equals(ship.ownerEntityId()) || design == null || drive == null
                 || !Double.isFinite(ship.currentFuelKg()) || ship.currentFuelKg() < 0
                 || ship.currentFuelKg() + quantityKg > design.fuelCapacityKg() + 1e-6) return null;
-        var reactor = reactorFuelId == null ? PropulsionCatalog.preferredReactorFuel(drive, ship, design)
+        var reactor = reactorFuelId == null ? PropulsionCatalog.preferredReactorFuel(state, drive, ship, design)
                 : PropulsionCatalog.reactorFuel(drive.moduleId(), reactorFuelId, design);
         if (reactorFuelId != null && reactor == null) return null;
         var requested = new HashMap<>(drive.propellantMaterials(quantityKg));
         double reactorCargoKg = 0;
         if (reactor != null) {
             reactorCargoKg = Math.max(0, (ship.currentFuelKg() + quantityKg) * reactor.kgPerPropellantKg()
-                    - ship.storedCargoKg().getOrDefault(reactor.materialId(), 0.0));
+                    - ShipCargoAvailability.ownerCargoKg(state, ship, reactor.materialId()));
             if (reactorCargoKg > 0) requested.merge(reactor.materialId(), reactorCargoKg, Double::sum);
         }
-        if (ship.storedCargoKg().values().stream().mapToDouble(Double::doubleValue).sum() + reactorCargoKg
-                > design.maxCargoMassKg() + 1e-6) return null;
+        if (ShipPayloadCapacity.remainingKg(design, ship) + 1e-6 < reactorCargoKg) return null;
         if (requested.entrySet().stream().anyMatch(entry -> station.storedFuelKg()
                 .getOrDefault(entry.getKey(), 0.0) + 1e-6 < entry.getValue())) return null;
         return new Transfer(fleet, ship, design, drive, Map.copyOf(requested),

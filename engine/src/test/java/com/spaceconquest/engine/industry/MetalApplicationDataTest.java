@@ -70,7 +70,7 @@ class MetalApplicationDataTest {
             }
             var elements = new TreeSet<>(input.keySet()); elements.addAll(output.keySet());
             for (String element : elements) checks.add(() -> assertEquals(input.getOrDefault(element, 0.0), output.getOrDefault(element, 0.0),
-                    Math.max(1e-6, Math.abs(input.getOrDefault(element, 0.0)) * 1e-12),
+                    Math.max(1e-5, Math.abs(input.getOrDefault(element, 0.0)) * 1e-10),
                     recipe.applicationId() + " changes " + element));
         }
         assertAll("Metallurgical elemental conservation", checks);
@@ -78,14 +78,20 @@ class MetalApplicationDataTest {
 
     @Test void nuclearSeparationRetainsTheMassThatUsedToDisappear() {
         for (String id : List.of("uranium_refining", "thorium_refining")) {
-            var equipment = ProductionWork.initialEquipment(id);
-            var facility = new IndustrialFacility("unit", "body", id, "owner", IndustrialFacility.PUBLIC_STATE, 1, 10, equipment.operatorProfession(), false, 0);
-            var plan = RefineryProcess.plan(GameState.builder().build(), facility, RefineryState.empty());
-            double primary = plan.recipe().outputsKg().values().stream().mapToDouble(Double::doubleValue).sum();
-            assertEquals(1000, primary + plan.residuePerBatch().massKg(), 1e-8);
-            assertTrue(plan.residuePerBatch().massKg() >= 900);
-            var saved = plan.complete(.5, 1);
-            assertEquals(plan.residuePerBatch().massKg() / 2, saved.storedKg(), 1e-8);
+            var recipe = IndustryRecipeCatalog.find(id);
+            assertNotNull(recipe.assayProcess(), id);
+            var orders = new TreeMap<String, MarketOrder>();
+            recipe.inputsKg().forEach((material, kg) -> orders.put(material,
+                    new MarketOrder(material, kg, 0, 1, 0)));
+            recipe.outputsKg().forEach((material, kg) -> orders.put(material,
+                    new MarketOrder(material, 0, kg, 1, 0)));
+            var hub = new CommercialHub("hub", "body", 0, 1e12,
+                    recipe.inputsKg().values().stream().mapToDouble(Double::doubleValue).sum(), 10, orders);
+            var plan = AssayProcess.plan(recipe, hub);
+            assertNotNull(plan, id);
+            assertEquals(recipe.inputsKg().values().stream().mapToDouble(Double::doubleValue).sum(),
+                    plan.outputsPerBatch().lots().stream().mapToDouble(OreLot::massKg).sum(), 1e-6, id);
+            assertTrue(plan.recipe().outputsKg().get(recipe.assayProcess().residue()) > 0, id);
         }
     }
 

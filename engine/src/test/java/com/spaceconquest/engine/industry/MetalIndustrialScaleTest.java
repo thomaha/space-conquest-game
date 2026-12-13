@@ -11,10 +11,10 @@ class MetalIndustrialScaleTest {
     @Test void industrialPlantsScaleStaffMachineryPowerOutputAndExpansionAcrossAllSizes() throws Exception {
         var owner = new Empire("owner", "Owner", "human", "Individualist", 1e12, 0,
                 List.of("sol"), List.of(), Map.of(), List.of("industrial_production", "pyro_iron_smelting", "alloy_steel"), List.of());
-        var hub = new CommercialHub("hub", "earth", 0, 1e12, 1e12, 10,
+        var hub = new CommercialHub("earth", "earth", 0, 1e12, 1e12, 10,
                 Map.of("metalworking_tools_l0", new MarketOrder("metalworking_tools_l0", 1e12, 0, 1, 0)));
         var state = GameState.builder().empires(List.of(owner)).solarSystems(DataModelLoader.loadSolarSystems())
-                .commercialHubs(List.of(hub)).build();
+                .commercialHubs(List.of(hub)).facilityMarketHubIds(Map.of("plant", "earth")).build();
         for (String app : List.of("pyro_iron_smelting", "alloy_steel")) {
             boolean iron = app.equals("pyro_iron_smelting");
             var generation = DevelopmentKnowledge.definition(app).generation(1);
@@ -39,7 +39,9 @@ class MetalIndustrialScaleTest {
                 assertEquals(dailyEnergy * scale, production.energyKwh(), 1e-4);
                 assertEquals(0, ProductionWork.quote(state, facility, 0).batchesPerDay());
                 if (size == 10) continue;
-                var expansion = DevelopedFactory.quote(state, "owner", "earth", app, 1, size + 1, facility);
+                var expansionState = state.toBuilder().industrialFacilities(List.of(facility))
+                        .facilityMarketHubIds(Map.of("plant", "earth")).build();
+                var expansion = DevelopedFactory.quote(expansionState, "owner", "earth", app, 1, size + 1, facility);
                 assertTrue(expansion.valid(), expansion.blocker());
                 double additional = FactorySizing.multiplier(size + 1) - scale;
                 assertEquals(machinery * additional, expansion.materialsKg().get("metalworking_tools_l0"), 1e-4);

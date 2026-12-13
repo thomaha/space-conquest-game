@@ -101,7 +101,7 @@ class OrbitalConstructionModuleTest {
                 false, "PASSIVE", List.of(ship), FleetLocation.at(FleetLocation.Site.deepSpace("outer-system")));
         var project = new com.spaceconquest.engine.macrostructure.ConstructionDeploymentProject(
                 "mining-base-work", null, "sol", "belt",
-                com.spaceconquest.engine.macrostructure.ConstructionDeploymentProject.TYPE_ASTEROID_MINING_BASE,
+                com.spaceconquest.engine.macrostructure.ConstructionDeploymentProject.TYPE_ORBITAL_STATION,
                 0, 10, "owner", Map.of(), Map.of(), "Mining base", OrbitalStation.OWNERSHIP_PUBLIC_STATE,
                 null, null, 0, "steel", 0, 0, false);
         var state = baseState.toBuilder().solarSystems(List.of(systemWithBelt)).shipDesigns(List.of(design))
@@ -283,7 +283,7 @@ class OrbitalConstructionModuleTest {
         String templateTechnology = com.spaceconquest.engine.ship.ShipyardTechnology
                 .stationModuleApplication(design.templateId());
         var state = new SensorModuleTest().world(List.of("space_stations", "orbital_station_assembly",
-                "methalox_propulsion", "electricity", "methane_liquefaction",
+                "methalox_propulsion", "electricity", "industrial_production", "methane_liquefaction",
                 "orbital_sabatier_water_recovery", "orbital_methane_gas_liquefaction", templateTechnology));
         var command = AddStationModuleCommand.forFactoryApplication("yard", "orbital_methane_gas_liquefaction");
         assertTrue(command.validate(state));
@@ -470,9 +470,9 @@ class OrbitalConstructionModuleTest {
         assertEquals(2500.0, deployed.fleets().stream().filter(fleet -> fleet.id().equals("yard-delivery"))
                 .findFirst().orElseThrow().ships().getFirst().storedCargoKg()
                 .get("mod_orbital_construction_module"), 1e-9);
-        for (int day = 0; day < 100 && !deployed.constructionProjects().isEmpty(); day++)
+        for (int day = 0; day < 100 && deployed.orbitalStations().stream()
+                .noneMatch(station -> station.name().equals("New station")); day++)
             deployed = processor.advanceConstructionProjects(deployed);
-        assertTrue(deployed.constructionProjects().isEmpty());
         var builtStation = deployed.orbitalStations().stream()
                 .filter(station -> station.name().equals("New station")).findFirst().orElseThrow();
         var blueprint = ShipyardTechnology.stationBlueprint("standard_orbital_station");
@@ -480,6 +480,12 @@ class OrbitalConstructionModuleTest {
                 .map(StationModule::type).toList());
         assertEquals(blueprint.modules().stream().mapToDouble(StationModule::dryMassKg).sum(),
                 builtStation.modules().stream().mapToDouble(StationModule::dryMassKg).sum(), 1e-9);
+        var constructorBacklog = deployed.constructionProjects().getFirst();
+        assertTrue(constructorBacklog.isCompleted());
+        assertEquals(1250.0, constructorBacklog.stagedMaterialsKg()
+                .get("mod_orbital_construction_module"), 1e-9);
+        assertEquals(1250.0, constructorBacklog.recyclableMaterialsKg()
+                .get("orbital_construction_scrap"), 1e-9);
         assertEquals(2500.0, deployed.fleets().stream().filter(fleet -> fleet.id().equals("yard-delivery"))
                 .findFirst().orElseThrow().ships().getFirst().storedCargoKg()
                 .get("mod_orbital_construction_module"), 1e-9);

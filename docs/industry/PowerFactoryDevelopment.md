@@ -73,6 +73,8 @@ Power investment quotes use actual added capacity, target staffing, full-load fu
 
 Fuel demand, maintenance and operating reserve forecasts use effective installed capacity. Electricity prices recover structural and installed machinery capital. Installed generations select their own capabilities and research modifiers. Material production skips generators with no material recipe.
 
+Opening scenario facilities receive generator operators from the application’s `powerPlant.requiredWorkers` value for each installed line. Generator staffing cannot be inferred from a recipe because power applications have no production recipe. This ensures a commissioned power plant is actually staffed and able to dispatch; its delivered output still depends on paid workers, maintenance, fuel, research, site conditions and grid demand.
+
 ## Verification and limits
 
 `PowerDevelopmentLifecycleTest` checks all ten sizes for all ten applications, actual full-load output and fuel, partial staffing, scarce fuel, absent crews, research and machinery gates, corporate purchases, grouped opening units and paused expansion through disk reload. Twelve normal daily ticks per application settle paid payroll, actual fuel and electricity sales, with an uninterrupted comparison after a day-six checkpoint. Environmental checks reject hydro construction without liquid water and wind construction without atmosphere and verify zero generation and unchanged stock at unsuitable sites after reload. Each declared construction supporting level is tested independently.

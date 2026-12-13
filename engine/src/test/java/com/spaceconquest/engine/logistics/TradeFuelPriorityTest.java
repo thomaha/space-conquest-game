@@ -22,6 +22,7 @@ class TradeFuelPriorityTest {
         buyers.put("steel", new MarketOrder("steel", 0, 3, 20, 0));
         var targets = new HashMap<>(buyer.stockTargets());
         targets.put("liquid_hydrogen", new HubStockTarget(1000, 2000));
+        targets.put("rp1_kerosene", new HubStockTarget(510, 517));
         state = state.withCommercialHubs(List.of(new CommercialHub(source.id(), source.entityId(), 0,
                 source.storageCapacityKg(), source.currentStoredWeightKg() + 1000, 10, sellers),
                 new CommercialHub(buyer.id(), buyer.entityId(), 0, buyer.storageCapacityKg(),
@@ -55,11 +56,15 @@ class TradeFuelPriorityTest {
         var state = world(true, 1500, 1500, 50);
         var third = state.commercialHubs().getLast();
         var orders = new HashMap<>(third.activeOrders());
-        orders.put("rp1_kerosene", new MarketOrder("rp1_kerosene", 500, 0, 50, 0));
+        orders.put("rp1_kerosene", new MarketOrder("rp1_kerosene", 500, 0, 100, 0));
         third = new CommercialHub(third.id(), third.entityId(), 0, third.storageCapacityKg(),
                 third.currentStoredWeightKg() - 9500, 10, orders,
                 Map.of("rp1_kerosene", new HubStockTarget(800, 1500)));
+        String thirdId = third.id();
         state = state.withCommercialHubs(List.of(state.commercialHubs().getFirst(), state.commercialHubs().get(1), third));
+        state = state.withMarketAccounts(state.marketAccounts().stream().map(account -> account.hubId().equals(thirdId)
+                ? new com.spaceconquest.engine.economy.MarketAccount(account.hubId(), 100_000)
+                : account).toList());
         var selected = RoamingTradePlanner.choose(state, state.tradeRoutes().getFirst(), state.fleets().getFirst());
         assertEquals("third", selected.shipment().route().destinationEntityId());
         assertEquals(20, selected.shipment().route().cargoManifest().get("rp1_kerosene").massKg());

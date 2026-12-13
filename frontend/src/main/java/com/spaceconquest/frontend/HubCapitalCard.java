@@ -33,6 +33,8 @@ final class HubCapitalCard {
         if (controller == null || owner == null || !empireId.equals(owner.empireId())) return box;
         double current = state.marketAccounts().stream().filter(account -> hub.id().equals(account.hubId()))
                 .mapToDouble(MarketAccount::unsettledSalesCredits).findFirst().orElse(0);
+        double operatingTarget = state.marketAccounts().stream().filter(account -> hub.id().equals(account.hubId()))
+                .mapToDouble(MarketAccount::targetOperatingCapitalCredits).findFirst().orElse(current);
         double available = Math.max(0, MarketHubOwner.availableCredits(state, owner));
         double targetValue = targetRestockValue(state, hub);
         Label balance = new Label(LocalizationCatalog.format("ui.commercial_hubs.capital.balance",
@@ -41,18 +43,25 @@ final class HubCapitalCard {
         coverage.setWrapText(true);
         Label help = new Label(LocalizationCatalog.text("ui.commercial_hubs.capital.help"));
         help.setWrapText(true);
-        TextField target = new TextField(format(current));
+        TextField target = new TextField(format(operatingTarget));
         target.setId("hub-capital-target");
         target.setPrefColumnCount(12);
         Button useEstimate = new Button(LocalizationCatalog.text("ui.commercial_hubs.capital.use_estimate"));
         useEstimate.setId("hub-capital-use-estimate");
-        useEstimate.setOnAction(event -> target.setText(format(Math.max(current, targetValue))));
+        useEstimate.setOnAction(event -> target.setText(format(targetValue)));
+        Button withdrawSurplus = new Button(LocalizationCatalog.text("ui.commercial_hubs.capital.withdraw_surplus"));
+        withdrawSurplus.setId("hub-capital-withdraw-surplus");
+        withdrawSurplus.setDisable(current <= targetValue);
+        withdrawSurplus.setOnAction(event -> {
+            target.setText(format(Math.min(current, targetValue)));
+            submit(state, hub, empireId, controller, feedback, target);
+        });
         Button set = new Button(LocalizationCatalog.text("ui.commercial_hubs.capital.set"));
         set.setId("hub-capital-set");
         set.setOnAction(event -> submit(state, hub, empireId, controller, feedback, target));
         box.getChildren().addAll(balance, coverage, help, new HBox(6,
                 new Label(LocalizationCatalog.text("ui.commercial_hubs.capital.target")), target),
-                new HBox(6, useEstimate, set));
+                new HBox(6, useEstimate, withdrawSurplus, set));
         return box;
     }
 
@@ -121,12 +130,23 @@ final class HubCapitalCard {
         try {
             double amount = parseAmount(target.getText());
             var command = new SetMarketHubCapitalCommand(empireId, hub.id(), amount);
-            if (!command.validate(state)) {
+            var owner = MarketHubOwner.resolve(state, hub).orElse(null);
+            if (owner == null) {
                 feedback.setText(LocalizationCatalog.text("ui.commercial_hubs.capital.unavailable"));
                 return;
             }
-            controller.stageCommand(command);
-            feedback.setText(LocalizationCatalog.text("ui.commercial_hubs.capital.queued"));
+            String ownerType = owner.corporation() ? "CORPORATION" : "EMPIRE";
+            boolean direct = command.validate(state);
+            var result = InvestmentLoanConfirmation.submitOrOffer(controller, state, ownerType,
+                    owner.entityId(), "market_hub_capitalization", command);
+            if (result == InvestmentLoanConfirmation.Result.STAGED) {
+                feedback.setText(direct ? LocalizationCatalog.text("ui.commercial_hubs.capital.queued")
+                        : LocalizationCatalog.text("ui.finance.loan.confirmed"));
+            } else if (result == InvestmentLoanConfirmation.Result.NO_OFFER) {
+                feedback.setText(LocalizationCatalog.text("ui.finance.loan.unavailable"));
+            } else if (result == InvestmentLoanConfirmation.Result.INVALID) {
+                feedback.setText(LocalizationCatalog.text("ui.commercial_hubs.capital.unavailable"));
+            }
         } catch (NumberFormatException failure) {
             feedback.setText(LocalizationCatalog.text("ui.commercial_hubs.capital.invalid"));
         }

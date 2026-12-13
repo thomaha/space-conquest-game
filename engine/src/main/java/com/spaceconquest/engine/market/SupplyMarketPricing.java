@@ -52,7 +52,7 @@ public final class SupplyMarketPricing {
                                              Map<String, IndustryAccount> accountsByFacility) {
         var base = new MarketProcessor();
         var leadTimes = SupplyLeadTimes.local(state, hub, hubFacilities, accountsByFacility);
-        double energy = tariffs.getOrDefault(hub.entityId(), com.spaceconquest.engine.industry.PowerBillingProcessor.PRICE_PER_KWH);
+        double energy = tariffs.getOrDefault(hub.entityId(), 0.0);
         long offersTimingStart = MarketPerformanceDiagnostics.start();
         var offers = new ArrayList<>(FacilitySupplyPricing.offers(state, hub, energy,
                 forecast.productionEnergyKwh(), hubFacilities, null, quoteIndexes));
@@ -155,13 +155,15 @@ public final class SupplyMarketPricing {
     private static MarketOrder reprice(MarketProcessor base, CommercialHub hub, MarketOrder order,
                                        Map<String, Double> leadTimes, List<SupplyOffer> offers) {
         double leadDays = offers.stream().mapToDouble(SupplyOffer::deliveryDays).max().orElse(0);
-        double buffer = order.demandKg() * (MarketStockpilePolicy.refillHorizonDays()
+        double buffer = MarketStockpilePolicy.targetStockKg(order, MarketStockpilePolicy.refillHorizonDays()
                 + Math.max(leadDays, leadTimes.getOrDefault(order.resourceId(), 0.0)));
         double wanted = Math.max(0, buffer - order.supplyKg());
         double price = base.calculateSpotPrice(MarketProcessor.basePricePerKg(order.resourceId()),
                 order.supplyKg(), buffer);
-        if (wanted > buffer * 1e-9)
-            price = Math.max(price, replacementFloor(offers, Math.min(order.demandKg(), wanted)));
+        if (wanted > buffer * 1e-9) {
+            double requestedKg = Math.min(order.demandKg(), wanted);
+            price = Math.max(price, replacementPriceSignal(price, offers, requestedKg));
+        }
         price *= OrePricing.stockFactor(order, hub);
         price = SupplyPricingPolicy.current().adjustMarketPrice(order.pricePerKg(), price);
         double reference = MarketProcessor.basePricePerKg(order.resourceId());
@@ -183,5 +185,17 @@ public final class SupplyMarketPricing {
             if (remaining <= requestedKg * 1e-9) return marginal;
         }
         return acquired <= 0 ? 0 : cost / acquired;
+    }
+
+    /** A small attainable offer should influence the quote only for the share it can replace. */
+    static double replacementPriceSignal(double marketTarget, List<SupplyOffer> offers, double requestedKg) {
+        if (!Double.isFinite(marketTarget) || marketTarget < 0 || !Double.isFinite(requestedKg) || requestedKg <= 0)
+            return marketTarget;
+        double availableKg = offers.stream().mapToDouble(SupplyOffer::quantityKg)
+                .filter(quantity -> Double.isFinite(quantity) && quantity > 0).sum();
+        if (availableKg <= 0) return marketTarget;
+        double supplierFloor = replacementFloor(offers, requestedKg);
+        double attainableShare = Math.min(1, availableKg / requestedKg);
+        return marketTarget + (supplierFloor - marketTarget) * attainableShare;
     }
 }

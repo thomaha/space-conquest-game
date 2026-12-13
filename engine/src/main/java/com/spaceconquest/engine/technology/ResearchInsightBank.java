@@ -50,7 +50,8 @@ public final class ResearchInsightBank {
     private static int matchingProjectIndex(List<ResearchProject> projects, String empireId, String applicationId) {
         for (int index = 0; index < projects.size(); index++) {
             ResearchProject project = projects.get(index);
-            if (empireId.equals(project.empireId()) && applicationId.equals(project.targetTechOrAppId())
+            if (project.ownerType() == ResearchOwnerType.EMPIRE && empireId.equals(project.empireId())
+                    && applicationId.equals(project.targetTechOrAppId())
                     && project.isApplication()) return index;
         }
         return -1;
@@ -59,7 +60,8 @@ public final class ResearchInsightBank {
     private static ResearchProject withProgress(ResearchProject project, double points) {
         return new ResearchProject(project.id(), project.empireId(), project.targetTechOrAppId(),
                 project.isApplication(), points, project.requiredPoints(), project.assignedScientists(),
-                project.speedModifier(), project.decision(), project.generation(), project.effortPercent());
+                project.speedModifier(), project.decision(), project.generation(), project.effortPercent(),
+                project.ownerType());
     }
 }
 

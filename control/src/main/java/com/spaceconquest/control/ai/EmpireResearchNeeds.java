@@ -44,7 +44,8 @@ public final class EmpireResearchNeeds {
             for (String id : design.equippedModuleIds()) {
                 String app = ShipApplicationProduction.applicationId(id); if (app != null) fleetApps.add(app);
                 var weapon = CombatModuleCatalog.module(design, id);
-                if (weapon != null && !weapon.ammunitionId().isBlank() && ShipWeaponAmmunition.rounds(ship.storedCargoKg(), weapon) == 0)
+                if (weapon != null && !weapon.ammunitionId().isBlank() && ShipWeaponAmmunition.rounds(
+                        ShipCargoAvailability.ownerCargoKg(state, ship), weapon) == 0)
                     materials.add(weapon.ammunitionId());
             }
         }

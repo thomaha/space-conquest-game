@@ -1,6 +1,7 @@
 package com.spaceconquest.engine.economy;
 
 import com.spaceconquest.engine.industry.*;
+import com.spaceconquest.engine.PhysicalUnitRounding;
 import java.util.*;
 
 /** Finite private possessions, collected discarded goods and unrecovered elemental waste. */
@@ -10,8 +11,8 @@ public record HouseholdDurables(long lastRetirementTurn, OreInventory assets, Or
     public HouseholdDurables {
         assets = assets == null ? OreInventory.empty() : assets;
         collected = collected == null ? OreInventory.empty() : collected;
-        wasteElementsKg = wasteElementsKg == null ? Map.of() : Map.copyOf(wasteElementsKg);
-        retiredKg = retiredKg == null ? Map.of() : Map.copyOf(retiredKg);
+        wasteElementsKg = PhysicalUnitRounding.kilograms(wasteElementsKg);
+        retiredKg = PhysicalUnitRounding.kilograms(retiredKg);
         if (!Double.isFinite(recyclingSalesCredits) || recyclingSalesCredits < 0
                 || wasteElementsKg.values().stream().anyMatch(v -> !Double.isFinite(v) || v < 0)
                 || retiredKg.values().stream().anyMatch(v -> !Double.isFinite(v) || v < 0))
@@ -21,6 +22,10 @@ public record HouseholdDurables(long lastRetirementTurn, OreInventory assets, Or
     public boolean hasCustody() { return !assets.lots().isEmpty() || !collected.lots().isEmpty() || !wasteElementsKg.isEmpty(); }
 
     public HouseholdDurables retire(long turn, String profession) {
+        return retire(turn, profession, Map.of());
+    }
+
+    public HouseholdDurables retire(long turn, String profession, Map<String, Integer> applicationLevels) {
         if (turn <= lastRetirementTurn) return this;
         var retained = new ArrayList<OreLot>(); var discarded = collected;
         var waste = new TreeMap<>(wasteElementsKg); var retired = new TreeMap<String, Double>();
@@ -31,11 +36,44 @@ public record HouseholdDurables(long lastRetirementTurn, OreInventory assets, Or
             if (wear < 1) retained.add(lot.scale(1 - wear));
             double kg = lot.massKg() * wear;
             retired.merge(lot.materialId(), kg, Double::sum);
-            if (rule.collectionFraction() > 0) discarded = discarded.plus(new OreInventory(List.of(new OreLot(
-                    rule.discardedMaterialId(), "household:" + rule.discardedMaterialId(), kg * rule.collectionFraction(), lot.assay()))));
-            lot.assay().elementsKg(kg * (1 - rule.collectionFraction())).forEach((e, amount) -> waste.merge(e, amount, Double::sum));
+            var recovered = collectedLots(lot, kg, rule, applicationLevels);
+            if (!recovered.lots().isEmpty()) discarded = discarded.plus(recovered);
+            var unrecovered = new TreeMap<>(lot.assay().elementsKg(kg));
+            recovered.lots().forEach(recoveredLot -> recoveredLot.assay().elementsKg(recoveredLot.massKg())
+                    .forEach((element, amount) -> unrecovered.merge(element, -amount, Double::sum)));
+            unrecovered.forEach((element, amount) -> waste.merge(element, Math.max(0, amount), Double::sum));
         }
         return new HouseholdDurables(turn, new OreInventory(retained), discarded, waste, retired, 0);
+    }
+    private static OreInventory collectedLots(OreLot lot, double retiredKg, HouseholdDemandPolicy.DurableRule rule,
+                                              Map<String, Integer> applicationLevels) {
+        var lots = new ArrayList<OreLot>();
+        var available = availableComponents(lot.assay(), rule.embeddedComponents());
+        available.forEach((componentId, component) -> {
+            double recoveredKg = retiredKg * component.collectionFraction(rule.collectionFraction(), applicationLevels)
+                    * component.kgPerKg();
+            if (recoveredKg > 1e-10) lots.add(new OreLot(component.discardedMaterialId(),
+                    "household:" + component.discardedMaterialId(), recoveredKg,
+                    OreAssay.standard(componentId)));
+        });
+        double componentFraction = available.values().stream().mapToDouble(HouseholdDemandPolicy.EmbeddedComponent::kgPerKg).sum();
+        double productRemainderKg = retiredKg * rule.collectionFraction() * (1 - componentFraction);
+        if (productRemainderKg > 1e-10) lots.add(new OreLot(rule.discardedMaterialId(),
+                "household:" + rule.discardedMaterialId(), productRemainderKg,
+                rule.remainderAssay(lot.assay(), available)));
+        return new OreInventory(lots);
+    }
+    private static Map<String, HouseholdDemandPolicy.EmbeddedComponent> availableComponents(
+            OreAssay productAssay, Map<String, HouseholdDemandPolicy.EmbeddedComponent> components) {
+        var availableElements = productAssay.elementsKg(1);
+        var available = new TreeMap<String, HouseholdDemandPolicy.EmbeddedComponent>();
+        components.forEach((id, component) -> {
+            var required = OreAssay.standard(id).elementsKg(component.kgPerKg());
+            boolean present = required.entrySet().stream()
+                    .allMatch(e -> availableElements.getOrDefault(e.getKey(), 0.0) + 1e-9 >= e.getValue());
+            if (present) available.put(id, component);
+        });
+        return Map.copyOf(available);
     }
     public HouseholdDurables acquired(OreInventory goods) {
         return new HouseholdDurables(lastRetirementTurn, assets.plus(goods), collected, wasteElementsKg, retiredKg, recyclingSalesCredits);

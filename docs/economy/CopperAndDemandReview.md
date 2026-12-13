@@ -1,5 +1,7 @@
 # Copper costs and local demand capacity
 
+The household consumer-goods policy was subsequently raised from 0.00625–0.0125 kg/person/day to 0.25–0.5 kg/person/day, its base service life increased from two to five years and its 730-day stock target was decoupled from that lifetime. The demand and production figures in this report predate those changes and must not be used as the current calibration; rerun the focused opening economy audit before relying on its capacity gaps or material forecasts.
+
 The [fluoride financing follow-up](FluorideSupplyFinancing.md) subsequently restores copper process-water recovery, corrects quote quantities and activates funded oxygen production. The observations below describe the earlier supply and finance model.
 
 The subsequent [fluorine industry implementation](../industry/FluorineIndustry.md) replaces the expensive opening cryolite feed with a fluorspar/HF chain. Prices and supplier observations below predate that change; a new sustained economic check remains outstanding.
@@ -51,6 +53,20 @@ Assembly has 88.303 million kg/day of installed capacity. Its supporting local s
 Nameplate assumes configured crews and research rather than funded inputs and power. Other factories also consume these materials. Even dedicating all actual copper output to consumer goods would support only about 124,155 kg/day; aluminum would support about 220,156 kg/day. Actual consumer output averages 105,351 kg/day.
 
 The opening supplier planner currently sizes the replacement district and configured resident water/services. Most input demand from retained assembly plants is outside that plan. Simply enlarging assembly or lowering household demand would conceal this mismatch. The next capacity pass should choose an explicitly funded local production target and size its researched supplier chain together within workforce, energy, treasury and finite-resource limits.
+
+## Global copper use benchmark
+
+Use the common boundary in [Material demand accounting](MaterialDemandAccounting.md) when interpreting copper and calibrating other materials.
+
+ICSG reports 28.201 million tonnes of refined copper usage in 2025 and forecasts 28.664 million tonnes for 2026. The 2025 figure is the best current measured benchmark for the contemporary opening. It covers refined copper, not the additional copper supplied directly from scrap without re-refining. The pasted estimate of 33–34 million tonnes includes that direct-use scrap and is a more complete estimate of total copper feed to fabrication. Keep the two streams distinct in the model: direct-use scrap is a supply route for final uses, not an additional use category to count twice. See the [ICSG 2026 market forecast](https://icsg.org/download/2026-04-23-press-release-icsg-copper-market-forecast-2026-2027/?filename=2026-04-23-ICSG-Forecast-Press-Release.pdf&ind=69ea529460d24&refresh=9a8e40d5&wpdmdl=9245).
+
+For a 7.8 billion population in the game’s contemporary start, scaling the 2025 global average by population gives a provisional reference of about 26.8 million tonnes per year, or 73,500 tonnes per day of refined copper use. This calculation uses an approximately 8.2 billion 2025 world population, giving about 3.44 kg per person per year. Scaling the supplied 33–34 million tonnes total-feed estimate the same way gives about 31.4–32.3 million tonnes per year, or 86,000–88,600 tonnes per day including direct-use scrap. The pasted 3.2 kg/person figure is a rough estimate and should not be treated as an exact conversion. These are whole-economy calibration targets, not demand requests for one market hub or one planet in every generated scenario.
+
+The pasted end-use ranges are useful to identify missing demand channels: electrical and power infrastructure, building construction, industrial equipment, transport and consumer/electronic goods. They are broad estimates whose independent ranges sum to 89–102%, so they are not an internally normalized allocation. The current ICSG/IWCC presentation also classifies end uses differently. Treat the ranges as a checklist and initial crosswalk, not fixed game percentages. The [ICSG Factbook](https://icsg.org/download/icsg-world-copper-factbook-2026/) and the [IWCC end-use data page](https://www.coppercouncil.org/iwcc-statistics-and-data) provide the primary reference series.
+
+Current data-defined recipes make copper use explicit in electronics, consumer goods, solar panels and industrial capital. Computers inherit copper demand through electronics. They do not yet account for the full copper embodied in grid expansion, buildings, transport equipment and the broad industrial machinery stock. Those channels need to be represented as goods, construction inputs or annual capital replacement demand before the population-scaled target can be considered covered. Avoid adding a generic copper sink on top of recipes that already supply the same final use.
+
+The opening 100,000 kg/day supplier nameplate recorded above is only about 0.14% of the 73,500 tonnes/day whole-economy reference. Its observed seven-day average of 6,084 kg/day is about 0.008%. These comparisons show a major supply and demand calibration gap; they do not justify multiplying mine and refinery output alone. First allocate copper use among represented sectors and omitted stock-building or replacement channels, then size funded mine, scrap, concentration, smelting and refining capacity to that demand while accounting for available scrap, workforce, power and working capital.
 
 ## Supplier finances and remaining costs
 

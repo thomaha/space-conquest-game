@@ -1,0 +1,12 @@
+{
+  "biomassResourceId": "wild_game_biomass",
+  "foodMaterialId": "animal_source_food",
+  "hideMaterialId": "raw_hide",
+  "residueMaterialId": "wild_game_residue",
+  "biomassKgPerWorkerDay": 4.5,
+  "foodShare": 0.65,
+  "hideShare": 0.1,
+  "workerShare": 0.15,
+  "harvestSeasonStartDay": 0,
+  "harvestSeasonDays": 365
+}

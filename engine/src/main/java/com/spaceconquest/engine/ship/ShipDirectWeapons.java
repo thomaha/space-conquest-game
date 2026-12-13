@@ -8,7 +8,11 @@ import java.util.Map;
 /** Immediate salvos share magazines and require whole ammunition shots with complete shot energy. */
 public final class ShipDirectWeapons {
     public record Plan(List<WeaponHit> hits, double energyKwh, Map<String, Double> ammunitionKg) {
-        public Plan { hits = List.copyOf(hits); ammunitionKg = Map.copyOf(ammunitionKg); }
+        public Plan {
+            energyKwh = com.spaceconquest.engine.PhysicalUnitRounding.kilowattHours(energyKwh);
+            hits = List.copyOf(hits);
+            ammunitionKg = Map.copyOf(ammunitionKg);
+        }
         public static Plan empty() { return new Plan(List.of(), 0, Map.of()); }
         public double damage() { return hits.stream().mapToDouble(WeaponHit::damage).sum(); }
         public ShipInstance consume(ShipInstance ship) { return ShipWeaponAmmunition.consume(ship, ammunitionKg); }

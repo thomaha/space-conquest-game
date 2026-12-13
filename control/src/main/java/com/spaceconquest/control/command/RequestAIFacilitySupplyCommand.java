@@ -13,7 +13,7 @@ public record RequestAIFacilitySupplyCommand(String empireId, String hubId, Stri
         var empire = com.spaceconquest.engine.economy.EconomicOwnership.empireFor(state, empireId); if (empire == null || !com.spaceconquest.engine.economy.EconomicOwnership.transportOperator(state, empire, empireId)) return null;
         if (state.fleets().stream().noneMatch(fleet -> empireId.equals(fleet.ownerEntityId()) && fleet.ships().stream().anyMatch(ship -> shipId.equals(ship.id())))) return null;
         var need = FacilitySupplyNeeds.shortages(state, empire, policy).stream().filter(value -> hubId.equals(value.hubId()) && materialId.equals(value.materialId())).findFirst().orElse(null);
-        return need == null ? null : FacilitySupplyShipment.quote(state, empire, need, shipId, routeId, policy);
+        return need == null ? null : FacilitySupplyShipment.quoteBasket(state, empire, need, shipId, routeId, policy);
     }
     @Override public boolean validate(GameState state) { return quote(state, "ai_supply_preview") != null; }
     @Override public GameState apply(GameState state) {

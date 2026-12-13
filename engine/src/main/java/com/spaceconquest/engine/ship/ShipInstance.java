@@ -11,7 +11,7 @@ import java.util.Map;
  * @param currentHullHealth   current structural hull points
  * @param currentShieldHealth current shield energy points
  * @param currentFuelKg       current onboard propulsion fuel in kilograms
- * @param storedCargoKg       current cargo manifest by material ID
+ * @param storedCargoKg       physical cargo mass by material ID; assay/origin lots are metadata for this mass
  * @param passengerCount      number of passengers or troops currently embarked
  * @param passengerRaceId     species identifier of embarked passengers
  * @param transitMode         passenger life support mode (CONSCIOUS or CRYOGENIC_STASIS)
@@ -36,7 +36,8 @@ public record ShipInstance(
     public static final String MODE_CRYOGENIC_STASIS = "CRYOGENIC_STASIS";
 
     public ShipInstance {
-        storedCargoKg = storedCargoKg == null ? Map.of() : Map.copyOf(storedCargoKg);
+        currentFuelKg = com.spaceconquest.engine.PhysicalUnitRounding.kilograms(currentFuelKg);
+        storedCargoKg = com.spaceconquest.engine.PhysicalUnitRounding.kilograms(storedCargoKg);
         if (transitMode == null) transitMode = MODE_CONSCIOUS;
         if (passengerRaceId == null) passengerRaceId = "";
         if (supplyState == null) supplyState = ShipSupplyState.empty();

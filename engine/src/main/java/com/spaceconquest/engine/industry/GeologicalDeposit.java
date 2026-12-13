@@ -1,5 +1,7 @@
 package com.spaceconquest.engine.industry;
 
+import com.spaceconquest.engine.PhysicalUnitRounding;
+
 /**
  * Subterranean geological mineral vein located in a celestial body crust.
  *
@@ -12,6 +14,7 @@ package com.spaceconquest.engine.industry;
  * @param isDiscovered          true if uncovered through geological prospecting
  * @param ownerEntityId         public state or private corporate leaseholder
  * @param assay                 deposit-specific elemental assay; null selects the material template
+ * @param artisanalOccurrence   true when this is a small occurrence seeded for local artisan prospecting
  */
 public record GeologicalDeposit(
         String id,
@@ -23,8 +26,21 @@ public record GeologicalDeposit(
         boolean isDiscovered,
         String ownerEntityId,
         OreAssay assay,
-        AsteroidBeltPosition beltPosition
+        AsteroidBeltPosition beltPosition,
+        boolean artisanalOccurrence
 ) {
+    public GeologicalDeposit {
+        initialVolumeKg = PhysicalUnitRounding.kilograms(initialVolumeKg);
+        remainingVolumeKg = PhysicalUnitRounding.kilograms(remainingVolumeKg);
+    }
+
+    public GeologicalDeposit(String id, String planetId, String materialId, double initialVolumeKg,
+                             double remainingVolumeKg, double concentrationModifier, boolean isDiscovered,
+                             String ownerEntityId, OreAssay assay, AsteroidBeltPosition beltPosition) {
+        this(id, planetId, materialId, initialVolumeKg, remainingVolumeKg, concentrationModifier,
+                isDiscovered, ownerEntityId, assay, beltPosition, false);
+    }
+
     public GeologicalDeposit(String id, String planetId, String materialId, double initialVolumeKg,
                              double remainingVolumeKg, double concentrationModifier, boolean isDiscovered,
                              String ownerEntityId) {
@@ -45,12 +61,18 @@ public record GeologicalDeposit(
         if (!Double.isFinite(remaining) || remaining < 0 || remaining > remainingVolumeKg)
             throw new IllegalArgumentException("Invalid deposit depletion");
         return new GeologicalDeposit(id, planetId, materialId, initialVolumeKg, remaining, concentrationModifier,
-                isDiscovered, ownerEntityId, assay, beltPosition);
+                isDiscovered, ownerEntityId, assay, beltPosition, artisanalOccurrence);
     }
 
     public GeologicalDeposit discoveredBy(String owner) {
         return new GeologicalDeposit(id, planetId, materialId, initialVolumeKg, remainingVolumeKg,
-                concentrationModifier, true, owner, assay, beltPosition);
+                concentrationModifier, true, owner, assay, beltPosition, artisanalOccurrence);
+    }
+
+    /** Records a locally found occurrence without granting a corporate or state lease. */
+    public GeologicalDeposit discoveredUnclaimed() {
+        return new GeologicalDeposit(id, planetId, materialId, initialVolumeKg, remainingVolumeKg,
+                concentrationModifier, true, ownerEntityId, assay, beltPosition, artisanalOccurrence);
     }
 
     public boolean isDepleted() {

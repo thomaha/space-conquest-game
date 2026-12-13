@@ -77,7 +77,7 @@ class ManganeseSlagRecyclingTest {
         }
         recipe.outputsKg().forEach((id, kg) -> orders.put(id, new MarketOrder(id, 0, kg, 1, 0)));
         var knownApplications = List.of("manganese_ore_mining", "ferromanganese_smelting", "manganese_slag_recovery",
-                "manganese_metallurgy", "manganese_steel_alloying", "electricity", "industrial_production");
+                "alloy_and_stainless_steel", "manganese_steel_alloying", "electricity", "industrial_production");
         var owner = new Empire("owner", "Owner", "human", "Individualist", 1e12, 0, List.of("sol"), List.of(),
                 Map.of(), knownApplications, List.of());
         var facility = ScenarioFactoryAssets.commission(new IndustrialFacility("factory", "earth", applicationId,

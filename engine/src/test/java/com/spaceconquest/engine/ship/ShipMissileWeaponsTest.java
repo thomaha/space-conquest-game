@@ -50,6 +50,26 @@ class ShipMissileWeaponsTest {
         assertEquals(0, ShipWeaponRange.maximumRange(design, empty.ship()));
     }
 
+    @Test void stateBoundCombatCannotFireMissilesReservedAsMarketFreight() {
+        var design = design(1000, CombatModuleCatalog.MISSILE);
+        var source = ship(150);
+        var route = new com.spaceconquest.engine.logistics.TradeRoute("route", "Missile freight", "owner",
+                "origin", "destination", ShipMissileWeapons.AMMUNITION, 100, 0, 500,
+                List.of(source.id()), 0, true)
+                .withLoadedManifest(Map.of(ShipMissileWeapons.AMMUNITION,
+                        new com.spaceconquest.engine.logistics.TradeCargo(100, 0)));
+        var state = GameState.builder().fleets(List.of(fleet(source), enemy()))
+                .tradeRoutes(List.of(route)).build();
+
+        var result = new TacticalCombatProcessor(new Random(42)).forState(state)
+                .resolveFleetEngagement(fleet(source), enemy(), List.of(design), null,
+                        (attacker, defender) -> true, (attacker, defender) -> 0);
+
+        var survivor = result.survivingAttackerFleet().ships().getFirst();
+        assertTrue(result.roundReports().stream().allMatch(report -> report.attackerDamageDealt() == 0));
+        assertEquals(150, survivor.storedCargoKg().get(ShipMissileWeapons.AMMUNITION), 1e-9);
+    }
+
     @Test void outputLimitsNeverPayForOrConsumeAFractionalMissileAndDirectWeaponsKeepTheirShot() {
         var insufficient = design(72, CombatModuleCatalog.MISSILE); var original = ship(100);
         var paid = pay(original, insufficient, 0); // Only 1 kWh beyond idle is available.

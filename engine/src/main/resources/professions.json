@@ -8,7 +8,18 @@
     "minimumStrength": 4,
     "complexity": 2,
     "retirementLifespanPercentage": 0.76,
-    "baseWageCreditsPerTurn": 10.0
+    "baseWageCreditsPerTurn": 14.0
+  },
+  {
+    "id": "fisher",
+    "name": "Fisher",
+    "description": "Harvests wild aquatic food from local marine and inland-water stocks.",
+    "type": "fisher",
+    "minimumIntelligence": 2,
+    "minimumStrength": 4,
+    "complexity": 2,
+    "retirementLifespanPercentage": 0.70,
+    "baseWageCreditsPerTurn": 14.0
   },
   {
     "id": "miner",
@@ -19,7 +30,7 @@
     "minimumStrength": 6,
     "complexity": 3,
     "retirementLifespanPercentage": 0.65,
-    "baseWageCreditsPerTurn": 10.0
+    "baseWageCreditsPerTurn": 14.0
   },
   {
     "id": "industrial_worker",
@@ -30,7 +41,29 @@
     "minimumStrength": 5,
     "complexity": 4,
     "retirementLifespanPercentage": 0.70,
-    "baseWageCreditsPerTurn": 25.0
+    "baseWageCreditsPerTurn": 35.0
+  },
+  {
+    "id": "service_worker",
+    "name": "Service worker",
+    "description": "Provides cleaning, routine transport and logistics, guards, retail, hospitality and other operational services.",
+    "type": "service_worker",
+    "minimumIntelligence": 3,
+    "minimumStrength": 2,
+    "complexity": 3,
+    "retirementLifespanPercentage": 0.72,
+    "baseWageCreditsPerTurn": 35.0
+  },
+  {
+    "id": "professional_service_worker",
+    "name": "Professional service worker",
+    "description": "Provides external IT, finance, management consulting, legal, accounting and other specialist business services.",
+    "type": "professional_service_worker",
+    "minimumIntelligence": 6,
+    "minimumStrength": 1,
+    "complexity": 6,
+    "retirementLifespanPercentage": 0.80,
+    "baseWageCreditsPerTurn": 70.0
   },
   {
     "id": "technician",
@@ -41,7 +74,7 @@
     "minimumStrength": 4,
     "complexity": 5,
     "retirementLifespanPercentage": 0.78,
-    "baseWageCreditsPerTurn": 25.0
+    "baseWageCreditsPerTurn": 35.0
   },
   {
     "id": "engineer",
@@ -52,7 +85,7 @@
     "minimumStrength": 2,
     "complexity": 7,
     "retirementLifespanPercentage": 0.82,
-    "baseWageCreditsPerTurn": 50.0
+    "baseWageCreditsPerTurn": 70.0
   },
   {
     "id": "scientist",
@@ -63,7 +96,7 @@
     "minimumStrength": 1,
     "complexity": 9,
     "retirementLifespanPercentage": 0.85,
-    "baseWageCreditsPerTurn": 100.0
+    "baseWageCreditsPerTurn": 140.0
   },
   {
     "id": "soldier",
@@ -74,7 +107,7 @@
     "minimumStrength": 7,
     "complexity": 4,
     "retirementLifespanPercentage": 0.55,
-    "baseWageCreditsPerTurn": 25.0
+    "baseWageCreditsPerTurn": 35.0
   },
   {
     "id": "ship_crew",
@@ -85,7 +118,7 @@
     "minimumStrength": 5,
     "complexity": 6,
     "retirementLifespanPercentage": 0.70,
-    "baseWageCreditsPerTurn": 25.0
+    "baseWageCreditsPerTurn": 35.0
   },
   {
     "id": "police",
@@ -96,7 +129,7 @@
     "minimumStrength": 6,
     "complexity": 4,
     "retirementLifespanPercentage": 0.68,
-    "baseWageCreditsPerTurn": 25.0
+    "baseWageCreditsPerTurn": 35.0
   },
   {
     "id": "bureaucrat",
@@ -107,18 +140,18 @@
     "minimumStrength": 1,
     "complexity": 5,
     "retirementLifespanPercentage": 0.82,
-    "baseWageCreditsPerTurn": 50.0
+    "baseWageCreditsPerTurn": 70.0
   },
   {
-    "id": "medic",
-    "name": "Medic",
-    "description": "Keeps the population healthy, improving growth and happiness.",
-    "type": "medic",
+    "id": "medical_worker",
+    "name": "Medical worker",
+    "description": "Provides medical, nursing, dental, midwifery, emergency and early-childhood care.",
+    "type": "medical_worker",
     "minimumIntelligence": 7,
     "minimumStrength": 3,
     "complexity": 7,
     "retirementLifespanPercentage": 0.80,
-    "baseWageCreditsPerTurn": 50.0
+    "baseWageCreditsPerTurn": 70.0
   },
   {
     "id": "teacher",
@@ -129,6 +162,17 @@
     "minimumStrength": 1,
     "complexity": 5,
     "retirementLifespanPercentage": 0.82,
-    "baseWageCreditsPerTurn": 25.0
+    "baseWageCreditsPerTurn": 35.0
+  },
+  {
+    "id": "artisan",
+    "name": "Artisan",
+    "description": "Works independently across locally available farming, fishing, hunting, forestry, mining and cottage-production activities.",
+    "type": "artisan",
+    "minimumIntelligence": 1,
+    "minimumStrength": 1,
+    "complexity": 1,
+    "retirementLifespanPercentage": 0.70,
+    "baseWageCreditsPerTurn": 10.0
   }
 ]

@@ -10,7 +10,7 @@ public final class FleetWeaponRecovery {
                 && fleet.interceptOrder().protection().weaponService();
     }
     public static boolean needs(GameState state, Fleet fleet) {
-        return fleet.ships().stream().anyMatch(ship -> ShipWeaponReadiness.inspect(FleetSupplySimulation.design(state, ship), ship, true)
+        return fleet.ships().stream().anyMatch(ship -> ShipWeaponReadiness.inspect(state, FleetSupplySimulation.design(state, ship), ship, true)
                 .weapons().stream().anyMatch(weapon -> switch (weapon.blocker()) {
                     case AMMUNITION, POWER, DISABLED, CONDITION -> true;
                     default -> false;

@@ -46,10 +46,10 @@ public final class ShipPowerResupply {
                 .map(station -> station.systemId()).findFirst().orElse(null);
         if (!fleet.currentSystemId().equals(sourceSystem)) return state;
         boolean surface = fleet.location().stationaryAt(FleetLocation.Site.surface(locationBodyId));
-        boolean dock = fleet.location().stationaryAt(FleetLocation.Site.docked(locationBodyId));
-        boolean orbit = fleet.location().stationaryAt(FleetLocation.Site.orbit(locationBodyId))
-                || state.orbitalStations().stream().anyMatch(station -> locationBodyId.equals(station.planetOrbitId())
-                && fleet.location().stationaryAt(FleetLocation.Site.docked(station.id())));
+        boolean dock = StationDockingCapacity.shipAtHangarStation(state, locationBodyId, ship.id());
+        boolean docked = fleet.location().current().kind() == FleetLocation.Kind.DOCKED;
+        if (docked && !dock) return state;
+        boolean orbit = fleet.location().stationaryAt(FleetLocation.Site.orbit(locationBodyId));
         if (!surface && !dock && !orbit) return state;
         var request = fuel.materials(kg);
         var purchase = hubId == null

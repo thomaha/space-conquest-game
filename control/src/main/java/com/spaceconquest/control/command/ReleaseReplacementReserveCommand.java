@@ -14,7 +14,14 @@ public record ReleaseReplacementReserveCommand(String empireId, String ownerId, 
     @Override public GameState apply(GameState state) {
         if (!validate(state)) return state;
         var account = state.businessLedger().account(ownerId);
-        return BusinessCash.change(state, ownerId, credits).toBuilder().businessLedger(state.businessLedger()
-                .withAccount(ownerId, account.withReserve(account.replacementReserveCredits() - credits))).build();
+        var released = BusinessCash.change(state, ownerId, credits);
+        String ownerType = state.corporations().stream().anyMatch(corporation -> ownerId.equals(corporation.id()))
+                ? "CORPORATION" : "EMPIRE";
+        var ledger = released.financialDebtLedger().recordCashTransfer("BUSINESS", ownerId,
+                "REPLACEMENT_RESERVE", ownerType, ownerId, "CASH", credits, state.turn(),
+                "REPLACEMENT_RESERVE_RELEASE", ownerId + ":" + state.turn());
+        return released.toBuilder().businessLedger(state.businessLedger()
+                .withAccount(ownerId, account.withReserve(account.replacementReserveCredits() - credits)))
+                .financialDebtLedger(ledger).build();
     }
 }

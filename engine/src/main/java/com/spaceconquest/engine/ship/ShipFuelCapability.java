@@ -22,6 +22,14 @@ public record ShipFuelCapability(String powerFuelId, ShipPowerProfile.Fuel elect
                 .map(TechnicalApplication::shipFuelCapability)
                 .filter(c -> modules.stream().anyMatch(m -> c.compatibleModules().contains(m.id()))).toList();
     }
+    public static List<ShipFuelCapability> capture(GameState state, String ownerId, List<ShipModule> modules) {
+        var ownerType = ApplicationProduction.researchOwnerType(state, ownerId);
+        return Loaded.APPLICATIONS.values().stream().filter(application -> ApplicationProduction.canResearch(
+                        state, ownerId, ownerType, application.id(), true, Loaded.CATALOG))
+                .map(TechnicalApplication::shipFuelCapability)
+                .filter(capability -> modules.stream().anyMatch(module -> capability.compatibleModules().contains(module.id())))
+                .toList();
+    }
     private static final class Loaded {
         static final List<Technology> CATALOG = read();
         static final Map<String, TechnicalApplication> APPLICATIONS = applications();

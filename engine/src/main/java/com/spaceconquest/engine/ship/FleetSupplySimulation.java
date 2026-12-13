@@ -20,6 +20,8 @@ public final class FleetSupplySimulation {
         if (design == null || id == null || !Double.isFinite(kg) || kg <= 0) return null;
         if (destination == ShipSupplyTransfer.Destination.CARGO_HOLD)
             return design.maxCargoMassKg() > 0 ? Map.of(id, kg) : null;
+        if (destination == ShipSupplyTransfer.Destination.SUPPLY_STORAGE)
+            return ShipSupplyCatalog.fits(design, Map.of(id, kg)) ? Map.of(id, kg) : null;
         if (design.powerProfile() == null) return null;
         var drive = PropulsionCatalog.mainDrive(design.equippedModuleIds());
         return switch (destination) {
@@ -34,6 +36,7 @@ public final class FleetSupplySimulation {
                         : p.chemicalKw() > 0 && kg <= p.generatorTankKg()) ? fuel.materials(kg) : null;
             }
             case CARGO_HOLD -> throw new IllegalStateException("Cargo hold handled above");
+            case SUPPLY_STORAGE -> throw new IllegalStateException("Supply storage handled above");
         };
     }
     public static GameState configure(GameState state, String supplierId, String receiverId, String fuelId, double kg, double delay) {
@@ -55,8 +58,21 @@ public final class FleetSupplySimulation {
         double rate = ShipSupplyCatalog.transferKgPerHour(sd);
         var requested = materials(rd, destination, fuelId, kg);
         if (sd == null || rate <= 0 || requested == null) return state;
-        if (destination == ShipSupplyTransfer.Destination.CARGO_HOLD
-                && receiver.storedCargoKg().values().stream().mapToDouble(Double::doubleValue).sum() + kg > rd.maxCargoMassKg() + 1e-8) return state;
+        if ((destination == ShipSupplyTransfer.Destination.CARGO_HOLD
+                || destination == ShipSupplyTransfer.Destination.DRIVE_REACTOR)
+                && ShipPayloadCapacity.remainingKg(rd, receiver) + 1e-8 < kg) return state;
+        if (destination == ShipSupplyTransfer.Destination.SUPPLY_STORAGE) {
+            var targetStock = new HashMap<>(receiver.supplyState().materialsKg());
+            orders(fleet).stream().filter(order -> receiverId.equals(order.receiverShipId())
+                    && order.destination() == ShipSupplyTransfer.Destination.SUPPLY_STORAGE)
+                    .forEach(order -> targetStock.merge(order.fuelId(), order.quantityKg(), Double::sum));
+            targetStock.merge(fuelId, kg, Double::sum);
+            double alreadyPromised = orders(fleet).stream().filter(order -> receiverId.equals(order.receiverShipId())
+                    && order.destination() == ShipSupplyTransfer.Destination.SUPPLY_STORAGE)
+                    .mapToDouble(FleetSupplyOrder::quantityKg).sum();
+            if (!ShipSupplyCatalog.fits(rd, targetStock)
+                    || ShipPayloadCapacity.remainingKg(rd, receiver) + 1e-8 < alreadyPromised + kg) return state;
+        }
         Map<String, Double> reserved = new HashMap<>();
         Map<String, Double> reservedCargo = new HashMap<>();
         if (destination == ShipSupplyTransfer.Destination.CARGO_HOLD) reservedCargo.put(fuelId, kg);
@@ -71,12 +87,16 @@ public final class FleetSupplySimulation {
                 stock.forEach((id, quantity) -> reservedCargo.merge(id, quantity, Double::sum));
             else stock.forEach((id, quantity) -> reserved.merge(id, quantity, Double::sum));
         }
-        if (destination == ShipSupplyTransfer.Destination.CARGO_HOLD) {
-            double alreadyPromised = orders(fleet).stream().filter(order -> order.destination() == ShipSupplyTransfer.Destination.CARGO_HOLD
-                    && receiverId.equals(order.receiverShipId())).mapToDouble(FleetSupplyOrder::quantityKg).sum();
-            if (receiver.storedCargoKg().values().stream().mapToDouble(Double::doubleValue).sum() + alreadyPromised + kg > rd.maxCargoMassKg() + 1e-8) return state;
+        if (destination == ShipSupplyTransfer.Destination.CARGO_HOLD
+                || destination == ShipSupplyTransfer.Destination.DRIVE_REACTOR) {
+            double alreadyPromised = orders(fleet).stream().filter(order -> receiverId.equals(order.receiverShipId())
+                    && (order.destination() == ShipSupplyTransfer.Destination.CARGO_HOLD
+                    || order.destination() == ShipSupplyTransfer.Destination.DRIVE_REACTOR))
+                    .mapToDouble(FleetSupplyOrder::quantityKg).sum();
+            if (ShipPayloadCapacity.remainingKg(rd, receiver) + 1e-8 < alreadyPromised + kg) return state;
         }
-        if (reservedCargo.entrySet().stream().anyMatch(entry -> supplier.storedCargoKg().getOrDefault(entry.getKey(), 0.0) + 1e-8 < entry.getValue())
+        if (reservedCargo.entrySet().stream().anyMatch(entry -> ShipCargoAvailability.ownerCargoKg(
+                state, supplier, entry.getKey()) + 1e-8 < entry.getValue())
                 || ShipSupplyStorage.withdraw(supplier, sd, reserved) == null || state.tradeRoutes().stream().anyMatch(route -> route.isActive()
                 && route.assignedFreighterIds().stream().anyMatch(id -> supplierId.equals(id) || receiverId.equals(id)))) return state;
         var scheduled = new ArrayList<>(supplier.supplyState().orders());

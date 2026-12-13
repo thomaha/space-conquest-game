@@ -38,7 +38,7 @@ public record SubsidizeCorporationCommand(
                         e.id(), e.name(), e.raceId(), e.societyStructure(),
                         e.treasuryCredits() - grantCredits, e.corporateTaxRate(),
                         e.controlledSystemIds(), e.ministries(), e.systemGovernorAssignments(),
-                        e.unlockedTechIds(), e.activeShipDesignIds()
+                        e.unlockedTechIds(), e.activeShipDesignIds(), e.corporateInterestExpenseDeductibility()
                 ));
             } else {
                 updatedEmpires.add(e);
@@ -51,16 +51,20 @@ public record SubsidizeCorporationCommand(
                 updatedCorps.add(new Corporation(
                         c.id(), c.name(), c.empireId(), c.headquartersEntityId(),
                         c.marketOrientation(), c.liquidCapitalReserves() + grantCredits,
-                        c.ownedFacilityIds(), c.ownedShipIds(), c.claimedVeinIds()
+                        c.ownedFacilityIds(), c.ownedShipIds(), c.claimedVeinIds(), c.controlledSystemIds()
                 ));
             } else {
                 updatedCorps.add(c);
             }
         }
 
+        var ledger = state.financialDebtLedger().recordCashTransfer("EMPIRE", empireId, "CASH",
+                "CORPORATION", corporationId, "CASH", grantCredits, state.turn(),
+                "CORPORATE_SUBSIDY", empireId + ":" + corporationId + ":" + state.turn());
         return state.toBuilder()
                 .empires(updatedEmpires)
                 .corporations(updatedCorps)
+                .financialDebtLedger(ledger)
                 .build();
     }
 }

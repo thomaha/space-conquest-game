@@ -126,7 +126,7 @@ public final class HubFuelStockSuggestions {
         var drive = PropulsionCatalog.mainDrive(design.equippedModuleIds());
         if (drive != null) {
             drive.propellantMaterials(design.fuelCapacityKg()).forEach((id, kg) -> quantities.merge(id, kg, Double::sum));
-            var feed = PropulsionCatalog.preferredReactorFuel(drive, ship, design);
+            var feed = PropulsionCatalog.preferredReactorFuel(state, drive, ship, design);
             if (feed != null && feed.kgPerPropellantKg() > 0)
                 quantities.merge(feed.materialId(), design.fuelCapacityKg() * feed.kgPerPropellantKg(), Double::sum);
         }

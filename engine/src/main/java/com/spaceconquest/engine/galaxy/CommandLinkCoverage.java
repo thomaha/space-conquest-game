@@ -35,6 +35,7 @@ public final class CommandLinkCoverage {
     public static boolean canReceiveOrders(GameState state, Fleet target) {
         if (state == null || target == null) return false;
         if (!requiresRemoteCommandLink(state, target)) return true;
+        if (berthedAtStaffedStation(state, target)) return true;
         if (target.isInWarp() || target.hasInterstellarOrder() || target.targetSystemId() != null
                 && !target.targetSystemId().isBlank()) return false;
         String system = target.currentSystemId();
@@ -44,6 +45,18 @@ public final class CommandLinkCoverage {
         if (receiver == null) return false;
         var network = nodes(state, system, homeEmpire);
         return connected(receiver, network);
+    }
+
+    private static boolean berthedAtStaffedStation(GameState state, Fleet fleet) {
+        if (fleet.location() == null || fleet.location().inTransit()
+                || fleet.location().current().kind() != FleetLocation.Kind.DOCKED) return false;
+        String stationId = fleet.location().current().entityId();
+        return state.orbitalStations().stream().filter(station -> station.id().equals(stationId))
+                .anyMatch(station -> sameEmpire(state, fleet.ownerEntityId(), station.ownerEntityId())
+                        && station.isOperational() && station.residentCount() > 0
+                        && station.modules().stream().anyMatch(module -> module.isOnline()
+                        && StationModule.TYPE_CONTROL.equalsIgnoreCase(module.type())
+                        && module.requiredWorkers() > 0));
     }
 
     /** Identifies receiver-side failures and the impaired relays on a route that would restore connectivity. */

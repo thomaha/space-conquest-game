@@ -24,7 +24,7 @@ Nickel now has the reference RKEF, HPAL, finishing and segregated recovery route
 
 The colony documents below are retained design references. Colony assemblies, support simulation and deployment changes are deferred until this industry work is complete.
 
-Colony support now has a [micro-industry design draft](ColonyMicroIndustry.md) and a concrete [ten-colonist support bill](TenColonistSupportPackage.md). The bill remains a provisional design rather than implemented deployment behavior. Its scope includes small automated units, shared technical service work, imported equipment and spare parts. Implementing one small-population support package requires explicit maintenance and deployment rules; high `autonomousFraction` alone is insufficient.
+Colony support now has a [micro-industry design draft](ColonyMicroIndustry.md) and a concrete [ten-colonist support bill](TenColonistSupportPackage.md). The bill remains a provisional design rather than implemented deployment behavior. Its scope includes small automated units, shared technical service work and imported equipment. Implementing one small-population support package requires explicit maintenance and deployment rules; high `autonomousFraction` alone is insufficient.
 
 The industrial-depth objective prioritizes the long-lived value of an integrated homeworld and the cost of reproducing its assets elsewhere. Colony setup still needs a complete physical bill. See [Homeworld industrial depth](../world/HomeworldIndustrialDepth.md). Alloying and zinc now have 12 new applications and three recalibrated sources/refineries; see [Alloying metals and zinc](AlloyingAndZinc.md).
 

@@ -2,6 +2,8 @@ package com.spaceconquest.frontend;
 
 import com.spaceconquest.control.HumanController;
 import com.spaceconquest.control.ai.EmpireAIController;
+import com.spaceconquest.control.ai.IndependentCorporationDiplomacyController;
+import com.spaceconquest.control.ai.IndependentCorporationResearchController;
 import com.spaceconquest.control.ai.ShadowSyndicateAIController;
 import com.spaceconquest.engine.Empire;
 import com.spaceconquest.engine.GameClock;
@@ -55,6 +57,10 @@ public class Menubar {
 
     private final HumanController humanController = new HumanController();
     private final Map<String, EmpireAIController> empireAIControllers = new LinkedHashMap<>();
+    private final IndependentCorporationDiplomacyController independentCorporationDiplomacyController =
+            new IndependentCorporationDiplomacyController(humanController.getCommandQueue());
+    private final IndependentCorporationResearchController independentCorporationResearchController =
+            new IndependentCorporationResearchController(humanController.getCommandQueue());
     private ShadowSyndicateAIController shadowSyndicateAIController;
     private String playerEmpireId = "terran_confederation";
 
@@ -603,6 +609,8 @@ public class Menubar {
                     id -> new EmpireAIController(id, humanController.getCommandQueue()));
         }
         empireAIControllers.values().forEach(controller -> controller.onGameStateUpdate(state));
+        independentCorporationDiplomacyController.onGameStateUpdate(state);
+        independentCorporationResearchController.onGameStateUpdate(state);
     }
 
     private void refreshAfterTurn(GameState state, VictoryConditionChecker.VictoryCheckResult victoryResult) {

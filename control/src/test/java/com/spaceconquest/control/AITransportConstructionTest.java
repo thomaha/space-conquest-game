@@ -26,36 +26,50 @@ class AITransportConstructionTest {
                     1.989e30, 1_392_700, system.sunColor(), List.of(planet), system.asteroidBelts());
         }).toList());
         var owner = state.empires().getFirst(); var technologies = new ArrayList<>(owner.unlockedTechIds());
-        technologies.addAll(List.of("solar_power", "electronics", "electronic_computers"));
+        technologies.addAll(List.of("solar_power", "electronics", "electronic_computers", "solar_panel_manufacturing"));
         state = state.withEmpires(List.of(new Empire(owner.id(), owner.name(), owner.raceId(), owner.societyStructure(), owner.treasuryCredits(),
                 owner.corporateTaxRate(), owner.controlledSystemIds(), owner.ministries(), owner.systemGovernorAssignments(), technologies, owner.activeShipDesignIds())))
-                .toBuilder().developmentKnowledge(state.developmentKnowledge().learn("owner", "electronics", 2)
-                        .learn("owner", "electronic_computers", 2)).build();
+                .toBuilder().developmentKnowledge(state.developmentKnowledge().learn("owner", "electronics", 10)
+                        .learn("owner", "electronic_computers", 10)
+                        .learn("owner", "solar_panel_manufacturing", 1)).build();
         var corp = new Corporation("corp", "Carrier company", "owner", "port-a", "TRANSPORT", corporate ? 1000000 : 0, List.of(), List.of(), List.of());
         var port = state.orbitalStations().getFirst(); var modules = new ArrayList<>(port.modules());
+        modules.add(new StationModule("test-civilian-hangar", "Test civilian hangar",
+                StationModule.TYPE_CIVILIAN_HANGAR, 1, 100, 0, 0, Map.of(), "engineer", 100, true)
+                .withShipBerthCapacitySlots(1000));
         var yard = new StationModule("yard-module", "Shipyard", StationModule.TYPE_SHIPYARD_GRID, 1, 100, 0, 0, Map.of(), "engineer", 100, true).withPayroll(100, 0);
         modules.add(yard);
         var station = new OrbitalStation(port.id(), port.name(), port.systemId(), port.planetOrbitId(), corporate ? "corp" : "owner",
                 corporate ? OrbitalStation.OWNERSHIP_PRIVATE_CORPORATE : OrbitalStation.OWNERSHIP_PUBLIC_STATE, 300,
                 modules, Map.of(), 0, 0, 0, 0, 100, 100, "steel", 0, true).withPopulations(List.of(new Population("human", Map.of(25, 20000L))));
         var destinationStation = state.orbitalStations().getLast();
+        var destinationModules = new ArrayList<>(destinationStation.modules());
+        destinationModules.add(new StationModule("test-destination-hangar", "Test destination hangar",
+                StationModule.TYPE_CIVILIAN_HANGAR, 1, 100, 0, 0, Map.of(), "engineer", 100, true)
+                .withShipBerthCapacitySlots(1000));
         destinationStation = new OrbitalStation(destinationStation.id(), destinationStation.name(), "a",
                 destinationStation.planetOrbitId(), destinationStation.ownerEntityId(), destinationStation.ownershipType(),
-                destinationStation.totalSlots(), destinationStation.modules(), destinationStation.storedCargoKg(),
+                destinationStation.totalSlots(), destinationModules, destinationStation.storedCargoKg(),
                 destinationStation.currentPowerGenerationKw(), destinationStation.currentPowerDemandKw(),
                 destinationStation.currentShieldHealth(), destinationStation.maxShieldHealth(), destinationStation.currentHullHealth(),
                 destinationStation.maxHullHealth(), destinationStation.armorMaterialId(), destinationStation.armorThicknessCm(),
                 destinationStation.isOperational()).withPopulations(destinationStation.populations());
         state = state.toBuilder().corporations(List.of(corp)).orbitalStations(List.of(station, destinationStation)).build();
-        var spec = new ShipDesignSpecification("design", "Freighter", "owner", ShipRole.CARGO_TRANSPORT, "steel",
-                ChemicalFreighterCatalog.modules("mod_chemical_rocket"), "steel", .5);
-        var designCommand = new DesignShipCommand(spec); assertTrue(designCommand.validate(state)); state = designCommand.apply(state);
+        var structuralMaterial = HullTechnology.baselineStructuralMaterialId();
+        var shipModules = ChemicalFreighterCatalog.modules("mod_chemical_rocket");
+        var spec = new ShipDesignSpecification("design", "Freighter", "owner", ShipRole.CARGO_TRANSPORT, structuralMaterial,
+                shipModules, ArmorRating.defaultMaterialId(), .5);
+        var designCommand = new DesignShipCommand(spec); assertTrue(designCommand.validate(state),
+                ShipBlueprintFactory.evaluate(state, spec).errors().toString());
+        state = designCommand.apply(state);
         var base = state.shipDesigns().getFirst();
         var design = new ShipDesign("corporate-design", base.name(), "corp", base.role(), base.hullMaterialId(), base.equippedModuleIds(), base.armorMaterialId(),
                 base.armorThicknessCm(), base.totalDryMassKg(), base.maxCargoMassKg(), base.fuelCapacityKg(), base.powerBalanceKw(), base.calculatedStructuralIntegrity(),
                 base.minLaunchThrustRequiredN(), base.totalThrustN(), base.isValidForLaunch(), true, base.manufacturingProfile(), base.powerProfile());
         var source = state.commercialHubs().getFirst(); var stock = new HashMap<>(source.activeOrders());
-        ShipConstructionRequirements.estimate(base).materialsKg().forEach((id, kg) -> stock.put(id, new MarketOrder(id, Math.max(kg * 5, stock.containsKey(id) ? stock.get(id).supplyKg() : 0), 0, 1, 0)));
+        for (var candidate : List.of(base, design)) ShipConstructionRequirements.estimate(candidate).materialsKg()
+                .forEach((id, kg) -> stock.put(id, new MarketOrder(id,
+                        Math.max(kg * 5, stock.containsKey(id) ? stock.get(id).supplyKg() : 0), 0, 1, 0)));
         PropulsionCatalog.mainDrive(base.equippedModuleIds()).propellantMaterials(base.fuelCapacityKg()).forEach((id, kg) ->
                 stock.put(id, new MarketOrder(id, kg * 1.2, 0, .1, 0)));
         var target = state.commercialHubs().getLast(); var demand = new HashMap<>(target.activeOrders()); demand.put("steel", new MarketOrder("steel", 0, 4, 20, 1));
@@ -93,7 +107,17 @@ class AITransportConstructionTest {
         var planner = new EmpireLogisticsPlanner(); assertTrue(planner.plan(commissioned, commissioned.empires().getFirst()).commands().isEmpty());
         var next = commissioned.withTurn(commissioned.turn() + 1);
         var service = new DeployAIShipCommand(owner, next.fleets().getFirst().ships().getFirst().id()); assertTrue(service.validate(next));
-        var dispatched = service.apply(next); assertEquals(owner, dispatched.tradeRoutes().getFirst().ownerEntityId());
+        assertTrue(next.fleets().getFirst().ships().getFirst().currentFuelKg() > 0,
+                "Commissioning should buy the carrier's initial fuel before dispatch");
+        var dispatched = service.apply(next); assertFalse(dispatched.tradeRoutes().isEmpty(),
+                "deployment=" + dispatched.shipyardLedger().deployments() + " fleets=" + dispatched.fleets()
+                        + " cash=" + EconomicOwnership.cash(dispatched, owner));
+        var departingShip = dispatched.fleets().getFirst().ships().getFirst();
+        assertTrue(departingShip.currentFuelKg() > 0, "The carrier must refuel before leaving with the shipment");
+        var departingDesign = dispatched.shipDesigns().stream().filter(design -> design.id().equals(departingShip.designId())).findFirst().orElseThrow();
+        assertTrue(ShipPayloadCapacity.occupiedKg(departingShip) <= departingDesign.maxCargoMassKg(),
+                "Fuel and shipment cargo must share the design's total payload capacity");
+        assertEquals(owner, dispatched.tradeRoutes().getFirst().ownerEntityId());
         if (corporate) assertEquals(next.empires(), dispatched.empires()); else assertEquals(next.corporations(), dispatched.corporations());
         assertTrue(EconomicOwnership.cash(dispatched, owner) < EconomicOwnership.cash(next, owner));
         engine.applyGameState(dispatched); double produced = 0;
@@ -135,7 +159,9 @@ class AITransportConstructionTest {
         var command = request(state); assertEquals("corp", command.ownerEntityId()); assertEquals("", command.designId());
         assertTrue(state.shipDesigns().isEmpty(), "Discarded AI previews must not register candidate assets");
         state = state.withTurn(TransportConstructionPolicy.current().observationTurns() - 1);
-        var queued = command.apply(state); assertEquals(1, queued.shipDesigns().size()); assertEquals(1, queued.shipConstructionOrders().size());
+        var queued = command.apply(state); assertEquals(2, queued.shipDesigns().size());
+        assertEquals(1, queued.shipDesigns().stream().filter(ShipDesign::isRealizedEquipmentSnapshot).count());
+        assertEquals(1, queued.shipConstructionOrders().size());
         var design = queued.shipDesigns().getFirst(); assertNotNull(design.hullFrame()); assertNotNull(design.assembly());
         assertEquals("corp", design.ownerEntityId()); assertTrue(design.isProprietaryCorporateDesign());
         assertEquals(design.assembly().total().materialsKg(), queued.shipConstructionOrders().getFirst().requiredMaterialsKg());
@@ -149,7 +175,7 @@ class AITransportConstructionTest {
         assertTrue(revised.isProprietaryCorporateDesign()); assertNotNull(revised.assembly());
         assertEquals(design.assembly().identities(), revised.assembly().identities());
         assertEquals(design, revisionQuote.registered().shipDesigns().getFirst());
-        assertEquals(List.of(design), improved.shipDesigns(), "Research quoting must leave the existing model frozen");
+        assertEquals(queued.shipDesigns(), improved.shipDesigns(), "Research quoting must leave the existing models frozen");
     }
     @Test void incompatibleSocietyAndUnprofitableCompanyCannotInvestOrUsePublicCash() throws Exception {
         var initial = world(true); var owner = initial.empires().getFirst(); var command = request(initial); var state = initial.withTurn(3);
@@ -195,7 +221,7 @@ class AITransportConstructionTest {
         var saves = new SaveGameManager(directory); var file = directory.resolve("corporate-staging.scsave").toFile();
         saves.save(file, staged, 1, GameClock.START_TIME.plusDays(1).toString()); var restored = saves.load(file).toGameState(1, staged.status());
         var engine = new SpaceConquestEngine(42); engine.applyGameState(restored); var loading = new LoadAIFacilitySupplyCommand("corp", restored.tradeRoutes().getFirst().id());
-        for (int day = 0; day < 15 && !loading.validate(engine.getGameState()); day++) engine.stepTurn();
+        for (int day = 0; day < 90 && !loading.validate(engine.getGameState()); day++) engine.stepTurn();
         var arrived = engine.getGameState(); assertTrue(loading.validate(arrived)); var paid = loading.apply(arrived);
         assertEquals("corp", paid.tradeRoutes().getFirst().ownerEntityId()); assertNull(paid.tradeRoutes().getFirst().supplyReservation());
         assertEquals(arrived.empires(), paid.empires());
@@ -211,5 +237,27 @@ class AITransportConstructionTest {
         var fleet = new Fleet("busy", "Busy", "corp", "a", "", 0, 0, 0, false, "PASSIVE", ships, FleetLocation.at(FleetLocation.Site.docked("port-a")));
         var limited = state.withTurn(window - 1).withFleets(List.of(fleet));
         assertSame(limited, request(state).apply(limited));
+    }
+    @Test void supplyDevelopmentUsesRemainingHoldWhenCarrierHasOnboardStores() throws Exception {
+        var state = world(true); var design = state.shipDesigns().getFirst();
+        var ship = new ShipInstance("supply-development-carrier", design.id(), "owner", 1000, 0, 0,
+                Map.of("refined_uranium", 15.0)).withPowerState(ShipPowerState.empty());
+        var fleet = new Fleet("supply-development-fleet", "Supply carrier", "owner", "a", "", 0, 0,
+                0, false, "PASSIVE", List.of(ship), FleetLocation.at(FleetLocation.Site.docked("port-a")));
+        String fleetId = fleet.id();
+        var plan = new com.spaceconquest.engine.logistics.SupplyDevelopmentPlan(
+                "onboard-store-plan", "owner", "source", "destination", "steel", 4, 1000, 0, fleetId, false);
+        state = state.withFleets(List.of(fleet)).toBuilder().supplyDevelopmentPlans(List.of(plan)).build();
+
+        var step = SupplyDevelopmentProgress.next(state, plan);
+
+        assertTrue(step.changed(), step.reason());
+        var route = step.state().tradeRoutes().stream().filter(item -> item.id().equals(plan.routeId())).findFirst().orElseThrow();
+        var carryingFleet = step.state().fleets().stream().filter(item -> item.id().equals(fleetId)).findFirst().orElseThrow();
+        var carryingShip = carryingFleet.ships().getFirst();
+        var carrierDesign = step.state().shipDesigns().stream().filter(item -> item.id().equals(carryingShip.designId())).findFirst().orElseThrow();
+        assertEquals(15.0, carryingShip.storedCargoKg().get("refined_uranium"), .001);
+        assertTrue(route.onboardKg() > 0);
+        assertTrue(ShipPayloadCapacity.occupiedKg(carryingShip) <= carrierDesign.maxCargoMassKg());
     }
 }

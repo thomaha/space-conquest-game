@@ -13,10 +13,14 @@ public record CancelShipYardWorkCommand(String ownerId, String orderId) implemen
     @Override public boolean validate(GameState state) { return ownerId != null && orderId != null && order(state) != null; }
     @Override public GameState apply(GameState state) {
         if (!validate(state)) return state; var order = order(state);
-        String details = "Cancelled existing-ship work; no refund. Spent work " + order.accumulatedWorkHours()
+        String details = "Cancelled existing-ship work; returned unused investment escrow "
+                + order.investmentEscrowCredits() + " credits. Spent work " + order.accumulatedWorkHours()
                 + "; consumed materials kg " + new TreeMap<>(order.consumedMaterialsKg())
                 + "; earned service fees " + (order.yardContract() == null ? 0 : order.yardContract().paidFeesCredits());
-        return ShipyardAccounting.record(state.withShipConstructionOrders(state.shipConstructionOrders().stream()
-                .filter(item -> !orderId.equals(item.id())).toList()), order, 0, 0, false, details);
+        var cancelled = state.withShipConstructionOrders(state.shipConstructionOrders().stream()
+                .filter(item -> !orderId.equals(item.id())).toList());
+        if (order.investmentEscrowCredits() > 0)
+            cancelled = ShipyardPayments.change(cancelled, ownerId, order.investmentEscrowCredits());
+        return ShipyardAccounting.record(cancelled, order, 0, 0, false, details);
     }
 }

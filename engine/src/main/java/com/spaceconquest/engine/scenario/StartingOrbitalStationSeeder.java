@@ -68,7 +68,9 @@ public final class StartingOrbitalStationSeeder {
             validateModuleTechnology(state, empire, templateId, template);
             modules.add(template.module());
         }
-        modules = new ArrayList<>(modules.stream().map(module -> module.withId(id + "_" + module.id())).toList());
+        modules = new ArrayList<>(modules.stream()
+                .map(module -> module.withServiceRates(ShipyardTechnology.captureStationServiceRates(module)))
+                .map(module -> module.withId(id + "_" + module.id())).toList());
         int slots = modules.stream().mapToInt(StationModule::slotSize).sum();
         double generation = modules.stream().filter(StationModule::isOnline)
                 .mapToDouble(StationModule::effectivePowerOutputKw).sum();

@@ -96,11 +96,11 @@ public final class AutonomousFleetFuelSharingProcessor {
         ShipInstance ship = receiver == null ? null : ship(receiver, shipId);
         ShipDesign design = ship == null ? null : FleetSupplySimulation.design(state, ship);
         var drive = design == null ? null : PropulsionCatalog.mainDrive(design.equippedModuleIds());
-        var feed = drive == null ? null : PropulsionCatalog.preferredReactorFuel(drive, ship, design);
+        var feed = drive == null ? null : PropulsionCatalog.preferredReactorFuel(state, drive, ship, design);
         if (feed == null || feed.kgPerPropellantKg() <= 0) return state;
         double target = design.fuelCapacityKg() * feed.kgPerPropellantKg()
                 * receiver.fuelPolicy().fraction(state, receiver);
-        if (ship.storedCargoKg().getOrDefault(feed.materialId(), 0.0) >= target - 1e-6) return state;
+        if (ShipCargoAvailability.ownerCargoKg(state, ship, feed.materialId()) >= target - 1e-6) return state;
         List<String> donors = nearbyDonors(state, receiver, shipId, null);
         GameState result = transferToReserve(state, receiver, shipId, donors, ShipSupplyTransfer.Source.CARGO,
                 ShipSupplyTransfer.Destination.DRIVE_REACTOR, feed.materialId(),
@@ -217,10 +217,10 @@ public final class AutonomousFleetFuelSharingProcessor {
         var check = FlightRecoveryReadiness.check(state, receiver.withShips(List.of(ship)));
         List<RescueSupplyNeed> needs = new ArrayList<>();
         if (check.plan() == null) {
-            if (PropulsionCatalog.availableReactorFuel(drive, ship, design) == null)
+            if (PropulsionCatalog.availableReactorFuel(state, drive, ship, design) == null)
                 for (var feed : PropulsionCatalog.reactorFuels(drive.moduleId(), design)) {
                     double missing = design.fuelCapacityKg() * feed.kgPerPropellantKg()
-                            - ship.storedCargoKg().getOrDefault(feed.materialId(), 0.0);
+                            - ShipCargoAvailability.ownerCargoKg(state, ship, feed.materialId());
                     if (feed.kgPerPropellantKg() > 0 && missing > 0)
                         for (var source : List.of(ShipSupplyTransfer.Source.CARGO,
                                 ShipSupplyTransfer.Source.SUPPLY_TANK))
@@ -375,7 +375,7 @@ public final class AutonomousFleetFuelSharingProcessor {
         ShipDesign design = FleetSupplySimulation.design(state, ship);
         var drive = design == null ? null : PropulsionCatalog.mainDrive(design.equippedModuleIds());
         if (drive == null || PropulsionCatalog.reactorFuels(drive.moduleId(), design).isEmpty()
-                || PropulsionCatalog.availableReactorFuel(drive, ship, design) != null) return state;
+                || PropulsionCatalog.availableReactorFuel(state, drive, ship, design) != null) return state;
         List<String> suppliers = donors.stream().flatMap(fleet -> fleet.ships().stream())
                 .map(ShipInstance::id).filter(id -> !id.equals(ship.id())).distinct().toList();
         var feeds = PropulsionCatalog.reactorFuels(drive.moduleId(), design).stream()
@@ -392,7 +392,7 @@ public final class AutonomousFleetFuelSharingProcessor {
                         var updatedDrive = updatedDesign == null ? null
                                 : PropulsionCatalog.mainDrive(updatedDesign.equippedModuleIds());
                         return updatedDrive != null
-                                && PropulsionCatalog.availableReactorFuel(updatedDrive, updated, updatedDesign) != null;
+                                && PropulsionCatalog.availableReactorFuel(candidate, updatedDrive, updated, updatedDesign) != null;
                     });
             if (supplied != state) return supplied;
         }

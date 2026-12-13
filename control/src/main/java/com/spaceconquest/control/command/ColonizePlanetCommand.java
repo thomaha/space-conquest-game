@@ -80,11 +80,12 @@ public record ColonizePlanetCommand(
         List<Fleet> updatedFleets = updateFleetsWithColonizer(state.fleets(), fleetId, res.updatedFleet());
         List<Empire> updatedEmpires = updateEmpireControlledSystems(state.empires(), empireId, targetSystemId);
 
-        return state.toBuilder()
+        GameState colonized = state.toBuilder()
                 .solarSystems(updatedSystems)
                 .empires(updatedEmpires)
                 .fleets(updatedFleets)
                 .build();
+        return com.spaceconquest.engine.ecology.WildResourceStockSeeder.seedBody(colonized, targetPlanetId);
     }
 
     private Race loadEmpireRace(String raceId) {
@@ -137,7 +138,7 @@ public record ColonizePlanetCommand(
                 updatedEmpires.add(new Empire(
                         e.id(), e.name(), e.raceId(), e.societyStructure(),
                         e.treasuryCredits(), e.corporateTaxRate(), sysList,
-                        e.ministries(), e.systemGovernorAssignments(), e.unlockedTechIds(), e.activeShipDesignIds()
+                        e.ministries(), e.systemGovernorAssignments(), e.unlockedTechIds(), e.activeShipDesignIds(), e.corporateInterestExpenseDeductibility()
                 ));
             } else {
                 updatedEmpires.add(e);

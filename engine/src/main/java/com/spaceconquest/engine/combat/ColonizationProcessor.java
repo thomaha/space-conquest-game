@@ -108,7 +108,7 @@ public class ColonizationProcessor {
                 targetPlanet.diameter(), targetPlanet.type(),
                 targetPlanet.atmosphere(), targetPlanet.hasLiquidWater(),
                 targetPlanet.waterLevel(), targetPlanet.resources(),
-                targetPlanet.moons(), updatedPops
+                targetPlanet.moons(), updatedPops, targetPlanet.geothermalPotentialIndex(), targetPlanet.activeVolcanism()
         );
 
         // 4. Consume the host ship from the fleet

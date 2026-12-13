@@ -10,8 +10,9 @@ import java.util.*;
 public final class ShipMiningProcessor {
     private static final double SERVICE_DETOUR_FRACTION = .10;
     private static final double SERVICE_DETOUR_FLOOR_METERS = 1_000;
-    private record MiningService(FleetLocation.Site site, AsteroidMiningBase base, CommercialHub hub,
-                                 double distanceMeters) {}
+    private record MiningService(FleetLocation.Site site, AsteroidMiningBase base,
+                                 com.spaceconquest.engine.macrostructure.OrbitalStation station,
+                                 CommercialHub hub, double distanceMeters) {}
     private record CandidateScan(GeologicalDeposit selected, ShipMiningDecision selectedDecision,
                                  ShipMiningDecision skippedDecision) {}
     private ShipMiningProcessor() {}
@@ -35,13 +36,16 @@ public final class ShipMiningProcessor {
 
     public static String problem(GameState state, String owner, String shipId, String depositId, String preferredMaterialId) {
         var fleet = fleet(state, shipId); var home = EconomicOwnership.empireFor(state, owner);
+        var corporation = state == null ? null : state.corporations().stream()
+                .filter(value -> owner != null && owner.equals(value.id())).findFirst().orElse(null);
+        boolean independentNation = corporation != null && corporation.isIndependentNation();
         var order = state.shipMiningState().orders().get(shipId);
         String selectedId = order != null && depositId.equals(order.depositId()) ? order.selectedDepositId() : null;
         boolean beltSearch = AsteroidBeltFrontier.belt(state, depositId) != null;
         var deposit = deposit(state, beltSearch ? selectedId : depositId);
         var belt = AsteroidBeltFrontier.belt(state, beltSearch ? depositId : deposit == null ? depositId : deposit.planetId());
-        if (fleet == null || home == null || !owner.equals(fleet.ownerEntityId())
-                || !owner.equals(home.id()) && !EconomicOwnership.corporationsAllowed(home)) return "Owner unavailable";
+        if (fleet == null || home == null && !independentNation || !owner.equals(fleet.ownerEntityId())
+                || home != null && !owner.equals(home.id()) && !EconomicOwnership.corporationsAllowed(home)) return "Owner unavailable";
         var ship = fleet.ships().stream().filter(item -> shipId.equals(item.id())).findFirst().orElseThrow();
         var design = FleetSupplySimulation.design(state, ship);
         if (design == null || design.assembly() == null || !owner.equals(ship.ownerEntityId()) || !owner.equals(design.ownerEntityId())
@@ -53,7 +57,8 @@ public final class ShipMiningProcessor {
         if (deposit != null && preferredMaterialId != null && !preferredMaterialId.equals(deposit.materialId()))
             return "Target does not match requested resource";
         String system = ConstructionMaterials.systemForBody(state, body);
-        if (system == null || !home.controlledSystemIds().contains(system)
+        var controlledSystems = home != null ? home.controlledSystemIds() : corporation.controlledSystemIds();
+        if (system == null || !controlledSystems.contains(system)
                 || deposit != null && deposit.ownerEntityId() != null && !deposit.ownerEntityId().isBlank() && !owner.equals(deposit.ownerEntityId())) return "Deposit access unavailable";
         boolean atBelt = belt != null && fleet.location().stationaryAt(FleetLocation.Site.deepSpace(belt.id()));
         boolean atBeltDeposit = belt != null && fleet.location().current().kind() == FleetLocation.Kind.DEEP_SPACE
@@ -68,7 +73,8 @@ public final class ShipMiningProcessor {
                 || !"PASSIVE".equalsIgnoreCase(fleet.fleetStance()) || ship.passengerCount() > 0 || !ship.supplyState().orders().isEmpty()
                 || state.shipyardLedger().deployments().containsKey(shipId)
                 || state.tradeRoutes().stream().anyMatch(route -> route.carrierCommitted() && route.assignedFreighterIds().contains(shipId))) return "Release other ship commitments first";
-        if (!ShipMiningModuleCatalog.researched(design.equippedModuleIds(), home.unlockedTechIds())) return "Mining research unavailable";
+        if (!ShipMiningModuleCatalog.researched(design.equippedModuleIds(),
+                state.developmentKnowledge().knownIds(state, owner).stream().toList())) return "Mining research unavailable";
         if (hardware(state, design, ship, body).isEmpty()) return "No healthy mining equipment supports this body";
         if (room(design, ship) <= 0) return "Cargo hold full";
         return null;
@@ -113,9 +119,7 @@ public final class ShipMiningProcessor {
     }
     private static boolean airless(String value) { return value != null && ("none".equalsIgnoreCase(value) || "vacuum".equalsIgnoreCase(value)); }
     private static double room(ShipDesign design, ShipInstance ship) {
-        double occupied = ship.storedCargoKg().values().stream().mapToDouble(Double::doubleValue).sum()
-                + ship.passengerCount() * 80.0;
-        return Math.max(0, design.maxCargoMassKg() - occupied);
+        return ShipPayloadCapacity.remainingKg(design, ship);
     }
 
     static GameState deliverFullMinersToServicePoints(GameState state) {
@@ -142,6 +146,8 @@ public final class ShipMiningProcessor {
                 else if (service.hub() != null)
                     current = com.spaceconquest.engine.economy.MiningMarketSettlement.sell(current,
                             order.ownerId(), ship.id(), service.hub().id());
+                else if (service.station() != null && service.station().remainingCargoCapacityKg() > 1e-6)
+                    current = unloadOre(current, fleet, ship, service.station());
             } else current = travel(current, order, fleet, service.site(),
                     "Returning to mining service point: " + serviceName(service));
         }
@@ -176,6 +182,33 @@ public final class ShipMiningProcessor {
                 ship.transitMode(), ship.powerState(), ship.supplyState(), ship.moduleDamage()).withOreInventory(remainingOre.aligned(cargo));
         var bases = state.asteroidMiningBases().stream().map(item -> item.id().equals(base.id()) ? item.add(transferred) : item).toList();
         return FleetReturnTravel.replace(state.toBuilder().asteroidMiningBases(bases).build(), fleet.withShips(fleet.ships()
+                .stream().map(item -> ship.id().equals(item.id()) ? updatedShip : item).toList()));
+    }
+
+    private static GameState unloadOre(GameState state, Fleet fleet, ShipInstance ship,
+            com.spaceconquest.engine.macrostructure.OrbitalStation station) {
+        var deposits = state.geologicalDeposits().stream().filter(item -> AsteroidBeltFrontier.belt(state, item.planetId()) != null)
+                .map(GeologicalDeposit::id).collect(java.util.stream.Collectors.toSet());
+        var moved = new ArrayList<OreLot>();
+        double space = station.remainingCargoCapacityKg();
+        for (var lot : ship.oreInventory().lots()) {
+            if (space <= 1e-6) break;
+            if (!deposits.contains(lot.originId())) continue;
+            double amount = Math.min(space, lot.massKg());
+            if (amount > 1e-9) { moved.add(lot.scale(amount / lot.massKg())); space -= amount; }
+        }
+        if (moved.isEmpty()) return state;
+        var transferred = new OreInventory(moved);
+        var remainingOre = remaining(ship.oreInventory(), transferred);
+        var cargo = new HashMap<>(ship.storedCargoKg());
+        for (var lot : moved) cargo.compute(lot.materialId(), (id, value) -> value == null || value <= lot.massKg() + 1e-6
+                ? null : value - lot.massKg());
+        var updatedShip = new ShipInstance(ship.id(), ship.designId(), ship.ownerEntityId(), ship.currentHullHealth(),
+                ship.currentShieldHealth(), ship.currentFuelKg(), cargo, ship.passengerCount(), ship.passengerRaceId(),
+                ship.transitMode(), ship.powerState(), ship.supplyState(), ship.moduleDamage()).withOreInventory(remainingOre.aligned(cargo));
+        var stations = state.orbitalStations().stream().map(item -> item.id().equals(station.id())
+                ? item.addOre(transferred) : item).toList();
+        return FleetReturnTravel.replace(state.toBuilder().orbitalStations(stations).build(), fleet.withShips(fleet.ships()
                 .stream().map(item -> ship.id().equals(item.id()) ? updatedShip : item).toList()));
     }
 
@@ -233,6 +266,8 @@ public final class ShipMiningProcessor {
             if (service == null || !fleet.location().stationaryAt(service.site())) continue;
             if (service.base() != null)
                 current = AsteroidMiningBaseFueling.refuel(current, service.base().id(), order.shipId(), Double.MAX_VALUE);
+            else if (service.station() != null)
+                current = MiningStationFueling.refuel(current, service.station().id(), order.shipId(), Double.MAX_VALUE);
             else if (service.hub() != null) {
                 double maximum = ShipFuelPurchasePolicy.normalPriceForFullTank(current, ship, service.hub())
                         ? Double.MAX_VALUE : plannedMiningRefillKg(current, order, fleet, ship, service.site());
@@ -261,9 +296,20 @@ public final class ShipMiningProcessor {
             if (ship != null && (unloading ? base.remainingCapacityKg() <= 1e-6
                     : !baseHasFuel(state, base, ship))) continue;
             if (canReachService(state, ship, origin, site))
-                candidates.add(new MiningService(site, base, null, distance));
+                candidates.add(new MiningService(site, base, null, null, distance));
+        }
+        for (var station : state.orbitalStations()) {
+            if (!ownerId.equals(station.ownerEntityId()) || !systemId.equals(station.systemId()) || !miningStation(station)) continue;
+            var site = FleetLocation.Site.docked(station.id());
+            double distance = serviceDistance(state, systemId, origin, site);
+            nearestDistance = Math.min(nearestDistance, distance);
+            if (ship != null && (unloading ? station.remainingCargoCapacityKg() <= 1e-6
+                    : !MiningStationFueling.hasCompatibleFuel(state, station, ship))) continue;
+            if (canReachService(state, ship, origin, site))
+                candidates.add(new MiningService(site, null, station, null, distance));
         }
         for (var hub : state.commercialHubs()) {
+            if (isStationEntity(state, hub.entityId()) && orbitalStation(state, hub.entityId()) == null) continue;
             if (!systemId.equals(serviceSystem(state, hub.entityId()))) continue;
             var site = serviceSite(state, hub.entityId());
             if (site == null) continue;
@@ -272,15 +318,15 @@ public final class ShipMiningProcessor {
             if (ship != null && (unloading ? !canSellOre(state, hub, ship)
                     : !canBuyFuel(state, hub, ship))) continue;
             if (canReachService(state, ship, origin, site))
-                candidates.add(new MiningService(site, null, hub, distance));
+                candidates.add(new MiningService(site, null, orbitalStation(state, hub.entityId()), hub, distance));
         }
         double detourLimit = nearestDistance + Math.max(SERVICE_DETOUR_FLOOR_METERS,
                 nearestDistance * SERVICE_DETOUR_FRACTION);
         return candidates.stream().filter(item -> Double.isFinite(item.distanceMeters()))
                 .filter(item -> item.distanceMeters() <= detourLimit)
                 .min(Comparator.comparingDouble(MiningService::distanceMeters)
-                        .thenComparing(item -> item.base() == null ? 1 : 0)
-                        .thenComparing(item -> item.base() == null ? item.hub().id() : item.base().id()))
+                        .thenComparingInt(item -> servicePriority(item, unloading))
+                        .thenComparing(ShipMiningProcessor::serviceId))
                 .orElse(null);
     }
 
@@ -290,18 +336,26 @@ public final class ShipMiningProcessor {
         for (var base : state.asteroidMiningBases()) {
             if (!ownerId.equals(base.ownerEntityId()) || !systemId.equals(base.systemId())) continue;
             var site = FleetLocation.Site.deepSpace(base.beltId());
-            candidates.add(new MiningService(site, base, null, serviceDistance(state, systemId, origin, site)));
+            candidates.add(new MiningService(site, base, null, null, serviceDistance(state, systemId, origin, site)));
+        }
+        for (var station : state.orbitalStations()) {
+            if (ownerId.equals(station.ownerEntityId()) && systemId.equals(station.systemId()) && miningStation(station)) {
+                var site = FleetLocation.Site.docked(station.id());
+                candidates.add(new MiningService(site, null, station, null,
+                        serviceDistance(state, systemId, origin, site)));
+            }
         }
         for (var hub : state.commercialHubs()) {
+            if (isStationEntity(state, hub.entityId()) && orbitalStation(state, hub.entityId()) == null) continue;
             if (!systemId.equals(serviceSystem(state, hub.entityId()))) continue;
             var site = serviceSite(state, hub.entityId());
-            if (site != null) candidates.add(new MiningService(site, null, hub,
+            if (site != null) candidates.add(new MiningService(site, null, orbitalStation(state, hub.entityId()), hub,
                     serviceDistance(state, systemId, origin, site)));
         }
         return candidates.stream().filter(item -> Double.isFinite(item.distanceMeters()))
                 .min(Comparator.comparingDouble(MiningService::distanceMeters)
-                        .thenComparing(item -> item.base() == null ? 1 : 0)
-                        .thenComparing(item -> item.base() == null ? item.hub().id() : item.base().id()))
+                        .thenComparingInt(item -> servicePriority(item, true))
+                        .thenComparing(ShipMiningProcessor::serviceId))
                 .orElse(null);
     }
 
@@ -310,12 +364,13 @@ public final class ShipMiningProcessor {
                                          boolean unloading) {
         var nearest = closestServiceLocation(state, ownerId, systemId, origin);
         if (nearest == null) return unloading
-                ? "Waiting: no owned base or commercial hub is available in this system"
+                ? "Waiting: no owned mining storage or commercial hub is available in this system"
                 : "Waiting: no refueling service is available in this system";
         if (!canReachService(state, ship, origin, nearest.site()))
             return "Waiting: protected fuel reserve cannot reach the nearest service point";
         if (!unloading) return fuelBlocker(state, nearest, ship);
         if (nearest.base() != null) return "Waiting: nearest owned base storage is full";
+        if (nearest.station() != null) return "Waiting: nearest owned mining station storage is full";
         return hubSaleBlocker(state, nearest.hub(), ship);
     }
 
@@ -323,6 +378,9 @@ public final class ShipMiningProcessor {
         if (service.base() != null) return baseHasFuel(state, service.base(), ship)
                 ? "Waiting: base fuel stock is below the safe round-trip requirement"
                 : "Waiting: nearest owned base has no compatible fuel stock";
+        if (service.station() != null) return MiningStationFueling.hasCompatibleFuel(state, service.station(), ship)
+                ? "Waiting: station fuel stock is below the safe round-trip requirement"
+                : "Waiting: nearest mining station has no compatible stored fuel";
         var account = state.marketAccounts().stream().filter(item -> service.hub().id().equals(item.hubId()))
                 .findFirst().orElse(null);
         if (account == null || account.unsettledSalesCredits() <= 0)
@@ -345,8 +403,36 @@ public final class ShipMiningProcessor {
     }
 
     private static String serviceName(MiningService service) {
-        return service.base() != null ? "base " + service.base().name()
-                : "commercial hub " + service.hub().id();
+        if (service.base() != null) return "base " + service.base().name();
+        if (service.station() != null) return "station " + service.station().name();
+        return "commercial hub " + service.hub().id();
+    }
+
+    private static String serviceId(MiningService service) {
+        return service.base() != null ? service.base().id()
+                : service.station() != null ? service.station().id() : service.hub().id();
+    }
+
+    private static int servicePriority(MiningService service, boolean unloading) {
+        if (service.base() != null) return 0;
+        if (unloading) return service.hub() != null ? 1 : 2;
+        return service.station() != null ? 1 : 2;
+    }
+
+    private static boolean miningStation(com.spaceconquest.engine.macrostructure.OrbitalStation station) {
+        return StationDockingCapacity.hasDockingService(station)
+                && station.modules().stream().anyMatch(module -> module.isOnline()
+                && com.spaceconquest.engine.macrostructure.StationModule.TYPE_CIVILIAN_HANGAR.equalsIgnoreCase(module.type()))
+                && station.cargoCapacityKg() > 0;
+    }
+
+    private static com.spaceconquest.engine.macrostructure.OrbitalStation orbitalStation(GameState state, String entityId) {
+        return state.orbitalStations().stream().filter(item -> entityId.equals(item.id()) && miningStation(item))
+                .findFirst().orElse(null);
+    }
+
+    private static boolean isStationEntity(GameState state, String entityId) {
+        return state.orbitalStations().stream().anyMatch(item -> entityId.equals(item.id()));
     }
 
     private static boolean canReachService(GameState state, ShipInstance ship,
@@ -379,16 +465,16 @@ public final class ShipMiningProcessor {
         if (drive == null || account == null || account.unsettledSalesCredits() <= 0) return false;
         var stock = new HashMap<String, Double>();
         hub.activeOrders().forEach((id, order) -> stock.put(id, order.supplyKg()));
-        return hasPropellant(stock, ship, design, drive);
+        return hasPropellant(state, stock, ship, design, drive);
     }
 
     private static boolean baseHasFuel(GameState state, AsteroidMiningBase base, ShipInstance ship) {
         var design = FleetSupplySimulation.design(state, ship);
         var drive = design == null ? null : PropulsionCatalog.mainDrive(design.equippedModuleIds());
-        return drive != null && hasPropellant(base.fuelInventoryKg(), ship, design, drive);
+        return drive != null && hasPropellant(state, base.fuelInventoryKg(), ship, design, drive);
     }
 
-    private static boolean hasPropellant(Map<String, Double> stock, ShipInstance ship,
+    private static boolean hasPropellant(GameState state, Map<String, Double> stock, ShipInstance ship,
                                          ShipDesign design, PropulsionCatalog.Drive drive) {
         boolean propellantAvailable = drive.propellantMaterials(1).entrySet().stream()
                 .allMatch(entry -> stock.getOrDefault(entry.getKey(), 0.0) > 1e-6);
@@ -396,7 +482,7 @@ public final class ShipMiningProcessor {
         var reactorFuels = PropulsionCatalog.reactorFuels(drive.moduleId(), design);
         return reactorFuels.isEmpty() || reactorFuels.stream().anyMatch(fuel ->
                 stock.getOrDefault(fuel.materialId(), 0.0)
-                        + ship.storedCargoKg().getOrDefault(fuel.materialId(), 0.0) > 1e-6);
+                        + ShipCargoAvailability.ownerCargoKg(state, ship, fuel.materialId()) > 1e-6);
     }
 
     private static double plannedMiningRefillKg(GameState state, ShipMiningOrder order,
@@ -412,9 +498,9 @@ public final class ShipMiningProcessor {
                 ? nearestService(state, order.ownerId(), fleet.currentSystemId(), targetSite)
                 : nearestService(state, order.ownerId(), fleet.currentSystemId(), targetSite, predictedCargo, true);
         if (returnService == null) return 0;
-        double outward = LocalTravel.requiredPropellantKg(design, ship, serviceSite, targetSite);
+        double outward = LocalTravel.requiredPropellantKg(state, design, ship, serviceSite, targetSite);
         var loaded = shipWithForecastLoad(ship, design, outward);
-        double returning = LocalTravel.requiredPropellantKg(design, loaded, targetSite, returnService.site());
+        double returning = LocalTravel.requiredPropellantKg(state, design, loaded, targetSite, returnService.site());
         double reserve = fleet.fuelPolicy().reserveKg(state, fleet, ship);
         double planned = outward + returning;
         return Math.clamp(Math.max(0, planned * 1.05 + reserve - ship.currentFuelKg()),
@@ -424,8 +510,7 @@ public final class ShipMiningProcessor {
     private static ShipInstance shipWithForecastLoad(ShipInstance ship, ShipDesign design,
                                                      double outwardPropellantKg) {
         var cargo = new HashMap<>(ship.storedCargoKg());
-        double cargoKg = cargo.values().stream().mapToDouble(Double::doubleValue).sum();
-        double added = Math.max(0, design.maxCargoMassKg() - cargoKg - ship.passengerCount() * 80.0);
+        double added = Math.max(0, ShipPayloadCapacity.remainingKg(design, ship));
         if (added > 1e-6) cargo.merge("mining_forecast_payload", added, Double::sum);
         return new ShipInstance(ship.id(), ship.designId(), ship.ownerEntityId(), ship.currentHullHealth(),
                 ship.currentShieldHealth(), Math.max(0, ship.currentFuelKg() - outwardPropellantKg),
@@ -723,6 +808,13 @@ public final class ShipMiningProcessor {
             loaded = withAdditionalOre(fleet, ship.id(), lot, quantity);
             if (loaded == null) return rejected(lot, "Could not project a loaded ship");
         }
+        if (service.station() != null && service.station().remainingCargoCapacityKg() < quantity) {
+            quantity = service.station().remainingCargoCapacityKg();
+            if (quantity <= 1e-6) return rejected(lot, "Nearest orbital station has no storage capacity");
+            forecast = projectedOre(lot, quantity);
+            loaded = withAdditionalOre(fleet, ship.id(), lot, quantity);
+            if (loaded == null) return rejected(lot, "Could not project a loaded ship");
+        }
         double deliveryCost = minerDeliveryCost(state, design, ship, loaded, fleet.location().current(),
                 depositSite(state, lot), service.site(), service);
         if (!Double.isFinite(deliveryCost)) return rejected(lot, "Delivery fuel cost could not be estimated");
@@ -737,6 +829,20 @@ public final class ShipMiningProcessor {
                     deliveryCost, freight, net, net > 1e-6,
                     net > 1e-6 ? "Positive projected return" : "Projected route costs exceed sale value");
         }
+        if (service.station() != null) {
+            var quote = com.spaceconquest.engine.logistics.AsteroidMiningFreightPlanner
+                    .bestBuyerEconomics(state, service.station(), forecast);
+            if (quote != null) {
+                double net = quote.netCredits() - deliveryCost;
+                return new ShipMiningDecision(lot.id(), material, quote.buyerId(), quote.saleCredits(),
+                        deliveryCost, quote.freightCostCredits(), net, net > 1e-6,
+                        net > 1e-6 ? "Positive projected station freight return"
+                                : "Station freight and miner delivery costs exceed sale value");
+            }
+        }
+        if (service.hub() == null) return new ShipMiningDecision(lot.id(), material,
+                service.station() == null ? "" : service.station().name(), 0, deliveryCost, 0, -deliveryCost,
+                false, "Station stores ore but has no funded commercial market or freight route");
         var hubs = new HashMap<String, CommercialHub>();
         hubs.put(service.hub().id(), service.hub());
         var accounts = new HashMap<String, com.spaceconquest.engine.economy.MarketAccount>();
@@ -763,12 +869,12 @@ public final class ShipMiningProcessor {
                                             FleetLocation.Site origin, FleetLocation.Site target,
                                             FleetLocation.Site serviceSite, MiningService service) {
         if (origin == null || target == null || serviceSite == null) return Double.POSITIVE_INFINITY;
-        double outbound = LocalTravel.requiredPropellantKg(design, ship, origin, target);
-        double returning = LocalTravel.requiredPropellantKg(design, loaded, target, serviceSite);
+        double outbound = LocalTravel.requiredPropellantKg(state, design, ship, origin, target);
+        double returning = LocalTravel.requiredPropellantKg(state, design, loaded, target, serviceSite);
         if (!Double.isFinite(outbound) || !Double.isFinite(returning)) return Double.POSITIVE_INFINITY;
         var drive = PropulsionCatalog.mainDrive(design.equippedModuleIds());
         if (drive == null) return 0;
-        CommercialHub priceHub = service.hub() != null ? service.hub()
+        CommercialHub priceHub = service.hub() != null ? service.hub() : service.base() == null ? null
                 : state.commercialHubs().stream().filter(hub -> service.base().beltId().equals(hub.entityId()))
                 .findFirst().orElse(null);
         double unitCost = 0;
@@ -807,10 +913,11 @@ public final class ShipMiningProcessor {
         return current;
     }
 
-    private static String preferredCorporateBelt(GameState state, String ownerId, Fleet fleet, String currentBeltId) {
-        return state.asteroidMiningBases().stream().filter(base -> ownerId.equals(base.ownerEntityId())
-                        && fleet.currentSystemId().equals(base.systemId()))
-                .map(AsteroidMiningBase::beltId).filter(id -> AsteroidBeltFrontier.belt(state, id) != null)
+    static String preferredCorporateBelt(GameState state, String ownerId, Fleet fleet, String currentBeltId) {
+        return state.orbitalStations().stream().filter(station -> ownerId.equals(station.ownerEntityId())
+                        && fleet.currentSystemId().equals(station.systemId()) && miningStation(station))
+                .map(com.spaceconquest.engine.macrostructure.OrbitalStation::planetOrbitId)
+                .filter(id -> id != null && AsteroidBeltFrontier.belt(state, id) != null)
                 .min(Comparator.comparingDouble(id -> serviceDistance(state, fleet.currentSystemId(),
                         fleet.location().current(), FleetLocation.Site.deepSpace(id))))
                 .orElse(currentBeltId);

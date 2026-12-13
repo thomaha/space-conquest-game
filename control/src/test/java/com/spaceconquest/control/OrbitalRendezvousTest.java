@@ -14,7 +14,7 @@ import static com.spaceconquest.engine.ship.VectorFlight.*;
 
 class OrbitalRendezvousTest {
     GameState world() throws Exception {
-        var research = List.of("electricity", "industrial_production", "electronics", "electronic_computers", "ship_cannons", "nuclear_fission", "nuclear_fusion", "energy_fields", "scanners");
+        var research = List.of("electricity", "industrial_production", "electronics", "electronic_computers", "ship_cannons", "nuclear_fission", "nuclear_fusion", "energy_fields", "scanners", "ship_armor_materials", "steel_armor_plate_forming");
         var owner = new Empire("owner", "Owner", "human", "Individualist", 1e6, 0, List.of("sol"), List.of(), Map.of(), research, List.of());
         var enemy = new Empire("enemy", "Enemy", "human", "Individualist", 1e6, 0, List.of(), List.of(), Map.of(), research, List.of());
         var sol = DataModelLoader.loadSolarSystems().stream().filter(system -> system.id().equals("sol")).findFirst().orElseThrow();
@@ -37,7 +37,7 @@ class OrbitalRendezvousTest {
         var designs = new ArrayList<ShipDesign>(); var fleets = new ArrayList<Fleet>();
         for (String id : List.of("owner", "enemy")) {
             var blueprint = ShipBlueprintFactory.evaluate(state, new ShipDesignSpecification(id + "-design", id, id,
-                    ShipRole.COMBAT_SHIP, "steel", modules, "steel", .5));
+                    ShipRole.COMBAT_SHIP, "formed_ship_structure", modules, "steel_armor_plate", .5));
             assertTrue(blueprint.valid(), blueprint.errors().toString()); designs.add(blueprint.design());
             var ship = new ShipInstance(id + "-ship", blueprint.design().id(), id, 100, 0, blueprint.design().fuelCapacityKg(),
                     Map.of("fusion_fuel_pellets", 200.0, "cannon_round", 100.0)).withPowerState(new ShipPowerState(Map.of("refined_uranium", 5.0),

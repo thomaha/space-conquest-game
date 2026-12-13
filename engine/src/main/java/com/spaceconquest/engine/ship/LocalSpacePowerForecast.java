@@ -15,7 +15,7 @@ public final class LocalSpacePowerForecast {
         var current = ShipPowerProcessor.reserves(ship);
         if (profile == null) return new Budget(current, true, 0);
         var activity = ShipServicePower.activity(state, fleet);
-        if (plan.orbital() != null) return OrbitalPowerAccounting.forecast(ship, design, plan.orbital(),
+        if (plan.orbital() != null) return OrbitalPowerAccounting.forecast(state, ship, design, plan.orbital(),
                 !fleet.hasInterstellarOrder() && FleetShieldPolicy.recharge(state, fleet, true), activity);
         var environment = ShipSolarEnvironment.journey(state, fleet, destination);
         var result = ShipShieldPower.forecast(ship, design, ShipPowerPhases.withActivity(ShipPowerPhases.local(profile, environment, plan), activity),
@@ -54,7 +54,7 @@ public final class LocalSpacePowerForecast {
             var design = FleetSupplySimulation.design(state, ship);
             if (design == null) return false;
             if (orbital != null) {
-                if (!OrbitalPowerAccounting.projection(ship, design, orbital.itinerary(), orbital.elapsedSeconds(), orbital.nextManeuver(), false, activity).ready()) return false;
+                if (!OrbitalPowerAccounting.projection(state, ship, design, orbital.itinerary(), orbital.elapsedSeconds(), orbital.nextManeuver(), false, activity).ready()) return false;
                 continue;
             }
             var profile = design.powerProfile(ship);

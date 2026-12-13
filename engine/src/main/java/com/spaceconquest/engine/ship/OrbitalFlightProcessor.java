@@ -68,7 +68,7 @@ public final class OrbitalFlightProcessor {
             if (!PropulsionDamage.canBurn(design, ship, commitment.deltaVMps(), event.auxiliaryHours())) return null;
             var burst = OrbitalPowerAccounting.burst(design, ship, event.auxiliaryHours(), ShipServicePower.activity(state, fleet));
             if (burst == null || !burst.supplied()) return null;
-            var paid = OrbitalFuelAccounting.pay(ship, design, commitment, burst.state());
+            var paid = OrbitalFuelAccounting.pay(state, ship, design, commitment, burst.state());
             if (paid == null) return null;
             ships.add(paid);
         }

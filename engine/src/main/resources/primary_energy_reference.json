@@ -1,0 +1,67 @@
+{
+  "referenceYear": 2025,
+  "population": 8300000000,
+  "totalPrimaryEnergySupplyEj": 655,
+  "fuelCarriers": [
+    {
+      "id": "oil_and_petroleum",
+      "totalEnergySupplyEj": 196,
+      "directEndUseShareRange": [0.96, 0.97],
+      "powerPlantInputShareRange": [0.03, 0.04],
+      "directEndUseIncludesNonEnergyFeedstock": true,
+      "directSectorShareRanges": {
+        "transport": [0.58, 0.60],
+        "chemicalFeedstock": [0.16, 0.18],
+        "industryAndAgriculture": [0.14, 0.15],
+        "buildingsAndHeating": [0.07, 0.08]
+      }
+    },
+    {
+      "id": "natural_gas",
+      "totalEnergySupplyEj": 152,
+      "directEndUseShareRange": [0.60, 0.62],
+      "powerPlantInputShareRange": [0.38, 0.40],
+      "directEndUseIncludesNonEnergyFeedstock": true,
+      "directSectorShareRanges": {
+        "industry": [0.28, 0.30],
+        "buildingsAndHeating": [0.21, 0.23],
+        "chemicalFeedstock": [0.06, 0.07],
+        "transport": [0.03, 0.04]
+      }
+    },
+    {
+      "id": "coal",
+      "totalEnergySupplyEj": 181,
+      "directEndUseShareRange": [0.32, 0.33],
+      "powerPlantInputShareRange": [0.67, 0.68],
+      "directEndUseIncludesNonEnergyFeedstock": true,
+      "directSectorShareRanges": {
+        "ironAndSteelmaking": [0.12, 0.13],
+        "cementAndNonMetallicMinerals": [0.05, 0.06],
+        "otherIndustryAndCoalChemicals": [0.12, 0.13],
+        "residentialAndCommercialHeating": [0.02, 0.02]
+      }
+    },
+    {
+      "id": "biomass_and_biofuels",
+      "totalEnergySupplyEjRange": [65, 70],
+      "directEndUseShareRange": [0.85, 0.88],
+      "powerPlantInputShareRange": [0.12, 0.15],
+      "directEndUseIncludesNonEnergyFeedstock": false,
+      "directSectorEnergyEjRanges": {
+        "traditionalCookingAndHeating": [32, 35],
+        "modernIndustrialHeat": [14, 16],
+        "modernBuildingHeat": [6, 7],
+        "liquidTransportBiofuels": [4.5, 5]
+      }
+    }
+  ],
+  "unitemizedPrimaryEnergySupplyEjRange": [56, 61],
+  "notes": [
+    "Fuel totals and route shares are approximate planning references supplied for the contemporary scenario.",
+    "Direct end use includes non-energy feedstock for oil and natural gas; those feedstocks are not automatically burned.",
+    "Power plant shares describe fuel input sent to electricity and district-heat conversion, not electricity generation shares.",
+    "Fuel ranges and sector ranges are rounded independently and are not guaranteed to sum to 100 percent.",
+    "The unitemized remainder includes nuclear and non-combustible renewable energy and closes the approximate total-energy-supply reference."
+  ]
+}

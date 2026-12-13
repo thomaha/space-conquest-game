@@ -22,7 +22,23 @@ Iron ore, copper ore, aluminum ore, silicates and carbon extraction use applicat
 | `silicates_mining` | 1,000 kg silicates | 50 kWh |
 | `carbon_mining` | 177,500 kg carbon | 17,750 kWh |
 
-Iron and carbon applications define one rated batch per day at full size-one staffing. Iron extraction supplies one matching smelter's 1,370 tonnes of daily ore demand. Graphite extraction is retained for other carbon consumers; it no longer supplies ironmaking or steelmaking. Metallurgical coal mining and limestone quarrying now supply the corrected [integrated steel route](IntegratedSteelmaking.md). These capacity relationships precede deposit shortages, staffing, electricity, transport and technology improvements. Every application retains its explicit `DEPOSIT` input and produces only from that physical source. Ratings are provisional game-balance assumptions rather than empirical mine estimates.
+Iron and carbon applications define one rated batch per day at full size-one staffing. Iron extraction supplies one matching smelter's 1,370 tonnes of daily ore demand. Mined graphite and hydrocarbon-derived synthetic carbon both enter the same `carbon` market stock; the model does not impose a natural-to-synthetic share. Automatic procurement ranks supplier offers by coverage first and price next, so cheaper supply is preferred when stock coverage is comparable while shortages can still justify a costlier route. Graphite extraction is retained for other carbon consumers; it does not supply ironmaking or steelmaking. Metallurgical coal mining and limestone quarrying now supply the corrected [integrated steel route](IntegratedSteelmaking.md). These capacity relationships precede deposit shortages, staffing, electricity, transport and technology improvements. Every application retains its explicit `DEPOSIT` input and produces only from that physical source. Ratings are provisional game-balance assumptions rather than empirical mine estimates.
+
+## Graphite market reference
+
+The supplied contemporary reference is about **1.8 million tonnes/year of mined graphite** and **4.0 million tonnes/year of synthetic graphite**, or approximately **4,930 and 10,960 tonnes/day** respectively. Combined use is about **5.7 million tonnes/year**. The reported end-use estimates are:
+
+| End use | Approximate annual graphite use |
+| --- | ---: |
+| Batteries and energy storage | 2.68 million tonnes |
+| Graphite electrodes | 1.31 million tonnes |
+| Recarburizing and metallurgy | 0.51 million tonnes |
+| Refractories | 0.42 million tonnes |
+| Foundries, shapes and other uses | 0.78 million tonnes |
+
+These values are calibration references, not fixed game quotas or source-specific material IDs. Current size-one supply recipes are 177.5 t/day from `carbon_mining` and 10 t/day of carbon from `anode_carbon_feedstocks`. At the shared size multiplier, a size-6 mine is close to the natural-graphite reference rate, while roughly four size-10 synthetic-feedstock facilities would cover the synthetic reference rate. This comparison assumes full staffing and inputs and ignores deposit limits, byproduct value and changes in demand. Consumer recipes draw from the same `carbon` stock; total market scale should be adjusted by changing end-use demand and supply capacity together.
+
+Current use coverage is partial. The LCO electrode-assembly recipe consumes `carbon` for battery electrodes, but there is no separate graphite-anode product or annual battery-graphite demand target. Graphite-electrode manufacturing feeds electric-arc steelmaking at 2 t per 1,000 t crude steel. Matching the reference 1.31 million t/year of graphite electrodes at that rate would require about 655 million t/year of EAF crude-steel output. Blast-furnace ironmaking instead consumes metallurgical coke, which is a distinct material and route. Other recipes use carbon for activated carbon, isotopic graphite, tooling and several chemical or carbothermal processes. The model has no dedicated steel recarburizing input, graphite-refractory production or demand route, and only partial coverage of foundry and specialty uses. These omissions mean the end-use table is not yet represented as a complete market demand profile.
 
 ## Construction and size
 

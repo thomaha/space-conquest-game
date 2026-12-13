@@ -16,9 +16,11 @@ public final class ShipRefitStores {
         return List.copyOf(result);
     }
     public static List<String> blockers(ShipInstance ship, ShipDesign source, ShipDesign target, ShipModelComparison changes, ShipModuleDamage mapped) {
-        var result = new ArrayList<String>(); double cargo = ship.storedCargoKg().values().stream().mapToDouble(Double::doubleValue).sum();
+        var result = new ArrayList<String>();
         if (ship.passengerCount() > 0) result.add("Disembark passengers before refit work.");
-        if (cargo > target.maxCargoMassKg() + 1e-6) result.add(String.format(Locale.ROOT, "Unload %.2f kg of cargo to fit the target model.", cargo - target.maxCargoMassKg()));
+        double occupied = ShipPayloadCapacity.occupiedKg(ship);
+        if (occupied > target.maxCargoMassKg() + 1e-6) result.add(String.format(Locale.ROOT,
+                "Unload %.2f kg of cargo or internal stores to fit the target model.", occupied - target.maxCargoMassKg()));
         var oldDrive = PropulsionCatalog.mainDrive(source.equippedModuleIds()); var newDrive = PropulsionCatalog.mainDrive(target.equippedModuleIds());
         boolean replacedTank = changes.components().stream().anyMatch(change -> removed(change) && change.source().hardware().operationalStats().getOrDefault("fuelCapacityKg", 0.0) > 0);
         if (ship.currentFuelKg() > 0 && (replacedTank || oldDrive == null || newDrive == null || !oldDrive.propellantMaterials(1).equals(newDrive.propellantMaterials(1))))

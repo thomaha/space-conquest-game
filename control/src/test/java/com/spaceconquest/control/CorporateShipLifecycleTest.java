@@ -4,6 +4,7 @@ import com.spaceconquest.control.command.*;
 import com.spaceconquest.engine.*;
 import com.spaceconquest.engine.economy.*;
 import com.spaceconquest.engine.market.CorporateInvestmentProcessor;
+import com.spaceconquest.engine.macrostructure.OrbitalStation;
 import com.spaceconquest.engine.ship.*;
 import java.nio.file.Path;
 import java.util.*;
@@ -32,6 +33,14 @@ class CorporateShipLifecycleTest {
         for (int day = 0; day < 30 && !state.shipConstructionOrders().isEmpty(); day++)
             state = new ShipConstructionProcessor().process(state.withTurn(state.turn() + 1));
         assertTrue(state.shipConstructionOrders().isEmpty(), state.shipyardLedger().history().toString()); return state;
+    }
+    private ShipDesign withDesignation(ShipDesign source, String id, ShipDesignDesignation designation) {
+        return new ShipDesign(id, source.name(), source.ownerEntityId(), source.role(), source.hullMaterialId(),
+                source.equippedModuleIds(), source.armorMaterialId(), source.armorThicknessCm(), source.totalDryMassKg(),
+                source.maxCargoMassKg(), source.fuelCapacityKg(), source.powerBalanceKw(), source.calculatedStructuralIntegrity(),
+                source.minLaunchThrustRequiredN(), source.totalThrustN(), source.isValidForLaunch(), source.isProprietaryCorporateDesign(),
+                source.manufacturingProfile(), source.powerProfile(), source.sensorProfile(), source.combatModules(), source.hullFrame(),
+                source.assembly(), source.missionProfile(), source.returnProtectionMaterialId(), source.hullGeometry(), designation);
     }
     @Test void freelySizedCorporateCandidatesRespectResearchReuseCapturedHardwareAndKeepPlayerCommandsRestricted() throws Exception {
         var state = world(); var small = CorporateShipDesigner.choose(state, "corp", ShipRole.CARGO_TRANSPORT, 1);
@@ -76,9 +85,20 @@ class CorporateShipLifecycleTest {
                 ShipBlueprintAssembly.identitiesFor(design, modules, "corporate-upgrade")));
         assertTrue(evaluated.valid(), evaluated.errors().toString()); var upgraded = evaluated.design();
         state = state.withShipDesigns(List.of(design, upgraded)); var quote = ShipRefitQuote.inspect(state, "corp", sourceId, upgraded.id());
+        assertFalse(quote.ready()); assertTrue(quote.blockers().stream().anyMatch(reason -> reason.contains("Drain existing main propellant")));
+        state = state.withFleets(state.fleets().stream().map(fleet -> fleet.withShips(fleet.ships().stream()
+                .map(ship -> sourceId.equals(ship.id()) ? new ShipInstance(ship.id(), ship.designId(), ship.ownerEntityId(),
+                        ship.currentHullHealth(), ship.currentShieldHealth(), 0, ship.storedCargoKg(), ship.passengerCount(),
+                        ship.passengerRaceId(), ship.transitMode(), ship.powerState(), ship.supplyState(), ship.moduleDamage(),
+                        ship.oreInventory()) : ship).toList())).toList());
+        quote = ShipRefitQuote.inspect(state, "corp", sourceId, upgraded.id());
         assertTrue(quote.ready(), quote.blockers().toString()); assertTrue(quote.comparison().structure().workHours() > 0);
-        state = finish(reload(new QueueShipRefitCommand("corp", sourceId, upgraded.id()).apply(state), "refit"));
-        assertEquals(upgraded.id(), ShipRetirementPlan.fleet(state, sourceId).ships().getFirst().designId());
+        var refitOrderState = new QueueShipRefitCommand("corp", sourceId, upgraded.id()).apply(state);
+        String refitEquipmentId = refitOrderState.shipConstructionOrders().getLast().designId();
+        state = finish(reload(refitOrderState, "refit"));
+        assertEquals(refitEquipmentId, ShipRetirementPlan.fleet(state, sourceId).ships().getFirst().designId());
+        assertTrue(state.shipDesigns().stream().anyMatch(model -> refitEquipmentId.equals(model.id())
+                && model.isRealizedEquipmentSnapshot()));
         assertEquals(List.of(sourceId), state.corporations().getFirst().ownedShipIds());
         var build = new QueueShipBuildCommand("corp", upgraded.id(), "sol"); assertTrue(build.validate(state)); state = build.apply(state);
         state = state.withShipConstructionOrders(state.shipConstructionOrders().stream().map(order -> order.withReplacement(new ShipReplacementPlan(sourceId))).toList());
@@ -88,11 +108,86 @@ class CorporateShipLifecycleTest {
         var replacement = ShipRetirementPlan.fleet(state, replacementId).ships().getFirst();
         state = ShipPowerResupply.buy(state, replacementId, "yard", replacement.powerState().chemicalMixture(), 1000);
         if (upgraded.powerProfile().fissionKw() > 0) state = ShipPowerResupply.buy(state, replacementId, "yard", "uranium", 10);
-        var retire = new RequestAIShipRetirementCommand("corp", sourceId); assertTrue(retire.validate(state), ShipRetirementQuote.inspect(state, "corp", sourceId).blockers().toString());
+        var retire = new QueueShipRetirementCommand("corp", sourceId); assertTrue(retire.validate(state), ShipRetirementQuote.inspect(state, "corp", sourceId).blockers().toString());
         double buyerCash = state.marketAccounts().getFirst().unsettledSalesCredits();
         state = finish(reload(retire.apply(state), "retirement")); assertNull(ShipRetirementPlan.fleet(state, sourceId));
         assertNotNull(ShipRetirementPlan.fleet(state, replacementId)); assertEquals(List.of(replacementId), state.corporations().getFirst().ownedShipIds());
         assertTrue(state.shipyardLedger().replacements().isEmpty()); assertTrue(state.marketAccounts().getFirst().unsettledSalesCredits() < buyerCash);
         assertEquals(state.fleets(), reload(state, "complete").fleets());
+    }
+    @Test void subsidiaryMilitaryDesignNeedsParentGrantAtQueueAndDuringBuild() throws Exception {
+        var state = world();
+        var civilian = CorporateShipDesigner.choose(state, "corp", ShipRole.CARGO_TRANSPORT, 1);
+        assertNotNull(civilian);
+        var military = withDesignation(civilian, "corp-military", ShipDesignDesignation.MILITARY);
+        state = state.withShipDesigns(List.of(civilian, military));
+
+        var civilianBuild = new QueueShipBuildCommand("corp", civilian.id(), "sol");
+        var militaryBuild = new QueueShipBuildCommand("corp", military.id(), "sol");
+        assertTrue(civilianBuild.validate(state), "The military-license rule must not block civilian builds");
+        assertFalse(militaryBuild.validate(state), "The subsidiary must be blocked before its parent grants permission");
+
+        var grant = new SetCorporateMilitaryShipbuildingLicenseCommand("owner", "corp", true);
+        state = grant.apply(state);
+        assertTrue(militaryBuild.validate(state));
+        state = militaryBuild.apply(state);
+        var order = state.shipConstructionOrders().getFirst();
+        assertEquals(com.spaceconquest.engine.macrostructure.ConstructionAccessPolicy.ConstructionType.MILITARY,
+                order.constructionType());
+
+        state = new SetCorporateMilitaryShipbuildingLicenseCommand("owner", "corp", false).apply(state);
+        var paused = reload(new ShipConstructionProcessor().process(state), "subsidiary-paused");
+        assertEquals(List.of(order), paused.shipConstructionOrders());
+        assertTrue(ShipConstructionReadiness.quote(paused, order).reason().contains("access unavailable"));
+
+        state = grant.apply(paused);
+        var completed = reload(finish(state), "subsidiary-complete");
+        var commissioned = completed.fleets().getFirst();
+        assertEquals("corp", commissioned.ownerEntityId());
+        assertEquals(ShipDesignDesignation.MILITARY, completed.shipDesigns().stream()
+                .filter(design -> design.id().equals(commissioned.ships().getFirst().designId()))
+                .findFirst().orElseThrow().designation());
+    }
+    @Test void independentCorporationCanBuildMilitaryDesignInItsOwnSystem() throws Exception {
+        var state = world();
+        var candidate = CorporateShipDesigner.choose(state, "corp", ShipRole.CARGO_TRANSPORT, 1);
+        assertNotNull(candidate);
+        var military = withDesignation(candidate, "independent-military", ShipDesignDesignation.MILITARY);
+        var parent = state.empires().getFirst();
+        var sovereignEmpire = new Empire(parent.id(), parent.name(), parent.raceId(), parent.societyStructure(),
+                parent.treasuryCredits(), parent.corporateTaxRate(), List.of(), parent.ministries(),
+                parent.systemGovernorAssignments(), parent.unlockedTechIds(), parent.activeShipDesignIds());
+        var parentResearch = state.developmentKnowledge().levelsByOwner().getOrDefault(parent.id(), Map.of());
+        var independentResearch = new java.util.HashMap<>(parentResearch);
+        parent.unlockedTechIds().forEach(id -> independentResearch.putIfAbsent(id, 1));
+        var corporation = new Corporation("corp", "Independent carrier", null, "yard", "TRANSPORT", 1_000_000,
+                List.of(), List.of(), List.of(), List.of("sol"));
+        var station = state.orbitalStations().getFirst();
+        var sovereignYard = new OrbitalStation(station.id(), station.name(), station.systemId(), station.planetOrbitId(),
+                corporation.id(), OrbitalStation.OWNERSHIP_PRIVATE_CORPORATE, station.totalSlots(), station.modules(),
+                station.storedCargoKg(), station.currentPowerGenerationKw(), station.currentPowerDemandKw(),
+                station.currentShieldHealth(), station.maxShieldHealth(), station.currentHullHealth(), station.maxHullHealth(),
+                station.armorMaterialId(), station.armorThicknessCm(), station.isOperational(), station.populations(),
+                station.parkingAltitudeKm(), station.orbitalPhaseRadians(), station.storedOreInventory(), station.storedFuelKg(),
+                station.fuelPreservation());
+        state = state.toBuilder().empires(List.of(sovereignEmpire)).corporations(List.of(corporation))
+                .developmentKnowledge(new com.spaceconquest.engine.technology.DevelopmentKnowledge(Map.of(corporation.id(), independentResearch)))
+                .orbitalStations(List.of(sovereignYard)).shipDesigns(List.of(military)).build();
+
+        var command = new QueueShipBuildCommand(corporation.id(), military.id(), "sol");
+        assertTrue(command.validate(state), "Independent corporations must use their own research to authorize ship construction");
+        var ordered = command.apply(state);
+        assertEquals(com.spaceconquest.engine.macrostructure.ConstructionAccessPolicy.ConstructionType.MILITARY,
+                ordered.shipConstructionOrders().getFirst().constructionType());
+        var partial = new ShipConstructionProcessor().process(ordered);
+        assertTrue(partial.shipConstructionOrders().getFirst().accumulatedWorkHours() > 0);
+        var completed = reload(finish(reload(partial, "independent-partial")), "independent-complete");
+        var commissioned = completed.fleets().getFirst();
+        assertEquals(corporation.id(), commissioned.ownerEntityId());
+        assertEquals(List.of(commissioned.ships().getFirst().id()),
+                completed.corporations().getFirst().ownedShipIds());
+        assertEquals(ShipDesignDesignation.MILITARY, completed.shipDesigns().stream()
+                .filter(design -> design.id().equals(commissioned.ships().getFirst().designId()))
+                .findFirst().orElseThrow().designation());
     }
 }

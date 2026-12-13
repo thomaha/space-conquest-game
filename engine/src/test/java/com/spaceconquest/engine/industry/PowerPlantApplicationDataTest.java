@@ -27,17 +27,21 @@ class PowerPlantApplicationDataTest {
                 .industryAccounts(List.of(IndustryAccount.empty("plant").withOperatingCash(1000))).build();
         var generator = new PowerGenerationProcessor(Map.of("experimental_generator", tuned));
         var full = generator.process(state, Map.of("plant", 200), Map.of("plant", 100.0), false);
-        assertEquals(8000, full.generationKw().get("world")); assertEquals(80, full.accounts().getFirst().inputCostsCredits());
+        assertEquals(8000, full.generationKw().get("world"));
+        assertEquals(40 * com.spaceconquest.engine.market.MarketHubPricing.buyerPrice(hub, 2),
+                full.accounts().getFirst().inputCostsCredits());
         assertEquals(460, full.hubs().getFirst().activeOrders().get("hydrocarbons").supplyKg());
         var half = generator.process(state, Map.of("plant", 100), Map.of("plant", 50.0), false);
-        assertEquals(4000, half.generationKw().get("world")); assertEquals(40, half.accounts().getFirst().inputCostsCredits());
+        assertEquals(4000, half.generationKw().get("world"));
+        assertEquals(20 * com.spaceconquest.engine.market.MarketHubPricing.buyerPrice(hub, 2),
+                half.accounts().getFirst().inputCostsCredits());
         assertEquals(100, half.accounts().getFirst().paidWorkers());
     }
     @Test void everyPlantIsDefinedByAnApplicationWithValidConstructionInputsAndProfession() throws Exception {
         var materials = DataModelLoader.loadMaterials().stream().map(Material::id).toList();
         var professions = DataModelLoader.loadProfessions().stream().map(Profession::id).toList();
         var apps = DataModelLoader.loadTechnologies().stream().flatMap(technology -> technology.applications().stream()).toList();
-        assertEquals(11, PowerPlantCatalog.all().size());
+        assertEquals(13, PowerPlantCatalog.all().size());
         for (var entry : PowerPlantCatalog.all().entrySet()) {
             var app = apps.stream().filter(a -> entry.getKey().equals(a.id())).findFirst().orElseThrow();
             assertEquals(entry.getValue(), app.powerPlant());
@@ -174,7 +178,9 @@ class PowerPlantApplicationDataTest {
         var result = new PowerGenerationProcessor().process(state, Map.of("plant", 25), Map.of("plant", 0.0), false);
         assertEquals(250, result.generationKw().get("world"), 1e-9);
         assertEquals(750, result.hubs().getFirst().activeOrders().get("wood_chips").supplyKg(), 1e-9);
-        assertEquals(13500, result.accounts().getFirst().inputCostsCredits(), 1e-9);
+        double consumedKg = order.supplyKg() - result.hubs().getFirst().activeOrders().get("wood_chips").supplyKg();
+        assertEquals(consumedKg * com.spaceconquest.engine.market.MarketHubPricing.buyerPrice(hub, order.pricePerKg()),
+                result.accounts().getFirst().inputCostsCredits(), 1e-9);
     }
 
     @Test void everyGridPowerPlantHasTenApplicationDefinedGenerations() throws Exception {

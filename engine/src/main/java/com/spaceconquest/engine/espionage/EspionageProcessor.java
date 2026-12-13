@@ -22,6 +22,10 @@ public class EspionageProcessor {
         this.random = random;
     }
 
+    public void setSeed(long seed) {
+        random.setSeed(seed);
+    }
+
     public record ExtortionResult(
             boolean isSuccessful,
             double creditsExtorted,

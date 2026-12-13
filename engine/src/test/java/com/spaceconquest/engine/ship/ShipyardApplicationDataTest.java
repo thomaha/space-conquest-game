@@ -26,6 +26,11 @@ class ShipyardApplicationDataTest {
         assertEquals(capability.dryMassKg(), module.dryMassKg()); assertEquals(capability.slots(), module.slotSize());
         assertTrue(capability.materialsKg().get("refined_iron") > 0);
         assertEquals("space_stations", ShipyardTechnology.application(StationModule.TYPE_CAPITAL_SLIPWAY));
+        assertEquals("orbital_drydocks", ShipyardTechnology.yardUnlockApplication(StationModule.TYPE_SHIPYARD_GRID));
+        assertEquals("orbital_drydocks", ShipyardTechnology.yardUnlockApplication(StationModule.TYPE_CAPITAL_SLIPWAY));
+        assertNotNull(DataModelLoader.loadTechnologies().stream().flatMap(tech -> tech.applications().stream())
+                .filter(app -> app.id().equals("orbital_drydocks")).findFirst().orElseThrow()
+                .shipyardTechnology().yardUnlockApplications().get(StationModule.TYPE_SHIPYARD_GRID));
         assertEquals(capability.baseComplexity(), ShipManufacturingCapacity.limit(StationModule.TYPE_SHIPYARD_GRID, 1));
         var launchApplication = DataModelLoader.loadTechnologies().stream().flatMap(tech -> tech.applications().stream())
                 .filter(app -> app.id().equals("launch_facilities")).findFirst().orElseThrow();
@@ -120,6 +125,11 @@ class ShipyardApplicationDataTest {
         assertEquals(1_000_000.0, miningStation.modules().stream()
                 .filter(item -> StationModule.TYPE_STORAGE.equals(item.type()))
                 .mapToDouble(StationModule::cargoCapacityKg).sum());
+        var cargoHangar = miningStation.modules().stream()
+                .filter(item -> StationModule.TYPE_CIVILIAN_HANGAR.equals(item.type()))
+                .findFirst().orElseThrow();
+        assertEquals(250_000.0, cargoHangar.cargoCapacityKg());
+        assertEquals(100_000.0, cargoHangar.fuelStorageCapacityKg());
         assertEquals(blueprint.modules().getFirst().name(), miningStation.modules().getFirst().name());
         assertEquals(blueprint.modules().getFirst().slotSize(), miningStation.modules().getFirst().slotSize());
         assertEquals(blueprint.modules().get(1).name(), miningStation.modules().get(1).name());

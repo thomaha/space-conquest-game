@@ -1,5 +1,7 @@
 package com.spaceconquest.engine.terraforming;
 
+import com.spaceconquest.engine.PhysicalUnitRounding;
+
 import java.util.Map;
 
 /**
@@ -43,8 +45,8 @@ public record GeoengineeringProject(
 
     public GeoengineeringProject {
         targetGasRatios = targetGasRatios == null ? Map.of() : Map.copyOf(targetGasRatios);
-        requiredMaterialsKg = requiredMaterialsKg == null ? Map.of() : Map.copyOf(requiredMaterialsKg);
-        consumedMaterialsKg = consumedMaterialsKg == null ? Map.of() : Map.copyOf(consumedMaterialsKg);
+        requiredMaterialsKg = PhysicalUnitRounding.kilograms(requiredMaterialsKg);
+        consumedMaterialsKg = PhysicalUnitRounding.kilograms(consumedMaterialsKg);
     }
 
     public GeoengineeringProject(String id, String planetId, String ownerEmpireId,

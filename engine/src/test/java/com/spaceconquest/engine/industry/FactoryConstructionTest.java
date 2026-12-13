@@ -4,6 +4,7 @@ import com.spaceconquest.engine.*;
 import com.spaceconquest.engine.economy.*;
 import com.spaceconquest.engine.technology.DevelopmentKnowledge;
 import com.spaceconquest.engine.market.MarketPurchaseQueue;
+import com.spaceconquest.engine.technology.DevelopmentDefinition;
 import java.nio.file.Path;
 import java.util.*;
 import org.junit.jupiter.api.*;
@@ -115,6 +116,51 @@ class FactoryConstructionTest {
         assertTrue(count >= 403); assertEquals(1, bootstrap);
     }
 
+    @Test void addingALinePaysItsFullGenerationBillWhileUpgradingReusesInstalledStructure() throws Exception {
+        var state = world(); var known = new HashMap<String, Integer>();
+        for (var technology : DataModelLoader.loadTechnologies()) {
+            known.put(technology.id(), 10);
+            technology.applications().forEach(application -> known.put(application.id(), 10));
+        }
+        state = state.toBuilder().developmentKnowledge(new com.spaceconquest.engine.technology.DevelopmentKnowledge(
+                Map.of("owner", known))).build();
+        String application = "electronics";
+        var firstLine = DevelopedFactory.quote(state, "owner", "site", application, 1, 1, null);
+        assertTrue(firstLine.valid(), firstLine.blocker());
+        var existing = new IndustrialFacility("electronics-line-1", "site", application, "owner",
+                IndustrialFacility.PUBLIC_STATE, 1, 1000, "industrial_worker", false, 0, firstLine.equipment());
+        state = state.withIndustrialFacilities(List.of(existing));
+
+        var upgrade = DevelopedFactory.quote(state, "owner", "site", application, 2, 1, existing);
+        var separateLine = DevelopedFactory.quote(state, "owner", "site", application, 2, 1, null);
+
+        assertTrue(upgrade.valid(), upgrade.blocker());
+        assertTrue(separateLine.valid(), separateLine.blocker());
+        assertTrue(upgrade.work() < separateLine.work(), "refitting a line should require less work than constructing it anew");
+        assertTrue(upgrade.materialsKg().values().stream().mapToDouble(Double::doubleValue).sum()
+                < separateLine.materialsKg().values().stream().mapToDouble(Double::doubleValue).sum(),
+                "a same-size generation upgrade reuses matching installed structure");
+        var targetSize = DevelopmentKnowledge.definition(application).generation(2).size(1);
+        assertEquals(targetSize.constructionWork(), separateLine.work(), 1e-7,
+                "a new production line pays the complete declared construction work");
+        double targetBillMass = targetSize.materialsKg().values().stream().mapToDouble(Double::doubleValue).sum()
+                + targetSize.equipment().stream().mapToDouble(DevelopmentDefinition.EquipmentNeed::quantityKg).sum();
+        double upgradeBillMass = upgrade.materialsKg().values().stream().mapToDouble(Double::doubleValue).sum();
+        assertEquals(targetSize.constructionWork() * upgradeBillMass / targetBillMass, upgrade.work(), 1e-7,
+                "generation upgrade work follows its share of the target construction bill");
+        var levelTwoTools = DevelopmentKnowledge.definition(application).generation(2).size(1).equipment().getFirst();
+        assertTrue(upgrade.equipment().installation().machinery().stream().anyMatch(machine ->
+                machine.type().equals(levelTwoTools.type()) && machine.level() >= levelTwoTools.minimumLevel()));
+        var upgradedFacility = new IndustrialFacility("electronics-line-upgraded", "site", application, "owner",
+                IndustrialFacility.PUBLIC_STATE, 1, 1000, "industrial_worker", false, 0, upgrade.equipment());
+        var installedMaterials = new HashMap<>(upgrade.equipment().installation().embodiedMaterialsKg());
+        upgrade.equipment().installation().machinery().forEach(machine ->
+                installedMaterials.merge(machine.materialId(), machine.kg(), Double::sum));
+        assertEquals(ConstructionMaterialMaintenance.dailyReplacementRequirements(installedMaterials),
+                FacilityMaintenancePolicy.dailyMaterialRequirements(state, upgradedFacility),
+                "the upgraded line's maintenance follows its own installed material and machinery bill");
+    }
+
     @Test void corporateConstructionPaysItsOwnCrewAndExpansionDoesNotReuseProductionLabor() throws Exception {
         var state = world(); var first = state.industrialFacilities().getFirst();
         var currentGear = state.expansionProjects().getFirst().targetEquipment();
@@ -139,6 +185,37 @@ class FactoryConstructionTest {
         var result = new IndustryProcessor().processIndustrialProduction(paid.state(), paid.payroll().paidWorkersByFacility());
         assertTrue(result.expansionProjects().stream().mapToDouble(FacilityExpansionProject::accumulatedWorkHours).sum() > 0);
         assertEquals(1, DevelopedFactory.installation(result.industrialFacilities().getFirst()).size(), "Incomplete expansion keeps the original equipment");
+    }
+
+    @Test void factoryQuoteHonorsAnAcceptedConstructionLicenseForTheCorporateOwner() throws Exception {
+        var state = world();
+        var parent = state.empires().getFirst();
+        var foreign = new Empire("foreign", "Foreign", "human", "Individualist", 1e8, 0,
+                List.of("sol"), List.of(), Map.of(), List.of(), List.of());
+        var home = new Empire(parent.id(), parent.name(), parent.raceId(), parent.societyStructure(),
+                parent.treasuryCredits(), parent.corporateTaxRate(), List.of("home"), parent.ministries(),
+                parent.systemGovernorAssignments(), parent.unlockedTechIds(), parent.activeShipDesignIds());
+        var sender = com.spaceconquest.engine.governance.DiplomaticParticipant.empire(home.id());
+        var receiver = com.spaceconquest.engine.governance.DiplomaticParticipant.empire(foreign.id());
+        var license = new com.spaceconquest.engine.governance.DiplomaticProposal("license", sender, receiver,
+                com.spaceconquest.engine.governance.DiplomaticPact.CONSTRUCTION_LICENSE, 100,
+                com.spaceconquest.engine.governance.DiplomaticProposal.STATUS_ACCEPTED);
+        var builder = new Corporation("builder", "Builder", home.id(), "site", "INDUSTRY", 1e6,
+                List.of(), List.of(), List.of());
+        var foreignSite = state.toBuilder().empires(List.of(home, foreign)).corporations(List.of(builder)).build();
+
+        assertEquals(DevelopedFactory.BlockerCode.SITE_NOT_CONTROLLED,
+                DevelopedFactory.quote(foreignSite, builder.id(), "site", "alloy_steel", 1, 1, null)
+                        .blockerData().code());
+        var licensedSite = foreignSite.toBuilder().diplomaticProposals(List.of(license)).build();
+        assertEquals(List.of("home"), licensedSite.empires().getFirst().controlledSystemIds());
+        assertEquals(List.of("sol"), licensedSite.empires().getLast().controlledSystemIds());
+        assertEquals(sender, licensedSite.diplomaticProposals().getFirst().sender());
+        assertEquals(receiver, licensedSite.diplomaticProposals().getFirst().receiver());
+        assertTrue(com.spaceconquest.engine.macrostructure.ConstructionAccessPolicy
+                .canConstruct(licensedSite, builder.id(), "sol"));
+        var quote = DevelopedFactory.quote(licensedSite, builder.id(), "site", "alloy_steel", 1, 1, null);
+        assertTrue(quote.valid(), quote.blocker());
     }
 
     @Test void hiveConstructionUsesPhysicalSpareWorkersAndCannotDoubleBookProductionJobs() throws Exception {

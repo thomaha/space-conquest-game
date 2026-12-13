@@ -3,6 +3,7 @@ package com.spaceconquest.engine.industry;
 import com.spaceconquest.engine.*;
 import com.spaceconquest.engine.economy.MarketAccount;
 import com.spaceconquest.engine.economy.MunicipalMaterialPolicy;
+import com.spaceconquest.engine.economy.ServiceSectorAccount;
 import com.spaceconquest.engine.scenario.ScenarioFactoryAssets;
 import com.spaceconquest.engine.technology.DevelopmentCatalogValidation;
 import com.spaceconquest.engine.technology.DevelopmentKnowledge;
@@ -29,7 +30,7 @@ class TungstenIndustryTest {
             assertTrue(account.operatingCashCredits() >= 0, app);
             var generation = DevelopmentKnowledge.definition(app).generation(1);
             assertEquals(recipe, generation.recipe(), app);
-            assertEquals(1000, recipe.work().equipment().referenceCrew(), app);
+            assertEquals(recipe.work().equipment().referenceCrew(), recipe.workersPerBatch(), app);
             generation.size(1).materialsKg().forEach((id, kg) -> assertEquals(
                     kg * FactorySizing.multiplier(10), generation.size(10).materialsKg().get(id), .01, app));
             assertEquals(generation.size(1).equipment().getFirst().quantityKg() * FactorySizing.multiplier(10),
@@ -137,12 +138,16 @@ class TungstenIndustryTest {
         var deposits = recipe.inputSources().stream().filter(i -> i.source() == ProcessInput.Source.DEPOSIT)
                 .map(i -> new GeologicalDeposit(i.materialId(), "earth", i.materialId(), i.kgPerBatch(),
                         i.kgPerBatch(), 1, true, "owner")).toList();
-        return GameState.builder().solarSystems(DataModelLoader.loadSolarSystems()).empires(List.of(owner))
+        var state = GameState.builder().solarSystems(DataModelLoader.loadSolarSystems()).empires(List.of(owner))
                 .industrialFacilities(List.of(facility)).geologicalDeposits(deposits)
                 .commercialHubs(List.of(new CommercialHub("hub", "earth", 0, 1e14,
                         recipe.inputsKg().values().stream().mapToDouble(Double::doubleValue).sum(), 10, orders)))
                 .industryAccounts(List.of(IndustryAccount.empty("factory").withOperatingCash(1e12)))
                 .marketAccounts(List.of(new MarketAccount("hub", 0))).build();
+        var neutralServices = ServiceSectorAccount.empty("earth")
+                .settleAgainstRequirement(0, 0, 0, 0, 0, 1, 1, state.turn());
+        return state.toBuilder().businessLedger(state.businessLedger()
+                .withServiceSectorAccount("earth", neutralServices)).build();
     }
 
     private Map<String, MarketOrder> orders(GameState state) {

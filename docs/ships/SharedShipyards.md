@@ -6,7 +6,7 @@ Eligible corporations can commission their owned researched designs at public or
 
 ShipyardAccess uses society_economy_rules.json and shipyard_access_policy.json. Customer and provider must belong to the same empire and the system must remain controlled by that empire. External access is limited to eligible corporate customers. Public and corporate offers can be enabled independently. Foreign yards and public borrowing of private yards are outside this pass.
 
-QueueShipBuildCommand selects a compatible operational orbital or surface yard. Offers with settled work capacity take precedence over yards awaiting staff. Owned yards are preferred among ready offers, then shorter queues and stable IDs break ties. External offers require paid staffing, sufficient manufacturing complexity, an affordable total fee and backlog within the configured work-day limit. Backlog includes ship and auxiliary construction at the site. Chemical freighters requiring orbital construction retain that restriction.
+QueueShipBuildCommand selects a compatible operational orbital or surface yard. Offers with settled work capacity take precedence over yards awaiting staff. Owned yards are preferred among ready offers, then shorter queues and stable IDs break ties. External offers require paid staffing, sufficient manufacturing complexity, an affordable total fee and backlog within the configured work-day limit. Backlog includes ship and auxiliary construction at the site. Surface yards may build fuel-tank equipped ships when the design passes the selected body's gravity and launch-capability checks; the presence of a tank alone does not force orbital construction.
 
 ShipManufacturingCapacity.forOwner includes permitted service yards when evaluating corporate blueprint manufacturing capability. Research and blueprint ownership remain separate gates. Existing corporate investment captures a service contract at a valid domestic yard even before opening payroll settles; actual construction still waits for paid work.
 
@@ -16,7 +16,7 @@ An external order captures a ShipyardContract with provider owner ID, credits pe
 
 ShipConstructionProcessor uses provider staffing and manufacturing capacity. All ship customers share the existing daily site work ledger; auxiliary construction receives its remaining capacity. Material shortages leave unused work available to subsequent orders. ContractShipConstruction temporarily holds the current work fee while the customer buys materials, pays only for physically supported work and refunds the unused hold within that same immutable step. Intermediate holds are never published. Zero work earns zero fees and exact transfers conserve cash.
 
-The captured provider must still own the yard and access must remain permitted. Lost control, revoked eligibility, absent staff or a transferred yard pauses work without fees. Consumed materials, progress and prior payments remain on the order. Resumption uses the captured fee rather than repricing the contract.
+The captured provider must still own the yard and access must remain permitted. If a parent empire loses control of the system, its corporations cannot keep using that empire's yard through an unclaimed-system construction fallback. Lost control, revoked eligibility, absent staff or a transferred yard pauses work without fees. Consumed materials, progress and prior payments remain on the order. Resumption uses the captured fee rather than repricing the contract.
 
 ## AI investment
 

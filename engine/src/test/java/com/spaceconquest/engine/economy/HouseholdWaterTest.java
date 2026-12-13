@@ -65,6 +65,37 @@ class HouseholdWaterTest {
         assertEquals(1, orbitalRate, 1e-9);
     }
 
+    @Test void sanitationBurdenAccumulatesAcrossDaysAndRecoversByFivePercentMonthly() {
+        var state = HouseholdWellbeing.healthy();
+        for (int day = 0; day < 30; day++) {
+            state = state.settle(1, 1, 1, 0, 1, 0, 0.1, 0.25);
+        }
+
+        assertEquals(0, state.annualShortfallDays(), 1e-9);
+        double expectedBurden = 1 - Math.pow(1 - 0.25 / 365, 30);
+        assertEquals(expectedBurden, state.sanitationBurden(), 1e-9);
+        var reset = state.resetAnnualShortfall();
+        assertEquals(expectedBurden, reset.sanitationBurden(), 1e-9,
+                "annual demographic bookkeeping must not erase accumulated sanitation effects");
+        assertEquals(expectedBurden * 0.95, reset.recoverSanitationBurdenMonthly().sanitationBurden(), 1e-9);
+
+        var heldWater = HouseholdWater.empty().withWastewater(stock("household_wastewater", 100));
+        var planetaryHousehold = account("earth", 100).withWater(heldWater)
+                .withMonthlySanitationCoping(false);
+        assertEquals(95, planetaryHousehold.water().wastewater().massKg("household_wastewater"), 1e-9);
+        assertEquals(5, planetaryHousehold.water().unmanagedWasteDisposedKg(), 1e-9);
+        assertEquals(5, planetaryHousehold.water().releasedElementsKg().values().stream()
+                .mapToDouble(Double::doubleValue).sum(), 1e-9);
+        var followingMonth = planetaryHousehold.withMonthlySanitationCoping(false);
+        assertEquals(90.25, followingMonth.water().wastewater().massKg("household_wastewater"), 1e-9);
+        assertEquals(9.75, followingMonth.water().unmanagedWasteDisposedKg(), 1e-9);
+        var stationHousehold = account("station", 100).withWater(heldWater)
+                .withMonthlySanitationCoping(true);
+        assertEquals(100, stationHousehold.water().wastewater().massKg("household_wastewater"), 1e-9,
+                "enclosed habitats cannot use passive environmental disposal");
+        assertEquals(0, stationHousehold.water().unmanagedWasteDisposedKg(), 1e-9);
+    }
+
     @Test void onlyActualSupplyCreatesWastewaterAndReleasedElementsFollowTheAssay() {
         var actual = new OreInventory(List.of(new OreLot("purified_water", "actual", 10,
                 new OreAssay(Map.of("H", 10.0, "O", 89.0, "Ca", 1.0)))));
@@ -127,7 +158,8 @@ class HouseholdWaterTest {
         var settled = HouseholdWaterService.sanitation(List.of(clean, estate, remote));
         var unhealthy = settled.getFirst().withElectricitySettlement(0, 0);
         assertEquals(0, unhealthy.water().sanitationCoverage());
-        assertEquals(.25, unhealthy.wellbeing().annualShortfallDays(), 1e-9);
+        assertEquals(0, unhealthy.wellbeing().annualShortfallDays(), 1e-9);
+        assertEquals(.25 / 365, unhealthy.wellbeing().sanitationBurden(), 1e-9);
         assertTrue(unhealthy.wellbeing().wellbeingIndex() < clean.withElectricitySettlement(0, 0).wellbeing().wellbeingIndex());
         assertEquals(1, settled.getLast().water().sanitationCoverage());
     }
@@ -145,15 +177,23 @@ class HouseholdWaterTest {
         assertEquals(a.water(), a.withDurables(HouseholdDurables.empty()).water());
         assertEquals(a.water(), a.withResetAnnualShortfall().water());
         assertEquals(a.water(), a.withElectricitySettlement(0, 0).water());
-        state = state.withHouseholdAccounts(result.householdAccounts()).withCommercialHubs(result.commercialHubs());
+        var savedAccount = a.withMonthlySanitationCoping(false);
+        assertTrue(savedAccount.water().unmanagedWasteDisposedKg() > 0);
+        var savedAccounts = result.householdAccounts().stream()
+                .map(account -> account.key().equals(a.key()) ? savedAccount : account).toList();
+        state = state.withHouseholdAccounts(savedAccounts).withCommercialHubs(result.commercialHubs());
         var manager = new SaveGameManager(directory); var file = directory.resolve("water.scsave").toFile();
         manager.save(file, state, 1, "2027-01-01T08:00:00");
-        assertEquals(state.householdAccounts(), manager.load(file).toGameState(state.turn(), "RUNNING").householdAccounts());
+        var loadedAccounts = manager.load(file).toGameState(state.turn(), "RUNNING").householdAccounts();
+        assertEquals(state.householdAccounts(), loadedAccounts);
+        assertEquals(savedAccount.water().unmanagedWasteDisposedKg(), loadedAccounts.stream()
+                .filter(account -> account.key().equals(a.key())).findFirst().orElseThrow()
+                .water().unmanagedWasteDisposedKg());
         var abandoned = state.toBuilder().solarSystems(List.of()).build();
         var estate = new HouseholdEconomyProcessor().process(abandoned, List.of()).householdAccounts().stream()
                 .filter(h -> h.key().equals(a.key())).findFirst().orElseThrow();
-        assertEquals(0, estate.headcount()); assertEquals(a.water().wastewater(), estate.water().wastewater());
-        assertEquals(a.water().releasedElementsKg(), estate.water().releasedElementsKg());
+        assertEquals(0, estate.headcount()); assertEquals(savedAccount.water().wastewater(), estate.water().wastewater());
+        assertEquals(savedAccount.water().releasedElementsKg(), estate.water().releasedElementsKg());
     }
 
     private HouseholdAccount account(String body, long people) {

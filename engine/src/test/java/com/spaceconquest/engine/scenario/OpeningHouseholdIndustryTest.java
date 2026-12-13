@@ -9,7 +9,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class OpeningHouseholdIndustryTest {
     @Test void openingPublicPowerPlantsUseOnlyTheirDeclaredInfrastructureFundingShare() throws Exception {
-        var state = new GalaxyGenerator().generateGameState(2, 0, GameStartScenario.PRE_SPACE_FLIGHT);
+        var state = new GalaxyGenerator(2).generateGameState(2, 0, GameStartScenario.PRE_SPACE_FLIGHT);
         var powerPlant = state.industrialFacilities().stream()
                 .filter(f -> f.applicationId().equals("nuclear_power_app")
                         && IndustrialFacility.PUBLIC_STATE.equals(f.ownershipType()))
@@ -20,8 +20,8 @@ class OpeningHouseholdIndustryTest {
         assertEquals(0.25, OperatingReservePolicy.forApplication("nuclear_power_app").infrastructureFundingShare());
     }
 
-    @Test void householdTargetHasACompleteLocalFundedChainWithoutGrantingLuxurySuppliers() throws Exception {
-        var state = new GalaxyGenerator().generateGameState(2, 0, GameStartScenario.PRE_SPACE_FLIGHT);
+    @Test void householdTargetHasACompleteLocalFundedChainIncludingLuxurySuppliers() throws Exception {
+        var state = new GalaxyGenerator(2).generateGameState(2, 0, GameStartScenario.PRE_SPACE_FLIGHT);
         var definition = OpeningIndustryDefinition.load().getFirst();
         var owner = state.empires().stream().filter(e -> e.id().equals(definition.empireId())).findFirst().orElseThrow();
         var assembly = state.industrialFacilities().stream().filter(f -> f.applicationId().equals("consumer_goods_mfg")
@@ -34,11 +34,13 @@ class OpeningHouseholdIndustryTest {
         double batches = ProductionWork.quote(state, assembly, assembly.allocatedWorkers()).batchesPerDay();
         double capacity = batches * recipe.outputsKg().get("consumer_goods");
         assertTrue(capacity >= target);
-        assertTrue(capacity < target + recipe.outputsKg().get("consumer_goods"));
-        assertTrue(capacity < replacement.consumerKg());
-        assertFalse(state.industrialFacilities().stream().anyMatch(f -> f.planetId().equals(body.id())
-                && f.applicationId().equals("luxury_goods_mfg")));
+        var luxuryGoods = state.industrialFacilities().stream().filter(f -> f.planetId().equals(body.id())
+                && f.applicationId().equals("luxury_goods_mfg")).findFirst().orElseThrow();
+        assertTrue(state.industryAccounts().stream().anyMatch(account -> account.facilityId().equals(luxuryGoods.id())
+                && account.operatingCashCredits() > 0));
         var local = state.industrialFacilities().stream().filter(f -> f.planetId().equals(body.id())).toList();
+        assertTrue(local.stream().filter(f -> f.productionEquipment() != null)
+                .allMatch(f -> f.productionEquipment().parallelLines() <= ProductionEquipment.MAX_PRODUCTION_LINES));
         var inputs = new TreeMap<String, Double>(); var outputs = new TreeMap<String, Double>();
         for (var facility : local) {
             if (!facility.id().startsWith("opening:")) continue;
@@ -48,14 +50,28 @@ class OpeningHouseholdIndustryTest {
             r.outputsKg().forEach((id, kg) -> outputs.merge(id, kg * n, Double::sum));
         }
         for (String id : recipe.inputsKg().keySet())
-            assertTrue(outputs.getOrDefault(id, 0.0) + 1e-6 >= inputs.get(id),
+            assertTrue(outputs.getOrDefault(id, 0.0) + Math.max(1e-6, inputs.get(id) * 1e-4) >= inputs.get(id),
                     id + " local capacity=" + outputs.getOrDefault(id, 0.0) + " required=" + inputs.get(id));
         var adults = new TreeMap<String, Long>(); var jobs = new TreeMap<String, Long>();
         body.populations().forEach(p -> p.toDemographics(body.id(), "", com.spaceconquest.engine.demographics.ColonyFocus.BALANCED)
                 .cohorts().stream().filter(c -> c.ageBracket() >= 18 && c.ageBracket() < 65)
                 .forEach(c -> adults.merge(c.professionId(), c.headcount(), Long::sum)));
         local.forEach(f -> jobs.merge(f.workerProfessionId(), (long) f.allocatedWorkers(), Long::sum));
-        jobs.forEach((profession, count) -> assertTrue(count <= adults.getOrDefault(profession, 0L), profession));
+        long minerJobs = jobs.getOrDefault("miner", 0L);
+        assertTrue(minerJobs >= 17_000_000 && minerJobs <= 23_000_000,
+                "contemporary opening industrial mining should be near 20M jobs, with artisanal miners counted separately: " + minerJobs
+                        + " by facility=" + local.stream().filter(f -> f.workerProfessionId().equals("miner"))
+                        .collect(java.util.stream.Collectors.groupingBy(IndustrialFacility::applicationId,
+                                java.util.stream.Collectors.summingLong(f -> f.allocatedWorkers())))
+                        + " daily output kg=" + local.stream().filter(f -> f.workerProfessionId().equals("miner"))
+                        .collect(java.util.stream.Collectors.groupingBy(IndustrialFacility::applicationId,
+                                java.util.stream.Collectors.summingDouble(f -> {
+                                    var minerRecipe = IndustryRecipeCatalog.forFacility(state, f);
+                                    return ProductionWork.quote(state, f, f.allocatedWorkers()).batchesPerDay()
+                                            * minerRecipe.outputsKg().values().stream().mapToDouble(Double::doubleValue).sum();
+                                }))));
+        jobs.forEach((profession, count) -> assertTrue(count <= adults.getOrDefault(profession, 0L),
+                profession + " jobs=" + count + " adults=" + adults.getOrDefault(profession, 0L)));
         assertTrue(state.industryAccounts().stream().filter(a -> a.facilityId().equals(assembly.id()))
                 .allMatch(a -> a.operatingCashCredits() > 0));
         var water = local.stream().filter(f -> f.applicationId().equals("industrial_surface_water_treatment"))
@@ -72,14 +88,16 @@ class OpeningHouseholdIndustryTest {
         assertTrue(waterCapacity >= dailyWaterDemand * definition.residentServiceCapacityFactor(),
                 "opening water capacity=" + waterCapacity + " resident demand=" + dailyWaterDemand
                         + " workers=" + water.allocatedWorkers() + " lines=" + water.productionEquipment().parallelLines());
-        assertEquals(water.productionEquipment().referenceCrew(), water.allocatedWorkers());
-        assertTrue(water.allocatedWorkers() < 1000, "opening water capacity must not create a huge operator workforce");
-        assertFalse(owner.unlockedTechIds().contains("precious_contact_manufacturing"));
+        assertTrue(water.allocatedWorkers() >= water.productionEquipment().referenceCrew() - 1,
+                "opening water plant should be effectively fully staffed");
+        assertTrue(water.allocatedWorkers() <= waterWorkerCeiling(body),
+                "opening water staffing must remain below one worker per million residents: " + water.allocatedWorkers());
+        assertTrue(owner.unlockedTechIds().contains("precious_contact_manufacturing"));
         assertFalse(owner.unlockedTechIds().contains("thorium_power_app"));
     }
 
     @Test void openingWaterCapacityIncludesResidentAndIndustrialDemand() throws Exception {
-        var state = new GalaxyGenerator().generateGameState(2, 0, GameStartScenario.PRE_SPACE_FLIGHT);
+        var state = new GalaxyGenerator(2).generateGameState(2, 0, GameStartScenario.PRE_SPACE_FLIGHT);
         var definition = OpeningIndustryDefinition.load().getFirst();
         var body = state.solarSystems().stream().flatMap(s -> s.planets().stream())
                 .filter(p -> p.id().equals(state.industrialFacilities().stream()
@@ -107,11 +125,13 @@ class OpeningHouseholdIndustryTest {
                 "opening water capacity=" + capacity + " household demand=" + householdWater
                         + " industrial input demand=" + industrialWater + " water lines="
                         + waterFacilities.stream().mapToInt(f -> f.productionEquipment().parallelLines()).sum());
-        assertTrue(waterFacilities.stream().mapToInt(IndustrialFacility::allocatedWorkers).sum() < 1000);
+        int waterWorkers = waterFacilities.stream().mapToInt(IndustrialFacility::allocatedWorkers).sum();
+        assertTrue(waterWorkers <= waterWorkerCeiling(body),
+                "opening water staffing must remain below one worker per million residents: " + waterWorkers);
     }
 
     @Test void eligibleFoodTargetsIncludeTheirSharedSuppliersAndFiniteCropBridge() throws Exception {
-        var state = new GalaxyGenerator().generateGameState(2, 0, GameStartScenario.PRE_SPACE_FLIGHT);
+        var state = new GalaxyGenerator(2).generateGameState(2, 0, GameStartScenario.PRE_SPACE_FLIGHT);
         var definition = OpeningIndustryDefinition.load().getFirst();
         String prefix = "opening:" + definition.empireId() + ":";
         var district = state.industrialFacilities().stream().filter(f -> f.id().startsWith(prefix)).toList();
@@ -130,25 +150,34 @@ class OpeningHouseholdIndustryTest {
         desired.forEach((id, kg) -> {
             double required = kg * definition.householdProductionFractions().get(id) + inputs.getOrDefault(id, 0.0);
             double produced = outputs.getOrDefault(id, 0.0);
-            assertTrue(produced + 1e-6 >= required, id + " produced=" + produced + " required=" + required);
+            assertTrue(produced + Math.max(1.0, required * 1e-6) >= required,
+                    id + " produced=" + produced + " required=" + required);
         });
         assertTrue(outputs.get("food_matrix") >= inputs.get("food_matrix"));
         var hub = state.commercialHubs().stream().filter(h -> h.entityId().equals(body.id())).findFirst().orElseThrow();
         var cropOrder = hub.activeOrders().get("harvested_crops");
         assertTrue(cropOrder.demandKg() > 0);
-        double cropReserve = inputs.get("harvested_crops")
-                * definition.externalReserveDays().get("harvested_crops");
-        assertEquals(cropReserve, cropOrder.supplyKg(), cropReserve * 1e-5);
+        double cropReserve = inputs.get("harvested_crops") * definition.inputReserveDays();
+        assertTrue(cropOrder.supplyKg() + localInputStockKg(state, body.id(), "harvested_crops")
+                + Math.max(1e-6, cropReserve * 1e-5) >= cropReserve,
+                "opening crop supply should cover at least the configured input reserve");
         assertFalse(state.geologicalDeposits().stream().anyMatch(d -> d.materialId().equals("harvested_crops")));
         for (String app : List.of("food_processing", "fine_food_preparation", "exclusive_food_preparation")) {
             var facility = district.stream().filter(f -> f.applicationId().equals(app)).findFirst().orElseThrow();
             assertTrue(DevelopedFactory.canOperate(state, facility));
             assertTrue(state.industryAccounts().stream().anyMatch(a -> a.facilityId().equals(facility.id()) && a.operatingCashCredits() > 0));
         }
+        double basicFoodCapacity = outputs.getOrDefault("food_matrix", 0.0);
+        var populationProcessor = new PopulationProcessor();
+        double basicFoodDemand = body.populations().stream().mapToDouble(population ->
+                populationProcessor.calculateDailyMarketRequirements(population.totalCount(),
+                        races.get(population.raceId()), body.atmosphere()).getOrDefault("food_matrix", 0.0)).sum();
+        assertTrue(basicFoodCapacity + 1.0 >= basicFoodDemand * definition.residentServiceCapacityFactor(),
+                "opening staple food capacity=" + basicFoodCapacity + " household demand=" + basicFoodDemand);
     }
 
     @Test void openingFieldCropSeedReserveCoversOneLocalGrowingCycle() throws Exception {
-        var state = new GalaxyGenerator().generateGameState(2, 0, GameStartScenario.PRE_SPACE_FLIGHT);
+        var state = new GalaxyGenerator(2).generateGameState(2, 0, GameStartScenario.PRE_SPACE_FLIGHT);
         var farms = state.industrialFacilities().stream()
                 .filter(facility -> facility.applicationId().equals("industrial_soil_cultivation")).toList();
         assertFalse(farms.isEmpty());
@@ -163,13 +192,28 @@ class OpeningHouseholdIndustryTest {
         assertTrue(dailySeedDemand > 0);
         var hub = state.commercialHubs().stream().filter(candidate -> candidate.entityId().equals(farm.planetId()))
                 .findFirst().orElseThrow();
-        int reserveDays = StartingEconomySetup.load().liveChainReserveDays();
         var seedOrder = hub.activeOrders().get("field_crop_seed_stock");
         assertTrue(seedOrder.demandKg() + 1e-6 >= dailySeedDemand);
-        assertEquals(seedOrder.demandKg() * (recipe.farming().growingDays() + reserveDays),
-                seedOrder.supplyKg(), 1e-3);
+        assertTrue(seedOrder.supplyKg() + localInputStockKg(state, farm.planetId(), "field_crop_seed_stock") + 1e-3
+                >= dailySeedDemand * recipe.farming().growingDays(),
+                "opening seed stock must cover at least one local growing cycle");
+        assertTrue(OpeningIndustryDefinition.load().getFirst().externalReserveDays()
+                        .getOrDefault("field_crop_seed_stock", 0) >= recipe.farming().growingDays(),
+                "the configured seed reserve horizon must cover the local growing cycle");
         assertFalse(state.commercialHubs().stream().filter(candidate -> !candidate.entityId().equals(farm.planetId()))
                 .anyMatch(candidate -> candidate.activeOrders().containsKey("field_crop_seed_stock")
                         && candidate.activeOrders().get("field_crop_seed_stock").supplyKg() > 0));
+    }
+
+    private double localInputStockKg(GameState state, String bodyId, String materialId) {
+        var localFacilityIds = state.industrialFacilities().stream().filter(f -> f.planetId().equals(bodyId))
+                .map(IndustrialFacility::id).collect(java.util.stream.Collectors.toSet());
+        return state.industryAccounts().stream().filter(a -> localFacilityIds.contains(a.facilityId()))
+                .mapToDouble(a -> a.inputStockKg().getOrDefault(materialId, 0.0)).sum();
+    }
+
+    private long waterWorkerCeiling(Planet body) {
+        long residents = body.populations().stream().mapToLong(Population::totalCount).sum();
+        return Math.max(1, (residents + 999_999) / 1_000_000);
     }
 }

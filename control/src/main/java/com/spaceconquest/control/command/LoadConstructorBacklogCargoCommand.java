@@ -35,7 +35,7 @@ public record LoadConstructorBacklogCargoCommand(String ownerId, String projectI
                 && ShipCapabilities.cargo(design)
                 && !ShipRefitPlan.reserved(state, shipId)
                 && !state.shipyardLedger().deployments().containsKey(shipId)
-                && cargoMass(ship) + quantityKg <= design.maxCargoMassKg() + 1e-6
+                && ShipPayloadCapacity.remainingKg(design, ship) + 1e-6 >= quantityKg
                 && stock.getOrDefault(materialId, 0.0) + 1e-6 >= quantityKg;
     }
 
@@ -77,11 +77,6 @@ public record LoadConstructorBacklogCargoCommand(String ownerId, String projectI
     private ConstructionDeploymentProject project(GameState state) {
         return state.constructionProjects().stream().filter(item -> projectId.equals(item.projectId()))
                 .findFirst().orElse(null);
-    }
-
-    private double cargoMass(com.spaceconquest.engine.ship.ShipInstance ship) {
-        return ship.storedCargoKg().values().stream().mapToDouble(Double::doubleValue).sum()
-                + ship.passengerCount() * 80.0;
     }
 
     private Fleet fleet(GameState state, String id) {

@@ -8,5 +8,9 @@
   "orbitalWaterKgPerPersonDay": 2.6,
   "backlogBufferDays": 2.0,
   "sanitationWellbeingPenalty": 0.1,
-  "sanitationHealthStress": 0.25
+  "sanitationHealthStress": 0.25,
+  "orbitalSanitationWellbeingPenalty": 0.6,
+  "orbitalSanitationHealthStress": 1.0,
+  "monthlySanitationBurdenRecoveryFraction": 0.05,
+  "monthlyUnmanagedWastewaterDisposalFraction": 0.05
 }

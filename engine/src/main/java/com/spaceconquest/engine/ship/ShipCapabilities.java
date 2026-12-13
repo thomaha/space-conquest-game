@@ -25,6 +25,11 @@ public final class ShipCapabilities {
         return amount(design, "weaponDamage") > 0 || amount(design, "pointDefenseCapacity") > 0;
     }
 
+    public static boolean combat(ShipModule module) {
+        return module != null && (module.operationalStats().getOrDefault("weaponDamage", 0.0) > 0
+                || module.operationalStats().getOrDefault("pointDefenseCapacity", 0.0) > 0);
+    }
+
     public static boolean troopTransport(ShipDesign design) {
         return amount(design, "troopCapacity") > 0;
     }

@@ -227,7 +227,7 @@ class ProductionChainAuditTest {
             assertOutputSettlement(recipe, expectedOutputs, state, facility, orders, result, releasingMatureBatch);
             double money = result.corporations().getFirst().liquidCapitalReserves()
                     + result.marketAccounts().getFirst().unsettledSalesCredits();
-            assertEquals(2e12 - account.maintenanceCostsCredits(), money, 0.01, recipe.applicationId());
+            assertEquals(2e12, money, 0.01, recipe.applicationId());
             assertTrue(account.unsoldStockKg().isEmpty(), recipe.applicationId() + ": " + account.unsoldStockKg());
         }
     }
@@ -236,6 +236,8 @@ class ProductionChainAuditTest {
             GameState state, IndustrialFacility facility, Map<String, MarketOrder> orders,
             IndustryMarketProcessor.TurnResult result, boolean releasingMatureBatch) {
         var account = result.industryAccounts().getFirst();
+        var maintenancePurchases = expectedMaintenancePurchases(recipe, expectedOutputs, state,
+                facility, orders, result, releasingMatureBatch, account);
         for (String id : recipe.outputsKg().keySet()) {
             double output = account.producedKg().getOrDefault(id, 0.0);
             double expectedPerBatch = expectedOutputs.getOrDefault(id, 0.0);
@@ -248,14 +250,42 @@ class ProductionChainAuditTest {
                     recipe.applicationId() + ": " + id + ", demand=" + orders.get(id).demandKg()
                             + ", price=" + orders.get(id).pricePerKg());
             double initial = orders.get(id).supplyKg();
+            double consumedBatches = output / expectedPerBatch;
+            if (recipe.farming() != null)
+                consumedBatches += account.farmingState().cultivatedBatches();
             double consumed = releasingMatureBatch ? 0 : recipe.inputsKg().getOrDefault(id, 0.0)
-                    * output / expectedPerBatch;
-            assertEquals(initial - consumed + output,
+                    * consumedBatches;
+            double maintenance = maintenancePurchases.getOrDefault(id, 0.0);
+            assertEquals(initial - consumed + output - maintenance,
                     result.hubs().getFirst().activeOrders().get(id).supplyKg(), 1e-6,
                     recipe.applicationId() + ": " + id + ", initial=" + initial
-                            + ", consumed=" + consumed + ", produced=" + output);
+                            + ", consumed=" + consumed + ", produced=" + output
+                            + ", maintenance=" + maintenance);
         }
         assertTrue(account.unsoldStockKg().isEmpty(), recipe.applicationId() + ": " + account.unsoldStockKg());
+    }
+
+    private Map<String, Double> expectedMaintenancePurchases(IndustryRecipeCatalog.Recipe recipe,
+            Map<String, Double> expectedOutputs, GameState state, IndustrialFacility facility,
+            Map<String, MarketOrder> initialOrders, IndustryMarketProcessor.TurnResult result,
+            boolean releasingMatureBatch, IndustryAccount account) {
+        String sampleOutput = expectedOutputs.entrySet().stream().filter(entry -> entry.getValue() > 1e-9)
+                .map(Map.Entry::getKey).findFirst().orElse("");
+        double producedPerBatch = expectedOutputs.getOrDefault(sampleOutput, 0.0);
+        double actualOutput = account.producedKg().getOrDefault(sampleOutput, 0.0);
+        double batches = producedPerBatch <= 0 ? 0 : actualOutput / producedPerBatch;
+        var projectedStock = new HashMap<String, com.spaceconquest.engine.industry.MaterialGradePolicy.MarketStock>();
+        initialOrders.forEach((id, order) -> {
+            double output = account.producedKg().getOrDefault(id, 0.0);
+            double consumed = releasingMatureBatch ? 0 : recipe.inputsKg().getOrDefault(id, 0.0) * batches;
+            if (recipe.farming() != null) consumed += recipe.inputsKg().getOrDefault(id, 0.0)
+                    * account.farmingState().cultivatedBatches();
+            projectedStock.put(id, new com.spaceconquest.engine.industry.MaterialGradePolicy.MarketStock(
+                    Math.max(0, order.supplyKg() - consumed + output), order.pricePerKg()));
+        });
+        var needs = FacilityMaintenancePolicy.dailyMaterialRequirements(state, facility);
+        return MaterialGradePolicy.planMarketInputs(needs, 1, projectedStock, MaterialGradePolicy.catalog())
+                .purchaseKg();
     }
 
     private String productionFailureDetails(IndustryRecipeCatalog.Recipe recipe, String id, GameState state,

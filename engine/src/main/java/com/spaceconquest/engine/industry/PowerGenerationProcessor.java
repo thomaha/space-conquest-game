@@ -24,9 +24,9 @@ import java.util.Map;
 public class PowerGenerationProcessor {
     private final Map<String, PowerPlantCatalog.Plant> plants;
     private record BodyEnvironment(SolarSystem system, double orbitalDistanceKm,
-                                   String atmosphere, boolean liquidWater) {}
-    private record PowerFacility(IndustrialFacility facility, PowerPlantCatalog.Plant plant,
-                                 Empire technologyOwner) {}
+                                   String atmosphere, boolean liquidWater,
+                                   double geothermalPotentialIndex) {}
+    private record PowerFacility(IndustrialFacility facility, PowerPlantCatalog.Plant plant) {}
     public PowerGenerationProcessor() { this(PowerPlantCatalog.all()); }
     public PowerGenerationProcessor(Map<String, PowerPlantCatalog.Plant> plants) { this.plants = Map.copyOf(plants); }
     public record Result(List<Empire> empires, List<Corporation> corporations,
@@ -48,16 +48,19 @@ public class PowerGenerationProcessor {
                           Map<String, Double> paidWages, boolean followDemand,
                           MarketPurchaseQueue sharedPurchases) {
         Ledger ledger = new Ledger(state, sharedPurchases);
-        List<PowerFacility> powerFacilities = powerFacilities(state, ledger);
+        List<PowerFacility> powerFacilities = powerFacilities(state);
         boolean needsBodyEnvironment = powerFacilities.stream().anyMatch(installed ->
                 installed.plant().environment() != PowerPlantCatalog.Environment.ANY);
         Map<String, BodyEnvironment> environments = needsBodyEnvironment
                 ? environmentIndex(state.solarSystems()) : Map.of();
         Map<String, Double> stationGeneration = orbitalStationGeneration(state);
+        var maintenanceByFacility = new HashMap<String, Double>();
+        state.industryAccounts().forEach(account -> maintenanceByFacility.put(account.facilityId(),
+                account.assetConditionFraction()));
         var environmentByFacility = new HashMap<String, Double>();
         var modifierByFacility = new HashMap<String, Double>();
         var dispatch = followDemand ? dispatchFractions(state, paidWorkers, ledger, powerFacilities, stationGeneration,
-                environments, environmentByFacility, modifierByFacility) : Map.<String, Double>of();
+                environments, maintenanceByFacility, environmentByFacility, modifierByFacility) : Map.<String, Double>of();
         List<IndustryAccount> accounts = new ArrayList<>();
         Map<String, Double> generation = new HashMap<>(stationGeneration);
         for (PowerFacility installed : powerFacilities) {
@@ -68,19 +71,18 @@ public class PowerGenerationProcessor {
             double wages = paidWages.getOrDefault(facility.id(), 0.0);
             double kw = 0.0;
             double fuelCost = 0.0;
-            Empire technologyOwner = installed.technologyOwner();
-            if (technologyOwner != null && technologyOwner.unlockedTechIds().contains("electricity")
-                    && technologyOwner.unlockedTechIds().contains(plant.requiredTechnology())
-                    && ApplicationProduction.isAvailable(technologyOwner, facility.applicationId())
+            if (researchAllows(state, facility, plant)
                     && staffed > 0 && facility.tier() > 0
                     && FacilityManufacturingCapacity.canOperate(state, facility)) {
                 double environment = environmentByFacility.computeIfAbsent(facility.id(),
                         ignored -> environmentFactor(environments, facility, plant));
-                double scale = GenerationCapacity.scale(facility, plant, staffed);
+                double scale = GenerationCapacity.scale(facility, plant, staffed)
+                        * maintenanceByFacility.getOrDefault(facility.id(), 1.0);
                 if (followDemand) scale *= dispatch.getOrDefault(facility.id(), 0.0);
                 kw = PowerPlantCatalog.effectiveKwPerTier(plant, facility) * scale * environment
                         * modifierByFacility.computeIfAbsent(facility.id(), ignored ->
                                 ApplicationProduction.modifiersForFacility(state, facility).effectMultiplier());
+                kw = com.spaceconquest.engine.PhysicalUnitRounding.kilowatts(kw);
                 if (plant.fuelMaterialId() != null && kw > 0.0) {
                     double[] fuel = ledger.buyFuel(facility, plant.fuelMaterialId(),
                             plant.fuelKgPerTierDay() * scale);
@@ -97,43 +99,62 @@ public class PowerGenerationProcessor {
                 List.copyOf(accounts), Map.copyOf(generation), ledger.cash.snapshot());
     }
 
-    private List<PowerFacility> powerFacilities(GameState state, Ledger ledger) {
+    private List<PowerFacility> powerFacilities(GameState state) {
         var eligible = new ArrayList<PowerFacility>();
         for (var facility : state.industrialFacilities()) {
             var plant = plant(facility);
-            if (plant != null) eligible.add(new PowerFacility(facility, plant, ledger.technologyOwner(facility)));
+            if (plant != null) eligible.add(new PowerFacility(facility, plant));
         }
         return List.copyOf(eligible);
+    }
+
+    public static boolean researchAllows(GameState state, IndustrialFacility facility, PowerPlantCatalog.Plant plant) {
+        if (state == null || facility == null || plant == null) return false;
+        String ownerId = facility.ownerEntityId();
+        var ownerType = ApplicationProduction.researchOwnerType(state, ownerId);
+        return state.developmentKnowledge().level(state, ownerId, "electricity") > 0
+                && state.developmentKnowledge().level(state, ownerId, plant.requiredTechnology()) > 0
+                && ApplicationProduction.isAvailable(state, ownerId, ownerType, facility.applicationId());
     }
 
     private Map<String, Double> dispatchFractions(GameState state, Map<String, Integer> paidWorkers, Ledger ledger,
                                                    List<PowerFacility> powerFacilities,
                                                    Map<String, Double> stationGeneration,
                                                    Map<String, BodyEnvironment> environments,
+                                                   Map<String, Double> maintenanceByFacility,
                                                    Map<String, Double> environmentByFacility,
                                                    Map<String, Double> modifierByFacility) {
         var capacity = new HashMap<>(stationGeneration);
         var availability = new HashMap<String, Double>();
+        var priorityCapacityByBody = new HashMap<String, Double>();
+        var firmCapacityByBody = new HashMap<String, Double>();
+        var balancingCapacityByBody = new HashMap<String, Double>();
         for (var installed : powerFacilities) {
-            var facility = installed.facility(); var plant = installed.plant(); var owner = installed.technologyOwner();
-            if (owner == null || !owner.unlockedTechIds().contains("electricity")
-                    || !owner.unlockedTechIds().contains(plant.requiredTechnology()) || !ApplicationProduction.isAvailable(owner, facility.applicationId())
+            var facility = installed.facility(); var plant = installed.plant();
+            if (!researchAllows(state, facility, plant)
                     || !FacilityManufacturingCapacity.canOperate(state, facility)) continue;
             int staffed = IndustrialFacility.HIVE_GRID.equals(facility.ownershipType()) ? facility.allocatedWorkers() : paidWorkers.getOrDefault(facility.id(), 0);
-            double scale = GenerationCapacity.scale(facility, plant, staffed);
+            double scale = GenerationCapacity.scale(facility, plant, staffed)
+                    * maintenanceByFacility.getOrDefault(facility.id(), 1.0);
             double fraction = availableFuelFraction(ledger, facility, plant, scale);
             availability.put(facility.id(), fraction);
             double environment = environmentFactor(environments, facility, plant);
             double modifier = ApplicationProduction.modifiersForFacility(state, facility).effectMultiplier();
             environmentByFacility.put(facility.id(), environment);
             modifierByFacility.put(facility.id(), modifier);
-            capacity.merge(facility.planetId(), PowerPlantCatalog.effectiveKwPerTier(plant, facility)
-                    * scale * fraction * environment * modifier, Double::sum);
+            double availableKw = PowerPlantCatalog.effectiveKwPerTier(plant, facility)
+                    * scale * fraction * environment * modifier;
+            capacity.merge(facility.planetId(), availableKw, Double::sum);
+            var capacityByMode = switch (plant.dispatchMode()) {
+                case PRIORITY -> priorityCapacityByBody;
+                case FIRM -> firmCapacityByBody;
+                case BALANCING -> balancingCapacityByBody;
+            };
+            capacityByMode.merge(facility.planetId(), availableKw, Double::sum);
         }
         var result = new HashMap<String, Double>();
         var storedGridsByBody = firstGridByBody(state);
         var stationCapacityByBody = stationStorageByBody(state);
-        var facilityIndexByBody = facilitiesByBody(state);
         Map<String, Integer> projectedWorkers = projectedProtectedWorkers(state, paidWorkers);
         for (var grid : new PowerProcessor().balanceDay(state, capacity, projectedWorkers).grids()) {
             var storage = storedGridsByBody.get(grid.entityId());
@@ -141,9 +162,28 @@ public class PowerGenerationProcessor {
                     stationCapacityByBody.getOrDefault(grid.entityId(), 0.0));
             double chargingKw = storage == null ? 0 : Math.max(0, batteryCapacity - storage.currentStoredKwh()) / 24;
             double available = capacity.getOrDefault(grid.entityId(), 0.0);
-            double fraction = available <= 0 ? 0 : Math.clamp((grid.totalDemandKw() + chargingKw) / available, 0, 1);
-            for (var facility : facilityIndexByBody.getOrDefault(grid.entityId(), List.of()))
-                result.put(facility.id(), fraction * availability.getOrDefault(facility.id(), 0.0));
+            if (available <= 0) continue;
+            double requestedKw = Math.max(0, grid.totalDemandKw() + chargingKw
+                    - stationGeneration.getOrDefault(grid.entityId(), 0.0));
+            double priorityCapacity = priorityCapacityByBody.getOrDefault(grid.entityId(), 0.0);
+            double firmCapacity = firmCapacityByBody.getOrDefault(grid.entityId(), 0.0);
+            double balancingCapacity = balancingCapacityByBody.getOrDefault(grid.entityId(), 0.0);
+            double priorityFraction = priorityCapacity <= 0 ? 0 : Math.min(1, requestedKw / priorityCapacity);
+            double afterPriority = Math.max(0, requestedKw - priorityCapacity);
+            double firmFraction = firmCapacity <= 0 ? 0 : Math.min(1, afterPriority / firmCapacity);
+            double afterFirm = Math.max(0, afterPriority - firmCapacity);
+            double balancingFraction = balancingCapacity <= 0 ? 0
+                    : Math.clamp(afterFirm / balancingCapacity, 0, 1);
+            for (var installed : powerFacilities) {
+                var facility = installed.facility();
+                if (!facility.planetId().equals(grid.entityId())) continue;
+                double groupFraction = switch (installed.plant().dispatchMode()) {
+                    case PRIORITY -> priorityFraction;
+                    case FIRM -> firmFraction;
+                    case BALANCING -> balancingFraction;
+                };
+                result.put(facility.id(), groupFraction * availability.getOrDefault(facility.id(), 0.0));
+            }
         }
         return Map.copyOf(result);
     }
@@ -169,14 +209,6 @@ public class PowerGenerationProcessor {
         var indexed = new HashMap<String, Double>();
         for (var station : state.orbitalStations()) for (var module : station.modules())
             if (module.isOnline()) indexed.merge(station.id(), module.powerStorageCapacityKwh(), Double::sum);
-        return indexed;
-    }
-
-    private Map<String, List<IndustrialFacility>> facilitiesByBody(GameState state) {
-        var indexed = new HashMap<String, List<IndustrialFacility>>();
-        for (var facility : state.industrialFacilities())
-            indexed.computeIfAbsent(facility.planetId(), ignored -> new ArrayList<>()).add(facility);
-        indexed.replaceAll((body, facilities) -> List.copyOf(facilities));
         return indexed;
     }
 
@@ -213,15 +245,16 @@ public class PowerGenerationProcessor {
         BodyEnvironment body = findEnvironment(systems, facility.planetId());
         if (body == null) return plant.environment() == PowerPlantCatalog.Environment.ANY ? 1 : 0;
         return environmentFactor(body.system(), plant, body.orbitalDistanceKm(),
-                body.atmosphere(), body.liquidWater());
+                body.atmosphere(), body.liquidWater(), body.geothermalPotentialIndex());
     }
 
     private static BodyEnvironment findEnvironment(List<SolarSystem> systems, String bodyId) {
         for (SolarSystem system : systems) for (Planet planet : system.planets()) {
             if (planet.id().equals(bodyId)) return new BodyEnvironment(system, planet.distance(),
-                    planet.atmosphere(), planet.hasLiquidWater());
+                    planet.atmosphere(), planet.hasLiquidWater(), planet.geothermalPotentialIndex());
             for (Moon moon : planet.moons()) if (moon.id().equals(bodyId))
-                return new BodyEnvironment(system, planet.distance(), moon.atmosphere(), moon.hasLiquidWater());
+                return new BodyEnvironment(system, planet.distance(), moon.atmosphere(), moon.hasLiquidWater(),
+                        moon.geothermalPotentialIndex());
         }
         return null;
     }
@@ -231,10 +264,11 @@ public class PowerGenerationProcessor {
         for (SolarSystem system : systems) {
             for (Planet planet : system.planets()) {
                 var environment = new BodyEnvironment(system, planet.distance(),
-                        planet.atmosphere(), planet.hasLiquidWater());
+                        planet.atmosphere(), planet.hasLiquidWater(), planet.geothermalPotentialIndex());
                 indexed.putIfAbsent(planet.id(), environment);
                 for (Moon moon : planet.moons()) indexed.putIfAbsent(moon.id(),
-                        new BodyEnvironment(system, planet.distance(), moon.atmosphere(), moon.hasLiquidWater()));
+                        new BodyEnvironment(system, planet.distance(), moon.atmosphere(), moon.hasLiquidWater(),
+                                moon.geothermalPotentialIndex()));
             }
         }
         return indexed;
@@ -246,16 +280,17 @@ public class PowerGenerationProcessor {
         BodyEnvironment body = environments.get(facility.planetId());
         if (body == null) return plant.environment() == PowerPlantCatalog.Environment.ANY ? 1 : 0;
         return environmentFactor(body.system(), plant, body.orbitalDistanceKm(),
-                body.atmosphere(), body.liquidWater());
+                body.atmosphere(), body.liquidWater(), body.geothermalPotentialIndex());
     }
 
     private static double environmentFactor(SolarSystem system, PowerPlantCatalog.Plant plant, double orbitalDistanceKm,
-                                     String atmosphere, boolean hasLiquidWater) {
+                                     String atmosphere, boolean hasLiquidWater, double geothermalPotentialIndex) {
         return switch (plant.environment()) {
             case SOLAR -> SolarRadiation.factor(system, orbitalDistanceKm)
                     * ("none".equalsIgnoreCase(atmosphere) ? 1.0 : plant.atmosphericTransmission());
             case ATMOSPHERE -> "none".equalsIgnoreCase(atmosphere) ? 0.0 : 1.0;
             case LIQUID_WATER -> hasLiquidWater ? 1.0 : 0.0;
+            case GEOTHERMAL -> geothermalPotentialIndex;
             case ANY -> 1.0;
         };
     }
@@ -299,15 +334,8 @@ public class PowerGenerationProcessor {
             return MarketPurchaseQueue.purchaseAccountId(facility);
         }
 
-        private Empire technologyOwner(IndustrialFacility facility) {
-            if (!IndustrialFacility.PRIVATE_CORPORATE.equals(facility.ownershipType())) {
-                return empires.get(facility.ownerEntityId());
-            }
-            Corporation corporation = corporations.get(facility.ownerEntityId());
-            return corporation == null ? null : empires.get(corporation.empireId());
-        }
-
         private double[] buyFuel(IndustrialFacility facility, String material, double requestedKg) {
+            requestedKg = com.spaceconquest.engine.PhysicalUnitRounding.kilograms(requestedKg);
             CommercialHub hub = marketHub(facility);
             if (hub == null || requestedKg <= 0.0) return new double[]{0.0, 0.0};
             MarketOrder order = hub.activeOrders().get(material);
@@ -371,13 +399,13 @@ public class PowerGenerationProcessor {
                 corporations.put(owner.id(), new Corporation(owner.id(), owner.name(), owner.empireId(),
                         owner.headquartersEntityId(), owner.marketOrientation(),
                         Math.max(0.0, owner.liquidCapitalReserves() - cost), owner.ownedFacilityIds(),
-                        owner.ownedShipIds(), owner.claimedVeinIds()));
+                        owner.ownedShipIds(), owner.claimedVeinIds(), owner.controlledSystemIds()));
             } else {
                 Empire owner = empires.get(facility.ownerEntityId());
                 empires.put(owner.id(), new Empire(owner.id(), owner.name(), owner.raceId(),
                         owner.societyStructure(), Math.max(0.0, owner.treasuryCredits() - cost),
                         owner.corporateTaxRate(), owner.controlledSystemIds(), owner.ministries(),
-                        owner.systemGovernorAssignments(), owner.unlockedTechIds(), owner.activeShipDesignIds()));
+                        owner.systemGovernorAssignments(), owner.unlockedTechIds(), owner.activeShipDesignIds(), owner.corporateInterestExpenseDeductibility()));
             }
         }
 
@@ -389,7 +417,7 @@ public class PowerGenerationProcessor {
                     government.treasuryCredits() + amount, government.corporateTaxRate(),
                     government.controlledSystemIds(), government.ministries(),
                     government.systemGovernorAssignments(), government.unlockedTechIds(),
-                    government.activeShipDesignIds()));
+                    government.activeShipDesignIds(), government.corporateInterestExpenseDeductibility()));
         }
     }
 }

@@ -9,7 +9,8 @@ public record AuxiliaryConstructionOrder(String id, String ownerId, String syste
         AuxiliaryHardware hardware, ShipModule weapon, int complexity, double requiredHours,
         double completedHours, Map<String, Double> requiredKg, Map<String, Double> consumedKg) {
     public AuxiliaryConstructionOrder {
-        requiredKg = Map.copyOf(requiredKg); consumedKg = Map.copyOf(consumedKg);
+        requiredKg = com.spaceconquest.engine.PhysicalUnitRounding.kilograms(requiredKg);
+        consumedKg = com.spaceconquest.engine.PhysicalUnitRounding.kilograms(consumedKg);
         if (units <= 0 || !Double.isFinite(requiredHours) || requiredHours <= 0 || !Double.isFinite(completedHours)
                 || completedHours < 0 || completedHours > requiredHours) throw new IllegalArgumentException("Invalid auxiliary order");
     }

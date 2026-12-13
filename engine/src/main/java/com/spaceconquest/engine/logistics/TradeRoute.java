@@ -1,5 +1,7 @@
 package com.spaceconquest.engine.logistics;
 
+import com.spaceconquest.engine.PhysicalUnitRounding;
+
 import java.util.List;
 import java.util.Map;
 import java.util.HashMap;
@@ -38,9 +40,15 @@ public record TradeRoute(
     public static final String PAUSED_DELIVERY = "PAUSED_DELIVERY";
     public static final String PAUSED_RETURN = "PAUSED_RETURN";
     public static final String RETURNING_CARGO = "RETURNING_CARGO";
+    public static final String LOST = "LOST";
+    public static final String RECOVERING = "RECOVERING";
+    public static final String RECOVERED = "RECOVERED";
 
     public boolean escapePaused() { return PAUSED_DELIVERY.equals(phase) || PAUSED_RETURN.equals(phase); }
-    public boolean carrierCommitted() { return isActive || onboardKg > 0 || !LOADING.equals(phase); }
+    public boolean carrierCommitted() {
+        if (RECOVERING.equals(phase) || RECOVERED.equals(phase)) return false;
+        return isActive || onboardKg > 0 || !LOADING.equals(phase);
+    }
 
     public boolean reservesSupply(long turn) {
         return supplyReservation != null && SUPPLY_REPOSITIONING.equals(phase) && turn <= supplyReservation.expiresTurn();
@@ -69,6 +77,11 @@ public record TradeRoute(
     }
 
     public TradeRoute {
+        transferAmountPerTurnKg = PhysicalUnitRounding.kilograms(transferAmountPerTurnKg);
+        minSourceInventoryThresholdKg = PhysicalUnitRounding.kilograms(minSourceInventoryThresholdKg);
+        maxDestinationCapacityKg = PhysicalUnitRounding.kilograms(maxDestinationCapacityKg);
+        totalVolumeMovedKg = PhysicalUnitRounding.kilograms(totalVolumeMovedKg);
+        onboardKg = PhysicalUnitRounding.kilograms(onboardKg);
         assignedFreighterIds = assignedFreighterIds == null ? List.of() : List.copyOf(assignedFreighterIds);
         if (status == null) status = "";
         if (phase == null || phase.isBlank()) phase = LOADING;
@@ -302,5 +315,39 @@ public record TradeRoute(
                 transferAmountPerTurnKg, minSourceInventoryThresholdKg, maxDestinationCapacityKg, assignedFreighterIds,
                 totalVolumeMovedKg, enabled, phase, onboardKg, onboardCostCredits, dailyOperatingResultCredits,
                 cumulativeOperatingResultCredits, roaming, status, cargoManifest, supplyReservation);
+    }
+
+    public TradeRoute withLostCarrier() {
+        return new TradeRoute(id, name, ownerEntityId, originEntityId, destinationEntityId, materialId,
+                transferAmountPerTurnKg, minSourceInventoryThresholdKg, maxDestinationCapacityKg,
+                assignedFreighterIds, totalVolumeMovedKg, false, LOST, onboardKg, onboardCostCredits,
+                dailyOperatingResultCredits, cumulativeOperatingResultCredits, roaming,
+                "Carrier lost; paid freight remains recorded as an unresolved shipment. No delivery or refund was recorded.",
+                cargoManifest, null);
+    }
+
+    /** Moves recovered freight into owner cargo without recording a second purchase, sale or refund. */
+    public TradeRoute withWreckRecovery(double recoveredFraction, double survivalFraction, boolean wreckCleared) {
+        if ((!LOST.equals(phase) && !RECOVERING.equals(phase))
+                || !Double.isFinite(recoveredFraction) || recoveredFraction < 0 || recoveredFraction > 1
+                || !Double.isFinite(survivalFraction) || survivalFraction < 0 || survivalFraction > 1) return this;
+        double remainingFactor = (LOST.equals(phase) ? survivalFraction : 1.0) * (1.0 - recoveredFraction);
+        var retained = new HashMap<String, TradeCargo>();
+        cargoManifest.forEach((material, cargo) -> {
+            TradeCargo remainder = cargo.remaining(cargo.massKg() * remainingFactor);
+            if (remainder.massKg() > 1e-6) retained.put(material, remainder);
+        });
+        boolean complete = wreckCleared || retained.isEmpty();
+        String nextPhase = complete ? RECOVERED : RECOVERING;
+        String nextStatus = complete
+                ? "Wreck salvage ended. Recovered freight entered its owner's cargo stock; unrecovered freight was lost. No sale or refund was recorded."
+                : "Part of the lost freight was recovered into its owner's cargo stock; the remaining wreck claim is unresolved. No sale or refund was recorded.";
+        return new TradeRoute(id, name, ownerEntityId, originEntityId, destinationEntityId, materialId,
+                transferAmountPerTurnKg, minSourceInventoryThresholdKg, maxDestinationCapacityKg,
+                assignedFreighterIds, totalVolumeMovedKg, false, nextPhase,
+                complete ? 0 : retained.values().stream().mapToDouble(TradeCargo::massKg).sum(),
+                complete ? 0 : retained.values().stream().mapToDouble(TradeCargo::costCredits).sum(),
+                dailyOperatingResultCredits, cumulativeOperatingResultCredits, roaming, nextStatus,
+                complete ? Map.of() : retained, null);
     }
 }

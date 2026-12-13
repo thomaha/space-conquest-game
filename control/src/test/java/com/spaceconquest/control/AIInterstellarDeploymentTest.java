@@ -36,6 +36,19 @@ class AIInterstellarDeploymentTest {
         return state.toBuilder().shipyardLedger(state.shipyardLedger().deployment("ship", new ShipDeploymentIntent("ai", ShipDeploymentIntent.Kind.REINFORCEMENT,
                 "target", "", 0, "Planned frontier reinforcement"))).build();
     }
+    private GameState autonomous(GameState state) {
+        var model = state.shipDesigns().getFirst();
+        var modules = new ArrayList<>(model.equippedModuleIds());
+        modules.add("mod_uncrewed_control_module");
+        var updated = new ShipDesign(model.id(), model.name(), model.ownerEntityId(), model.role(), model.hullMaterialId(),
+                modules, model.armorMaterialId(), model.armorThicknessCm(), model.totalDryMassKg(), model.maxCargoMassKg(),
+                model.fuelCapacityKg(), model.powerBalanceKw(), model.calculatedStructuralIntegrity(),
+                model.minLaunchThrustRequiredN(), model.totalThrustN(), model.isValidForLaunch(),
+                model.isProprietaryCorporateDesign(), model.manufacturingProfile(), model.powerProfile(),
+                model.sensorProfile(), model.combatModules(), model.hullFrame(), model.assembly(), model.missionProfile(),
+                model.returnProtectionMaterialId(), model.hullGeometry(), model.designation());
+        return state.withShipDesigns(List.of(updated));
+    }
     @Test void knownFrontierNeedOutranksLocalDefenseAndCommittedShipsReduceFurtherDemand() {
         var state = world(true); var design = state.shipDesigns().getFirst();
         var selected = AIShipDeploymentIntent.choose(state, design, "sol", "port"); assertEquals("target", selected.targetId());
@@ -66,6 +79,47 @@ class AIInterstellarDeploymentTest {
         assertTrue(reinforced.ships().stream().filter(ship -> ship.id().equals("ship")).findFirst().orElseThrow().generatorFuelMassKg()
                 < initial.fleets().getFirst().ships().getFirst().generatorFuelMassKg());
     }
+    @Test void remoteShipyardItinerarySurvivesCrossingAndStartsTheFinalApproach() {
+        var state = world(true);
+        state = state.withFleets(state.fleets().stream().filter(fleet -> fleet.id().equals("fleet")).toList());
+        var modules = List.of(ShipyardTechnology.stationModuleTemplate("starter_docking_port").module(),
+                ShipyardTechnology.stationModuleTemplate("small_cargo_hangar").module());
+        var remoteYard = new com.spaceconquest.engine.macrostructure.OrbitalStation("remote-yard", "Remote yard", "b", "",
+                "ai", "PUBLIC_STATE", 30, modules, Map.of(), 100, 0, 0, 0, 100, 100, "steel", 0, true);
+        state = state.withOrbitalStations(List.of(remoteYard));
+        var route = new QueueCrossSystemShipyardTravelCommand("ai", "fleet", "design", "b",
+                FleetLocation.Kind.DOCKED, "remote-yard");
+        assertTrue(route.validate(state));
+        var departed = autonomous(route.apply(state));
+        assertEquals("b", departed.fleets().getFirst().targetSystemId());
+        assertTrue(departed.shipyardLedger().travelIntents().containsKey("fleet"));
+        assertFalse(com.spaceconquest.engine.galaxy.CommandLinkCoverage.canReceiveOrders(
+                departed, departed.fleets().getFirst()), "The autonomous ship has no link after the issued trip begins");
+        var savedInstruction = departed.shipyardLedger().travelIntents().get("fleet");
+        assertTrue(savedInstruction.shipId().isBlank());
+        assertEquals("design", savedInstruction.targetDesignId());
+        assertEquals(ShipyardTravelIntent.RefitPolicy.NONE, savedInstruction.refitPolicy());
+
+        var engine = new SpaceConquestEngine(42); engine.applyGameState(departed);
+        for (int day = 0; day < 12 && engine.getGameState().fleets().getFirst().hasInterstellarOrder(); day++) engine.stepTurn();
+        var arrived = engine.getGameState();
+        assertEquals("b", arrived.fleets().getFirst().currentSystemId());
+        assertFalse(com.spaceconquest.engine.galaxy.CommandLinkCoverage.canReceiveOrders(
+                arrived, arrived.fleets().getFirst()), "There is still no link when the ship arrives");
+        assertTrue(arrived.shipyardLedger().travelIntents().containsKey("fleet"));
+        var resume = new ResumeShipyardTravelCommand("fleet");
+        assertTrue(resume.validate(arrived));
+        var approaching = resume.apply(arrived);
+        assertTrue(approaching.fleets().getFirst().location().inTransit());
+        engine.applyGameState(approaching);
+        for (int day = 0; day < 12 && !engine.getGameState().fleets().getFirst().location()
+                .isAt(FleetLocation.Site.docked("remote-yard")); day++) engine.stepTurn();
+        var atYard = engine.getGameState();
+        assertTrue(atYard.fleets().getFirst().location().isAt(FleetLocation.Site.docked("remote-yard")));
+        assertTrue(resume.validate(atYard));
+        assertFalse(resume.apply(atYard).shipyardLedger().travelIntents().containsKey("fleet"));
+        assertTrue(resume.apply(atYard).shipConstructionOrders().isEmpty(), "A no-change model must not create a refit order");
+    }
     @Test void unreadyArrivalPreventsDepartureWithoutBuyingOrGrantingStores() {
         var state = pending(world(true)); var source = state.fleets().getFirst(); var ship = source.ships().getFirst();
         var power = ship.powerState(); ship = ship.withPowerState(new ShipPowerState(Map.of("refined_uranium", .1), power.chemicalMixture(), power.reactorFuel(), 0, false, 1, 1, 0, 0, 0, 0, 0));
@@ -76,6 +130,10 @@ class AIInterstellarDeploymentTest {
     }
     @Test void crossingPreparationBuysFiniteGeneratorStoresBeforeDeparture() {
         var state = pending(world(true)); var fleet = state.fleets().getFirst(); var ship = fleet.ships().getFirst();
+        var port = state.orbitalStations().stream().filter(station -> "port".equals(station.id())).findFirst().orElseThrow();
+        var portModules = new ArrayList<>(port.modules()); portModules.add(ShipyardTechnology.stationModuleTemplate("small_cargo_hangar").module());
+        state = state.withOrbitalStations(state.orbitalStations().stream().map(station -> station.id().equals("port")
+                ? station.withCombatState(station.currentHullHealth(), station.currentShieldHealth(), station.storedCargoKg(), portModules) : station).toList());
         ship = ship.withPowerState(new ShipPowerState(Map.of("refined_uranium", .5), "rp1", "uranium", 100, false, 1, 1, 0, 0, 0, 0, 0));
         fleet = new Fleet(fleet.id(), fleet.name(), fleet.ownerEntityId(), "sol", "", 0, 0, 0, false, "PASSIVE", List.of(ship), FleetLocation.at(FleetLocation.Site.docked("port")));
         state = FleetReturnTravel.replace(state, fleet); var command = new DeployAIShipCommand("ai", "ship");
@@ -84,7 +142,9 @@ class AIInterstellarDeploymentTest {
         double purchased = FleetOrganization.find(prepared, "fleet").ships().getFirst().generatorFuelMassKg() - .5;
         assertTrue(purchased > 0);
         assertEquals(10 - purchased, prepared.commercialHubs().getLast().activeOrders().get("refined_uranium").supplyKg(), 1e-6);
-        assertEquals(purchased * 2, state.empires().getFirst().treasuryCredits() - prepared.empires().getFirst().treasuryCredits(), 1e-6);
+        var fuelHub = state.commercialHubs().stream().filter(hub -> "port".equals(hub.entityId())).findFirst().orElseThrow();
+        double buyerPrice = com.spaceconquest.engine.market.MarketTariffPolicy.quote(state, fuelHub, "ai", 2, false).totalPricePerKg();
+        assertEquals(purchased * buyerPrice, state.empires().getFirst().treasuryCredits() - prepared.empires().getFirst().treasuryCredits(), 1e-6);
         assertFalse(FleetOrganization.find(prepared, "fleet").hasInterstellarOrder());
         assertTrue(FleetOrganization.find(command.apply(prepared), "fleet").hasInterstellarOrder());
     }

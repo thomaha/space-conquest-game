@@ -49,6 +49,40 @@ class CommercialHubPricingDisplayTest {
         task.get(10, TimeUnit.SECONDS);
     }
 
+    @Test
+    void lostFreightRouteDisplaysItsUnresolvedClaim() throws Exception {
+        var hub = new CommercialHub("hub", "earth", 0.10, 1_000, 100, 10,
+                Map.of("steel", new MarketOrder("steel", 100, 0, 100, 0)));
+        var lostRoute = new com.spaceconquest.engine.logistics.TradeRoute("route", "Freight", "terran_confederation",
+                "source", "destination", "steel", 10, 0, 100, List.of("destroyed-carrier"),
+                0, false, com.spaceconquest.engine.logistics.TradeRoute.LOST, 10, 100, 0, 0,
+                false, "Carrier lost", Map.of("steel", new com.spaceconquest.engine.logistics.TradeCargo(10, 100)));
+        var recoveringRoute = lostRoute.withWreckRecovery(0.25, 0.8, false);
+        var recoveredRoute = lostRoute.withWreckRecovery(0.5, 0.8, true);
+        var routes = List.of(lostRoute, recoveringRoute, recoveredRoute);
+        var state = GameState.builder().commercialHubs(List.of(hub)).tradeRoutes(routes).build();
+        var task = new FutureTask<Void>(() -> {
+            var view = new CommercialHubView(null);
+            view.initializeAfterConstruction();
+            view.updateData(state);
+            view.show(List.of(hub), routes);
+            var texts = nodes(view.getRoot()).map(node -> node instanceof Text text ? text.getText()
+                    : node instanceof javafx.scene.control.Label label ? label.getText() : "").toList();
+            assertTrue(texts.stream().anyMatch(text -> text.contains(LocalizationCatalog.text("ui.commercial_hubs.route_phase.lost"))));
+            assertTrue(texts.contains(LocalizationCatalog.text("ui.commercial_hubs.route_status.lost_details")));
+            assertTrue(texts.stream().anyMatch(text -> text.contains(
+                    LocalizationCatalog.text("ui.commercial_hubs.route_phase.recovering"))));
+            assertTrue(texts.stream().anyMatch(text -> text.contains(
+                    LocalizationCatalog.text("ui.commercial_hubs.route_phase.recovered"))));
+            assertTrue(texts.contains(LocalizationCatalog.text("ui.commercial_hubs.route_status.recovering_details")));
+            assertTrue(texts.contains(LocalizationCatalog.text("ui.commercial_hubs.route_status.recovered_details")));
+            assertTrue(texts.stream().anyMatch(text -> text.contains("10.00 kg")));
+            return null;
+        });
+        Platform.runLater(task);
+        task.get(10, TimeUnit.SECONDS);
+    }
+
     private Stream<Node> nodes(Node node) {
         Stream<Node> descendants = node instanceof ScrollPane pane ? nodes(pane.getContent())
                 : node instanceof Parent parent ? parent.getChildrenUnmodifiable().stream().flatMap(this::nodes)

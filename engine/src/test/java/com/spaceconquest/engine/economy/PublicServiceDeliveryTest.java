@@ -98,7 +98,7 @@ class PublicServiceDeliveryTest {
 
     @Test void fundedScientistVacanciesFillAtMonthlyReviews() throws Exception {
         var state = world(Map.of()).withTurn(2);
-        var expandedEducation = educationBudget(1_000_000);
+        var expandedEducation = educationBudget(1.0);
         state = state.withSystemEconomies(List.of(expandedEducation));
         var owner = state.empires().getFirst();
         var processor = new HouseholdEconomyProcessor();
@@ -123,9 +123,11 @@ class PublicServiceDeliveryTest {
         assertTrue(beforeCut > firstPayroll);
         assertTrue(beforeCut < expandedEducation.employedScientists());
 
-        var cut = second.withTurn(60).withSystemEconomies(List.of(educationBudget(0)));
+        var cut = second.withTurn(60).withSystemEconomies(List.of(educationBudget(0.0)));
         var afterCut = cut.withHouseholdAccounts(processor.process(cut, races).householdAccounts());
-        assertEquals(0, afterCut.householdAccounts().stream().mapToLong(a -> a.employment().publicWorkers()).sum());
+        assertEquals(0, afterCut.householdAccounts().stream()
+                .filter(a -> a.professionId().equals("teacher") || a.professionId().equals("scientist"))
+                .mapToLong(a -> a.employment().publicWorkers()).sum());
         assertEquals(second.householdAccounts().getFirst().skills(), afterCut.householdAccounts().getFirst().skills());
 
         var restored = afterCut.withTurn(61).withSystemEconomies(List.of(expandedEducation));
@@ -138,13 +140,13 @@ class PublicServiceDeliveryTest {
         assertTrue(afterReview < beforeCut);
     }
 
-    private SystemEconomy educationBudget(double credits) {
-        return new SystemEconomy("sol", "owner", 1, 0, 0, 0, 0, credits, 0,
+    private SystemEconomy educationBudget(double allocation) {
+        return new SystemEconomy("sol", "owner", allocation, 0, 0, 0, 0, 1_000_000 * allocation, 0,
                 1, 0, 0, 0, 0, 0, 1_000, 0, 0, 0, 0, 0, 0, 0);
     }
 
     @Test void workersCanQualifyForFundedPositionsBeforeTheMonthlyHiringReview() throws Exception {
-        var state = world(Map.of()).withTurn(2).withSystemEconomies(List.of(educationBudget(1_000_000)));
+        var state = world(Map.of()).withTurn(2).withSystemEconomies(List.of(educationBudget(1.0)));
         var workers = state.householdAccounts().stream().map(account -> new HouseholdAccount(
                 account.bodyId(), account.systemId(), account.empireId(), account.raceId(), "industrial_worker",
                 100_000, 0, 0, 0, 0, 0, Map.of(), 1, 1, 0, 0,
@@ -173,7 +175,7 @@ class PublicServiceDeliveryTest {
                 .map(account -> account.withSkills(new HouseholdSkills(.4, .5))).toList());
         accounts.add(teacher("earth", 1, .4, .5));
         accounts.add(teacher("other", 1, .4, .5));
-        var state = initial.withHouseholdAccounts(accounts).withSystemEconomies(List.of(educationBudget(240)));
+        var state = initial.withHouseholdAccounts(accounts).withSystemEconomies(List.of(educationBudget(1.0)));
         var learned = WorkforceSkillPolicy.settleDailyLearning(state);
         assertTrue(learned.getFirst().skills().education() > .4);
         assertEquals(learned.getFirst().skills().education(), learned.get(1).skills().education());
@@ -181,10 +183,10 @@ class PublicServiceDeliveryTest {
         assertEquals(learned.getFirst().skills().proficiency(), learned.get(1).skills().proficiency());
         assertEquals(.4, state.householdAccounts().getFirst().skills().education());
 
-        var halfBudget = WorkforceSkillPolicy.settleDailyLearning(state.withSystemEconomies(List.of(educationBudget(120))));
+        var halfBudget = WorkforceSkillPolicy.settleDailyLearning(state.withSystemEconomies(List.of(educationBudget(0.5))));
         assertEquals((learned.getFirst().skills().education() - .4) / 2,
                 halfBudget.getFirst().skills().education() - .4, 1e-9);
-        var excessBudget = WorkforceSkillPolicy.settleDailyLearning(state.withSystemEconomies(List.of(educationBudget(480))));
+        var excessBudget = WorkforceSkillPolicy.settleDailyLearning(state.withSystemEconomies(List.of(educationBudget(1.0))));
         assertEquals(learned.getFirst().skills().education(), excessBudget.getFirst().skills().education(), 1e-9);
 
         var withoutSchools = WorkforceSkillPolicy.settleDailyLearning(state.withSystemEconomies(List.of()));
@@ -225,8 +227,10 @@ class PublicServiceDeliveryTest {
         var limited = processor.processSystemEconomies(missing);
         assertTrue(limited.happinessModifiersBySystem().get("sol") < delivered.happinessModifiersBySystem().get("sol"));
         var before = full.systemEconomies().getFirst();
-        double daily = before.totalBudgetCredits() * before.planetaryMilitiasAllocation();
-        assertEquals(daily * .25, delivered.updatedEconomies().getFirst().accumulatedMilitiaInvestment()
+        double daily = before.sectorBudget(full, "militia");
+        double coverageDifference = PublicServiceDelivery.systemFactor(full, before, "militia")
+                - PublicServiceDelivery.systemFactor(missing, before, "militia");
+        assertEquals(daily * coverageDifference, delivered.updatedEconomies().getFirst().accumulatedMilitiaInvestment()
                 - limited.updatedEconomies().getFirst().accumulatedMilitiaInvestment(), 1e-9);
         assertEquals(delivered.updatedEconomies().getFirst().employedScientists(), limited.updatedEconomies().getFirst().employedScientists());
         assertEquals(full.empires(), limited.updatedEmpires());

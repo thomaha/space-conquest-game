@@ -18,7 +18,8 @@
     "uranium_ore": 0.003,
     "thorium_ore": 0.002,
     "lithium_ore": 0.02,
-    "nickel_ore": 0.05
+    "nickel_ore": 0.05,
+    "barite_ore": 0.02
   },
   "minimumHomeReserveKg": 100000.0,
   "homeReservePopulationMultiplier": 20.0,

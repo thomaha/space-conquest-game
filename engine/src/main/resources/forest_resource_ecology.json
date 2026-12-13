@@ -1,0 +1,7 @@
+{
+  "resourceId": "wild_forest_biomass",
+  "biomassKgPerForestSquareKm": 14500000,
+  "initialBiomassFraction": 0.5,
+  "dailyGrowthRate": 0.00004,
+  "dailyHarvestLimitFraction": 0.00002
+}

@@ -40,6 +40,13 @@ public final class ShipRepairProcessor {
                     double points = spend(materials, perPoint, Math.min(remaining, damage.damageByMount().getOrDefault(mount, 0.0)));
                     damage = damage.repair(mount, points); remaining -= points;
                 }
+                var returnProtection = ShipModuleDamage.returnProtectionMaterialsPerPoint(design);
+                if (remaining > 1e-9 && !returnProtection.isEmpty()) {
+                    double points = spend(materials, returnProtection,
+                            Math.min(remaining, damage.returnProtectionDamage()));
+                    damage = damage.repair(ShipModuleDamage.RETURN_PROTECTION_MOUNT, points);
+                    remaining -= points;
+                }
                 double hullPoints = spend(materials, Map.of(design.hullMaterialId(), 1.0),
                         Math.min(remaining, Math.max(0, ShipConstructionProcessor.COMMISSIONED_HULL_HEALTH - ship.currentHullHealth())));
                 remaining -= hullPoints;
@@ -64,7 +71,7 @@ public final class ShipRepairProcessor {
                 || power.unmetDriveKwh() > 1e-6) return 0;
         if (!ShipServicePower.funded(ship, ShipServicePower.WORKSHOPS)) return 0;
         if (state.tradeRoutes().stream().anyMatch(route -> route.assignedFreighterIds().contains(ship.id())
-                && (route.isActive() || route.onboardKg() > 1e-9))) return 0;
+                && route.onboardKg() > 1e-9)) return 0;
         double points = ship.moduleDamage().capability(design, "repairPointsPerDay");
         long workshops = design.equippedModuleIds().stream().filter(ShipRepairModuleCatalog.WORKSHOP::equals).count();
         return design.powerProfile().hotelKw() + 1e-9 >= workshops * ShipRepairModuleCatalog.module(ShipRepairModuleCatalog.WORKSHOP).powerDrawKw()

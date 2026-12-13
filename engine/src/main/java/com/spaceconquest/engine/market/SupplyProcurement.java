@@ -56,9 +56,11 @@ public final class SupplyProcurement {
         var contracts = new ArrayList<>(state.businessLedger().contracts());
         contracts.add(new SupplyContract(id, facilityId, facility.ownerEntityId(), hubId, material, quantity, 0,
                 wholesalePrice, payment, state.turn(), deadline, SupplyContract.OPEN));
-        return state.toBuilder().businessLedger(state.businessLedger().withContracts(contracts)).marketAccounts(
+        GameState funded = state.toBuilder().businessLedger(state.businessLedger().withContracts(contracts)).marketAccounts(
                 state.marketAccounts().stream().map(a -> !a.hubId().equals(hubId) ? a
                         : a.spendCash(payment)).toList()).build();
+        return funded.toBuilder().financialDebtLedger(funded.financialDebtLedger()
+                .recordSupplyContractFunding(hubId, id, payment, state.turn())).build();
     }
     public static GameState cancel(GameState state, String id) {
         var contract = state.businessLedger().contracts().stream().filter(c -> c.id().equals(id)
@@ -68,10 +70,17 @@ public final class SupplyProcurement {
     private static GameState refund(GameState state, SupplyContract contract, String reason) {
         var accounts = new LinkedHashMap<String, MarketAccount>();
         state.marketAccounts().forEach(a -> accounts.put(a.hubId(), a));
-        accounts.put(contract.hubId(), accounts.getOrDefault(contract.hubId(),
-                new MarketAccount(contract.hubId(), 0.0)).receive(contract.escrowCredits()));
-        return state.toBuilder().marketAccounts(List.copyOf(accounts.values())).businessLedger(state.businessLedger().withContracts(
-                state.businessLedger().contracts().stream().map(c -> c.id().equals(contract.id()) ? c.closed(reason) : c).toList())).build();
+        MarketAccount before = accounts.getOrDefault(contract.hubId(), new MarketAccount(contract.hubId(), 0.0));
+        MarketAccount after = before.receive(contract.escrowCredits());
+        accounts.put(contract.hubId(), after);
+        double cashReturned = Math.max(0.0, after.unsettledSalesCredits() - before.unsettledSalesCredits());
+        double debtRepaid = Math.max(0.0,
+                before.demandBackedCreditDebtCredits() - after.demandBackedCreditDebtCredits());
+        var ledger = state.financialDebtLedger().recordSupplyContractRefund(contract.hubId(), contract.id(),
+                contract.escrowCredits(), cashReturned, debtRepaid, state.turn());
+        return state.toBuilder().financialDebtLedger(ledger).marketAccounts(List.copyOf(accounts.values()))
+                .businessLedger(state.businessLedger().withContracts(state.businessLedger().contracts().stream()
+                        .map(c -> c.id().equals(contract.id()) ? c.closed(reason) : c).toList())).build();
     }
     public static GameState prepare(GameState state) {
         long turn = state.turn();
@@ -91,7 +100,7 @@ public final class SupplyProcurement {
             var inputMaterials = new HashSet<String>();
             for (var f : hubFacilities) {
                 var recipe = IndustryRecipeCatalog.forFacility(state, f);
-                if (IndustryRecipeCatalog.isUnlocked(recipe, com.spaceconquest.engine.economy.EconomicOwnership.empireFor(state, f.ownerEntityId())))
+                if (recipe != null && IndustryRecipeCatalog.isUnlocked(state, f))
                     inputMaterials.addAll(recipe.inputsKg().keySet());
             }
             var offers = candidates(state, hub, forecast, inputMaterials, hubFacilities, quoteIndexes)
@@ -105,8 +114,10 @@ public final class SupplyProcurement {
                 if (order == null || target == null && (!forward || order.demandKg() <= 0) || accepted >= 2
                         || !forward && offer.retailPricePerKg() > order.pricePerKg() + 1e-6) continue;
                 double refillDays = MarketStockpilePolicy.refillHorizonDays();
-                double threshold = target == null ? order.demandKg() * (refillDays + lead) : target.reorderThresholdKg();
-                double targetStock = target == null ? threshold : target.targetStockKg();
+                double threshold = target == null
+                        ? MarketStockpilePolicy.targetStockKg(order, refillDays + lead) : target.reorderThresholdKg();
+                double targetStock = target == null
+                        ? MarketStockpilePolicy.targetStockKg(order, refillDays + lead) : target.targetStockKg();
                 if (order.supplyKg() >= threshold) continue;
                 var key = new HubMaterial(hub.id(), offer.materialId());
                 double committed = committedByHubMaterial.getOrDefault(key, 0.0);
@@ -133,6 +144,7 @@ public final class SupplyProcurement {
         var accounts = new LinkedHashMap<String, MarketAccount>();
         state.marketAccounts().forEach(account -> accounts.put(account.hubId(), account));
         var contracts = new ArrayList<SupplyContract>(state.businessLedger().contracts().size());
+        var financialLedger = state.financialDebtLedger();
         boolean changed = false;
         for (SupplyContract contract : state.businessLedger().contracts()) {
             boolean open = SupplyContract.OPEN.equals(contract.status());
@@ -148,11 +160,18 @@ public final class SupplyProcurement {
             }
             MarketAccount account = accounts.getOrDefault(contract.hubId(),
                     new MarketAccount(contract.hubId(), 0));
-            accounts.put(contract.hubId(), account.receive(contract.escrowCredits()));
+            MarketAccount refunded = account.receive(contract.escrowCredits());
+            accounts.put(contract.hubId(), refunded);
+            financialLedger = financialLedger.recordSupplyContractRefund(contract.hubId(), contract.id(),
+                    contract.escrowCredits(),
+                    Math.max(0.0, refunded.unsettledSalesCredits() - account.unsettledSalesCredits()),
+                    Math.max(0.0, account.demandBackedCreditDebtCredits()
+                            - refunded.demandBackedCreditDebtCredits()), turn);
             contracts.add(contract.closed(SupplyContract.EXPIRED));
             changed = true;
         }
-        return changed ? state.toBuilder().marketAccounts(List.copyOf(accounts.values()))
+        return changed ? state.toBuilder().financialDebtLedger(financialLedger)
+                .marketAccounts(List.copyOf(accounts.values()))
                 .businessLedger(state.businessLedger().withContracts(contracts)).build() : state;
     }
 
@@ -204,7 +223,7 @@ public final class SupplyProcurement {
             for (String material : recipe.infrastructure().byproductMaterialIds()) {
                 var order = hub.activeOrders().get(material);
                 if (!inputs.contains(material) || order == null || order.demandKg() <= 0
-                        || order.supplyKg() >= order.demandKg() * MarketStockpilePolicy.refillHorizonDays()) continue;
+                        || order.supplyKg() >= MarketStockpilePolicy.targetStockKg(order)) continue;
                 for (var offer : FacilitySupplyPricing.offers(state, hub, price,
                         forecast.productionEnergyKwh(), List.of(facility), material, quoteIndexes))
                     if (offer.materialId().equals(material)) result.putIfAbsent(offer.supplierId() + ":" + material, offer);

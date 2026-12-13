@@ -1,6 +1,8 @@
 package com.spaceconquest.control.command;
 
 import com.spaceconquest.engine.GameState;
+import com.spaceconquest.engine.DataModelLoader;
+import com.spaceconquest.engine.PopulationProcessor;
 import com.spaceconquest.engine.industry.ConstructionMaterials;
 import com.spaceconquest.engine.industry.OreInventory;
 import com.spaceconquest.engine.industry.OreLot;
@@ -23,18 +25,49 @@ final class OrbitalMiningStationCargo {
         return fleet == null ? null : fleet.ships().stream().filter(item -> shipId.equals(item.id())).findFirst().orElse(null);
     }
 
-    static boolean isMiningStation(GameState state, OrbitalStation station) {
+    static boolean supportsCargoTransfer(GameState state, OrbitalStation station, String materialId) {
+        if (station == null || !station.isOperational() || materialId == null) return false;
+        return supportsCommercialCargo(station) || supportsCrewProvisions(station, materialId);
+    }
+
+    private static boolean supportsCrewProvisions(OrbitalStation station, String materialId) {
+        if (station.populations().isEmpty() || station.remainingCargoCapacityKg() <= 0
+                || station.modules().stream().noneMatch(module -> module.isOnline()
+                && StationModule.TYPE_STORAGE.equalsIgnoreCase(module.type()))
+                || station.modules().stream().noneMatch(module -> module.isOnline()
+                && StationModule.TYPE_HABITATION.equalsIgnoreCase(module.type()))) return false;
+        var lifeSupport = station.modules().stream().filter(module -> module.isOnline()
+                && StationModule.TYPE_LIFE_SUPPORT.equalsIgnoreCase(module.type())
+                && module.resourceRecovery() != null).findFirst().orElse(null);
+        if (lifeSupport == null) return false;
+        var recovery = lifeSupport.resourceRecovery();
+        if (recovery.cabinAtmosphereFillKgPerResident().containsKey(materialId)
+                || recovery.cabinAtmosphereLeakageKgPerThousandResidentsPerDay().containsKey(materialId)) return true;
+        try {
+            var races = DataModelLoader.loadRaces();
+            var processor = new PopulationProcessor();
+            return station.populations().stream().anyMatch(population -> races.stream()
+                    .filter(race -> race.id().equals(population.raceId())).findFirst()
+                    .map(race -> processor.calculateDailyMarketRequirements(population.totalCount(), race,
+                            "none", true).containsKey(materialId)).orElse(false));
+        } catch (java.io.IOException unavailable) {
+            return false;
+        }
+    }
+
+    static boolean supportsCommercialCargo(OrbitalStation station) {
         return station != null && station.isOperational()
-                && station.hasModuleType(StationModule.TYPE_LOGISTICS)
                 && station.modules().stream().anyMatch(module -> module.isOnline()
                 && StationModule.TYPE_CIVILIAN_HANGAR.equalsIgnoreCase(module.type()))
                 && station.cargoCapacityKg() > 0;
     }
 
-    static boolean docked(Fleet fleet, OrbitalStation station) {
-        return fleet != null && station != null && !fleet.hasInterstellarOrder()
+    static boolean docked(GameState state, Fleet fleet, String shipId, OrbitalStation station) {
+        return fleet != null && station != null && StationDockingCapacity.hasDockingService(station)
+                && !fleet.hasInterstellarOrder()
                 && station.systemId().equals(fleet.currentSystemId())
-                && fleet.location().stationaryAt(FleetLocation.Site.docked(station.id()));
+                && fleet.location().stationaryAt(FleetLocation.Site.docked(station.id()))
+                && StationDockingCapacity.shipHasStationBerth(state, fleet, shipId, station.id());
     }
 
     static HashSet<String> depositIds(GameState state, String systemId) {
@@ -88,8 +121,4 @@ final class OrbitalMiningStationCargo {
                 .map(item -> updated.id().equals(item.id()) ? updated : item).toList()).build();
     }
 
-    static double cargoMass(ShipInstance ship) {
-        return ship.storedCargoKg().values().stream().mapToDouble(Double::doubleValue).sum()
-                + ship.passengerCount() * 80.0;
-    }
 }

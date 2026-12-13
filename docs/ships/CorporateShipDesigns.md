@@ -1,12 +1,14 @@
 # Corporate ship designs
 
-Corporate ship procurement now uses ShipBlueprintFactory, the same physical blueprint evaluation used by the player designer. Affiliated corporations in compatible societies retain their own ownership and use their empire's research. Player design commands continue to accept only empire owners.
+Corporate ship procurement uses ShipBlueprintFactory, the same physical blueprint evaluation used by the player designer. Affiliated corporations in compatible societies retain their own ownership and use their empire's research. Independent corporations use only research held under their own owner ID and systems in their own territory. Player design commands continue to accept only empire owners.
 
 ## Model selection
 
 CorporateShipDesigner tries a bounded set of freely sized cargo models. Hull capacity follows chosen component occupancy and optional spare capacity. Repeated cargo holds and tanks are permitted within application-defined hull and manufacturing limits. No named ship class sets hull size or hardpoints.
 
-The preferences and search bounds live in engine/src/main/resources/corporate_ship_design_policy.json. The first researched drive preference with a valid candidate is used. Within that family, selection minimizes unmet cargo demand then captured construction work and dry mass. These are AI preferences; physical capabilities and engineering limits come from the shared catalogs and technological applications. No weapon balance values change.
+The preferences and search bounds live in engine/src/main/resources/corporate_ship_design_policy.json. The first researched drive preference with a valid candidate is used. Within that family, selection minimizes unmet cargo demand then captured construction work and dry mass. These are AI preferences; physical capabilities and engineering limits come from the shared catalogs and technological applications. Hull stock is selected from formed structural products, not raw metal feedstock. The investment gate relies on the validated design instead of requiring generic `rocketry` or `computers` flags. No weapon balance values change.
+
+An independent corporation may use a shipyard it owns in a system it controls. Access to another sovereign's yard still requires a future diplomatic construction-license rule; independent corporations do not inherit a parent empire's yard permissions.
 
 Equivalent captured designs are reused. Changed research creates a new model without rewriting existing ships or pending construction receipts. New corporate models retain individual installation identities, hardware, hull frames and frame, armor, component and integration production receipts. Those captures support the existing refit, replacement and retirement paths through version 1 saves.
 
@@ -20,6 +22,6 @@ The selector currently supplies cargo equipment. Extraction-oriented mining proc
 
 ## Limited verification
 
-CorporateShipLifecycleTest checks variable capacity, repeated equipment, research limits, equivalent-model reuse, corporate ownership, player command restrictions and capture persistence. Its company-funded scenario follows partial construction, enlargement refit, paid replacement and AI retirement through disk reloads. Recovery debits the local buyer and preserves the replacement and corporate asset list.
+CorporateShipLifecycleTest checks variable capacity, repeated equipment, research limits, equivalent-model reuse, corporate ownership, player command restrictions and capture persistence. IndependentCorporateInvestmentTest checks that a sovereign corporation with no empire unlocks can design and procure a cargo ship from its own research. Its company-funded scenario follows partial construction, enlargement refit, paid replacement and AI retirement through disk reloads. Recovery debits the local buyer and preserves the replacement and corporate asset list.
 
 AITransportConstructionTest checks first-model procurement without an existing company blueprint and prevents duplicate orders. Existing corporate research optimization tests now verify actual factory launch mass rather than the former fabricated threshold. Related construction, research, refit and retirement suites provide regression coverage. These are bounded correctness checks, not a weapon or economy balance study.

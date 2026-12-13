@@ -1,0 +1,5 @@
+{
+  "triggerDays": 30,
+  "targetStockDays": 90,
+  "arrivalSafetyDays": 7
+}

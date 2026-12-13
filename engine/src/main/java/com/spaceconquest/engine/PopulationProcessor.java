@@ -5,6 +5,8 @@ import com.spaceconquest.engine.demographics.ColonyDemographics;
 import com.spaceconquest.engine.habitation.BiochemicalConsumptionResult;
 import com.spaceconquest.engine.habitation.DemographicWorkforceResult;
 import com.spaceconquest.engine.habitation.PassengerLogisticsResult;
+import com.spaceconquest.engine.economy.HealthOutcomePolicy;
+import com.spaceconquest.engine.scenario.StartingPopulationProfile;
 import com.spaceconquest.engine.ship.ShipInstance;
 
 import java.util.HashMap;
@@ -13,6 +15,9 @@ import java.util.Map;
 import java.util.TreeMap;
 
 public class PopulationProcessor {
+    private static final HealthOutcomePolicy HEALTH_OUTCOME_POLICY = HealthOutcomePolicy.load();
+    private static final StartingPopulationProfile HUMAN_STARTING_POPULATION_PROFILE =
+            StartingPopulationProfile.load();
 
     /**
      * Calculates the effective natural lifespan of a race taking into account unlocked gene technologies.
@@ -110,7 +115,8 @@ public class PopulationProcessor {
         String chem = race.chemicalComposition() != null ? race.chemicalComposition().toLowerCase() : "";
 
         if ("ORGANIC".equals(nutrientType) || chem.contains("carbon")) {
-            required.put("food_matrix", 100.0 * popScale);
+            var staple = com.spaceconquest.engine.economy.HouseholdNeedsPolicy.load().subsistenceFood();
+            required.put(staple.materialId(), staple.requiredKg(headcount));
         } else if ("ROCK".equals(nutrientType) || chem.contains("silicon")) {
             required.put("silicates", 150.0 * popScale);
             required.put("limestone", 50.0 * popScale);
@@ -339,12 +345,49 @@ public class PopulationProcessor {
             List<String> unlockedTechIds,
             double annualShortfall
     ) {
+        return advanceYears(population, race, years, activeQueens, unlockedTechIds, annualShortfall, 1.0);
+    }
+
+    /** Advances aging, nutrition stress and health-service population outcomes. */
+    public Population advanceYears(
+            Population population,
+            Race race,
+            int years,
+            int activeQueens,
+            List<String> unlockedTechIds,
+            double annualShortfall,
+            double healthServiceCoverage
+    ) {
+        return advanceYears(population, race, years, activeQueens, unlockedTechIds,
+                annualShortfall, healthServiceCoverage, 0.0);
+    }
+
+    /** Advances demographics with separately accumulated sanitation exposure. */
+    public Population advanceYears(
+            Population population,
+            Race race,
+            int years,
+            int activeQueens,
+            List<String> unlockedTechIds,
+            double annualShortfall,
+            double healthServiceCoverage,
+            double sanitationBurden
+    ) {
         if (years <= 0 || population == null || race == null) return population;
 
-        double stress = Math.clamp(Double.isFinite(annualShortfall) ? annualShortfall : 0.0, 0.0, 1.0);
+        double sanitationStress = clampFraction(sanitationBurden);
+        double stress = Math.clamp(clampFraction(annualShortfall) + sanitationStress, 0.0, 1.0);
+        double healthGap = Math.max(1.0 - clampFraction(healthServiceCoverage), sanitationStress);
+        double baseDisabilityIncidence = Math.fma(healthGap,
+                HEALTH_OUTCOME_POLICY.annualDisabilityIncidenceFractionAtZeroCoverage()
+                        - HEALTH_OUTCOME_POLICY.annualDisabilityIncidenceFractionAtFullCoverage(),
+                HEALTH_OUTCOME_POLICY.annualDisabilityIncidenceFractionAtFullCoverage());
+        Map<Integer, Double> disabilityWeights = "human".equalsIgnoreCase(population.raceId())
+                ? HUMAN_STARTING_POPULATION_PROFILE.disabilityIncidenceWeights() : Map.of();
         int effectiveLifespan = calculateEffectiveNaturalLifespan(race, unlockedTechIds);
         Map<Integer, Long> currentGroups = new TreeMap<>(population.ageGroups());
         Map<Integer, Long> nextGroups = new TreeMap<>();
+        Map<Integer, Long> nextDisabled = new TreeMap<>();
 
         // 1. Aging and Mortality
         for (Map.Entry<Integer, Long> entry : currentGroups.entrySet()) {
@@ -352,11 +395,22 @@ public class PopulationProcessor {
             long count = entry.getValue();
             int newAge = oldAge + years;
 
-            double survivalRate = calculateSurvivalRate(oldAge, effectiveLifespan, years);
-            long survivors = (long) (count * survivalRate * (1.0 - 0.05 * stress));
+            double survivalRate = calculateSurvivalRate(oldAge, effectiveLifespan, years)
+                    * (1.0 - 0.05 * stress)
+                    * Math.pow(1.0 - healthGap
+                            * HEALTH_OUTCOME_POLICY.annualExcessMortalityFractionAtZeroCoverage(), years);
+            long survivors = Math.round(count * survivalRate);
 
             if (survivors > 0) {
                 nextGroups.put(newAge, nextGroups.getOrDefault(newAge, 0L) + survivors);
+                long priorDisabled = population.disabledAgeGroups().getOrDefault(oldAge, 0L);
+                long survivingDisabled = Math.min(survivors, (long) (priorDisabled * survivalRate));
+                double ageAdjustedIncidence = baseDisabilityIncidence
+                        * disabilityWeights.getOrDefault(Math.clamp(oldAge, 0, 100), 1.0);
+                long incidentDisability = Math.round((survivors - survivingDisabled)
+                        * (1.0 - Math.pow(1.0 - ageAdjustedIncidence, years)));
+                long disabledAtNewAge = survivingDisabled + incidentDisability;
+                if (disabledAtNewAge > 0) nextDisabled.merge(newAge, disabledAtNewAge, Long::sum);
             }
         }
 
@@ -365,9 +419,17 @@ public class PopulationProcessor {
                 * (1.0 - 0.75 * stress));
         if (newborns > 0) {
             nextGroups.put(0, nextGroups.getOrDefault(0, 0L) + newborns);
+            double newbornIncidence = baseDisabilityIncidence
+                    * disabilityWeights.getOrDefault(0, 1.0);
+            long newbornDisability = Math.round(newborns * (1.0 - Math.pow(1.0 - newbornIncidence, years)));
+            if (newbornDisability > 0) nextDisabled.merge(0, newbornDisability, Long::sum);
         }
 
-        return new Population(population.raceId(), nextGroups);
+        return new Population(population.raceId(), nextGroups, nextDisabled);
+    }
+
+    private double clampFraction(double value) {
+        return Math.clamp(Double.isFinite(value) ? value : 0.0, 0.0, 1.0);
     }
 
     private double calculateSurvivalRate(int age, int naturalLifespan, int years) {

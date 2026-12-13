@@ -6,7 +6,7 @@ import com.spaceconquest.engine.industry.*;
 
 /** Revalidates an observed power shortage before staging an ordinary material-funded project. */
 public record RequestAIPowerInvestmentCommand(String empireId, String bodyId, String applicationId,
-        String facilityId, int targetTier, long firstDeficitTurn) implements GameCommand {
+        String facilityId, int targetTier, long firstDeficitTurn) implements InvestmentOrderCommand {
     @Override public boolean validate(GameState state) {
         if (state == null || empireId == null || bodyId == null || applicationId == null || firstDeficitTurn < 0) return false;
         var empire = state.empires().stream().filter(value -> empireId.equals(value.id())).findFirst().orElse(null);
@@ -24,5 +24,8 @@ public record RequestAIPowerInvestmentCommand(String empireId, String bodyId, St
         var facility = state.industrialFacilities().stream().filter(value -> facilityId.equals(value.id())).findFirst().orElseThrow();
         return new ExpandFacilityCommand(facilityId, targetTier,
                 plant.expansionWorkHoursPerTier() * (targetTier - facility.tier()), 0).apply(state);
+    }
+    @Override public boolean belongsTo(GameState state, String ownerType, String ownerId) {
+        return "EMPIRE".equals(ownerType) && empireId != null && empireId.equals(ownerId);
     }
 }

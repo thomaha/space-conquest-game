@@ -12,7 +12,8 @@ public final class FleetDeploymentArrival {
         var outbound = departure == null ? source : LocalTravel.arrivalPreview(state, source, deep, departure);
         for (var ship : outbound.ships()) {
             var feed = crossing.reactorFuelBudgetKg().get(ship.id());
-            if (feed != null && ship.storedCargoKg().getOrDefault(feed.materialId(), 0.0) + 1e-6 < feed.quantityKg()) return null;
+            if (feed != null && ShipCargoAvailability.ownerCargoKg(state, ship, feed.materialId()) + 1e-6
+                    < feed.quantityKg()) return null;
         }
         outbound = InterstellarTravel.commitReactorFuel(outbound, crossing);
         var ships = new ArrayList<ShipInstance>();

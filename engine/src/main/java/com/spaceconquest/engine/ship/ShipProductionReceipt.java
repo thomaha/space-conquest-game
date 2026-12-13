@@ -1,11 +1,17 @@
 package com.spaceconquest.engine.ship;
 
+import com.spaceconquest.engine.PhysicalUnitRounding;
+
 import java.util.*;
 
 /** Frozen quantities and work, without market prices or spending. */
 public record ShipProductionReceipt(Map<String, Double> materialsKg, double workHours) {
     public ShipProductionReceipt {
-        materialsKg = materialsKg == null ? Map.of() : Map.copyOf(materialsKg);
+        var roundedMaterials = new HashMap<String, Double>();
+        PhysicalUnitRounding.kilograms(materialsKg).forEach((id, kg) -> {
+            if (kg > 0) roundedMaterials.put(id, kg);
+        });
+        materialsKg = Map.copyOf(roundedMaterials);
         if (!Double.isFinite(workHours) || workHours < 0 || materialsKg.entrySet().stream().anyMatch(entry ->
                 entry.getKey().isBlank() || !Double.isFinite(entry.getValue()) || entry.getValue() <= 0))
             throw new IllegalArgumentException("Invalid ship production receipt");

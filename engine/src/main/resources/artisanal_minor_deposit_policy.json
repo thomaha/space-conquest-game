@@ -1,0 +1,22 @@
+{
+  "occurrencesPerBody": 3,
+  "reserveKgByMaterial": {
+    "gold_ore": 100000,
+    "copper_cobalt_ore": 250000,
+    "tin_ore": 100000,
+    "aluminum_ore": 250000,
+    "rock_salt": 250000,
+    "bulk_chromite_ore": 250000,
+    "iron_ore": 250000,
+    "manganese_ore": 250000,
+    "limestone": 1000000,
+    "gypsum": 1000000,
+    "cement_clay": 1000000,
+    "silver_ore": 250000,
+    "thermal_coal": 1000000,
+    "metallurgical_coal": 1000000,
+    "tungsten_ore": 100000,
+    "construction_aggregate": 1000000,
+    "sand_gravel": 1000000
+  }
+}

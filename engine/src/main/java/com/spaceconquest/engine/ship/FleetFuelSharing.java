@@ -125,9 +125,6 @@ public final class FleetFuelSharing {
         }
         if (request.destination() == ShipSupplyTransfer.Destination.DRIVE_REACTOR && request.source() == ShipSupplyTransfer.Source.TANK)
             return "Drive reactor feed must come from cargo or dedicated supply storage.";
-        if (request.source() == ShipSupplyTransfer.Source.CARGO && state.tradeRoutes().stream()
-                .anyMatch(route -> route.isActive() && route.assignedFreighterIds().stream().anyMatch(request.donorShipIds()::contains)))
-            return "Assigned trade carriers cannot donate their freight; cancel the route first.";
         return null;
     }
 
@@ -140,12 +137,12 @@ public final class FleetFuelSharing {
                 && ShipPowerProcessor.reserves(ship).generatorMaterialsKg().values().stream().allMatch(value -> Double.isFinite(value) && value >= 0);
     }
     private static double safeQuantity(GameState original, GameState state, String donor, String receiver, Request request, double maximum) {
-        if (safe(original, state, donor, receiver, request, maximum)) return maximum;
-        double low = 0, high = maximum;
-        for (int step = 0; step < 40; step++) {
-            double middle = (low + high) / 2;
+        long high = (long) Math.floor(maximum + EPSILON);
+        long low = 0;
+        while (low < high) {
+            long middle = low + (high - low + 1) / 2;
             if (safe(original, state, donor, receiver, request, middle)) low = middle;
-            else high = middle;
+            else high = middle - 1;
         }
         return low;
     }
@@ -160,9 +157,9 @@ public final class FleetFuelSharing {
         if (after.currentFuelKg() < floor) return false;
         var drive = PropulsionCatalog.mainDrive(design.equippedModuleIds());
         if (drive == null) return false;
-        var feed = PropulsionCatalog.preferredReactorFuel(drive, before, design);
+        var feed = PropulsionCatalog.preferredReactorFuel(original, drive, before, design);
         if (feed != null && feed.kgPerPropellantKg() > 0) {
-            double protectedKg = Math.min(before.storedCargoKg().getOrDefault(feed.materialId(), 0.0),
+            double protectedKg = Math.min(ShipCargoAvailability.ownerCargoKg(original, before, feed.materialId()),
                     after.currentFuelKg() * feed.kgPerPropellantKg());
             if (after.storedCargoKg().getOrDefault(feed.materialId(), 0.0) < protectedKg) return false;
         }
@@ -203,21 +200,27 @@ public final class FleetFuelSharing {
                 yield feed == null ? 0 : design.fuelCapacityKg() * feed.kgPerPropellantKg() * request.targetFraction();
             }
             case CARGO_HOLD -> 0;
+            case SUPPLY_STORAGE -> ShipSupplyCatalog.totalCapacity(design) * request.targetFraction();
         };
     }
     private static double stored(GameState state, String id, Request request) {
         var ship = ship(state, id);
         return switch (request.destination()) {
             case PROPELLANT -> ship.currentFuelKg();
-            case DRIVE_REACTOR -> ship.storedCargoKg().getOrDefault(request.fuelId(), 0.0);
+            case DRIVE_REACTOR -> ShipCargoAvailability.ownerCargoKg(state, ship, request.fuelId());
             case ELECTRICAL_FUEL -> compartmentMass(state, ship, request.fuelId());
-            case CARGO_HOLD -> ship.storedCargoKg().getOrDefault(request.fuelId(), 0.0);
+            case CARGO_HOLD -> ShipCargoAvailability.ownerCargoKg(state, ship, request.fuelId());
+            case SUPPLY_STORAGE -> ship.supplyState().materialsKg().getOrDefault(request.fuelId(), 0.0);
         };
     }
     private static double freeCapacity(GameState state, String id, Request request) {
-        if (request.destination() != ShipSupplyTransfer.Destination.DRIVE_REACTOR) return Double.POSITIVE_INFINITY;
         var ship = ship(state, id);
-        return Math.max(0, design(state, ship).maxCargoMassKg() - ship.storedCargoKg().values().stream().mapToDouble(Double::doubleValue).sum());
+        if (request.destination() == ShipSupplyTransfer.Destination.DRIVE_REACTOR)
+            return ShipPayloadCapacity.remainingKg(design(state, ship), ship);
+        if (request.destination() == ShipSupplyTransfer.Destination.SUPPLY_STORAGE)
+            return Math.min(Math.max(0, ShipSupplyCatalog.totalCapacity(design(state, ship)) - ship.supplyState().massKg()),
+                    ShipPayloadCapacity.remainingKg(design(state, ship), ship));
+        return Double.POSITIVE_INFINITY;
     }
     private static double compartmentMass(GameState state, ShipInstance ship, String fuelId) {
         var profile = design(state, ship).powerProfile();
@@ -241,6 +244,8 @@ public final class FleetFuelSharing {
                 yield fuel == null ? Map.of() : fuel.materials(1);
             }
             case CARGO_HOLD -> Map.of(request.fuelId(), 1.0);
+            case SUPPLY_STORAGE -> ShipSupplyCatalog.capacity(design, request.fuelId()) > 0
+                    ? Map.of(request.fuelId(), 1.0) : Map.of();
         };
     }
     private static double available(GameState state, String donorId, String receiverId, Request request) {
@@ -253,7 +258,8 @@ public final class FleetFuelSharing {
     private static double cargoFuel(GameState state, ShipInstance donor, String receiverId, Request request) {
         Map<String, Double> materials = materials(state, receiverId, request);
         if (materials.isEmpty()) return 0;
-        var stock = request.source() == ShipSupplyTransfer.Source.SUPPLY_TANK ? donor.supplyState().materialsKg() : donor.storedCargoKg();
+        var stock = request.source() == ShipSupplyTransfer.Source.SUPPLY_TANK ? donor.supplyState().materialsKg()
+                : ShipCargoAvailability.ownerCargoKg(state, donor);
         return materials.entrySet().stream().mapToDouble(entry -> stock.getOrDefault(entry.getKey(), 0.0) / entry.getValue())
                 .min().orElse(0);
     }

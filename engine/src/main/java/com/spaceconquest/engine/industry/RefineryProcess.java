@@ -232,14 +232,14 @@ public record RefineryProcess(List<String> feedstocks, String defaultFeedstock, 
         var stock = hub == null ? Map.<String, MaterialGradePolicy.MarketStock>of()
                 : MaterialGradePolicy.marketStock(hub);
         var catalog = MaterialGradePolicy.catalog();
-        var preferred = planSource(template, profile, hub, facility, inventory);
+        var preferred = planSource(state, template, profile, hub, facility, inventory);
         if (usable(preferred, hub, stock, catalog)) return preferred;
         for (var material : process.feedstocks()) {
-            var candidate = planSource(template, profile, hub, facility, inventory.select(material, null));
+            var candidate = planSource(state, template, profile, hub, facility, inventory.select(material, null));
             if (usable(candidate, hub, stock, catalog)) return candidate;
         }
         for (var lot : inventory.tailings()) {
-            var candidate = planSource(template, profile, hub, facility, inventory.select(null, lot.id()));
+            var candidate = planSource(state, template, profile, hub, facility, inventory.select(null, lot.id()));
             if (usable(candidate, hub, stock, catalog)) return candidate;
         }
         return preferred;
@@ -253,11 +253,12 @@ public record RefineryProcess(List<String> feedstocks, String defaultFeedstock, 
         return batches > 1e-9 && plan.recipe().outputsKg().values().stream().mapToDouble(Double::doubleValue).sum()
                 * Math.min(1, batches) > 1e-8;
     }
-    private static Plan planSource(IndustryRecipeCatalog.Recipe template, Profile profile,
+    private static Plan planSource(GameState state, IndustryRecipeCatalog.Recipe template, Profile profile,
                                    CommercialHub hub, IndustrialFacility facility,
                                    RefineryState inventory) {
         var process = template.refineryProcess();
-        var inputs = new TreeMap<>(profile.reagentsKg()); var elements = new TreeMap<String, Double>();
+        var ambient = ambientInputs(template);
+        var inputs = marketReagents(profile.reagentsKg(), ambient); var elements = new TreeMap<String, Double>();
         var source = inventory.selectedTailingsId() == null ? null : inventory.tailings().stream()
                 .filter(lot -> lot.id().equals(inventory.selectedTailingsId())).findFirst().orElse(null);
         String material = inventory.feedstockMaterialId() == null ? process.defaultFeedstock() : inventory.feedstockMaterialId();
@@ -275,6 +276,10 @@ public record RefineryProcess(List<String> feedstocks, String defaultFeedstock, 
             var amounts = order == null || order.supplyKg() <= 0 ? elemental(input.getKey(), input.getValue())
                     : order.oreInventory().assay(input.getKey(), order.supplyKg()).elementsKg(input.getValue());
             amounts.forEach((e, kg) -> elements.merge(e, kg, Double::sum));
+        }
+        if (!addAmbientInputs(state, facility, ambient, elements)) {
+            blocker = "Required ambient atmosphere is unavailable";
+            maximum = 0;
         }
         var intake = new RefineryLot("preview", source == null ? material : source.id(), elements);
         var remaining = new TreeMap<>(elements); var outputs = new TreeMap<String, Double>();
@@ -316,9 +321,46 @@ public record RefineryProcess(List<String> feedstocks, String defaultFeedstock, 
         if (maximum <= 0 && blocker.isEmpty()) blocker = "Tailings storage full";
         var recipe = new IndustryRecipeCatalog.Recipe(template.applicationId(), template.requiredTechnologies(), template.improvements(),
                 inputs, outputs, template.workersPerBatch(), template.minTier(), profile.work().energyKwhPerBatch() / 24, false, process,
-                profile.work(), template.factory());
+                profile.work(), template.factory(), plannedInputSources(inputs, ambient));
         return new Plan(recipe, profile, inventory, intake, residue, maximum, blocker,
                 outputAssays(process, profile, familyFeedAssay, outputs, template.applicationId()));
+    }
+
+    private static List<ProcessInput> ambientInputs(IndustryRecipeCatalog.Recipe template) {
+        return template.inputSources().stream()
+                .filter(input -> input.source() == ProcessInput.Source.AMBIENT_ATMOSPHERE).toList();
+    }
+
+    private static List<ProcessInput> plannedInputSources(Map<String, Double> marketInputs,
+                                                           List<ProcessInput> ambient) {
+        var sources = new ArrayList<ProcessInput>();
+        marketInputs.forEach((material, kg) -> sources.add(
+                new ProcessInput(ProcessInput.Source.MARKET, material, kg)));
+        sources.addAll(ambient);
+        return List.copyOf(sources);
+    }
+
+    private static Map<String, Double> marketReagents(Map<String, Double> reagents,
+                                                       List<ProcessInput> ambient) {
+        var market = new TreeMap<>(reagents);
+        for (var input : ambient) {
+            double remaining = market.getOrDefault(input.materialId(), 0.0) - input.kgPerBatch();
+            if (remaining <= 1e-9) market.remove(input.materialId());
+            else market.put(input.materialId(), remaining);
+        }
+        return market;
+    }
+
+    private static boolean addAmbientInputs(GameState state, IndustrialFacility facility,
+                                            List<ProcessInput> ambient,
+                                            Map<String, Double> elements) {
+        if (ambient.isEmpty()) return true;
+        if (!ProcessInput.environmentAvailable(state, facility.planetId(), ambient)) return false;
+        for (var input : ambient) {
+            elemental(input.materialId(), input.kgPerBatch()).forEach((element, kg) ->
+                    elements.merge(element, kg, Double::sum));
+        }
+        return true;
     }
 
     private static OreInventory outputAssays(RefineryProcess process, Profile profile, OreAssay feedAssay,

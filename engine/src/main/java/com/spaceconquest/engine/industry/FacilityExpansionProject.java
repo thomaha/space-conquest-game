@@ -1,5 +1,7 @@
 package com.spaceconquest.engine.industry;
 
+import com.spaceconquest.engine.PhysicalUnitRounding;
+
 import java.util.Map;
 
 /**
@@ -40,9 +42,9 @@ public record FacilityExpansionProject(
                 requiredMaterialsKg, consumedMaterialsKg, targetEquipment, Map.of());
     }
     public FacilityExpansionProject {
-        requiredMaterialsKg = requiredMaterialsKg == null ? Map.of() : Map.copyOf(requiredMaterialsKg);
-        consumedMaterialsKg = consumedMaterialsKg == null ? Map.of() : Map.copyOf(consumedMaterialsKg);
-        consumedMaterialSourcesKg = consumedMaterialSourcesKg == null ? Map.of() : Map.copyOf(consumedMaterialSourcesKg);
+        requiredMaterialsKg = PhysicalUnitRounding.kilograms(requiredMaterialsKg);
+        consumedMaterialsKg = PhysicalUnitRounding.kilograms(consumedMaterialsKg);
+        consumedMaterialSourcesKg = PhysicalUnitRounding.kilograms(consumedMaterialSourcesKg);
     }
 
     public FacilityExpansionProject(String projectId, String facilityId, int targetTier,

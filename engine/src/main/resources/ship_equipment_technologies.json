@@ -430,7 +430,9 @@
             "refined_aluminum": 60
           },
           "operationalStats": {
-            "cargoCapacityKg": 1000
+            "cargoCapacityKg": 1000,
+            "supplyCapacityKg": 1000,
+            "supplyAccepts.any": 1
           }
         },
         "productionRecipe": {

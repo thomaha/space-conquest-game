@@ -26,9 +26,8 @@ public final class ResidentialHousingMaintenance {
                                  MarketPurchaseQueue sharedPurchases) {
         if (housing.designedMaterials().lots().isEmpty()) return new Result(state, housing, 0);
         var policy = MunicipalMaterialPolicy.load();
-        var infrastructure = policy.sectors().get("infrastructure");
         var retired = retire(housing.designedMaterials(), housing.installedMaterials(),
-                housing.maintenanceWasteElementsKg(), infrastructure, policy);
+                housing.maintenanceWasteElementsKg(), policy);
         GameState current = state;
         if (!retired.replacementDemand().isEmpty()) {
             var purchase = ConstructionMaterials.buyUpTo(current, bodyId, empireId,
@@ -44,6 +43,10 @@ public final class ResidentialHousingMaintenance {
         var sale = LocalMaterialSales.sell(current, current.turn(), bodyId, recoveredStock, hubs, accounts);
         GameState sold = current.toBuilder().commercialHubs(List.copyOf(hubs.values()))
                 .marketAccounts(List.copyOf(accounts.values())).build();
+        var financialLedger = sold.financialDebtLedger();
+        for (var payment : sale.hubPayments()) financialLedger = financialLedger.recordPublicMaterialSale(
+                bodyId, payment.hubId(), payment.cashPaid(), payment.supplierCreditIssued(), sold.turn());
+        sold = sold.toBuilder().financialDebtLedger(financialLedger).build();
         var updated = housing.withMaintainedMaterials(retired.installed(), sale.remaining(), retired.wasteElementsKg());
         return new Result(sold, updated, sale.credits());
     }
@@ -56,24 +59,46 @@ public final class ResidentialHousingMaintenance {
     }
 
     private static Retirement retire(OreInventory designed, OreInventory installed, Map<String, Double> priorWaste,
-                                     MunicipalMaterialPolicy.Sector policy,
                                      MunicipalMaterialPolicy materialPolicy) {
         var kept = new ArrayList<OreLot>();
         var recovered = new ArrayList<OreLot>();
         var waste = new TreeMap<String, Double>(priorWaste);
         for (var lot : installed.lots()) {
-            double retiredMass = lot.massKg() / policy.serviceLifeDays(lot.materialId());
+            double retiredMass = lot.massKg()
+                    * com.spaceconquest.engine.industry.ConstructionMaterialMaintenance
+                    .residentialHousingAnnualReplacementFraction()
+                    / com.spaceconquest.engine.industry.ConstructionMaterialMaintenance.daysPerYear();
             double retainedMass = lot.massKg() - retiredMass;
             if (retainedMass > 1e-8) kept.add(lot.scale(retainedMass / lot.massKg()));
             recover(lot, retiredMass, materialPolicy, recovered, waste);
         }
         var retained = new OreInventory(kept);
-        var replacements = new TreeMap<String, Double>();
-        designed.lots().stream().map(OreLot::materialId).distinct().forEach(material -> {
-            double deficit = designed.massKg(material) - retained.massKg(material);
-            if (deficit > 1e-8) replacements.put(material, deficit);
-        });
+        var replacements = replacementDemand(designed, retained);
         return new Retirement(retained, new OreInventory(recovered), Map.copyOf(replacements), Map.copyOf(waste));
+    }
+
+    private static Map<String, Double> replacementDemand(OreInventory designed, OreInventory retained) {
+        var remaining = new TreeMap<String, Double>();
+        retained.lots().forEach(lot -> remaining.merge(lot.materialId(), lot.massKg(), Double::sum));
+        var catalog = com.spaceconquest.engine.industry.MaterialGradePolicy.catalog();
+        var requiredMaterials = designed.lots().stream().map(OreLot::materialId).distinct()
+                .sorted(java.util.Comparator.<String>comparingInt(id ->
+                        com.spaceconquest.engine.industry.MaterialGradePolicy.minimumGrade(id, catalog)).reversed()
+                        .thenComparing(String::compareTo)).toList();
+        var demand = new TreeMap<String, Double>();
+        for (String required : requiredMaterials) {
+            double needed = designed.massKg(required);
+            for (String eligible : com.spaceconquest.engine.industry.MaterialGradePolicy
+                    .qualifyingMaterialIds(required, catalog)) {
+                double used = Math.min(needed, remaining.getOrDefault(eligible, 0.0));
+                if (used <= 0) continue;
+                remaining.merge(eligible, -used, Double::sum);
+                needed -= used;
+                if (needed <= 1e-8) break;
+            }
+            if (needed > 1e-8) demand.put(required, needed);
+        }
+        return Map.copyOf(demand);
     }
 
     private static void recover(OreLot lot, double retiredMass, MunicipalMaterialPolicy policy,

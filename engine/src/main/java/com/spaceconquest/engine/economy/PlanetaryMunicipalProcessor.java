@@ -4,6 +4,7 @@ import com.spaceconquest.engine.CommercialHub;
 import com.spaceconquest.engine.CourierShip;
 import com.spaceconquest.engine.Empire;
 import com.spaceconquest.engine.GameState;
+import com.spaceconquest.engine.GameStartScenario;
 import com.spaceconquest.engine.MinistryAssignment;
 import com.spaceconquest.engine.Moon;
 import com.spaceconquest.engine.Planet;
@@ -20,6 +21,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 
 /**
  * Simulates authoritative turn-based municipal finances across all colonized celestial bodies.
@@ -32,6 +34,10 @@ public class PlanetaryMunicipalProcessor {
 
     /** Creates truthful zero-day accounts without charging the public budget before turn one. */
     public List<PlanetaryBalanceSheet> createOpeningBalanceSheets(GameState state) {
+        return createOpeningBalanceSheets(state, null);
+    }
+
+    public List<PlanetaryBalanceSheet> createOpeningBalanceSheets(GameState state, GameStartScenario scenario) {
         List<PlanetaryBalanceSheet> opening = new ArrayList<>();
         for (SolarSystem system : state.solarSystems()) {
             Empire empire = findSystemEmpire(system.id(), state.empires());
@@ -55,7 +61,7 @@ public class PlanetaryMunicipalProcessor {
                     opening.add(PlanetaryBalanceSheet.createEmpty(station.id(), system.id(), empire.id()));
             }
         }
-        return opening;
+        return MunicipalLegacyAssetSeeder.seed(state, opening, scenario);
     }
 
     /**
@@ -66,7 +72,7 @@ public class PlanetaryMunicipalProcessor {
      */
     public MunicipalTurnResult processMunicipalFinances(GameState state) {
         return processMunicipalFinances(state, Map.of(), Map.of(), Map.of(), Map.of(), Map.of(),
-                Map.of(), Map.of());
+                Map.of(), Map.of(), Map.of());
     }
 
     public MunicipalTurnResult processMunicipalFinances(GameState state,
@@ -74,23 +80,29 @@ public class PlanetaryMunicipalProcessor {
         return processMunicipalFinances(state, households.incomeTaxByBody(),
                 households.grossWagesByBody(), households.publicWagesByBody(),
                 households.welfareByBody(), publicHealthWagesByBody(households),
-                Map.of(), households.infrastructureWagesBySystem());
+                Map.of(), households.infrastructureWagesBySystem(), Map.of());
     }
 
     public MunicipalTurnResult processMunicipalFinances(GameState state,
             HouseholdEconomyProcessor.TurnResult households, Map<String, Double> corporateTaxByBody) {
+        return processMunicipalFinances(state, households, corporateTaxByBody, Map.of());
+    }
+
+    public MunicipalTurnResult processMunicipalFinances(GameState state,
+            HouseholdEconomyProcessor.TurnResult households, Map<String, Double> corporateTaxByBody,
+            Map<String, Double> systemProceedsByBody) {
         return processMunicipalFinances(state, households.incomeTaxByBody(),
                 households.grossWagesByBody(), households.publicWagesByBody(),
                 households.welfareByBody(), publicHealthWagesByBody(households), corporateTaxByBody,
-                households.infrastructureWagesBySystem());
+                households.infrastructureWagesBySystem(), systemProceedsByBody);
     }
 
     private Map<String, Double> publicHealthWagesByBody(HouseholdEconomyProcessor.TurnResult households) {
         Map<String, Double> wages = new HashMap<>();
         for (HouseholdAccount account : households.householdAccounts()) {
-            if ("medic".equals(account.professionId())) {
+            if ("medical_worker".equals(account.professionId())) {
                 wages.merge(account.bodyId(), account.employment().publicWorkers()
-                        * Profession.getBaseWageForProfession("medic"), Double::sum);
+                        * Profession.getBaseWageForProfession("medical_worker"), Double::sum);
             }
         }
         return wages;
@@ -100,9 +112,9 @@ public class PlanetaryMunicipalProcessor {
             Map<String, Double> incomeTaxByBody, Map<String, Double> grossWagesByBody,
             Map<String, Double> publicWagesByBody, Map<String, Double> welfareByBody,
             Map<String, Double> publicHealthWagesByBody, Map<String, Double> corporateTaxByBody,
-            Map<String, Double> infrastructureWagesBySystem) {
+            Map<String, Double> infrastructureWagesBySystem, Map<String, Double> systemProceedsByBody) {
         if (state == null) {
-            return new MunicipalTurnResult(List.of(), List.of(), List.of(), Map.of(), List.of());
+            return new MunicipalTurnResult(List.of(), List.of(), List.of(), Map.of(), List.of(), Map.of());
         }
 
         Map<String, PlanetaryBalanceSheet> previousSheetMap = buildPreviousSheetMap(state.planetaryBalanceSheets());
@@ -126,19 +138,22 @@ public class PlanetaryMunicipalProcessor {
             double financeMinistrySynergy = calculateFinanceMinistrySynergy(systemEmpire);
 
             long totalSystemPopulation = calculateSystemPopulation(sys, state);
-            double systemBudget = sysEconomy == null ? 0.0
-                    : Math.max(0.0, sysEconomy.budgetAtPopulation(totalSystemPopulation));
+            double systemBudget = sysEconomy == null ? 0.0 : Math.max(0.0, sysEconomy.budget(state));
+            double infraCoverage = sysEconomy == null ? 1.0 : sysEconomy.infrastructureAllocation();
             double remainingPublicBudget = sysEconomy == null ? 0.0
-                    : Math.max(0.0, systemBudget - publicWagesForSystem(sys, state, publicWagesByBody));
+                    : Math.max(0.0, systemBudget - publicWagesForSystem(sys, state, publicWagesByBody)
+                    - infrastructureUpkeepForSystem(sys, state) * infraCoverage);
+            Map<String, Double> publicIndustrySubsidiesByBody = new HashMap<>();
             if (sysEconomy != null && !isHiveMind && totalSystemPopulation > 0) {
                 double available = Math.min(remainingPublicBudget,
-                        Math.max(0.0, systemBudget * sysEconomy.infrastructureAllocation()
+                        Math.max(0.0, sysEconomy.sectorBudget(state, "infrastructure")
                                 - infrastructureWagesBySystem.getOrDefault(sys.id(), 0.0)));
-                subsidizePublicIndustry(sys, systemEmpire.id(), state.industrialFacilities(),
-                        industryAccounts, available, state);
+                double industrySubsidy = subsidizePublicIndustry(sys, systemEmpire.id(), state.industrialFacilities(),
+                        industryAccounts, available, state, publicIndustrySubsidiesByBody);
+                remainingPublicBudget = Math.max(0.0, remainingPublicBudget - industrySubsidy);
             }
             double systemSubsidy = isHiveMind || totalSystemPopulation <= 0 ? 0.0
-                    : reserveSystemSubsidy(systemEmpire, sysEconomy, totalSystemPopulation, treasuryDeltas);
+                    : reserveSystemSubsidy(systemEmpire, sysEconomy, state, totalSystemPopulation, treasuryDeltas);
 
             for (Planet planet : sys.planets()) {
                 long planetPop = countPopulation(planet.populations());
@@ -146,9 +161,11 @@ public class PlanetaryMunicipalProcessor {
                     processBodyFinances(
                             planet.id(), sys.id(), systemEmpire, isHiveMind, planetPop, totalSystemPopulation,
                             financeMinistrySynergy,
-                            sysEconomy, systemSubsidy, remainingPublicBudget, state, previousSheetMap, treasuryDeltas, balanceSheets,
+                            sysEconomy, systemSubsidy, remainingPublicBudget,
+                            publicIndustrySubsidiesByBody.getOrDefault(planet.id(), 0.0),
+                            state, previousSheetMap, treasuryDeltas, balanceSheets,
                             dispatchedCouriers, incomeTaxByBody, grossWagesByBody, publicWagesByBody,
-                            welfareByBody, publicHealthWagesByBody, corporateTaxByBody
+                            welfareByBody, publicHealthWagesByBody, corporateTaxByBody, systemProceedsByBody
                     );
                 }
 
@@ -159,18 +176,21 @@ public class PlanetaryMunicipalProcessor {
                             processBodyFinances(
                                     moon.id(), sys.id(), systemEmpire, isHiveMind, moonPop, totalSystemPopulation,
                                     financeMinistrySynergy,
-                                    sysEconomy, systemSubsidy, remainingPublicBudget, state, previousSheetMap, treasuryDeltas, balanceSheets,
+                                    sysEconomy, systemSubsidy, remainingPublicBudget,
+                                    publicIndustrySubsidiesByBody.getOrDefault(moon.id(), 0.0),
+                                    state, previousSheetMap, treasuryDeltas, balanceSheets,
                                     dispatchedCouriers, incomeTaxByBody, grossWagesByBody, publicWagesByBody,
-                                    welfareByBody, publicHealthWagesByBody, corporateTaxByBody
+                                    welfareByBody, publicHealthWagesByBody, corporateTaxByBody, systemProceedsByBody
                             );
                         }
                     }
                 }
             }
             processStationAndBeltFinances(sys, state, systemEmpire, isHiveMind, totalSystemPopulation,
-                    financeMinistrySynergy, sysEconomy, systemSubsidy, remainingPublicBudget, previousSheetMap,
+                    financeMinistrySynergy, sysEconomy, systemSubsidy, remainingPublicBudget,
+                    publicIndustrySubsidiesByBody, previousSheetMap,
                     treasuryDeltas, balanceSheets, dispatchedCouriers, incomeTaxByBody, grossWagesByBody,
-                    publicWagesByBody, welfareByBody, publicHealthWagesByBody, corporateTaxByBody);
+                    publicWagesByBody, welfareByBody, publicHealthWagesByBody, corporateTaxByBody, systemProceedsByBody);
         }
 
         Set<String> processedBodies = new HashSet<>();
@@ -188,39 +208,96 @@ public class PlanetaryMunicipalProcessor {
             double closingPosition = empire.treasuryCredits() + treasuryDeltas.getOrDefault(empire.id(), 0.0);
             if (closingPosition < 0.0) newImperialDebt.put(empire.id(), -closingPosition);
         }
+        PublicServicePayments payments = publicServicePayments(balanceSheets, state);
         return new MunicipalTurnResult(balanceSheets, dispatchedCouriers, updatedEmpires,
-                newImperialDebt, List.copyOf(industryAccounts.values()));
+                newImperialDebt, List.copyOf(industryAccounts.values()),
+                payments.serviceByBody(), payments.transportByBody());
     }
+
+    private PublicServicePayments publicServicePayments(List<PlanetaryBalanceSheet> sheets, GameState state) {
+        ServiceSectorPolicy policy = ServiceSectorPolicy.load();
+        Map<String, Double> electricityPrices = com.spaceconquest.engine.industry.GridSupplyPricing.postedTariffs(state);
+        Set<String> planetarySurfaceBodies = PlanetaryTransportPolicy.planetarySurfaceBodyIds(state.solarSystems());
+        Map<String, Long> populationByBody = new HashMap<>();
+        Map<String, SystemEconomy> economiesBySystem = buildSystemEconomyMap(state.systemEconomies());
+        for (SolarSystem system : state.solarSystems()) {
+            for (Planet planet : system.planets()) {
+                populationByBody.put(planet.id(), countPopulation(planet.populations()));
+                for (Moon moon : planet.moons())
+                    populationByBody.put(moon.id(), countPopulation(moon.populations()));
+            }
+            for (var belt : system.asteroidBelts())
+                populationByBody.put(belt.id(), countPopulation(belt.populations()));
+            for (var station : state.orbitalStations()) {
+                if (system.id().equals(station.systemId()))
+                    populationByBody.put(station.id(), countPopulation(station.populations()));
+            }
+        }
+        Map<String, Double> payments = new TreeMap<>();
+        Map<String, Double> transportPayments = new TreeMap<>();
+        for (PlanetaryBalanceSheet sheet : sheets) {
+            long population = populationByBody.getOrDefault(sheet.planetId(), 0L);
+            SystemEconomy economy = economiesBySystem.get(sheet.systemId());
+            double householdShare = economy == null ? policy.householdServiceRequirementShare()
+                    : economy.householdServiceRequirementShare();
+            double requirement = PublicSectorBudgetRequirements.residentPublicServiceRequirement(state,
+                    sheet.planetId(), population, householdShare)
+                    * (economy == null ? 1.0 : economy.publicServicesAllocation());
+            if (economy != null) requirement += PublicSectorBudgetRequirements
+                    .publicSectorServiceSupportNeed(state, sheet.planetId(), sheet.systemId(),
+                            sheet.empireId(), economy);
+            double serviceFunding = Math.max(0.0, sheet.publicSectorFundingCredits()
+                    - sheet.publicIndustrySubsidiesCredits());
+            double transportRequirement = planetarySurfaceBodies.contains(sheet.planetId())
+                    ? population * PlanetaryTransportPolicy.fullTransportCostPerResidentDay(
+                    sheet.planetId(), state.commercialHubs(), PlanetaryTransportPolicy.biofuelShare(state,
+                            sheet.planetId()), electricityPrices.getOrDefault(sheet.planetId(), 0.0))
+                    * PlanetaryTransportPolicy.effectivePublicTransportShare(state, sheet.planetId()) : 0.0;
+            double transportPayment = Math.min(transportRequirement, serviceFunding);
+            double payment = Math.min(requirement, serviceFunding - transportPayment);
+            if (payment > 0) payments.put(sheet.planetId(), payment);
+            if (transportPayment > 0) transportPayments.put(sheet.planetId(), transportPayment);
+        }
+        return new PublicServicePayments(Map.copyOf(payments), Map.copyOf(transportPayments));
+    }
+
+    private record PublicServicePayments(Map<String, Double> serviceByBody,
+                                        Map<String, Double> transportByBody) {}
 
     private void processStationAndBeltFinances(SolarSystem system, GameState state, Empire empire,
             boolean hiveMind, long systemPopulation, double financeSynergy, SystemEconomy economy,
             double systemSubsidy, double remainingPublicBudget,
+            Map<String, Double> publicIndustrySubsidiesByBody,
             Map<String, PlanetaryBalanceSheet> previousSheets, Map<String, Double> treasuryDeltas,
             List<PlanetaryBalanceSheet> balanceSheets, List<CourierShip> couriers,
             Map<String, Double> incomeTaxes, Map<String, Double> grossWages,
             Map<String, Double> publicWages, Map<String, Double> welfare,
-            Map<String, Double> healthWages, Map<String, Double> corporateTaxes) {
+            Map<String, Double> healthWages, Map<String, Double> corporateTaxes,
+            Map<String, Double> systemProceedsByBody) {
         for (var belt : system.asteroidBelts()) {
             long population = countPopulation(belt.populations());
             if (population > 0) processBodyFinances(belt.id(), system.id(), empire, hiveMind, population,
-                    systemPopulation, financeSynergy, economy, systemSubsidy, remainingPublicBudget, state,
+                    systemPopulation, financeSynergy, economy, systemSubsidy, remainingPublicBudget,
+                    publicIndustrySubsidiesByBody.getOrDefault(belt.id(), 0.0), state,
                     previousSheets, treasuryDeltas, balanceSheets, couriers, incomeTaxes, grossWages,
-                    publicWages, welfare, healthWages, corporateTaxes);
+                    publicWages, welfare, healthWages, corporateTaxes, systemProceedsByBody);
         }
         for (var station : state.orbitalStations()) {
             if (!system.id().equals(station.systemId())) continue;
             long population = countPopulation(station.populations());
             if (population > 0) processBodyFinances(station.id(), system.id(), empire, hiveMind, population,
-                    systemPopulation, financeSynergy, economy, systemSubsidy, remainingPublicBudget, state,
+                    systemPopulation, financeSynergy, economy, systemSubsidy, remainingPublicBudget,
+                    publicIndustrySubsidiesByBody.getOrDefault(station.id(), 0.0), state,
                     previousSheets, treasuryDeltas, balanceSheets, couriers, incomeTaxes, grossWages,
-                    publicWages, welfare, healthWages, corporateTaxes);
+                    publicWages, welfare, healthWages, corporateTaxes, systemProceedsByBody);
         }
     }
 
-    private void subsidizePublicIndustry(SolarSystem system, String empireId,
+    private double subsidizePublicIndustry(SolarSystem system, String empireId,
                                          List<IndustrialFacility> facilities,
-                                         Map<String, IndustryAccount> accounts, double available, GameState state) {
-        if (available <= 0.0) return;
+                                         Map<String, IndustryAccount> accounts, double available, GameState state,
+                                         Map<String, Double> subsidyByBody) {
+        if (available <= 0.0) return 0.0;
         Set<String> bodyIds = new HashSet<>();
         for (Planet planet : system.planets()) {
             bodyIds.add(planet.id());
@@ -244,7 +321,17 @@ public class PlanetaryMunicipalProcessor {
         }
         double requested = requests.values().stream().mapToDouble(Double::doubleValue).sum();
         double fraction = requested <= 0.0 ? 0.0 : Math.clamp(available / requested, 0.0, 1.0);
-        requests.forEach((id, credits) -> accounts.put(id, accounts.get(id).withSubsidy(credits * fraction)));
+        double paid = 0.0;
+        Map<String, IndustrialFacility> facilitiesById = new HashMap<>();
+        for (IndustrialFacility facility : facilities) facilitiesById.put(facility.id(), facility);
+        for (var request : new TreeMap<>(requests).entrySet()) {
+            double subsidy = request.getValue() * fraction;
+            accounts.put(request.getKey(), accounts.get(request.getKey()).withSubsidy(subsidy));
+            IndustrialFacility facility = facilitiesById.get(request.getKey());
+            if (facility != null) subsidyByBody.merge(facility.planetId(), subsidy, Double::sum);
+            paid += subsidy;
+        }
+        return paid;
     }
 
     private void processBodyFinances(
@@ -258,6 +345,7 @@ public class PlanetaryMunicipalProcessor {
             SystemEconomy sysEconomy,
             double systemSubsidy,
             double remainingPublicBudget,
+            double publicIndustrySubsidy,
             GameState state,
             Map<String, PlanetaryBalanceSheet> previousSheetMap,
             Map<String, Double> treasuryDeltas,
@@ -268,12 +356,14 @@ public class PlanetaryMunicipalProcessor {
             Map<String, Double> publicWagesByBody,
             Map<String, Double> welfareByBody,
             Map<String, Double> publicHealthWagesByBody,
-            Map<String, Double> corporateTaxByBody
+            Map<String, Double> corporateTaxByBody,
+            Map<String, Double> systemProceedsByBody
     ) {
         if (isHiveMind) {
             PlanetaryBalanceSheet previous = previousSheetMap.get(bodyId);
             double debt = previous != null ? previous.outstandingDebtCredits() : 0.0;
             balanceSheets.add(PlanetaryBalanceSheet.createEmpty(bodyId, systemId, empire.id())
+                    .withUncollectedLocalCredits(previous == null ? 0.0 : previous.uncollectedLocalCredits())
                     .withOutstandingDebt(debt).withMunicipalMaterials(previous == null ? MunicipalMaterials.empty() : previous.municipalMaterials(), 0));
             return;
         }
@@ -291,27 +381,33 @@ public class PlanetaryMunicipalProcessor {
         double incomeTax = incomeTaxByBody.getOrDefault(bodyId, 0.0);
 
         double corporateValue = calculateCorporateProductionValue(bodyId, state);
+        double serviceValue = calculateServiceProductionValue(bodyId, state);
         double corporateTax = corporateTaxByBody.getOrDefault(bodyId, 0.0);
+        double systemOwnedAssetProceeds = systemProceedsByBody.getOrDefault(bodyId, 0.0);
 
         double dockingFees = calculateDockingFees(bodyId, state.commercialHubs(), financeMinistrySynergy);
-        double totalRevenue = incomeTax + corporateTax + dockingFees;
-        double grossProduct = totalCitizenWages + corporateValue + (dockingFees * 5.0);
+        double totalRevenue = incomeTax + corporateTax + dockingFees + systemOwnedAssetProceeds;
+        double grossProduct = totalCitizenWages + corporateValue + serviceValue + (dockingFees * 5.0);
 
         // Operating Expenditures
         double stateSalaries = publicWagesByBody.getOrDefault(bodyId, 0.0);
         double facilityMaintenance = 0.0;
         double welfareExpenses = welfareByBody.getOrDefault(bodyId, 0.0);
-        double infraUpkeep = calculateInfrastructureUpkeep(bodyId, state.powerGrids());
+        double infraCoverage = sysEconomy == null ? 1.0 : sysEconomy.infrastructureAllocation();
+        double infraUpkeep = calculateInfrastructureUpkeep(bodyId, state.powerGrids()) * infraCoverage;
         double bodyShare = systemPopulation > 0 ? (double) bodyPopulation / systemPopulation : 0.0;
-        double systemBudget = sysEconomy == null ? 0.0 : sysEconomy.budgetAtPopulation(systemPopulation);
-        double healthBudget = sysEconomy == null ? 0.0
-                : systemBudget * sysEconomy.healthAndWelfareAllocation() * bodyShare;
-        double unspentHealthBudget = Math.max(0.0,
-                healthBudget - publicHealthWagesByBody.getOrDefault(bodyId, 0.0));
+        double systemBudget = sysEconomy == null ? 0.0 : sysEconomy.budget(state);
+        double welfareBudget = sysEconomy == null ? 0.0
+                : sysEconomy.sectorBudget(state, "welfare") * bodyShare;
+        double unspentWelfareBudget = welfareBudget;
         double availableFunding = Math.max(0.0, remainingPublicBudget * bodyShare);
-        double fundedWelfare = Math.min(welfareExpenses, Math.min(unspentHealthBudget, availableFunding));
-        double publicFunding = availableFunding - fundedWelfare;
-        double totalExpenditures = stateSalaries + facilityMaintenance + welfareExpenses + infraUpkeep + publicFunding;
+        double fundedWelfare = Math.min(welfareExpenses, Math.min(unspentWelfareBudget, availableFunding));
+        double publicDeliveryFunding = Math.min(availableFunding - fundedWelfare,
+                PublicSectorBudgetRequirements.nonPayrollDeliveryNeed(state, bodyId, systemId,
+                        empire.id(), bodyPopulation, sysEconomy));
+        double publicFunding = publicDeliveryFunding + publicIndustrySubsidy;
+        double totalExpenditures = stateSalaries + facilityMaintenance + welfareExpenses + infraUpkeep
+                + publicFunding;
 
         double netBalance = totalRevenue - totalExpenditures;
         double centralSubsidy = systemSubsidy * bodyShare;
@@ -325,14 +421,15 @@ public class PlanetaryMunicipalProcessor {
         uncollected -= empireTransfer;
         dispatchContribution(empireTransfer, bodyId, systemId, empire, treasuryDeltas, dispatchedCouriers);
 
-        balanceSheets.add(new PlanetaryBalanceSheet(
+        PlanetaryBalanceSheet sheet = new PlanetaryBalanceSheet(
                 bodyId, systemId, empire.id(),
                 grossProduct, incomeTax, corporateTax, dockingFees, totalRevenue,
                 stateSalaries, facilityMaintenance, welfareExpenses, infraUpkeep, totalExpenditures,
                 netBalance, uncollected, centralSubsidy, publicFunding,
-                empireTransfer - centralSubsidy, outstandingDebt
-        ).withMunicipalMaterials(prev == null ? MunicipalMaterials.empty() : prev.municipalMaterials(), 0)
-                .withResidentialHousing(prev == null ? ResidentialHousing.empty() : prev.residentialHousing()));
+                empireTransfer - centralSubsidy, outstandingDebt,
+                prev == null ? MunicipalMaterials.empty() : prev.municipalMaterials(),
+                prev == null ? ResidentialHousing.empty() : prev.residentialHousing(), publicIndustrySubsidy);
+        balanceSheets.add(sheet);
     }
 
     private double publicWagesForSystem(SolarSystem system, GameState state, Map<String, Double> wagesByBody) {
@@ -347,10 +444,13 @@ public class PlanetaryMunicipalProcessor {
         return wages;
     }
 
-    private double reserveSystemSubsidy(Empire empire, SystemEconomy economy, long systemPopulation,
+    private double reserveSystemSubsidy(Empire empire, SystemEconomy economy, GameState state, long systemPopulation,
                                         Map<String, Double> treasuryDeltas) {
         if (economy == null || economy.empireContributionRate() >= 0.0) return 0.0;
-        double requested = -economy.empireContributionRate() * economy.budgetAtPopulation(systemPopulation);
+        double requested = -economy.empireContributionRate() * economy.budget(state);
+        double available = Math.max(0.0, empire.treasuryCredits()
+                + treasuryDeltas.getOrDefault(empire.id(), 0.0));
+        requested = Math.min(requested, available);
         treasuryDeltas.merge(empire.id(), -requested, Double::sum);
         return requested;
     }
@@ -381,6 +481,18 @@ public class PlanetaryMunicipalProcessor {
         return val;
     }
 
+    private double calculateServiceProductionValue(String bodyId, GameState state) {
+        var account = state.businessLedger().serviceSectorsByBody().get(bodyId);
+        if (account == null || account.lastSettledTurn() != state.turn()) return 0.0;
+        var policy = ServiceCategoryPolicy.load();
+        if (account.categoryResults().isEmpty())
+            return account.deliveredServiceUnits() * ServiceSectorPolicy.load().serviceUnitCostCredits();
+        return account.categoryResults().entrySet().stream().mapToDouble(entry -> {
+            var category = policy.categories().get(entry.getKey());
+            return category == null ? 0.0 : entry.getValue().deliveredUnits() * category.dailyUnitCostCredits();
+        }).sum();
+    }
+
     private double calculateDockingFees(String bodyId, List<CommercialHub> hubs, double financeSynergy) {
         if (hubs == null) return 0.0;
         for (CommercialHub h : hubs) {
@@ -399,6 +511,21 @@ public class PlanetaryMunicipalProcessor {
             }
         }
         return 50.0;
+    }
+
+    private double infrastructureUpkeepForSystem(SolarSystem system, GameState state) {
+        double total = 0;
+        for (Planet planet : system.planets()) {
+            if (countPopulation(planet.populations()) > 0) total += calculateInfrastructureUpkeep(planet.id(), state.powerGrids());
+            for (Moon moon : planet.moons()) if (countPopulation(moon.populations()) > 0)
+                total += calculateInfrastructureUpkeep(moon.id(), state.powerGrids());
+        }
+        for (var belt : system.asteroidBelts()) if (countPopulation(belt.populations()) > 0)
+            total += calculateInfrastructureUpkeep(belt.id(), state.powerGrids());
+        for (var station : state.orbitalStations()) if (system.id().equals(station.systemId())
+                && countPopulation(station.populations()) > 0)
+            total += calculateInfrastructureUpkeep(station.id(), state.powerGrids());
+        return total;
     }
 
     private double calculateFinanceMinistrySynergy(Empire empire) {
@@ -488,8 +615,7 @@ public class PlanetaryMunicipalProcessor {
                         emp.id(), emp.name(), emp.raceId(), emp.societyStructure(),
                         newTreasury, emp.corporateTaxRate(), emp.controlledSystemIds(),
                         emp.ministries(), emp.systemGovernorAssignments(),
-                        emp.unlockedTechIds(), emp.activeShipDesignIds()
-                ));
+                        emp.unlockedTechIds(), emp.activeShipDesignIds(), emp.corporateInterestExpenseDeductibility()));
             }
         }
         return updated;
@@ -500,6 +626,18 @@ public class PlanetaryMunicipalProcessor {
             List<CourierShip> dispatchedCouriers,
             List<Empire> updatedEmpires,
             Map<String, Double> newImperialDebtCredits,
-            List<IndustryAccount> industryAccounts
-    ) {}
+            List<IndustryAccount> industryAccounts,
+            Map<String, Double> publicServicePaymentsByBody,
+            Map<String, Double> publicTransportPaymentsByBody
+    ) {
+        public MunicipalTurnResult(List<PlanetaryBalanceSheet> balanceSheets,
+                                   List<CourierShip> dispatchedCouriers,
+                                   List<Empire> updatedEmpires,
+                                   Map<String, Double> newImperialDebtCredits,
+                                   List<IndustryAccount> industryAccounts,
+                                   Map<String, Double> publicServicePaymentsByBody) {
+            this(balanceSheets, dispatchedCouriers, updatedEmpires, newImperialDebtCredits,
+                    industryAccounts, publicServicePaymentsByBody, Map.of());
+        }
+    }
 }

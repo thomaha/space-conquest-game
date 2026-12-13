@@ -18,7 +18,8 @@ public final class ShipyardBottleneck {
             if (!yard.equals(order.yardBodyId()) || !system.equals(order.systemId()) || !provider.equals(ShipyardAccess.provider(order))) continue;
             if (onlyOwner && !provider.equals(order.ownerEntityId())) continue;
             var design = state.shipDesigns().stream().filter(item -> order.designId().equals(item.id()) && order.ownerEntityId().equals(item.ownerEntityId())).findFirst().orElse(null);
-            if (design == null || !ShipyardAccess.permitted(current, order.ownerEntityId(), provider, system)
+            if (design == null || !ShipyardAccess.permitted(current, order.ownerEntityId(), provider, system,
+                    order.constructionType())
                     || ShipManufacturingCapacity.forYard(current, provider, system, yard) < ShipManufacturingCapacity.requiredComplexity(design)) continue;
             // Partial material mass can support early progress. Investment requires the complete remaining bill,
             // so a missing late component cannot masquerade as sustained demand for a larger yard.

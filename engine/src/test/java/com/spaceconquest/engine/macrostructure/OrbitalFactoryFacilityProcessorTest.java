@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class OrbitalFactoryFacilityProcessorTest {
@@ -85,6 +86,23 @@ class OrbitalFactoryFacilityProcessorTest {
     }
 
     @Test
+    void populationInitiatedWorkCannotBeProjectedFromAnOrbitalFactoryModule() {
+        var application = "artisanal_gold_mining";
+        assertTrue(com.spaceconquest.engine.industry.ProductionWork.definition(application).populationInitiated());
+        var module = new StationModule("artisan-module", "Artisan mining", "ORBITAL_FACTORY",
+                1, 1000, 0, 0, 0, Map.of(), "miner", 1, true,
+                0, 0, 0, 0, 0, 0, 0, null, null, null, null, 0, application);
+        var station = new OrbitalStation("station", "Orbital base", "sol", "orbit", "empire",
+                OrbitalStation.OWNERSHIP_PUBLIC_STATE, 12, List.of(module), Map.of(),
+                0, 0, 0, 0, 100, 100, "steel", 0, true);
+
+        var failure = assertThrows(IllegalStateException.class,
+                () -> new OrbitalFactoryFacilityProcessor().synchronize(
+                        GameState.builder().orbitalStations(List.of(station)).build()));
+        assertTrue(failure.getMessage().contains("cannot be commissioned as industrial production"));
+    }
+
+    @Test
     void unpoweredFactoryModuleHasNoProductionCrew() {
         var module = new StationModule("factory-module", "Orbital processor", "ORBITAL_FACTORY",
                 4, 5000, 20, 0, 0, Map.of(), "industrial_worker", 40,
@@ -93,9 +111,14 @@ class OrbitalFactoryFacilityProcessorTest {
         var station = new OrbitalStation("station", "Orbital base", "sol", "orbit", "empire",
                 OrbitalStation.OWNERSHIP_PUBLIC_STATE, 12, List.of(module), Map.of(),
                 0, 0, 0, 0, 100, 100, "steel", 0, true);
+        var previouslyStaffed = new com.spaceconquest.engine.industry.IndustrialFacility(
+                OrbitalFactoryFacilityProcessor.facilityId(module.id()), station.id(), "copper_flotation",
+                "empire", com.spaceconquest.engine.industry.IndustrialFacility.PUBLIC_STATE,
+                1, 40, "industrial_worker", false, 0);
 
         var updated = new OrbitalFactoryFacilityProcessor().synchronize(
-                GameState.builder().orbitalStations(List.of(station)).build());
+                GameState.builder().orbitalStations(List.of(station))
+                        .industrialFacilities(List.of(previouslyStaffed)).build());
 
         assertEquals(0, updated.industrialFacilities().getFirst().allocatedWorkers());
     }

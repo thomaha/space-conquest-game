@@ -38,8 +38,9 @@ public final class RecoveredParkingTravel {
         if (actual == null || to == null || !to.body().frame().equals(actual.gravity().frame()))
             throw new IllegalArgumentException("Recovered parking travel requires a destination around the same body");
         if (target.kind() == FleetLocation.Kind.DOCKED && state.orbitalStations().stream()
-                .noneMatch(station -> station.id().equals(target.entityId()) && station.isOperational()))
-            throw new IllegalArgumentException("Choose an operational orbital station");
+                .noneMatch(station -> station.id().equals(target.entityId()) && station.isOperational()
+                        && StationDockingCapacity.hasDockingService(station)))
+            throw new IllegalArgumentException("Choose an operational orbital station with docking access");
         if (target.kind() == FleetLocation.Kind.DOCKED) {
             var plan = StationRendezvous.plan(state, fleet, target);
             if (plan == null) throw new IllegalArgumentException("No funded station rendezvous from this physical coast");

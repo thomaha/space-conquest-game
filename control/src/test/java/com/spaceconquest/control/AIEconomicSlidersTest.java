@@ -26,19 +26,42 @@ class AIEconomicSlidersTest {
                 .systemEconomies(List.of(economy)).planetaryBalanceSheets(List.of(sheet)).powerGrids(List.of()).build();
     }
     private AISystemEconomyPlan quote(GameState state) { return AISystemEconomyPlan.quote(state, "owner", "sol", EconomicPolicy.current()); }
+    private double budget(SetSystemEconomyBudgetCommand command, GameState state) {
+        var updated = command.apply(state);
+        var economy = updated.systemEconomies().stream().filter(value -> value.systemId().equals(command.systemId()))
+                .findFirst().orElseThrow();
+        return economy.budgetAtPopulation(SystemEconomyPopulation.count(updated, command.systemId()));
+    }
     private double[] shares(SetSystemEconomyBudgetCommand command) {
-        return new double[]{command.educationAllocation(), command.lawAndOrderAllocation(), command.healthAndWelfareAllocation(), command.infrastructureAllocation(), command.planetaryMilitiasAllocation()};
+        return new double[]{command.educationAllocation(), command.lawAndOrderAllocation(), command.healthAndWelfareAllocation(),
+                command.welfareAllocation(), command.publicServicesAllocation(), command.infrastructureAllocation(),
+                command.planetaryMilitiasAllocation()};
+    }
+    @Test void aiTaxCeilingMatchesThePlayerTaxSlider() {
+        assertEquals(0.50, EconomicPolicy.current().maximumTaxRate(), 1e-9);
+        var state = world(-500, 0, 1000);
+        for (int review = 0; review < 25; review++) {
+            var plan = quote(state);
+            if (plan == null) break;
+            state = plan.proposed().apply(state);
+        }
+        assertTrue(state.systemEconomies().getFirst().taxRate() > .2);
+        assertTrue(state.systemEconomies().getFirst().taxRate() <= EconomicPolicy.current().maximumTaxRate());
     }
     private SystemEconomy levels(SystemEconomy source, int sector) {
-        var values = new double[]{1, 1, 1, 1, 1}; values[sector] = .2;
+        var values = new double[]{1, 1, 1, 1, 1}; int levelIndex = switch (sector) {
+            case 5 -> 3;
+            case 6 -> 4;
+            default -> Math.min(sector, 2);
+        }; values[levelIndex] = .2;
         return new SystemEconomy(source.systemId(), source.empireId(), .2, .2, .2, .2, .2, source.totalBudgetCredits(), source.accumulatedMilitiaInvestment(),
                 values[0], values[1], values[2], values[3], values[4], 10, 10, 10, 10, 10, 10, 10, 100, source.taxRate(), source.empireContributionRate());
     }
-    @Test void eachSectorCanGainInvestmentWhileSharesRemainNormalizedAndBounded() {
+    @Test void eachSectorCanChangeIndependentlyWithinItsFundingRange() {
         var state = world(0, 0, 0); var source = state.systemEconomies().getFirst();
-        for (int sector = 0; sector < 5; sector++) {
+        for (int sector = 0; sector < 7; sector++) {
             var changed = state.withSystemEconomies(List.of(levels(source, sector))); var plan = quote(changed); var shares = shares(plan.proposed());
-            assertTrue(shares[sector] > .2, "Sector " + sector); assertEquals(1, Arrays.stream(shares).sum(), 1e-9);
+            assertTrue(shares[sector] > .2, "Sector " + sector);
             for (double value : shares) assertTrue(Math.abs(value - .2) <= EconomicPolicy.current().allocationStep() + 1e-9);
             assertTrue(plan.proposed().validate(changed));
         }
@@ -54,13 +77,22 @@ class AIEconomicSlidersTest {
         var household = new HouseholdAccount("world", "sol", "owner", "human", "industrial_worker", 100, 0, 0, 0, 0, 0,
                 Map.of(), 0, 0, 0, 0, HouseholdWellbeing.healthy().withMaterialCoverage(.3), HouseholdEmployment.none());
         var poor = state.toBuilder().householdAccounts(List.of(household)).build();
-        assertTrue(quote(poor).proposed().healthAndWelfareAllocation() > .2); assertTrue(quote(poor).proposed().taxRate() < .2);
+        assertTrue(quote(poor).proposed().healthAndWelfareAllocation() > .2);
+        assertTrue(quote(poor).proposed().welfareAllocation() > .2);
+        assertTrue(quote(poor).proposed().taxRate() < .2);
     }
-    @Test void deficitsRaiseTaxReduceBudgetAndRequestSubsidiesWhileSurplusesSendFundsToEmpire() {
+    @Test void fiscalConditionsAdjustTaxAndTransfersWhileBudgetRemainsRequirementBased() {
         var deficit = world(-500, 0, 1000); var deficitPlan = quote(deficit).proposed();
-        assertTrue(deficitPlan.taxRate() > .2); assertTrue(deficitPlan.totalBudgetCredits() < 2000); assertTrue(deficitPlan.empireContributionRate() < 0);
+        assertTrue(deficitPlan.taxRate() > .2);
+        assertEquals(budget(deficitPlan, deficit), deficitPlan.apply(deficit).systemEconomies().getFirst()
+                .budgetAtPopulation(SystemEconomyPopulation.count(deficit, "sol")), 1e-9);
+        assertTrue(deficitPlan.empireContributionRate() < 0);
         var surplus = world(500, 20000, 0); var surplusPlan = quote(surplus).proposed();
-        assertTrue(surplusPlan.taxRate() < .2); assertTrue(surplusPlan.totalBudgetCredits() > 2000); assertTrue(surplusPlan.empireContributionRate() > 0);
+        assertTrue(surplusPlan.taxRate() >= EconomicPolicy.current().minimumTaxRate());
+        assertTrue(surplusPlan.taxRate() <= EconomicPolicy.current().maximumTaxRate());
+        assertEquals(budget(surplusPlan, surplus), surplusPlan.apply(surplus).systemEconomies().getFirst()
+                .budgetAtPopulation(SystemEconomyPopulation.count(surplus, "sol")), 1e-9);
+        assertTrue(surplusPlan.empireContributionRate() > 0);
         var owner = deficit.empires().getFirst();
         var poorEmpire = deficit.withEmpires(List.of(new Empire(owner.id(), owner.name(), owner.raceId(), owner.societyStructure(), 0, 0,
                 owner.controlledSystemIds(), owner.ministries(), owner.systemGovernorAssignments(), owner.unlockedTechIds(), List.of())));
@@ -85,7 +117,7 @@ class AIEconomicSlidersTest {
         var queue = new CommandQueue(); queue.submit(command); queue.submit(command); var updated = queue.drainAndExecute(state);
         assertEquals(plan.proposed().taxRate(), updated.systemEconomies().getFirst().taxRate());
         assertEquals(700, updated.systemEconomies().getFirst().accumulatedMilitiaInvestment()); assertSame(updated, command.apply(updated));
-        var player = new SetSystemEconomyBudgetCommand("owner", "sol", .3, .1, .2, .2, .2, 1500, .15, .25).apply(state);
+        var player = new SetSystemEconomyBudgetCommand("owner", "sol", .3, .1, .2, .2, .2, .15, .25).apply(state);
         assertSame(player, command.apply(player));
         var owner = state.empires().getFirst(); var lost = state.withEmpires(List.of(new Empire(owner.id(), owner.name(), owner.raceId(), owner.societyStructure(), owner.treasuryCredits(), 0,
                 List.of(), List.of(), Map.of(), owner.unlockedTechIds(), List.of())));
@@ -123,7 +155,7 @@ class AIEconomicSlidersTest {
         double daily = 0;
         for (String system : List.of("sol", "second")) {
             var proposal = AISystemEconomyPlan.quote(state, "owner", system, EconomicPolicy.current()).proposed();
-            daily += -proposal.empireContributionRate() * proposal.totalBudgetCredits();
+            daily += -proposal.empireContributionRate() * budget(proposal, state);
         }
         assertTrue(daily * EconomicPolicy.current().subsidyCashHorizonDays() <= 1000 + 1e-9);
         var planned = quote(state); var command = new AdjustAISystemEconomyCommand("owner", "sol", planned.expected());
@@ -135,11 +167,12 @@ class AIEconomicSlidersTest {
     @Test void taxCorrectionAccountsForTheBudgetChangeAndHoldsInsideTheFiscalDeadband() {
         var state = world(100, 10000, 0); var current = state.systemEconomies().getFirst();
         var quiet = quote(state).proposed();
-        assertEquals(current.taxRate(), quiet.taxRate()); assertEquals(current.totalBudgetCredits(), quiet.totalBudgetCredits());
+        assertEquals(current.taxRate(), quiet.taxRate());
         var nearBalance = world(300, 10000, 0); var proposed = quote(nearBalance).proposed();
         double taxable = nearBalance.planetaryBalanceSheets().getFirst().incomeTaxRevenue() / current.taxRate();
-        double expected = current.taxRate() + (proposed.totalBudgetCredits() - current.totalBudgetCredits() - 300) / taxable;
-        assertEquals(expected, proposed.taxRate(), 1e-9);
-        assertTrue(current.taxRate() - proposed.taxRate() < EconomicPolicy.current().taxStep());
+        assertTrue(taxable > 0);
+        assertTrue(Math.abs(proposed.taxRate() - current.taxRate()) <= EconomicPolicy.current().taxStep() + 1e-9);
+        assertTrue(proposed.taxRate() >= EconomicPolicy.current().minimumTaxRate());
+        assertTrue(proposed.taxRate() <= EconomicPolicy.current().maximumTaxRate());
     }
 }

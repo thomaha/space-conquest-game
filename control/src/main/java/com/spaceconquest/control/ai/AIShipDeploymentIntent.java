@@ -11,6 +11,10 @@ public final class AIShipDeploymentIntent {
     public static ShipDeploymentIntent choose(GameState state, ShipDesign design, String system, String yard) {
         var home = EconomicOwnership.empireFor(state, design.ownerEntityId());
         if (home == null || !home.controlledSystemIds().contains(system) || !design.ownerEntityId().equals(home.id()) && !EconomicOwnership.corporationsAllowed(home)) return null;
+        if (EmpireFleetPlanner.combat(design) && design.ownerEntityId().equals(home.id()) && atWar(state, home.id())) {
+            var military = StrategicDeploymentPlanner.choose(state, design, system, yard);
+            if (military != null) return military;
+        }
         if (com.spaceconquest.engine.ship.ShipCapabilities.cargo(design)) {
             var need = FacilitySupplyNeeds.shortages(state, home, LogisticsPolicy.current()).stream().findFirst().orElse(null);
             return need == null ? intent(state, design, ShipDeploymentIntent.Kind.TRADE, "", "")
@@ -18,6 +22,10 @@ public final class AIShipDeploymentIntent {
         }
         if (!EmpireFleetPlanner.combat(design) || !design.ownerEntityId().equals(home.id())) return null;
         return StrategicDeploymentPlanner.choose(state, design, system, yard);
+    }
+    private static boolean atWar(GameState state, String empireId) {
+        return state.diplomaticRelations().stream().anyMatch(relation -> "TOTAL_WAR".equals(relation.tier())
+                && (empireId.equals(relation.empireAId()) || empireId.equals(relation.empireBId())));
     }
     public static boolean idle(Fleet fleet) {
         return FleetReturnTravel.available(fleet) && !fleet.location().inTransit() && fleet.guardOrder() == null && fleet.escortOrder() == null

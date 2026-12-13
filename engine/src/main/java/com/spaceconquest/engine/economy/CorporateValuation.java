@@ -6,19 +6,20 @@ import com.spaceconquest.engine.GameState;
 import com.spaceconquest.engine.MarketOrder;
 import com.spaceconquest.engine.industry.IndustrialFacility;
 import com.spaceconquest.engine.industry.IndustryAccount;
-import com.spaceconquest.engine.market.CorporateInvestmentProcessor;
 import com.spaceconquest.engine.ship.Fleet;
 import com.spaceconquest.engine.ship.ShipInstance;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
-/** Conservative book value of tracked corporate assets less recorded tax debt. */
+/** Conservative realizable value of corporate assets and recorded liabilities. */
 public final class CorporateValuation {
     private CorporateValuation() {}
 
     public record Valuation(double cashCredits, double facilitiesCredits, double shipsCredits,
-                            double inventoryCredits, double liabilitiesCredits, double netWorthCredits) {}
+                            double inventoryCredits, double structuresCredits, double liabilitiesCredits,
+                            double netWorthCredits, double securedCollateralCredits) {}
 
     public static Valuation value(GameState state, Corporation corporation) {
         Map<String, CommercialHub> hubs = new HashMap<>();
@@ -26,52 +27,91 @@ public final class CorporateValuation {
         Map<String, IndustryAccount> accounts = new HashMap<>();
         for (IndustryAccount account : state.industryAccounts()) accounts.put(account.facilityId(), account);
         double facilities = 0.0;
-        double inventory = 0.0;
+        List<CorporateMarketInventory.Holding> inventoryHoldings = new java.util.ArrayList<>();
         for (IndustrialFacility facility : state.industrialFacilities()) {
             if (!IndustrialFacility.PRIVATE_CORPORATE.equals(facility.ownershipType())
                     || !corporation.id().equals(facility.ownerEntityId())) continue;
-            facilities += CorporateInvestmentProcessor.INFRASTRUCTURE_COST * Math.max(1, facility.tier());
             IndustryAccount account = accounts.get(facility.id());
             CommercialHub hub = hubs.get(facility.planetId());
             if (account == null || hub == null) continue;
-            for (var stock : account.unsoldStockKg().entrySet()) {
-                MarketOrder order = hub.activeOrders().get(stock.getKey());
-                if (order != null) inventory += Math.max(0.0, stock.getValue())
-                        * Math.max(0.0, order.pricePerKg());
-            }
+            addHoldings(inventoryHoldings, "facility-stock:" + facility.id(),
+                    account.unsoldStockKg(), hub.entityId());
         }
+        inventoryHoldings.addAll(CorporateScrapInventory.facilityHoldings(state, corporation.id()));
+        inventoryHoldings.addAll(CorporateShipScrapInventory.holdings(state, corporation.id()));
+        inventoryHoldings.addAll(CorporateShipScrapInventory.independentCargoHoldings(state, corporation.id()));
         double ships = 0.0;
-        for (Fleet fleet : state.fleets()) {
-            for (ShipInstance ship : fleet.ships()) {
-                if (corporation.id().equals(ship.ownerEntityId())) {
-                    ships += CorporateInvestmentProcessor.SHIP_PROCUREMENT_COST
-                            * Math.clamp(ship.currentHullHealth() / 1000.0, 0.0, 1.0);
-                }
-            }
+        double structures = 0.0;
+        CorporateFreightInventory.Inventory freight = CorporateFreightInventory.collect(state, corporation.id());
+        for (var entry : freight.residualCargoByShipId().entrySet()) {
+            String shipId = entry.getKey();
+            Fleet fleet = freight.fleetByShipId().get(shipId);
+            if (fleet == null || fleet.location().inTransit()) continue;
+            var site = fleet.location().current();
+            if (site.kind() != com.spaceconquest.engine.ship.FleetLocation.Kind.DOCKED
+                    && site.kind() != com.spaceconquest.engine.ship.FleetLocation.Kind.SURFACE) continue;
+            CommercialHub hub = hubs.get(site.entityId());
+            addHoldings(inventoryHoldings, "ship-cargo:" + shipId, entry.getValue(),
+                    hub == null ? "" : hub.entityId());
         }
-        for (var route : state.tradeRoutes()) {
-            if (!corporation.id().equals(route.ownerEntityId())
-                    || route.onboardKg() <= 0.0 || route.onboardCostCredits() <= 0.0
-                    || route.assignedFreighterIds().isEmpty()) continue;
-            String shipId = route.assignedFreighterIds().getFirst();
-            var carrier = state.fleets().stream().flatMap(fleet -> fleet.ships().stream())
-                    .filter(ship -> shipId.equals(ship.id()))
-                    .findFirst().orElse(null);
-            if (carrier != null) for (var item : route.cargoManifest().entrySet())
-                inventory += item.getValue().remaining(carrier.storedCargoKg().getOrDefault(item.getKey(), 0.0)).costCredits();
+        Map<String, String> destinationByRoute = new HashMap<>();
+        state.tradeRoutes().stream().filter(route -> corporation.id().equals(route.ownerEntityId()))
+                .forEach(route -> destinationByRoute.put(route.id(), route.destinationEntityId()));
+        freight.cargoByRouteId().forEach((routeId, cargo) -> addHoldings(inventoryHoldings,
+                "route-cargo:" + routeId, cargo, destinationByRoute.getOrDefault(routeId, "")));
+        for (var station : state.orbitalStations()) {
+            if (!corporation.id().equals(station.ownerEntityId())) continue;
+            CommercialHub hub = hubs.get(station.id());
+            String hubId = hub == null ? "" : hub.entityId();
+            addHoldings(inventoryHoldings, "station-cargo:" + station.id(), station.storedCargoKg(), hubId);
+            addHoldings(inventoryHoldings, "station-fuel:" + station.id(), station.storedFuelKg(), hubId);
+        }
+        for (var base : state.asteroidMiningBases()) {
+            if (!corporation.id().equals(base.ownerEntityId())) continue;
+            CommercialHub hub = hubs.getOrDefault(base.id(), hubs.get(base.beltId()));
+            String hubId = hub == null ? "" : hub.entityId();
+            addHoldings(inventoryHoldings, "mining-base-stock:" + base.id(), base.storedMaterialsKg(), hubId);
+            addHoldings(inventoryHoldings, "mining-base-fuel:" + base.id(), base.fuelInventoryKg(), hubId);
+            Map<String, Double> oreMassKg = new HashMap<>();
+            base.oreInventory().lots().forEach(lot ->
+                    oreMassKg.merge(lot.materialId(), lot.massKg(), Double::sum));
+            addHoldings(inventoryHoldings, "mining-base-ore:" + base.id(), oreMassKg, hubId);
         }
         double liabilities = state.corporateTaxAccounts().stream()
                 .filter(account -> corporation.id().equals(account.corporationId()))
                 .mapToDouble(CorporateTaxAccount::unpaidTaxCredits).sum();
+        liabilities += state.financialDebtLedger().instruments().stream()
+                .filter(debt -> "CORPORATION".equals(debt.borrowerType())
+                        && corporation.id().equals(debt.borrowerId()))
+                .mapToDouble(debt -> debt.principalCredits() + debt.accruedInterestCredits()).sum();
+        String ownerPrefix = BusinessServices.ownerPrefix(corporation.id());
+        liabilities += state.businessLedger().unpaidExpenses().entrySet().stream()
+                .filter(entry -> entry.getKey().startsWith(ownerPrefix))
+                .mapToDouble(Map.Entry::getValue).sum();
         for (var hub : state.commercialHubs()) for (var fuel : hub.reservedTradeFuel().values()) {
             if (!corporation.id().equals(fuel.ownerEntityId())) continue;
-            for (var item : fuel.materialsKg().entrySet()) {
-                var order = hub.activeOrders().get(item.getKey());
-                if (order != null) inventory += item.getValue() * Math.max(0, order.pricePerKg());
-            }
+            addHoldings(inventoryHoldings, "reserved-fuel:" + hub.id(), fuel.materialsKg(), hub.entityId());
         }
-        double cash = corporation.liquidCapitalReserves();
-        return new Valuation(cash, facilities, ships, inventory, liabilities,
-                cash + facilities + ships + inventory - liabilities);
+        var allocatedInventory = CorporateMarketInventory.allocate(inventoryHoldings, hubs);
+        double inventory = 0.0;
+        for (var entry : allocatedInventory.slices().entrySet()) {
+            String holderId = entry.getKey().holderId();
+            if (!holderId.startsWith("scrap:facility:") && !holderId.startsWith("ship-scrap:"))
+                inventory += entry.getValue().valueCredits();
+            else if (holderId.startsWith("scrap:facility:")) facilities += entry.getValue().valueCredits();
+            else ships += entry.getValue().valueCredits();
+        }
+        double cash = corporation.liquidCapitalReserves()
+                + state.businessLedger().account(corporation.id()).replacementReserveCredits();
+        double netWorth = cash + facilities + ships + inventory + structures - liabilities;
+        double collateral = Math.max(0.0, netWorth);
+        return new Valuation(cash, facilities, ships, inventory, structures, liabilities, netWorth, collateral);
     }
+
+    private static void addHoldings(List<CorporateMarketInventory.Holding> holdings, String holderId,
+            Map<String, Double> quantitiesKg, String hubId) {
+        quantitiesKg.forEach((materialId, massKg) -> holdings.add(new CorporateMarketInventory.Holding(
+                holderId, hubId, materialId, massKg)));
+    }
+
 }

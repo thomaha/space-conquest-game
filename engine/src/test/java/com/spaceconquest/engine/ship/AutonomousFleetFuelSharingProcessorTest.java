@@ -130,7 +130,7 @@ class AutonomousFleetFuelSharingProcessorTest {
     @Test void disconnectedShipsShareNextDayPassengerLifeSupportWithoutUsingDonorReserve() throws Exception {
         var races = DataModelLoader.loadRaces();
         var race = races.getFirst();
-        var required = new PopulationProcessor().calculateDailyMarketRequirements(10, race, "none");
+        var required = new PopulationProcessor().calculateDailyMarketRequirements(10, race, "none", true);
         assertFalse(required.isEmpty());
         var modules = List.of("mod_chemical_rocket", "mod_uncrewed_control_module");
         ShipDesign freightDesign = new ShipDesign("crew-freighter", "Crew freighter", "owner", ShipRole.EXPLORER,

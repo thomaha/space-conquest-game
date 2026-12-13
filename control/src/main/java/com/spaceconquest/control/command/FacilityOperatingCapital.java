@@ -27,9 +27,12 @@ final class FacilityOperatingCapital {
         empires.add(new Empire(owner.id(), owner.name(), owner.raceId(), owner.societyStructure(),
                 owner.treasuryCredits() - capital, owner.corporateTaxRate(), owner.controlledSystemIds(),
                 owner.ministries(), owner.systemGovernorAssignments(), owner.unlockedTechIds(),
-                owner.activeShipDesignIds()));
+                owner.activeShipDesignIds(), owner.corporateInterestExpenseDeductibility()));
         List<IndustryAccount> accounts = new ArrayList<>(state.industryAccounts());
         accounts.add(IndustryAccount.empty(facility.id()).withOperatingCash(capital));
-        return next.toBuilder().empires(empires).industryAccounts(accounts).build();
+        var ledger = next.financialDebtLedger().recordCashTransfer("EMPIRE", owner.id(), "CASH",
+                "INDUSTRY_ACCOUNT", facility.id(), "OPERATING_CASH", capital, state.turn(),
+                "FACILITY_OPENING_WORKING_CAPITAL", facility.id());
+        return next.toBuilder().empires(empires).industryAccounts(accounts).financialDebtLedger(ledger).build();
     }
 }

@@ -1,11 +1,14 @@
 package com.spaceconquest.engine.industry;
 
+import com.spaceconquest.engine.PhysicalUnitRounding;
+
 import java.util.*;
 
 /** Captures the recovery route that applied to each installed construction-material batch. */
 public record FactoryConstructionMaterialReceipt(String sourceMaterialId, double quantityKg,
         Map<String, Double> recoveryOutputsKgPerInputKg, double residualKgPerInputKg) {
     public FactoryConstructionMaterialReceipt {
+        quantityKg = PhysicalUnitRounding.kilograms(quantityKg);
         if (sourceMaterialId == null || sourceMaterialId.isBlank() || !Double.isFinite(quantityKg) || quantityKg <= 0
                 || !Double.isFinite(residualKgPerInputKg) || residualKgPerInputKg < 0 || residualKgPerInputKg > 1)
             throw new IllegalArgumentException("Invalid construction-material receipt");

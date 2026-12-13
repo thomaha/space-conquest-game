@@ -2,6 +2,9 @@ package com.spaceconquest.control.command;
 
 import com.spaceconquest.engine.*;
 import com.spaceconquest.engine.combat.*;
+import com.spaceconquest.engine.governance.DiplomaticParticipant;
+import com.spaceconquest.engine.governance.DiplomaticPact;
+import com.spaceconquest.engine.governance.DiplomaticProposal;
 import com.spaceconquest.engine.industry.*;
 import com.spaceconquest.engine.ship.*;
 import org.junit.jupiter.api.Test;
@@ -62,6 +65,24 @@ class AuxiliaryConstructionTest {
         assertFalse(wing(1).validate(state.withFleets(List.of())));
         var damaged = state.fleets().getFirst().ships().getFirst().withModuleDamage(new ShipModuleDamage(Map.of(0, 100.0)));
         assertFalse(wing(1).validate(state.withFleets(List.of(state.fleets().getFirst().withShips(List.of(damaged))))));
+    }
+    @Test void surfaceWeaponConstructionHonorsTerritorialLicenses() throws Exception {
+        var state = world();
+        var owner = state.empires().getFirst();
+        var outsideOwner = new Empire(owner.id(), owner.name(), owner.raceId(), owner.societyStructure(),
+                owner.treasuryCredits(), owner.corporateTaxRate(), List.of(), owner.ministries(),
+                owner.systemGovernorAssignments(), owner.unlockedTechIds(), owner.activeShipDesignIds());
+        var foreign = new Empire("foreign", "Foreign", "human", "Individualist", 1e9, 0,
+                List.of("sol"), List.of(), Map.of(), List.of(), List.of());
+        var unlicensed = state.toBuilder().empires(List.of(outsideOwner, foreign)).build();
+        assertFalse(battery().validate(unlicensed));
+        var license = new DiplomaticProposal("construction-license", DiplomaticParticipant.empire(owner.id()),
+                DiplomaticParticipant.empire(foreign.id()), DiplomaticPact.CONSTRUCTION_LICENSE, 100,
+                DiplomaticProposal.STATUS_ACCEPTED);
+        assertTrue(battery().validate(unlicensed.toBuilder().diplomaticProposals(List.of(license)).build()));
+        var atWar = unlicensed.toBuilder().diplomaticRelations(List.of(new DiplomaticRelation(owner.id(),
+                foreign.id(), com.spaceconquest.engine.governance.DiplomacyProcessor.TOTAL_WAR, 0))).build();
+        assertTrue(battery().validate(atWar));
     }
     @Test void assemblyRequiresPaidWorkAndMaterialsAndStartsWithEmptySupplies() throws Exception {
         var state = wing(1).apply(world()); var processor = new ShipConstructionProcessor();

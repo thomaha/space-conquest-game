@@ -64,10 +64,9 @@ public final class ArmorRating {
         if (materialId != null && materialId.equals(defaultMaterialId())) return true;
         if (state == null || ownerId == null || ownerId.isBlank()) return false;
         ProductionUnlock unlock = PRODUCTION_UNLOCKS.get(materialId);
-        var empire = com.spaceconquest.engine.economy.EconomicOwnership.empireFor(state, ownerId);
-        if (unlock == null || empire == null
-                || !com.spaceconquest.engine.technology.ApplicationProduction.canOptimize(
-                        empire, unlock.applicationId(), TECHNOLOGIES))
+        var ownerType = com.spaceconquest.engine.technology.ApplicationProduction.researchOwnerType(state, ownerId);
+        if (unlock == null || !com.spaceconquest.engine.technology.ApplicationProduction.canResearch(
+                state, ownerId, ownerType, unlock.applicationId(), true, TECHNOLOGIES))
             return false;
         return unlock.generation() < 1 || state.developmentKnowledge().level(state, ownerId, unlock.applicationId())
                 >= unlock.generation();

@@ -22,16 +22,17 @@ class AntimatterFuelBoundaryTest {
         assertEquals(Map.of("AntiH", 100.0), fuel.composition());
         assertEquals(FUEL, PowerPlantCatalog.find("antimatter_power_app").fuelMaterialId());
         assertEquals(Map.of(FUEL, 2.0), PropulsionCatalog.drive("mod_antimatter_drive").propellantMaterials(2));
-        assertTrue(IndustryRecipeCatalog.all().stream().noneMatch(r -> r.outputsKg().containsKey(FUEL)));
+        assertEquals(List.of("antimatter_production_app"), IndustryRecipeCatalog.all().stream()
+                .filter(r -> r.outputsKg().containsKey(FUEL)).map(IndustryRecipeCatalog.Recipe::applicationId).toList());
         assertEquals(Set.of(EMPTY), IndustryRecipeCatalog.find("synthesis_antimatter_cells").outputsKg().keySet());
     }
 
     @Test void manufacturedEmptyCellsCannotPowerAGeneratorOrRefuelAShipAcrossReload() throws Exception {
         var recipe = IndustryRecipeCatalog.find("synthesis_antimatter_cells");
         var work = recipe.work();
-        var factory = new IndustrialFacility("factory", "earth", recipe.applicationId(), "owner",
+        var factory = com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(new IndustrialFacility("factory", "earth", recipe.applicationId(), "owner",
                 IndustrialFacility.PUBLIC_STATE, recipe.minTier(), recipe.workersPerBatch(),
-                work.equipment().operatorProfession(), false, 0);
+                work.equipment().operatorProfession(), false, 0));
         var orders = new HashMap<String, MarketOrder>();
         recipe.inputsKg().forEach((id, kg) -> orders.put(id, new MarketOrder(id, kg * 100, 0, 1, 0)));
         recipe.outputsKg().forEach((id, kg) -> orders.compute(id, (key, old) -> old == null
@@ -40,6 +41,7 @@ class AntimatterFuelBoundaryTest {
                         old.pricePerKg(), old.shortcomingScore(), old.oreInventory())));
         orders.put(EMPTY, new MarketOrder(EMPTY, 0, 1e6, 1, 0));
         var before = state(orders).toBuilder().industrialFacilities(List.of(factory))
+                .facilityMarketHubIds(Map.of("factory", "hub", "plant", "hub"))
                 .industryAccounts(List.of(IndustryAccount.empty("factory").withOperatingCash(1e9))).build();
         var produced = new IndustryMarketProcessor().process(before, Map.of("factory", recipe.workersPerBatch()), Map.of(),
                 Map.of("factory", recipe.workersPerBatch()),
@@ -64,9 +66,11 @@ class AntimatterFuelBoundaryTest {
         assertEquals(plant.kwPerTier() * 0.5 / plant.fuelKgPerTierDay(), result.generationKw().get("earth"), 1e-6);
         assertEquals(100, result.hubs().getFirst().activeOrders().get(EMPTY).supplyKg());
         assertEquals(0, result.hubs().getFirst().activeOrders().get(FUEL).supplyKg());
-        assertEquals(5, result.accounts().getFirst().inputCostsCredits());
-        assertEquals(5, result.marketAccounts().getFirst().unsettledSalesCredits());
-        assertEquals(1e6 - 5, result.industryAccounts().getFirst().operatingCashCredits());
+        double fuelCost = .5 * com.spaceconquest.engine.market.MarketHubPricing.buyerPrice(
+                before.commercialHubs().getFirst(), 10);
+        assertEquals(fuelCost, result.accounts().getFirst().inputCostsCredits());
+        assertEquals(fuelCost, result.marketAccounts().getFirst().unsettledSalesCredits());
+        assertEquals(1e6 - fuelCost, result.industryAccounts().getFirst().operatingCashCredits());
         var exhausted = reload(before.toBuilder().commercialHubs(result.hubs()).marketAccounts(result.marketAccounts())
                 .industryAccounts(result.industryAccounts()).build());
         assertEquals(0, generate(exhausted).generationKw().get("earth"));
@@ -79,8 +83,10 @@ class AntimatterFuelBoundaryTest {
         assertEquals(2, after.fleets().getFirst().ships().getFirst().currentFuelKg());
         assertEquals(1, stock(after, FUEL));
         assertEquals(100, stock(after, EMPTY));
-        assertEquals(1e6 - 20, after.empires().getFirst().treasuryCredits());
-        assertEquals(20, after.marketAccounts().getFirst().unsettledSalesCredits());
+        double fuelCost = 2 * com.spaceconquest.engine.market.MarketHubPricing.buyerPrice(
+                before.commercialHubs().getFirst(), 10);
+        assertEquals(1e6 - fuelCost, after.empires().getFirst().treasuryCredits());
+        assertEquals(fuelCost, after.marketAccounts().getFirst().unsettledSalesCredits());
         var restored = reload(after);
         assertEquals(after.fleets(), restored.fleets());
         assertEquals(after.commercialHubs(), restored.commercialHubs());
@@ -120,7 +126,7 @@ class AntimatterFuelBoundaryTest {
         return GameState.builder().solarSystems(DataModelLoader.loadSolarSystems()).empires(List.of(owner))
                 .shipDesigns(List.of(design)).fleets(List.of(fleet)).industrialFacilities(List.of(plant()))
                 .industryAccounts(List.of(fundedPlant())).commercialHubs(List.of(new CommercialHub("hub", "earth", 0, 1e9, stored, 10, orders)))
-                .marketAccounts(List.of(new MarketAccount("hub", 0))).build();
+                .marketAccounts(List.of(new MarketAccount("hub", 0))).facilityMarketHubIds(Map.of("plant", "hub")).build();
     }
 
     private IndustrialFacility plant() {

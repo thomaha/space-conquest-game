@@ -9,7 +9,7 @@ import java.util.Map;
 
 /** Buys stock at the surface hub and loads it into a ship already on that body. */
 public record LoadSurfaceCargoCommand(String shipId, String bodyId,
-                                      String materialId, double quantityKg) implements GameCommand {
+                                      String materialId, double quantityKg) implements InvestmentOrderCommand {
     @Override
     public boolean validate(GameState state) {
         if (com.spaceconquest.engine.ship.ShipRefitPlan.reserved(state, shipId)) return false;
@@ -27,9 +27,7 @@ public record LoadSurfaceCargoCommand(String shipId, String bodyId,
         if (!fleet.ownerEntityId().equals(ship.ownerEntityId())) return false;
         ShipDesign design = state.shipDesigns().stream()
                 .filter(item -> ship.designId().equals(item.id())).findFirst().orElse(null);
-        double loaded = ship.storedCargoKg().values().stream().mapToDouble(Double::doubleValue).sum();
-        if (design == null || loaded + ship.passengerCount() * 80.0 + quantityKg
-                > design.maxCargoMassKg()) return false;
+        if (design == null || ShipPayloadCapacity.remainingKg(design, ship) + 1e-6 < quantityKg) return false;
         return purchase(state, bodyId, ship.ownerEntityId(),
                 Map.of(materialId, quantityKg)).covers(Map.of(materialId, quantityKg));
     }
@@ -69,5 +67,9 @@ public record LoadSurfaceCargoCommand(String shipId, String bodyId,
         return hubId ? ConstructionMaterials.buyUpToAtHub(state, bodyId, ownerId, bill,
                 Double.POSITIVE_INFINITY, null)
                 : ConstructionMaterials.buyUpTo(state, sourceBody, ownerId, bill);
+    }
+
+    @Override public boolean belongsTo(GameState state, String ownerType, String ownerId) {
+        return InvestmentOrderPurchaseQuote.belongsToShip(state, shipId, ownerType, ownerId);
     }
 }

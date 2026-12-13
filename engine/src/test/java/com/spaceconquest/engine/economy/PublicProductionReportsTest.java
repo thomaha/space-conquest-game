@@ -61,7 +61,13 @@ class PublicProductionReportsTest {
             var company = new Corporation("producer-owner", "Producer", "owner", "site", "AUDIT", 0,
                     List.of(corporate.id()), List.of(), List.of());
             var corporateState = state.toBuilder().corporations(List.of(company)).industrialFacilities(List.of(corporate)).build();
-            assertEquals(publicLimits, ProductionConstraints.inspect(corporateState, corporate, forecast), facility.applicationId());
+            var corporateLimits = ProductionConstraints.inspect(corporateState, corporate, forecast);
+            assertEquals(publicLimits.stream().filter(c -> !c.kind().equals("Working capital")).toList(),
+                    corporateLimits.stream().filter(c -> !c.kind().equals("Working capital")).toList(), facility.applicationId());
+            var publicCapital = publicLimits.stream().filter(c -> c.kind().equals("Working capital")).findFirst();
+            var corporateCapital = corporateLimits.stream().filter(c -> c.kind().equals("Working capital")).findFirst();
+            if (publicCapital.isPresent() && corporateCapital.isPresent())
+                assertTrue(publicCapital.get().required() >= corporateCapital.get().required(), facility.applicationId());
             assertTrue(publicLimits.stream().anyMatch(c -> c.kind().contains("capital") || c.kind().contains("funding")), facility.applicationId());
             var hive = copy(facility, "owner", IndustrialFacility.HIVE_GRID);
             var hiveLimits = ProductionConstraints.inspect(state.withIndustrialFacilities(List.of(hive)), hive, forecast);

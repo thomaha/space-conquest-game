@@ -16,9 +16,18 @@ public record CancelTradeRouteCommand(
 
     @Override
     public boolean validate(GameState state) {
-        if (routeId == null || state.tradeRoutes() == null) return false;
-        return ownerEntityId != null && state.tradeRoutes().stream().anyMatch(route ->
-                routeId.equals(route.id()) && ownerEntityId.equals(route.ownerEntityId()));
+        if (state == null || routeId == null || ownerEntityId == null) return false;
+        var route = state.tradeRoutes().stream().filter(item -> routeId.equals(item.id())
+                && ownerEntityId.equals(item.ownerEntityId())).findFirst().orElse(null);
+        if (route == null) return false;
+        return route.assignedFreighterIds().stream().allMatch(shipId -> {
+            var ship = state.fleets().stream().flatMap(fleet -> fleet.ships().stream())
+                    .filter(item -> shipId.equals(item.id())).findFirst().orElseGet(() ->
+                            state.independentShips().stream().filter(item -> shipId.equals(item.id()))
+                                    .map(com.spaceconquest.engine.ship.IndependentShip::ship).findFirst().orElse(null));
+            return ship == null || ship.currentHullHealth() <= 0
+                    || com.spaceconquest.engine.galaxy.CommandLinkCoverage.shipCanReceiveOrders(state, shipId);
+        });
     }
 
     @Override

@@ -1,5 +1,6 @@
 package com.spaceconquest.engine.ship;
 
+import com.spaceconquest.engine.PhysicalUnitRounding;
 import com.spaceconquest.engine.industry.MaterialGradePolicy;
 
 import java.util.ArrayList;
@@ -138,7 +139,7 @@ public record ShipyardMaterialReceipt(Map<String, Double> frameMaterialsKg,
     }
 
     private static Map<String, Double> immutable(Map<String, Double> source) {
-        return source == null ? Map.of() : Map.copyOf(source);
+        return PhysicalUnitRounding.kilograms(source);
     }
 
     private static Map<String, Map<String, Double>> nestedImmutable(Map<String, Map<String, Double>> source) {

@@ -21,5 +21,7 @@ public record TransferFleetShipsCommand(String ownerEntityId, String sourceFleet
                 && shipIds.stream().allMatch(id -> com.spaceconquest.engine.galaxy.CommandLinkCoverage
                 .shipCanReceiveOrders(state, id));
     }
-    @Override public GameState apply(GameState state) { return FleetOrganization.transfer(state, ownerEntityId, sourceFleetId, targetFleetId, shipIds); }
+    @Override public GameState apply(GameState state) {
+        return validate(state) ? FleetOrganization.transfer(state, ownerEntityId, sourceFleetId, targetFleetId, shipIds) : state;
+    }
 }

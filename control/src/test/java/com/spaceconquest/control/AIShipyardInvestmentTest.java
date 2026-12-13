@@ -75,6 +75,7 @@ class AIShipyardInvestmentTest {
                     && module.type().equals(StationModule.TYPE_SHIPYARD_GRID) && module.paidWorkers() == 100 && module.dailyWageCostsCredits() > 0));
         }
     }
+
     @Test void realBottlenecksAndUnprofitableContractsPreventExpansion() throws Exception {
         var state = busy("yard-corp"); var command = new RequestAIShipyardExpansionCommand("yard-corp", "a", "port-a"); assertTrue(command.validate(state));
         assertFalse(command.validate(state.withCommercialHubs(List.of())));

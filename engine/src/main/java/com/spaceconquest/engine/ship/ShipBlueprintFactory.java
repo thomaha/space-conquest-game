@@ -29,6 +29,11 @@ public final class ShipBlueprintFactory {
 
     private static Evaluation resolveGrades(GameState state, ShipDesign blueprint, String realizedDesignId,
                                             int complexityLimitOverride) {
+        return resolveGrades(state, blueprint, realizedDesignId, complexityLimitOverride, null);
+    }
+
+    private static Evaluation resolveGrades(GameState state, ShipDesign blueprint, String realizedDesignId,
+                                            int complexityLimitOverride, List<String> selectedModules) {
         if (blueprint == null || realizedDesignId == null || realizedDesignId.isBlank())
             return invalid("A blueprint and realized design ID are required");
         ShipDesignSpecification base = new ShipDesignSpecification(blueprint.id(), blueprint.name(),
@@ -36,19 +41,34 @@ public final class ShipBlueprintFactory {
                 blueprint.equippedModuleIds(), blueprint.armorMaterialId(), blueprint.armorThicknessCm(),
                 blueprint.hullFrame() == null ? null : blueprint.hullFrame().totalSlots(),
                 blueprint.assembly() == null ? List.of() : blueprint.assembly().identities(),
-                blueprint.missionProfile(), blueprint.returnProtectionMaterialId(), blueprint.hullGeometry());
-        List<String> modules = base.moduleIds().stream()
-                .map(id -> ShipApplicationProduction.highestResearchedVariant(state, base.ownerEntityId(), id)).toList();
+                blueprint.missionProfile(), blueprint.returnProtectionMaterialId(), blueprint.hullGeometry(), blueprint.designation());
+        List<String> modules = selectedModules == null ? base.moduleIds().stream()
+                .map(id -> ShipApplicationProduction.highestResearchedVariant(state, base.ownerEntityId(), id)).toList()
+                : List.copyOf(selectedModules);
         String armor = com.spaceconquest.engine.ArmorRating.highestResearchedGrade(state, base.ownerEntityId(), base.armorMaterialId());
         var resolved = new ShipDesignSpecification(realizedDesignId, base.name(), base.ownerEntityId(), base.role(),
                 base.hullMaterialId(), modules, armor, base.armorThicknessCm(), base.hullCapacity(),
-                base.installationIds(), base.missionProfile(), base.returnProtectionMaterialId(), base.hullGeometry());
+                base.installationIds(), base.missionProfile(), base.returnProtectionMaterialId(), base.hullGeometry(), base.designation());
         return evaluate(state, resolved, false, complexityLimitOverride);
     }
 
     /** Resolves upgrade grades without requiring a refit hangar to meet new-build complexity limits. */
     public static Evaluation resolveForRefit(GameState state, ShipDesign blueprint, String realizedDesignId) {
         return resolveGrades(state, blueprint, realizedDesignId, Integer.MAX_VALUE);
+    }
+
+    /** Resolves the requested blueprint with a caller-selected researched grade for each module. */
+    public static Evaluation resolveForRefit(GameState state, ShipDesign blueprint, String realizedDesignId,
+                                               List<String> selectedModules) {
+        if (blueprint == null || selectedModules == null
+                || selectedModules.size() != blueprint.equippedModuleIds().size())
+            return invalid("Selected refit equipment must match the blueprint module list");
+        for (int index = 0; index < selectedModules.size(); index++) {
+            if (!java.util.Objects.equals(ShipApplicationProduction.blueprintModuleId(selectedModules.get(index)),
+                    ShipApplicationProduction.blueprintModuleId(blueprint.equippedModuleIds().get(index))))
+                return invalid("Selected refit equipment must use the blueprint's module families");
+        }
+        return resolveGrades(state, blueprint, realizedDesignId, Integer.MAX_VALUE, selectedModules);
     }
 
     private static Evaluation evaluate(GameState state, ShipDesignSpecification specification,
@@ -62,9 +82,13 @@ public final class ShipBlueprintFactory {
                 || specification.installationIds().stream().distinct().count() != specification.installationIds().size())) return invalid("Component installation identities must be unique and match the module list");
         String ownerId = specification.ownerEntityId();
         var owner = com.spaceconquest.engine.economy.EconomicOwnership.empireFor(state, ownerId);
-        boolean corporate = state.corporations().stream().anyMatch(corp -> ownerId.equals(corp.id()));
-        if (owner == null || corporate && !com.spaceconquest.engine.economy.EconomicOwnership.corporationsAllowed(owner))
+        var corporation = state.corporations().stream().filter(corp -> ownerId.equals(corp.id())).findFirst().orElse(null);
+        boolean corporate = corporation != null;
+        boolean independentNation = corporation != null && corporation.isIndependentNation();
+        if (owner == null && !independentNation || owner != null && corporate
+                && !com.spaceconquest.engine.economy.EconomicOwnership.corporationsAllowed(owner))
             return invalid("Blueprints require an empire or an affiliated corporation in a compatible society");
+        List<String> known = state.developmentKnowledge().knownIds(state, ownerId).stream().toList();
         if (!Double.isFinite(specification.armorThicknessCm()) || specification.armorThicknessCm() < 0)
             return invalid("Armor thickness must be a nonnegative finite value");
         List<String> moduleIds = normalizeGrades ? specification.moduleIds().stream()
@@ -76,7 +100,7 @@ public final class ShipBlueprintFactory {
                 specification.ownerEntityId(), specification.role(), specification.hullMaterialId(), moduleIds,
                 armorMaterialId, specification.armorThicknessCm(), specification.hullCapacity(),
                 specification.installationIds(), specification.missionProfile(),
-                specification.returnProtectionMaterialId(), specification.hullGeometry());
+                specification.returnProtectionMaterialId(), specification.hullGeometry(), specification.designation());
         List<ShipModule> modules = new ArrayList<>();
         for (String id : moduleIds) {
             ShipModule module = ShipComponentCatalog.module(id);
@@ -86,29 +110,29 @@ public final class ShipBlueprintFactory {
         if (!errors.isEmpty()) return new Evaluation(null, null, errors);
         if (moduleIds.stream().filter(PropulsionCatalog::isMainDrive).count() != 1)
             errors.add("A new blueprint requires exactly one recognized main drive");
-        if (!PropulsionCatalog.researched(moduleIds, owner.unlockedTechIds()))
+        if (!PropulsionCatalog.researched(moduleIds, known))
             errors.add("The selected propulsion drive has not been researched");
-        if (!ShipComponentCatalog.powerResearched(moduleIds, owner.unlockedTechIds()))
+        if (!ShipComponentCatalog.powerResearched(moduleIds, known))
             errors.add("The selected electrical source has not been researched");
-        if (!SensorModuleCatalog.researched(moduleIds, owner.unlockedTechIds()))
+        if (!SensorModuleCatalog.researched(moduleIds, known))
             errors.add("The selected sensor module has not been researched");
-        if (!CombatModuleCatalog.researched(moduleIds, owner.unlockedTechIds()))
+        if (!CombatModuleCatalog.researched(moduleIds, known))
             errors.add("The selected combat module has not been researched");
-        if (!ShipRepairModuleCatalog.researched(moduleIds, owner.unlockedTechIds()))
+        if (!ShipRepairModuleCatalog.researched(moduleIds, known))
             errors.add("Ship repair workshops require electricity, industrial production and robotics research");
-        if (!ShipMiningModuleCatalog.researched(moduleIds, owner.unlockedTechIds()))
+        if (!ShipMiningModuleCatalog.researched(moduleIds, known))
             errors.add("Mining equipment requires its technological application and prerequisites");
         if (!ShipApplicationProduction.moduleRequirementsMet(state, ownerId, moduleIds))
             errors.add("Selected ship equipment requires higher Electronics or Computer development");
-        if (!ChemicalFreighterCatalog.researched(moduleIds, owner.unlockedTechIds()))
+        if (!ChemicalFreighterCatalog.researched(moduleIds, known))
             errors.add("Compact freighter equipment requires electricity and industrial production research");
         if (!ChemicalFreighterCatalog.compatible(moduleIds))
             errors.add("The conditioned long-range tank requires a supported chemical mixture within its volume limit");
         if (moduleIds.stream().anyMatch(id -> ShipSupplyCatalog.STORAGE_IDS.contains(id)
-                || ShipSupplyCatalog.TRANSFER_PUMP.equals(id)) && !owner.unlockedTechIds().contains("electricity"))
+                || ShipSupplyCatalog.TRANSFER_PUMP.equals(id)) && !known.contains("electricity"))
             errors.add("Dedicated supply storage and transfer equipment require electricity research");
         if (moduleIds.contains(PassengerStasis.MODULE_ID)
-                && !owner.unlockedTechIds().contains(PassengerStasis.TECHNOLOGY_ID))
+                && !known.contains(PassengerStasis.TECHNOLOGY_ID))
             errors.add("Cryogenic stasis has not been researched");
         Material hull;
         Material armor;
@@ -123,7 +147,8 @@ public final class ShipBlueprintFactory {
         if (hull == null || armor == null) return invalid("Hull and armor must use known structural materials");
         if (!com.spaceconquest.engine.ArmorRating.productionResearched(state, ownerId, armor.id()))
             errors.add("The selected armor plate production application has not been researched");
-        var environment = launchEnvironment(state, owner.controlledSystemIds());
+        var environment = launchEnvironment(state, owner != null ? owner.controlledSystemIds()
+                : corporation.controlledSystemIds());
         int capacity = specification.hullCapacity() == null ? HullTechnology.initialCapacity() : specification.hullCapacity();
         int maxCapacity = HullTechnology.maximumCapacity(state, ownerId);
         if (capacity > maxCapacity)
@@ -140,7 +165,7 @@ public final class ShipBlueprintFactory {
         var hullGeometry = specification.hullGeometry() == null ? HullTechnology.defaultGeometry(frame) : specification.hullGeometry();
         if (hullGeometry == null || !HullTechnology.geometryFits(frame, hullGeometry))
             return invalid("Hull geometry does not provide the minimum interior volume for this frame capacity");
-        var returnProtection = returnProtection(specification, owner, materials, frame, hullGeometry);
+        var returnProtection = returnProtection(state, ownerId, known, specification, materials, frame, hullGeometry);
         if (returnProtection.error() != null) return invalid(returnProtection.error());
         if (!frame.applicationId().isBlank()
                 && !ShipApplicationProduction.requirementsMet(state, ownerId, frame.applicationId()))
@@ -154,6 +179,9 @@ public final class ShipBlueprintFactory {
                 physics.maxCargoMassKg(), physics.fuelCapacityKg(), physics.totalThrustN(), 0,
                 physics.validationErrors());
         errors.addAll(physics.validationErrors());
+        if (!ShipDesignPolicy.current().allowsDesign(specification.designation(), moduleIds))
+            errors.add("Civilian designs may install at most "
+                    + ShipDesignPolicy.current().maximumCivilianWeaponModules() + " weapon modules");
         errors.addAll(missionProfileErrors(specification.missionProfile(), physics.maxCargoMassKg(), physics.fuelCapacityKg()));
         if (!errors.isEmpty()) return new Evaluation(null, physics, errors);
         ShipDesign design = new ShipDesign(specification.id(), specification.name(), ownerId, ShipRole.GENERAL_PURPOSE,
@@ -162,16 +190,16 @@ public final class ShipBlueprintFactory {
                 physics.structuralIntegrity(), environment.surface() ? physics.minLaunchThrustRequiredN() : 0,
                 physics.totalThrustN(), environment.surface() && physics.isLaunchCapable(), corporate,
                 ShipBlueprintAssembly.manufacturingProfile(state, ownerId, modules, physics.totalDryMassKg(), frame),
-                ShipPowerProfile.capture(modules, owner), ShipSensorProfile.capture(modules), CombatModuleCatalog.capture(modules), frame,
+                ShipPowerProfile.capture(state, ownerId, modules), ShipSensorProfile.capture(modules), CombatModuleCatalog.capture(modules), frame,
                 ShipBlueprintAssembly.capture(state, blueprint, frame, physics.totalDryMassKg(), modules, hullGeometry),
-                specification.missionProfile(), specification.returnProtectionMaterialId(), hullGeometry);
+                specification.missionProfile(), specification.returnProtectionMaterialId(), hullGeometry, specification.designation());
         return new Evaluation(design, physics, errors);
     }
 
     private record ReturnProtection(double massKg, java.util.Map<String, Double> materialsKg, String error) {}
 
-    private static ReturnProtection returnProtection(ShipDesignSpecification specification,
-            com.spaceconquest.engine.Empire owner, List<Material> materials, ShipHullFrame frame,
+    private static ReturnProtection returnProtection(GameState state, String ownerId, List<String> known,
+            ShipDesignSpecification specification, List<Material> materials, ShipHullFrame frame,
             ShipHullGeometry geometry) {
         String materialId = specification.returnProtectionMaterialId();
         if (materialId == null) return new ReturnProtection(0, java.util.Map.of(), null);
@@ -181,9 +209,10 @@ public final class ShipBlueprintFactory {
                 || !policy.returnProtectionMaterialFamily().equals(stock.gradeFamily()))
             return new ReturnProtection(0, java.util.Map.of(), "Selected whole-vehicle return protection stock is not available for this hull design");
         String applicationId = policy.returnProtectionApplicationId();
-        if (!owner.unlockedTechIds().contains(applicationId))
+        if (!known.contains(applicationId))
             return new ReturnProtection(0, java.util.Map.of(), "Whole-vehicle return protection production has not been researched");
-        if (!com.spaceconquest.engine.technology.ApplicationProduction.isAvailable(owner, applicationId))
+        if (!com.spaceconquest.engine.technology.ApplicationProduction.isAvailable(state, ownerId,
+                com.spaceconquest.engine.technology.ApplicationProduction.researchOwnerType(state, ownerId), applicationId))
             return new ReturnProtection(0, java.util.Map.of(), "Whole-vehicle return protection application prerequisites are not met");
         if (policy.returnProtectionKgPerSquareMeter() <= 0)
             return new ReturnProtection(0, java.util.Map.of(), "This hull application does not define whole-vehicle return protection coverage");
@@ -194,8 +223,9 @@ public final class ShipBlueprintFactory {
         for (var entry : policy.returnProtectionAttachmentMaterialsKgPerSquareMeter().entrySet()) {
             String application = policy.returnProtectionAttachmentApplicationIds().get(entry.getKey());
             if (materialById(materials, entry.getKey()) == null
-                    || !owner.unlockedTechIds().contains(application)
-                    || !com.spaceconquest.engine.technology.ApplicationProduction.isAvailable(owner, application))
+                    || !known.contains(application)
+                    || !com.spaceconquest.engine.technology.ApplicationProduction.isAvailable(state, ownerId,
+                    com.spaceconquest.engine.technology.ApplicationProduction.researchOwnerType(state, ownerId), application))
                 return new ReturnProtection(0, java.util.Map.of(), "Whole-vehicle return-protection attachment production is unavailable");
             double amount = geometry.externalSurfaceAreaM2() * entry.getValue();
             materialsKg.put(entry.getKey(), amount);

@@ -8,6 +8,13 @@ import com.spaceconquest.engine.industry.OreLot;
 import com.spaceconquest.engine.macrostructure.OrbitalStation;
 import com.spaceconquest.engine.macrostructure.StationModule;
 import com.spaceconquest.engine.ship.ShipyardTechnology;
+import com.spaceconquest.engine.ship.Fleet;
+import com.spaceconquest.engine.ship.FleetLocation;
+import com.spaceconquest.engine.ship.ShipDesign;
+import com.spaceconquest.engine.ship.ShipInstance;
+import com.spaceconquest.engine.ship.ShipRole;
+import com.spaceconquest.engine.logistics.TradeCargo;
+import com.spaceconquest.engine.logistics.TradeRoute;
 import com.spaceconquest.engine.technology.ResearchProject;
 import org.junit.jupiter.api.Test;
 
@@ -18,6 +25,122 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class OrbitalStationDebrisSalvageTest {
+    @Test
+    void ownerSalvageShipAccountsFreightRecoveredFromItsLostCarrier() {
+        var design = new ShipDesign("salvager-design", "Salvager", "owner", ShipRole.CARGO_TRANSPORT,
+                "steel", List.of("mod_debris_salvage"), "steel", 0,
+                1_800, 2_000, 0, 0, 1_000, 0, 0, false, false);
+        var ship = new ShipInstance("salvager", design.id(), "owner", 1_000, 0, 0, Map.of());
+        var fleet = new Fleet("salvage-fleet", "Salvage fleet", "owner", "sol", "",
+                0, 0, 0, false, "PASSIVE", List.of(ship))
+                .withLocation(FleetLocation.at(FleetLocation.Site.orbit("earth")));
+        var wreck = new SpaceDebrisField("wreck:freighter", "owner", "freighter-design", "sol",
+                "ORBIT", "earth", 1_000, Map.of("steel", 1_000.0), List.of(), 0, 1_000);
+        var battle = new FleetEngagementRecord(1, "sol", "ORBIT", "earth", "a", "owner",
+                "b", "rival", "owner", List.of(), 0, null, List.of(), List.of(), List.of(), List.of(), List.of(wreck));
+        var route = new TradeRoute("route", "Freight", "owner", "source", "destination", "steel", 10,
+                0, 100, List.of("freighter"), 0, false, TradeRoute.LOST, 400,
+                80, 0, 0, false, "lost", Map.of("steel", new TradeCargo(400, 80)));
+        GameState state = GameState.builder().shipDesigns(List.of(design)).fleets(List.of(fleet))
+                .tradeRoutes(List.of(route)).fleetEngagements(List.of(battle)).build();
+
+        GameState result = SpaceDebrisSalvageProcessor.salvage(state, ship.id(), wreck.id());
+
+        var recoveredRoute = result.tradeRoutes().getFirst();
+        assertEquals(TradeRoute.RECOVERED, recoveredRoute.phase());
+        assertEquals(0, recoveredRoute.onboardKg(), 1e-9);
+        assertTrue(recoveredRoute.cargoManifest().isEmpty());
+        assertEquals(0, recoveredRoute.totalVolumeMovedKg(), 1e-9);
+        assertEquals(500, result.fleets().getFirst().ships().getFirst().storedCargoKg().get("steel"), 1e-9);
+    }
+
+    @Test
+    void ownerStationSalvageAccountsForFreightRecoveredFromItsLostCarrier() {
+        var assembly = ShipyardTechnology.yard(StationModule.TYPE_COMPONENT_ASSEMBLY)
+                .module(StationModule.TYPE_COMPONENT_ASSEMBLY).withPayroll(50, 50);
+        var storage = new StationModule("storage", "Storage", StationModule.TYPE_STORAGE,
+                1, 100, 0, 0, Map.of(), "technician", 0, true,
+                0, 0, 2_000, 0, 0, 0, 0, null);
+        var station = new OrbitalStation("station", "Station", "sol", "earth", "owner",
+                OrbitalStation.OWNERSHIP_PUBLIC_STATE, 2, List.of(assembly, storage), Map.of(),
+                0, 0, 0, 0, 100, 100, "steel", 0, true);
+        var wreck = new SpaceDebrisField("wreck:freighter", "owner", "design", "sol", "ORBIT", "earth",
+                1_000, Map.of("steel", 1_000.0), List.of(), 0, 1_000);
+        var battle = new FleetEngagementRecord(1, "sol", "ORBIT", "earth", "a", "owner",
+                "b", "rival", "owner", List.of(), 0, null, List.of(), List.of(), List.of(), List.of(), List.of(wreck));
+        var route = new TradeRoute("route", "Freight", "owner", "source", "destination", "steel", 10,
+                0, 100, List.of("freighter"), 0, false, TradeRoute.LOST, 400,
+                80, 0, 0, false, "lost", Map.of("steel", new TradeCargo(400, 80)));
+        GameState state = GameState.builder().orbitalStations(List.of(station))
+                .tradeRoutes(List.of(route)).fleetEngagements(List.of(battle)).build();
+
+        GameState result = SpaceDebrisSalvageProcessor.salvageOrbitalStations(state);
+
+        var recoveredRoute = result.tradeRoutes().getFirst();
+        assertEquals(TradeRoute.RECOVERED, recoveredRoute.phase());
+        assertEquals(0, recoveredRoute.onboardKg(), 1e-9);
+        assertTrue(recoveredRoute.cargoManifest().isEmpty());
+        assertEquals(0, recoveredRoute.totalVolumeMovedKg(), 1e-9);
+        assertEquals(0, recoveredRoute.cumulativeOperatingResultCredits(), 1e-9);
+        assertEquals(500, result.orbitalStations().getFirst().storedCargoKg().get("steel"), 1e-9);
+    }
+
+    @Test
+    void anotherOwnersStationCannotSettleLostFreightClaim() {
+        var assembly = ShipyardTechnology.yard(StationModule.TYPE_COMPONENT_ASSEMBLY)
+                .module(StationModule.TYPE_COMPONENT_ASSEMBLY).withPayroll(50, 50);
+        var storage = new StationModule("storage", "Storage", StationModule.TYPE_STORAGE,
+                1, 100, 0, 0, Map.of(), "technician", 0, true,
+                0, 0, 2_000, 0, 0, 0, 0, null);
+        var station = new OrbitalStation("station", "Station", "sol", "earth", "salvager",
+                OrbitalStation.OWNERSHIP_PUBLIC_STATE, 2, List.of(assembly, storage), Map.of(),
+                0, 0, 0, 0, 100, 100, "steel", 0, true);
+        var wreck = new SpaceDebrisField("wreck:freighter", "owner", "design", "sol", "ORBIT", "earth",
+                1_000, Map.of("steel", 1_000.0), List.of(), 0, 1_000);
+        var battle = new FleetEngagementRecord(1, "sol", "ORBIT", "earth", "a", "salvager",
+                "b", "owner", "salvager", List.of(), 0, null, List.of(), List.of(), List.of(), List.of(), List.of(wreck));
+        var route = new TradeRoute("route", "Freight", "owner", "source", "destination", "steel", 10,
+                0, 100, List.of("freighter"), 0, false, TradeRoute.LOST, 400,
+                80, 0, 0, false, "lost", Map.of("steel", new TradeCargo(400, 80)));
+        GameState state = GameState.builder().orbitalStations(List.of(station))
+                .tradeRoutes(List.of(route)).fleetEngagements(List.of(battle)).build();
+
+        GameState result = SpaceDebrisSalvageProcessor.salvageOrbitalStations(state);
+
+        assertEquals(TradeRoute.LOST, result.tradeRoutes().getFirst().phase());
+        assertEquals(400, result.tradeRoutes().getFirst().onboardKg(), 1e-9);
+    }
+
+    @Test
+    void multiTickWreckRecoveryAppliesDestructionLossOnlyOnce() {
+        var assembly = ShipyardTechnology.yard(StationModule.TYPE_COMPONENT_ASSEMBLY)
+                .module(StationModule.TYPE_COMPONENT_ASSEMBLY).withPayroll(50, 50);
+        var storage = new StationModule("storage", "Storage", StationModule.TYPE_STORAGE,
+                1, 100, 0, 0, Map.of(), "technician", 0, true,
+                0, 0, 20_000, 0, 0, 0, 0, null);
+        var station = new OrbitalStation("station", "Station", "sol", "earth", "owner",
+                OrbitalStation.OWNERSHIP_PUBLIC_STATE, 2, List.of(assembly, storage), Map.of(),
+                0, 0, 0, 0, 100, 100, "steel", 0, true);
+        var wreck = new SpaceDebrisField("wreck:freighter", "owner", "design", "sol", "ORBIT", "earth",
+                20_000, Map.of("steel", 16_000.0), List.of(), 0.2, 20_000);
+        var battle = new FleetEngagementRecord(1, "sol", "ORBIT", "earth", "a", "owner",
+                "b", "rival", "owner", List.of(), 0, null, List.of(), List.of(), List.of(), List.of(), List.of(wreck));
+        var route = new TradeRoute("route", "Freight", "owner", "source", "destination", "steel", 10,
+                0, 100, List.of("freighter"), 0, false, TradeRoute.LOST, 1_000,
+                200, 0, 0, false, "lost", Map.of("steel", new TradeCargo(1_000, 200)));
+        GameState initial = GameState.builder().orbitalStations(List.of(station))
+                .tradeRoutes(List.of(route)).fleetEngagements(List.of(battle)).build();
+
+        GameState partial = SpaceDebrisSalvageProcessor.salvageOrbitalStations(initial);
+        assertEquals(TradeRoute.RECOVERING, partial.tradeRoutes().getFirst().phase());
+        assertEquals(600, partial.tradeRoutes().getFirst().onboardKg(), 1e-9);
+
+        GameState complete = SpaceDebrisSalvageProcessor.salvageOrbitalStations(partial);
+        assertEquals(TradeRoute.RECOVERED, complete.tradeRoutes().getFirst().phase());
+        assertEquals(0, complete.tradeRoutes().getFirst().onboardKg(), 1e-9);
+        assertEquals(8_000, complete.orbitalStations().getFirst().storedCargoKg().get("steel"), 1e-9);
+    }
+
     @Test
     void stationFrameAndArmorReceiptsBecomeSalvageAndSurviveStationUpdates() {
         var station = new OrbitalStation("built", "Built station", "sol", "earth", "owner",

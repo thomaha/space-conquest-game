@@ -119,6 +119,20 @@ public class ShipDesignValidatorTest {
     }
 
     @Test
+    void chargedBatteryDischargeCanPowerABlueprintWithoutAnOnboardGenerator() {
+        ShipModule electricDrive = new ShipModule("mod_electric_drive", "Electric Drive", "MEDIUM", 4,
+                3000, 50, 0, 800000, 2, Map.of(), Map.of());
+        ShipModule battery = new ShipModule("mod_ship_battery", "Battery", "SMALL", 2,
+                3500, 0, 0, 0, 2, Map.of(), Map.of("batteryKwh", 500.0, "dischargeKw", 200.0));
+
+        var result = validator.validate(ShipRole.GENERAL_PURPOSE, smallFrame,
+                List.of(electricDrive, battery), steel, steel, 0, 1, 0, 5);
+
+        assertTrue(result.isValid(), () -> String.join("; ", result.validationErrors()));
+        assertEquals(148, result.powerBalanceKw(), 1e-9);
+    }
+
+    @Test
     public void testManufacturingComplexityCapFailure() {
         // Module complexity level 6 when available manufacturing complexity is only 2
         ShipModule advancedShield = new ShipModule("mod_antimatter_shield", "Antimatter Barrier", "SMALL", 2, 1500.0, 50.0, 0.0, 0.0, 6, Map.of(), Map.of());

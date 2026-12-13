@@ -4,7 +4,7 @@
 
 The base repair workshop (`REPAIR_WORKSHOP`) requires the station owner's electricity, industrial production and space stations research. Corporate stations use their empire's existing research authority. Construction uses the ordinary station-module project and material bill. The authoritative command fixes the workshop at four slots, 5,000 kg, 50 kW and two engineers; custom input cannot request a free or unstaffed equivalent.
 
-A fully staffed online workshop supplies 50 repair points per day. Additional workshops add capacity and filled worker fraction scales output through the existing labor requirement rules. The station must be operational, alive and powered without a recorded generation deficit. Offline or unstaffed workshops do no work. These provisional values define the mechanism rather than balance targets.
+A fully staffed online workshop supplies 50 repair points per day. Additional workshops add capacity and filled worker fraction scales output through the existing labor requirement rules. Available station power scales that output proportionally, including battery discharge limited by installed output and stored energy. An offline station or workshop, a station with no power available or an industry-suspended combat emergency provides no repair work. Partial power and partial staffing still produce partial repairs. These provisional values define the mechanism rather than balance targets.
 
 The station view offers a researched build button from its injected snapshot. It stages the existing AddStationModuleCommand; the UI does not install workshops or repair ships directly.
 
@@ -32,7 +32,7 @@ Prices and cash are checked anew on every tick. Departing or losing access stops
 
 A physically docked fleet's repair panel shows the base's shared daily capacity, service access and workshop readiness. Its first-priority job quote reuses BaseRepairPayment's complete material, labor, stock and cash calculation. Missing local hubs, recipes, valid prices or funds appear as blockers; partial stock or cash shows the reduced funded work. Material and labor receipts remain tick-owned and inspection spends nothing. Finite internal hive allocation can have zero monetary cost.
 
-The quote covers the first preferred job using current prices before other docked ships receive service. Earlier recipients and subsequent jobs still follow the real saved service order and may use the shared capacity, money or ingredients first. It is not a whole-fleet invoice or a guarantee of next-tick progress. See [ShipRepairs.md](ShipRepairs.md#fleet-repair-status).
+The quote covers the first preferred job using current prices and capacity after available-power and staffing limits, before other docked ships receive service. Earlier recipients and subsequent jobs still follow the real saved service order and may use the shared capacity, money or ingredients first. It is not a whole-fleet invoice or a guarantee of next-tick progress. See [ShipRepairs.md](ShipRepairs.md#fleet-repair-status).
 
 ## Tick integration and persistence
 

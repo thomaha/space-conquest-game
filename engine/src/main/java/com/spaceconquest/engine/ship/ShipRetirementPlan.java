@@ -43,7 +43,14 @@ public record ShipRetirementPlan(String shipId, String sourceDesignId, ShipRetir
                 || !order.yardBodyId().equals(fleet.location().current().entityId())) return "Retirement ship or yard unavailable";
         var reasons = blockers(state, fleet, ship); if (!reasons.isEmpty()) return reasons.getFirst();
         if ((fleet.location().current().kind() != FleetLocation.Kind.DOCKED && fleet.location().current().kind() != FleetLocation.Kind.SURFACE)
-                || !ShipyardAccess.permitted(state, order.ownerEntityId(), ShipyardAccess.provider(order), order.systemId())) return "Retirement yard access unavailable";
+                || !ShipyardAccess.permitted(state, order.ownerEntityId(), ShipyardAccess.provider(order), order.systemId(),
+                order.constructionType())) return "Retirement yard access unavailable";
+        if (fleet.location().current().kind() == FleetLocation.Kind.DOCKED && state.orbitalStations().stream()
+                .filter(station -> order.yardBodyId().equals(station.id())).noneMatch(StationDockingCapacity::hasDockingService))
+            return "Retirement station has no operational docking or hangar service";
+        if (fleet.location().current().kind() == FleetLocation.Kind.DOCKED
+                && !StationDockingCapacity.shipHasStationBerth(state, fleet, shipId, order.yardBodyId()))
+            return "Retirement ship has no assigned station berth";
         if (replacementShipId != null && !ShipReplacementPlan.operational(state, shipId, replacementShipId, minimumReplacementCondition)) return "Operational replacement unavailable";
         var receipt = state.shipyardLedger().materialReceipts().get(shipId);
         var sale = ShipRetirementSalvage.quote(state, order.ownerEntityId(), order.yardBodyId(),
@@ -55,7 +62,7 @@ public record ShipRetirementPlan(String shipId, String sourceDesignId, ShipRetir
         var receipt = state.shipyardLedger().materialReceipts().get(shipId);
         var sale = ShipRetirementSalvage.quote(state, order.ownerEntityId(), order.yardBodyId(),
                 ShipRetirementSalvage.materials(design, ship, rules, receipt), ship.oreInventory());
-        var current = ShipRetirementSalvage.settle(state, order.ownerEntityId(), sale);
+        var current = ShipRetirementSalvage.settle(state, order.ownerEntityId(), sale, shipId);
         current = ShipyardAccounting.record(current, order, 0, 0, true, "Retired " + shipId + "; recovered materials kg " + new TreeMap<>(sale.materialsKg())
                 + "; buyer paid " + sale.buyerPaymentCredits() + "; owner proceeds " + sale.credits() + "; tariff " + sale.tariffCredits());
         var fleets = current.fleets().stream().map(fleet -> fleet.id().equals(original.id())
@@ -68,8 +75,8 @@ public record ShipRetirementPlan(String shipId, String sourceDesignId, ShipRetir
         receipts.remove(shipId);
         return current.toBuilder().fleets(fleets).independentShips(independentShips)
                 .shipyardLedger(new ShipyardLedger(ledger.history(), ledger.cumulativeProfit(), ledger.lastPayrollTurn(),
-                        ledger.deployments(), replacements, receipts))
+                        ledger.deployments(), replacements, receipts, ledger.travelIntents()))
                 .corporations(current.corporations().stream().map(corp -> !corp.ownedShipIds().contains(shipId) ? corp : new Corporation(corp.id(), corp.name(), corp.empireId(),
-                        corp.headquartersEntityId(), corp.marketOrientation(), corp.liquidCapitalReserves(), corp.ownedFacilityIds(), corp.ownedShipIds().stream().filter(id -> !shipId.equals(id)).toList(), corp.claimedVeinIds())).toList()).build();
+                        corp.headquartersEntityId(), corp.marketOrientation(), corp.liquidCapitalReserves(), corp.ownedFacilityIds(), corp.ownedShipIds().stream().filter(id -> !shipId.equals(id)).toList(), corp.claimedVeinIds(), corp.controlledSystemIds())).toList()).build();
     }
 }

@@ -23,6 +23,12 @@ public record ShipRetirementQuote(String shipId, String sourceDesignId, String y
         if (ShipRefitPlan.reserved(state, shipId)) reasons.add("The ship already has yard work.");
         if (!home.controlledSystemIds().contains(fleet.currentSystemId())) reasons.add("An accessible yard in controlled territory is required.");
         if (fleet.location().current().kind() != FleetLocation.Kind.DOCKED && fleet.location().current().kind() != FleetLocation.Kind.SURFACE) reasons.add("Dock or land at the yard first.");
+        if (fleet.location().current().kind() == FleetLocation.Kind.DOCKED && state.orbitalStations().stream()
+                .filter(station -> fleet.location().current().entityId().equals(station.id()))
+                .noneMatch(StationDockingCapacity::hasDockingService)) reasons.add("Station has no operational docking or hangar service.");
+        if (fleet.location().current().kind() == FleetLocation.Kind.DOCKED
+                && !StationDockingCapacity.shipHasStationBerth(state, fleet, shipId,
+                fleet.location().current().entityId())) reasons.add("The ship does not have an assigned station berth.");
         if (ship.currentFuelKg() > 0 && PropulsionCatalog.mainDrive(design.equippedModuleIds()) == null) reasons.add("Unload unidentified main fuel first.");
         String yard = fleet.location().current().entityId(); String provider = ShipRefitQuote.provider(state, owner, fleet.currentSystemId(), yard, design);
         if (provider == null) return blocked(shipId, "No operational accessible yard supports this hardware.");

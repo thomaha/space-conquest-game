@@ -198,6 +198,11 @@ public class OrbitalStationView {
                 sTitle.setFill(Color.LIGHTGREEN);
                 sTitle.setFont(Font.font("Verdana", FontWeight.BOLD, 13));
 
+                String electricityTariff = gameState.powerGrids().stream()
+                        .filter(grid -> grid.entityId().equals(station.id()))
+                        .map(grid -> String.format(java.util.Locale.getDefault(), "%.4f",
+                                grid.electricityTariffCreditsPerKwh()))
+                        .findFirst().orElse(LocalizationCatalog.text("ui.economy.system.not_recorded"));
                 Text stats = new Text(LocalizationCatalog.format("ui.stations.summary.stats",
                         station.getAllocatedSlots(), station.totalSlots(), station.residentCount(),
                         station.habitationCapacity(), station.ratedFoodProductionCapacityKgPerDay(),
@@ -205,7 +210,7 @@ public class OrbitalStationView {
                         station.currentShieldHealth(), station.maxShieldHealth(), station.currentHullHealth(), station.maxHullHealth(),
                         MaterialDisplayNames.name(station.armorMaterialId()), station.armorThicknessCm(), station.armorRating(),
                         LocalizationCatalog.text(station.isOperational()
-                                ? "ui.stations.operational" : "ui.stations.offline")));
+                                ? "ui.stations.operational" : "ui.stations.offline"), electricityTariff));
                 stats.setFill(Color.WHITE);
                 stats.setFont(Font.font("Verdana", 11));
 
@@ -237,9 +242,9 @@ public class OrbitalStationView {
                         gameState == null ? List.of() : gameState.householdAccounts());
                 if (householdSupply != null) sBox.getChildren().add(householdSupply);
                 sBox.getChildren().add(OrbitalCargoStockCard.create(station));
-                var miningCargoCard = AsteroidMiningStationCargoCard.create(gameState, station, playerEmpireId,
+                var cargoTransferCard = OrbitalStationCargoTransferCard.create(gameState, station, playerEmpireId,
                         menubar == null ? null : menubar.getHumanController());
-                if (miningCargoCard != null) sBox.getChildren().add(miningCargoCard);
+                if (cargoTransferCard != null) sBox.getChildren().add(cargoTransferCard);
                 var fuelCard = StationFuelCard.create(gameState, station, playerEmpireId,
                         menubar == null ? null : menubar.getHumanController());
                 if (fuelCard != null) sBox.getChildren().add(fuelCard);
@@ -257,6 +262,11 @@ public class OrbitalStationView {
                             : StationModule.TYPE_STORAGE.equalsIgnoreCase(mod.type())
                             ? LocalizationCatalog.format("ui.stations.module.external_storage", mod.cargoCapacityKg())
                             : LocalizationCatalog.format("ui.stations.module.hangar_transfer", mod.cargoCapacityKg());
+                    if (mod.shipBerthCapacitySlots() > 0) {
+                        String fit = LocalizationCatalog.format("ui.stations.module.ship_fit_capacity",
+                                mod.shipBerthCapacitySlots());
+                        cargo = cargo.isBlank() ? fit : cargo + " · " + fit;
+                    }
                     Text mText = new Text(stationModuleSummary(station, mod, cargo));
                     if (mod.combatModule() != null) {
                         double craftCapacity = mod.combatModule().operationalStats()
@@ -294,6 +304,8 @@ public class OrbitalStationView {
                 Button assemblyButton = assemblyModuleButton(station);
                 if (assemblyButton != null) sBox.getChildren().add(
                         CommandLinkStatus.gateStation(gameState, station, assemblyButton));
+                sBox.getChildren().add(CommandLinkStatus.gateStation(gameState, station,
+                        shipyardModuleButtons(station)));
                 sBox.getChildren().add(CommandLinkStatus.gateStation(gameState, station, factoryModuleButtons(station)));
 
                 section.getChildren().add(sBox);
@@ -461,7 +473,10 @@ public class OrbitalStationView {
     private static String hangarTemplateLabel(StationModule module) {
         if (StationModule.TYPE_CIVILIAN_HANGAR.equalsIgnoreCase(module.type()))
             return LocalizationCatalog.format("ui.stations.build_civilian_hangar", StationModuleDisplayNames.type(module),
-                    module.cargoCapacityKg(), module.fuelStorageCapacityKg());
+                    module.cargoCapacityKg(), module.fuelStorageCapacityKg(), module.shipBerthCapacitySlots());
+        if (StationModule.TYPE_MILITARY_HANGAR.equalsIgnoreCase(module.type()))
+            return LocalizationCatalog.format("ui.stations.build_military_hangar", StationModuleDisplayNames.type(module),
+                    module.shipBerthCapacitySlots());
         if (StationModule.TYPE_STORAGE.equalsIgnoreCase(module.type()))
             return LocalizationCatalog.format("ui.stations.build_storage_module", StationModuleDisplayNames.type(module),
                     module.cargoCapacityKg());
@@ -514,6 +529,48 @@ public class OrbitalStationView {
             if (controller != null) { controller.stageCommand(command); button.setDisable(true); }
         });
         return button;
+    }
+
+    private javafx.scene.layout.HBox shipyardModuleButtons(OrbitalStation station) {
+        var row = new javafx.scene.layout.HBox(8);
+        if (gameState == null || menubar == null || playerEmpireId == null
+                || !playerEmpireId.equals(station.ownerEntityId())) return row;
+        for (var entry : com.spaceconquest.engine.ship.ShipyardTechnology.allYards().entrySet()) {
+            String type = entry.getKey();
+            var capability = entry.getValue();
+            if (!capability.buildsShips() || capability.surface()
+                    || !isDisplayedOrbitalYard(type)) continue;
+            var module = capability.module(type);
+            if (hasYardModuleOrProject(station, type)) continue;
+            var command = new AddStationModuleCommand(station.id(), module.name(), type,
+                    module.slotSize(), module.dryMassKg(), module.powerDrawKw(), module.powerOutputKw(),
+                    module.workforceProfessionId(), module.requiredWorkers());
+            if (!command.validate(gameState)) continue;
+            var button = new Button(LocalizationCatalog.format("ui.stations.build_module_slots",
+                    StationModuleDisplayNames.type(module), module.slotSize()));
+            addModuleMaterialTooltip(button, command);
+            button.setOnAction(event -> {
+                var controller = menubar.getHumanController();
+                if (controller != null) {
+                    controller.stageCommand(command);
+                    button.setDisable(true);
+                }
+            });
+            row.getChildren().add(button);
+        }
+        return row;
+    }
+
+    private boolean isDisplayedOrbitalYard(String type) {
+        return StationModule.TYPE_SHIPYARD_GRID.equalsIgnoreCase(type)
+                || StationModule.TYPE_CAPITAL_SLIPWAY.equalsIgnoreCase(type);
+    }
+
+    private boolean hasYardModuleOrProject(OrbitalStation station, String type) {
+        return station.modules().stream().anyMatch(module -> type.equalsIgnoreCase(module.type()))
+                || gameState.constructionProjects().stream().anyMatch(project ->
+                station.id().equals(project.targetStationId()) && project.plannedModule() != null
+                        && type.equalsIgnoreCase(project.plannedModule().type()));
     }
 
     private Button commerceModuleButton(OrbitalStation station) {

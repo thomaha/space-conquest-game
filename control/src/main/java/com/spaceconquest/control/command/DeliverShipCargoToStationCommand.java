@@ -3,9 +3,11 @@ package com.spaceconquest.control.command;
 import com.spaceconquest.engine.GameState;
 import com.spaceconquest.engine.industry.OreInventory;
 import com.spaceconquest.engine.macrostructure.OrbitalStation;
+import com.spaceconquest.engine.ship.StationDockingCapacity;
 import com.spaceconquest.engine.ship.Fleet;
 import com.spaceconquest.engine.ship.FleetLocation;
 import com.spaceconquest.engine.ship.IndependentShip;
+import com.spaceconquest.engine.ship.ShipCargoAvailability;
 import com.spaceconquest.engine.ship.ShipInstance;
 
 import java.util.HashMap;
@@ -14,14 +16,13 @@ import java.util.HashMap;
 public record DeliverShipCargoToStationCommand(String shipId, String stationId) implements GameCommand {
     @Override public boolean validate(GameState state) {
         Transfer transfer = transfer(state);
-        return transfer != null && !transfer.ship().storedCargoKg().isEmpty()
-                && transfer.station().remainingCargoCapacityKg() > 1e-6;
+        return transfer != null && !transferableCargo(state, transfer).isEmpty();
     }
 
     @Override public GameState apply(GameState state) {
         Transfer transfer = transfer(state);
         if (transfer == null || !validate(state)) return state;
-        var cargoTransfer = transferableCargo(transfer.ship(), transfer.station().remainingCargoCapacityKg());
+        var cargoTransfer = transferableCargo(state, transfer);
         var stationCargo = new HashMap<>(transfer.station().storedCargoKg());
         cargoTransfer.forEach((id, kg) -> stationCargo.merge(id, kg, Double::sum));
         OrbitalStation updatedStation = transfer.station().withCargoAndOre(stationCargo,
@@ -57,23 +58,26 @@ public record DeliverShipCargoToStationCommand(String shipId, String stationId) 
                 .filter(item -> item.id().equals(stationId)).findFirst().orElse(null);
         ShipInstance ship = fleet == null ? independent.ship() : fleet.ships().stream()
                 .filter(item -> item.id().equals(shipId)).findFirst().orElse(null);
-        if (station == null || ship == null || !station.isOperational() || station.cargoCapacityKg() <= 0
+        if (station == null || ship == null || !station.isOperational()
+                || !StationDockingCapacity.hasDockingService(station) || station.cargoCapacityKg() <= 0
                 || !ship.ownerEntityId().equals(station.ownerEntityId())
                 || !station.systemId().equals(context.currentSystemId()) || context.hasInterstellarOrder()
-                || !context.location().stationaryAt(FleetLocation.Site.docked(station.id()))) return null;
+                || !context.location().stationaryAt(FleetLocation.Site.docked(station.id()))
+                || !StationDockingCapacity.shipHasStationBerth(state, context, shipId, station.id())) return null;
         return new Transfer(fleet, independent, station, ship);
     }
 
-    private java.util.Map<String, Double> transferableCargo(ShipInstance ship, double capacityKg) {
-        var transfer = new HashMap<String, Double>();
-        double remainingCapacity = capacityKg;
-        for (var item : ship.storedCargoKg().entrySet().stream().sorted(java.util.Map.Entry.comparingByKey()).toList()) {
+    private java.util.Map<String, Double> transferableCargo(GameState state, Transfer transfer) {
+        var cargoTransfer = new HashMap<String, Double>();
+        double remainingCapacity = transfer.station().remainingCargoCapacityKg();
+        var available = ShipCargoAvailability.ownerCargoKg(state, transfer.ship());
+        for (var item : available.entrySet().stream().sorted(java.util.Map.Entry.comparingByKey()).toList()) {
             if (remainingCapacity <= 1e-6) break;
             double quantity = Math.min(item.getValue(), remainingCapacity);
-            if (quantity > 1e-6) transfer.put(item.getKey(), quantity);
+            if (quantity > 1e-6) cargoTransfer.put(item.getKey(), quantity);
             remainingCapacity -= quantity;
         }
-        return java.util.Map.copyOf(transfer);
+        return java.util.Map.copyOf(cargoTransfer);
     }
 
     private OreInventory transferredOre(ShipInstance ship, java.util.Map<String, Double> cargoTransfer) {

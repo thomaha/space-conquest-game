@@ -1,0 +1,10 @@
+{
+  "dailyAdjustmentRate": 0.05,
+  "materialCoverageWeight": 0.70,
+  "electricityCoverageWeight": 0.15,
+  "consumerGoodsBaselineWeight": 0.10,
+  "luxuryCoverageWeight": 0.05,
+  "unemploymentPressurePenalty": 0.10,
+  "basicFoodHappinessBonus": 0.15,
+  "exclusiveFoodHappinessBonus": 0.15
+}

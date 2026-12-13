@@ -65,6 +65,7 @@ public class ShipDesignerView {
     private Spinner<Double> hullDiameterChoice;
     private Spinner<Double> hullNoseLengthChoice;
     private ComboBox<ShipMissionProfile> missionProfileChoice;
+    private ComboBox<com.spaceconquest.engine.ship.ShipDesignDesignation> designationChoice;
     private String colonizationModuleId;
     private Spinner<Integer> colonizationModuleCount;
     private HBox colonizationModuleRow;
@@ -277,6 +278,16 @@ public class ShipDesignerView {
                     .filter(profile -> ShipMissionProfileDisplayNames.name(profile).equals(value)).findFirst().orElse(null); }
         });
         missionProfileChoice.setValue(editingDesign == null ? ShipMissionProfile.GENERAL_PURPOSE : editingDesign.missionProfile());
+        designationChoice = new ComboBox<>();
+        designationChoice.getItems().setAll(com.spaceconquest.engine.ship.ShipDesignDesignation.values());
+        designationChoice.setConverter(new StringConverter<>() {
+            @Override public String toString(com.spaceconquest.engine.ship.ShipDesignDesignation value) {
+                return LocalizationCatalog.text("ui.ship_designer.designation." + value.name().toLowerCase(java.util.Locale.ROOT));
+            }
+            @Override public com.spaceconquest.engine.ship.ShipDesignDesignation fromString(String value) { return null; }
+        });
+        designationChoice.setValue(editingDesign == null ? com.spaceconquest.engine.ship.ShipDesignDesignation.CIVILIAN
+                : editingDesign.designation());
 
         var sensorRow = createSensorChoice(editingDesign);
         var controlModuleRow = createControlModuleChoice(editingDesign, unlocked);
@@ -304,7 +315,7 @@ public class ShipDesignerView {
         VBox statsBox = new VBox(6);
         VBox estimateBox = new VBox(4);
         Runnable refreshStats = () -> refreshWorkbenchStats(statsBox, estimateBox, "GENERAL_PURPOSE",
-                matCombo.getValue(), armorCombo.getValue(), armorSpinner, returnProtectionChoice.getValue(),
+                matCombo.getValue(), armorCombo.getValue(), armorSpinner, returnProtectionChoice.getValue(), designationChoice.getValue(),
                 engineCombo.getValue(), powerCombo.getValue(), stasisPod.isSelected(), controlModuleChoice.getValue(),
                 new com.spaceconquest.engine.ship.ShipHullGeometry(hullLengthChoice.getValue(), hullDiameterChoice.getValue(), hullNoseLengthChoice.getValue()));
         refreshStatsCallback[0] = refreshStats;
@@ -334,9 +345,10 @@ public class ShipDesignerView {
         stasisPod.selectedProperty().addListener((observable, old, selected) -> refreshStats.run());
         controlModuleChoice.valueProperty().addListener((observable, old, selected) -> refreshStats.run());
         missionProfileChoice.valueProperty().addListener((observable, old, selected) -> refreshStats.run());
+        designationChoice.valueProperty().addListener((observable, old, selected) -> refreshStats.run());
         Button saveBlueprintBtn = createSaveBlueprintButton(nameField, matCombo,
                 armorCombo, armorSpinner, returnProtectionChoice, hullLengthChoice, hullDiameterChoice, hullNoseLengthChoice,
-                stasisPod, engineCombo, powerCombo, controlModuleChoice, editingDesign);
+                stasisPod, engineCombo, powerCombo, controlModuleChoice, designationChoice, editingDesign);
         boolean inUse = editingDesign != null && snapshot != null
                 && (snapshot.shipConstructionOrders().stream().anyMatch(order -> editingDesign.id().equals(order.designId()))
                 || snapshot.fleets().stream().flatMap(fleet -> fleet.ships().stream())
@@ -351,10 +363,10 @@ public class ShipDesignerView {
                 renderContent();
             });
             section.getChildren().addAll(header, new Label(LocalizationCatalog.format("ui.ship_designer.editing", editingDesign.name())),
-                    grid, hullRow, geometryRow, new HBox(8, new Label(LocalizationCatalog.text("ui.ship_designer.return_protection")), returnProtectionChoice), new HBox(8, new Label(LocalizationCatalog.text("ui.ship_designer.mission_profile")), missionProfileChoice), stasisPod, sensorRow, controlModuleRow, colonizationModuleRow, equipmentRows, combatRows, statsBox, estimateBox,
+                    grid, hullRow, geometryRow, new HBox(8, new Label(LocalizationCatalog.text("ui.ship_designer.designation")), designationChoice), new HBox(8, new Label(LocalizationCatalog.text("ui.ship_designer.return_protection")), returnProtectionChoice), new HBox(8, new Label(LocalizationCatalog.text("ui.ship_designer.mission_profile")), missionProfileChoice), stasisPod, sensorRow, controlModuleRow, colonizationModuleRow, equipmentRows, combatRows, statsBox, estimateBox,
                     new HBox(8, saveBlueprintBtn, cancelEdit));
         } else {
-            section.getChildren().addAll(header, grid, hullRow, geometryRow, new HBox(8, new Label(LocalizationCatalog.text("ui.ship_designer.return_protection")), returnProtectionChoice), new HBox(8, new Label(LocalizationCatalog.text("ui.ship_designer.mission_profile")), missionProfileChoice), stasisPod, sensorRow, controlModuleRow, colonizationModuleRow, equipmentRows, combatRows, statsBox, estimateBox,
+            section.getChildren().addAll(header, grid, hullRow, geometryRow, new HBox(8, new Label(LocalizationCatalog.text("ui.ship_designer.designation")), designationChoice), new HBox(8, new Label(LocalizationCatalog.text("ui.ship_designer.return_protection")), returnProtectionChoice), new HBox(8, new Label(LocalizationCatalog.text("ui.ship_designer.mission_profile")), missionProfileChoice), stasisPod, sensorRow, controlModuleRow, colonizationModuleRow, equipmentRows, combatRows, statsBox, estimateBox,
                     saveBlueprintBtn);
         }
         return section;
@@ -498,6 +510,7 @@ public class ShipDesignerView {
     private void refreshWorkbenchStats(VBox statsBox, VBox estimateBox, String role,
                                        String hullMaterialId,
                                        String armorMaterialId, Spinner<Double> armorThickness, String returnProtectionMaterialId,
+                                       com.spaceconquest.engine.ship.ShipDesignDesignation designation,
                                        ShipModule selectedDrive, ShipPowerOption selectedPower, boolean stasisSelected,
                                        String selectedControlModuleId, com.spaceconquest.engine.ship.ShipHullGeometry hullGeometry) {
         statsBox.getChildren().clear();
@@ -516,7 +529,7 @@ public class ShipDesignerView {
         var moduleIds = workbenchModules(selectedDrive.id(), stasisSelected, selectedPower, selectedControlModuleId);
         var specification = new ShipDesignSpecification("preview", "Preview", playerEmpireId,
                 role, hullMaterialId, moduleIds, armorMaterialId, armorThickness.getValue(), hullCapacityChoice.getValue(), installationIdentities(moduleIds, "preview"), missionProfileChoice.getValue(),
-                "none".equals(returnProtectionMaterialId) ? null : returnProtectionMaterialId, hullGeometry);
+                "none".equals(returnProtectionMaterialId) ? null : returnProtectionMaterialId, hullGeometry, designation);
         var evaluation = ShipBlueprintFactory.evaluate(snapshot, specification);
         if (evaluation.physics() != null)
             statsBox.getChildren().setAll(createWorkbenchStatsBox(evaluation.physics()).getChildren());
@@ -631,7 +644,9 @@ public class ShipDesignerView {
                                             Spinner<Double> hullLengthChoice, Spinner<Double> hullDiameterChoice,
                                             Spinner<Double> hullNoseLengthChoice, CheckBox stasisPod,
                                             ComboBox<ShipModule> engineCombo, ComboBox<ShipPowerOption> powerCombo,
-                                            ComboBox<String> controlModuleChoice, ShipDesign editingDesign) {
+                                            ComboBox<String> controlModuleChoice,
+                                            ComboBox<com.spaceconquest.engine.ship.ShipDesignDesignation> designationChoice,
+                                            ShipDesign editingDesign) {
         Button saveBlueprintBtn = new Button(LocalizationCatalog.text(editingDesign == null
                 ? "ui.ship_designer.register_blueprint" : "ui.ship_designer.save_blueprint_changes"));
         saveBlueprintBtn.setStyle("-fx-background-color: #00cec9; -fx-text-fill: black; -fx-font-weight: bold;");
@@ -645,7 +660,8 @@ public class ShipDesignerView {
                     "GENERAL_PURPOSE", matCombo.getValue(), moduleIds,
                     armorCombo.getValue(), armorSpinner.getValue(), hullCapacityChoice.getValue(), installationIdentities(moduleIds, id), missionProfileChoice.getValue(),
                     "none".equals(returnProtectionChoice.getValue()) ? null : returnProtectionChoice.getValue(),
-                    new com.spaceconquest.engine.ship.ShipHullGeometry(hullLengthChoice.getValue(), hullDiameterChoice.getValue(), hullNoseLengthChoice.getValue()));
+                    new com.spaceconquest.engine.ship.ShipHullGeometry(hullLengthChoice.getValue(), hullDiameterChoice.getValue(), hullNoseLengthChoice.getValue()),
+                    designationChoice.getValue());
             var evaluation = ShipBlueprintFactory.evaluate(snapshot, specification);
             if (!evaluation.valid()) {
                 feedbackLabel.setText(LocalizationCatalog.format("ui.ship_designer.blueprint_invalid",

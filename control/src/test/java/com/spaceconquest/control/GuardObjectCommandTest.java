@@ -5,6 +5,7 @@ import com.spaceconquest.control.command.*;
 import com.spaceconquest.engine.*;
 import com.spaceconquest.engine.combat.*;
 import com.spaceconquest.engine.macrostructure.OrbitalStation;
+import com.spaceconquest.engine.macrostructure.StationModule;
 import com.spaceconquest.engine.ship.*;
 import org.junit.jupiter.api.Test;
 import java.util.*;
@@ -12,7 +13,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class GuardObjectCommandTest {
     private final ShipDesign design = new ShipDesign("warship", "Warship", "owner", ShipRole.COMBAT_SHIP, "steel",
-            List.of(), "steel", 2, 20000, 1000, 200, 1.5, 100000, 500000, true, false);
+            List.of(CombatModuleCatalog.GUN), "steel", 2, 20000, 1000, 200, 1.5, 100000, 500000, true, false);
 
     private Fleet fleet(String id, String owner, FleetLocation.Site site) {
         var ship = new ShipInstance(id + "ship", design.id(), owner, 1000, 500, 100, Map.of());
@@ -23,7 +24,8 @@ class GuardObjectCommandTest {
         var owner = new Empire("owner", "Owner", "human", "Individualist", 1000, 0,
                 List.of("sol"), List.of(), Map.of(), List.of(), List.of());
         var station = new OrbitalStation("station", "Station", "sol", "earth", "owner", OrbitalStation.OWNERSHIP_PUBLIC_STATE,
-                20, List.of(), Map.of(), 100, 10, 0, 0, 100, 100, "steel", 0, true);
+                20, List.of(new StationModule("dock", "Docking port", StationModule.TYPE_DOCKING_PORT,
+                1, 0, 0, 0, Map.of(), "", 0, true)), Map.of(), 100, 10, 0, 0, 100, 100, "steel", 0, true);
         var planet = new Planet("earth", "Earth", "", 1, 1, 1, 0, 1, "rock", "", false, 0, List.of(), List.of(), List.of());
         var system = new SolarSystem("sol", "Sol", "", 0, 0, 0, 1, 1, "yellow", List.of(planet), List.of());
         return GameState.builder().empires(List.of(owner)).shipDesigns(List.of(design)).solarSystems(List.of(system))
@@ -68,6 +70,25 @@ class GuardObjectCommandTest {
         assertNull(queue.drainAndExecute(initial.toBuilder().orbitalStations(List.of()).build()).fleets().getFirst().guardOrder());
         var guarded = guardStation().apply(initial);
         assertNull(resolver().resolveEncounters(guarded.toBuilder().orbitalStations(List.of()).build()).fleets().getFirst().guardOrder());
+    }
+
+    @Test void stationGuardRequiresDockingService() {
+        var initial = world();
+        var fleet = initial.fleets().getFirst();
+        var order = new FleetGuardOrder(FleetGuardOrder.TargetType.STATION, "station", "sol",
+                FleetLocation.Site.docked("station"));
+        var station = initial.orbitalStations().getFirst();
+        station = station.withCombatState(station.currentHullHealth(), station.currentShieldHealth(),
+                station.storedCargoKg(), List.of());
+        var noDocking = initial.withOrbitalStations(List.of(station));
+        assertFalse(order.validTarget(noDocking, fleet));
+        var docking = new StationModule("dock", "Docking port", StationModule.TYPE_DOCKING_PORT,
+                1, 0, 0, 0, Map.of(), "", 0, true);
+        var accessible = station.withCombatState(station.currentHullHealth(), station.currentShieldHealth(),
+                station.storedCargoKg(), List.of(docking));
+        var withDocking = initial.withOrbitalStations(List.of(accessible));
+        assertTrue(order.validTarget(withDocking, fleet));
+        assertFalse(order.validTarget(noDocking, fleet));
     }
 
     @Test void canGuardControlledBodyOrStationaryOwnedFleetAndStopsWhenTargetMoves() {

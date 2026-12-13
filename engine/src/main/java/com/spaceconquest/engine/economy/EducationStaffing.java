@@ -18,11 +18,15 @@ public record EducationStaffing(Positions funded, Positions paid, boolean payrol
     }
 
     public static Positions fundedPositions(SystemEconomy economy) {
-        return fundedPositions(economy, economy.totalBudgetCredits());
+        double allocation = Math.clamp(economy.educationAllocation(), 0.0, 1.0);
+        return new Positions(Math.round(Math.max(0, economy.employedTeachers()) * allocation),
+                Math.round(Math.max(0, economy.employedScientists()) * allocation));
     }
 
     public static Positions fundedPositions(SystemEconomy economy, long population) {
-        return fundedPositions(economy, economy.budgetAtPopulation(population));
+        long teachers = Math.round(population * WorkforceSkillPolicy.teacherTargetPerResident() * economy.educationAllocation());
+        long scientists = Math.round(population * WorkforceSkillPolicy.scientistTargetPerResident() * economy.educationAllocation());
+        return new Positions(teachers, scientists);
     }
 
     private static Positions fundedPositions(SystemEconomy economy, double budget) {
@@ -30,12 +34,13 @@ public record EducationStaffing(Positions funded, Positions paid, boolean payrol
         long scientists = Math.max(0, economy.employedScientists());
         double wageBill = teachers * Profession.getBaseWageForProfession("teacher")
                 + scientists * Profession.getBaseWageForProfession("scientist");
-        double credits = Math.max(0, budget) * economy.educationAllocation();
+        double credits = Math.max(0, budget);
         double share = wageBill <= 0 ? 0 : Math.clamp(credits / wageBill, 0, 1);
         return new Positions((long) Math.floor(teachers * share), (long) Math.floor(scientists * share));
     }
 
     public static EducationStaffing fromSnapshot(GameState state, SystemEconomy economy) {
+        if (state == null) return new EducationStaffing(fundedPositions(economy), new Positions(0, 0), false);
         long teachers = 0;
         long scientists = 0;
         boolean recorded = false;
@@ -49,7 +54,8 @@ public record EducationStaffing(Positions funded, Positions paid, boolean payrol
                 default -> { }
             }
         }
+        long residents = SystemEconomyPopulation.count(state, economy.systemId());
         return new EducationStaffing(fundedPositions(economy,
-                SystemEconomyPopulation.count(state, economy.systemId())), new Positions(teachers, scientists), recorded);
+                economy.sectorBudget(state, "education")), new Positions(teachers, scientists), recorded);
     }
 }

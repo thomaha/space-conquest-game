@@ -282,12 +282,12 @@ public class PlanetDetailView {
 
         Button industryBtn = new Button(LocalizationCatalog.text("ui.planet.detail.actions.open_industry"));
         industryBtn.setStyle("-fx-background-color: #f39c12; -fx-text-fill: white; -fx-font-weight: bold;");
-        boolean controlled = selectedBody != null && snapshot != null && snapshot.empires().stream()
-                .filter(empire -> empire.id().equals(playerEmpireId))
-                .anyMatch(empire -> empire.controlledSystemIds().contains(selectedBody.systemId()));
-        industryBtn.setDisable(bodyId == null || menubar == null || !controlled);
+        boolean constructionAccess = selectedBody != null && snapshot != null
+                && com.spaceconquest.engine.macrostructure.ConstructionAccessPolicy
+                .canConstruct(snapshot, playerEmpireId, selectedBody.systemId());
+        industryBtn.setDisable(bodyId == null || menubar == null || !constructionAccess);
         industryBtn.setOnAction(e -> {
-            if (bodyId != null && menubar != null && controlled) menubar.showIndustryForBody(bodyId);
+            if (bodyId != null && menubar != null && constructionAccess) menubar.showIndustryForBody(bodyId);
         });
 
         var picker = new ComboBox<BodyChoice>();
@@ -313,6 +313,32 @@ public class PlanetDetailView {
         header.setFont(Font.font("Verdana", FontWeight.BOLD, 15));
         section.getChildren().add(header);
 
+        if (selectedBody != null) {
+            double geothermalPotential = selectedBody.planet() != null
+                    ? selectedBody.planet().geothermalPotentialIndex()
+                    : selectedBody.moon() != null ? selectedBody.moon().geothermalPotentialIndex() : 0.0;
+            boolean activeVolcanism = selectedBody.planet() != null
+                    ? selectedBody.planet().activeVolcanism()
+                    : selectedBody.moon() != null && selectedBody.moon().activeVolcanism();
+            Label volcanism = new Label(LocalizationCatalog.format(
+                    "ui.planet.detail.power_grids.volcanism_status", selectedBody.localizedName(),
+                    LocalizationCatalog.text(activeVolcanism
+                            ? "ui.planet.detail.power_grids.volcanism_present"
+                            : "ui.planet.detail.power_grids.volcanism_not_present")));
+            volcanism.setId("planet-volcanism-status");
+            volcanism.setTextFill(Color.LIGHTCYAN);
+            volcanism.setFont(Font.font("Verdana", 11));
+            volcanism.setWrapText(true);
+            Label geothermal = new Label(LocalizationCatalog.format(
+                    "ui.planet.detail.power_grids.geothermal_potential", selectedBody.localizedName(),
+                    String.format(java.util.Locale.getDefault(), "%.2f", geothermalPotential)));
+            geothermal.setId("planet-geothermal-potential");
+            geothermal.setTextFill(Color.LIGHTCYAN);
+            geothermal.setFont(Font.font("Verdana", 11));
+            geothermal.setWrapText(true);
+            section.getChildren().addAll(volcanism, geothermal);
+        }
+
         var localGrids = powerGrids.stream().filter(g -> selectedBody != null && selectedBody.id().equals(g.entityId())).toList();
         if (localGrids.isEmpty()) {
             Text empty = new Text(LocalizationCatalog.text("ui.planet.detail.power_grids.empty"));
@@ -328,6 +354,7 @@ public class PlanetDetailView {
                         selectedBody.localizedName(), String.format("%.1f", grid.totalGenerationKw()),
                         String.format("%.1f", grid.totalDemandKw()), String.format("%.1f", grid.netBalanceKw()),
                         String.format("%.1f", grid.currentStoredKwh()), String.format("%.1f", grid.batteryCapacityKwh()),
+                        String.format(java.util.Locale.getDefault(), "%.4f", grid.electricityTariffCreditsPerKwh()),
                         LocalizationCatalog.text(grid.isDeficitBrownoutActive() ? "ui.planet.detail.power_grids.brownout" : "ui.planet.detail.power_grids.stable")));
                 gridInfo.setFill(grid.isDeficitBrownoutActive() ? Color.RED : (grid.netBalanceKw() >= 0 ? Color.LIGHTGREEN : Color.ORANGE));
                 gridInfo.setFont(Font.font("Verdana", 11));

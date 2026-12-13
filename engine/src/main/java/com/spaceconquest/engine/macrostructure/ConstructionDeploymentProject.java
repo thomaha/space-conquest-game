@@ -1,5 +1,7 @@
 package com.spaceconquest.engine.macrostructure;
 
+import com.spaceconquest.engine.PhysicalUnitRounding;
+
 import java.util.Map;
 
 /**
@@ -60,14 +62,14 @@ public record ConstructionDeploymentProject(
     public static final String TYPE_OUTPOST = "OUTPOST";
     public static final String TYPE_STATION_MODULE = "STATION_MODULE";
     public static final String TYPE_STATION_FRAME_EXPANSION = "STATION_FRAME_EXPANSION";
-    public static final String TYPE_ASTEROID_MINING_BASE = "ASTEROID_MINING_BASE";
 
     public ConstructionDeploymentProject {
+        throughputCapacityKgPerTurn = PhysicalUnitRounding.kilograms(throughputCapacityKgPerTurn);
         if (parkingAltitudeKm != null && (!Double.isFinite(parkingAltitudeKm) || parkingAltitudeKm <= 0))
             throw new IllegalArgumentException("Parking altitude must be finite and positive");
-        requiredMaterialsKg = requiredMaterialsKg == null ? Map.of() : Map.copyOf(requiredMaterialsKg);
-        consumedMaterialsKg = consumedMaterialsKg == null ? Map.of() : Map.copyOf(consumedMaterialsKg);
-        consumedMaterialSourcesKg = consumedMaterialSourcesKg == null ? Map.of() : Map.copyOf(consumedMaterialSourcesKg);
+        requiredMaterialsKg = PhysicalUnitRounding.kilograms(requiredMaterialsKg);
+        consumedMaterialsKg = PhysicalUnitRounding.kilograms(consumedMaterialsKg);
+        consumedMaterialSourcesKg = PhysicalUnitRounding.kilograms(consumedMaterialSourcesKg);
         structuralMaterialId = structuralMaterialId == null ? "" : structuralMaterialId.trim();
         constructorDeliveryOrder = constructorDeliveryOrder == null
                 ? ConstructorDeliveryOrder.REQUIRED_MATERIALS_ONLY : constructorDeliveryOrder;
@@ -210,7 +212,8 @@ public record ConstructionDeploymentProject(
         stock.forEach((material, kg) -> {
             if (material == null || material.isBlank() || kg == null || !Double.isFinite(kg) || kg < 0)
                 throw new IllegalArgumentException("Invalid staged construction material");
-            if (kg > 0.000001) cleaned.put(material, kg);
+            double rounded = PhysicalUnitRounding.kilograms(kg);
+            if (rounded > 0) cleaned.put(material, rounded);
         });
         return Map.copyOf(cleaned);
     }
@@ -224,13 +227,14 @@ public record ConstructionDeploymentProject(
     }
 
     public ConstructionDeploymentProject withConstructionProgress(double workHours, Map<String, Double> consumed,
-            Map<String, Double> sources, Map<String, Double> staged, Map<String, Double> recyclable) {
+            Map<String, Double> sources, Map<String, Double> staged, Map<String, Double> recyclable,
+            com.spaceconquest.engine.industry.OreInventory remainingOre) {
         return new ConstructionDeploymentProject(projectId, constructionShipId, targetSystemId, targetCelestialId,
                 targetStructureType, workHours, requiredProgressTurns, ownerEntityId, requiredMaterialsKg,
                 consumed, structureName, ownershipType, targetStationId, plannedModule, totalSlots,
                 armorMaterialId, armorThicknessCm, throughputCapacityKgPerTurn, false, parkingAltitudeKm,
                 stationBlueprintId, sources, structuralMaterialId, constructorDeliveryOrder, staged, recyclable,
-                recoveredOreInventory, orbitalYardMethod);
+                remainingOre, orbitalYardMethod);
     }
 
     public ConstructionDeploymentProject withDeliveryOrder(ConstructorDeliveryOrder order) {

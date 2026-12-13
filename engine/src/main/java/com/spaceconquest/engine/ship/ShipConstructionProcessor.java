@@ -42,6 +42,16 @@ public final class ShipConstructionProcessor {
                 continue;
             }
             String provider = ShipyardAccess.provider(order);
+            boolean orbital = current.orbitalStations().stream()
+                    .anyMatch(station -> order.yardBodyId().equals(station.id())
+                            && order.systemId().equals(station.systemId()));
+            if (orbital && current.orbitalStations().stream().filter(station -> order.yardBodyId().equals(station.id())
+                    && order.systemId().equals(station.systemId())).noneMatch(StationDockingCapacity::hasDockingService)) {
+                current = ShipyardAccounting.record(current, order, 0, 0, false,
+                        "Orbital shipyard has no operational docking or hangar service");
+                remaining.add(order);
+                continue;
+            }
             String refitProblem = order.retirement() != null ? order.retirement().problem(current, order, design)
                     : order.refit() == null ? null : order.refit().problem(current, order, design);
             if (refitProblem != null) {
@@ -49,7 +59,8 @@ public final class ShipConstructionProcessor {
                 remaining.add(order);
                 continue;
             }
-            if (order.yardContract() != null && !ShipyardAccess.permitted(current, order.ownerEntityId(), provider, order.systemId())
+            if (!ShipyardAccess.permitted(current, order.ownerEntityId(), provider, order.systemId(),
+                    order.constructionType())
                     || ShipManufacturingCapacity.forYard(current, provider, order.systemId(), order.yardBodyId())
                     < ShipManufacturingCapacity.requiredComplexity(design)
                     && !(order.refit() != null && ShipyardTechnology.hasShipRefitHangar(current,
@@ -58,9 +69,6 @@ public final class ShipConstructionProcessor {
                 remaining.add(order);
                 continue;
             }
-            boolean orbital = current.orbitalStations().stream()
-                    .anyMatch(station -> order.yardBodyId().equals(station.id())
-                            && order.systemId().equals(station.systemId()));
             String yardKey = order.systemId() + "/" + order.yardBodyId();
             Double availableCapacity = remainingDailyCapacity.get(yardKey);
             if (availableCapacity == null) {
@@ -68,8 +76,25 @@ public final class ShipConstructionProcessor {
                         order.systemId(), order.yardBodyId(), paidWorkersByFacility).workPerDay();
             }
             double dailyWork = availableCapacity;
-            var progress = ContractShipConstruction.advance(current, order, dailyWork, orbital, sharedPurchases);
+            double cashBeforeEscrow = com.spaceconquest.engine.economy.EconomicOwnership.cash(
+                    current, order.ownerEntityId());
+            GameState constructionFunds = order.investmentEscrowCredits() > 0
+                    ? ShipyardPayments.change(current, order.ownerEntityId(),
+                    order.investmentEscrowCredits() - cashBeforeEscrow) : current;
+            var progress = ContractShipConstruction.advance(constructionFunds, order, dailyWork, orbital, sharedPurchases);
             ConstructionProgress.Step step = progress.progress();
+            double escrowRemaining = order.investmentEscrowCredits() > 0
+                    ? com.spaceconquest.engine.economy.EconomicOwnership.cash(step.state(), order.ownerEntityId()) : 0;
+            if (order.investmentEscrowCredits() > 0) {
+                GameState restored = ShipyardPayments.change(step.state(), order.ownerEntityId(),
+                        cashBeforeEscrow - escrowRemaining);
+                step = new ConstructionProgress.Step(restored, step.workHours(), step.consumedKg(),
+                        step.consumedSourcesKg(), step.complete(), step.remainingStagedKg());
+                if (step.complete() && escrowRemaining > 0)
+                    step = new ConstructionProgress.Step(ShipyardPayments.change(step.state(),
+                            order.ownerEntityId(), escrowRemaining), step.workHours(), step.consumedKg(),
+                            step.consumedSourcesKg(), true, step.remainingStagedKg());
+            }
             double usedWork = Math.max(0.0, step.workHours() - order.accumulatedWorkHours());
             remainingDailyCapacity.put(yardKey, Math.max(0.0, dailyWork - usedWork));
             current = step.state();
@@ -119,7 +144,7 @@ public final class ShipConstructionProcessor {
             } else {
                 remaining.add(order.withProgress(step.workHours(), step.consumedKg(), step.consumedSourcesKg(),
                         progress.contract(), order.priority() == null ? null
-                                : usedWork > 0 ? order.priority().worked() : order.priority()));
+                                : usedWork > 0 ? order.priority().worked() : order.priority(), escrowRemaining));
             }
         }
         List<Corporation> corporations = current.corporations().stream().map(corporation -> {
@@ -131,7 +156,7 @@ public final class ShipConstructionProcessor {
                     : new Corporation(corporation.id(), corporation.name(), corporation.empireId(),
                     corporation.headquartersEntityId(), corporation.marketOrientation(),
                     corporation.liquidCapitalReserves(), corporation.ownedFacilityIds(),
-                    shipIds, corporation.claimedVeinIds());
+                    shipIds, corporation.claimedVeinIds(), corporation.controlledSystemIds());
         }).toList();
         GameState result = current.toBuilder().shipConstructionOrders(remaining).fleets(fleets)
                 .corporations(corporations).build();

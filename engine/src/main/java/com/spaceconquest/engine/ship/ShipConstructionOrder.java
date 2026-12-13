@@ -1,6 +1,7 @@
 package com.spaceconquest.engine.ship;
 
 import java.util.Map;
+import com.spaceconquest.engine.PhysicalUnitRounding;
 
 /** Daily ship build order with paid, physically consumed material installments. */
 public record ShipConstructionOrder(
@@ -19,15 +20,42 @@ public record ShipConstructionOrder(
         ShipRefitPlan refit,
         ShipReplacementPlan replacement,
         ShipRetirementPlan retirement,
-        Map<String, Double> consumedSourcesKg
+        Map<String, Double> consumedSourcesKg,
+        com.spaceconquest.engine.macrostructure.ConstructionAccessPolicy.ConstructionType constructionType,
+        double investmentEscrowCredits
 ) {
     public ShipConstructionOrder {
         if (refit != null && (replacement != null || deployment != null)) throw new IllegalArgumentException("Refits cannot commission a replacement or deployment");
         if (retirement != null && (refit != null || replacement != null || deployment != null || requiredMaterialsKg != null && !requiredMaterialsKg.isEmpty()))
             throw new IllegalArgumentException("Retirement cannot build hardware or deploy ships");
-        requiredMaterialsKg = requiredMaterialsKg == null ? Map.of() : Map.copyOf(requiredMaterialsKg);
-        consumedMaterialsKg = consumedMaterialsKg == null ? Map.of() : Map.copyOf(consumedMaterialsKg);
-        consumedSourcesKg = consumedSourcesKg == null ? Map.of() : Map.copyOf(consumedSourcesKg);
+        requiredMaterialsKg = PhysicalUnitRounding.kilograms(requiredMaterialsKg);
+        consumedMaterialsKg = PhysicalUnitRounding.kilograms(consumedMaterialsKg);
+        consumedSourcesKg = PhysicalUnitRounding.kilograms(consumedSourcesKg);
+        constructionType = constructionType == null
+                ? com.spaceconquest.engine.macrostructure.ConstructionAccessPolicy.ConstructionType.CIVILIAN
+                : constructionType;
+        if (!Double.isFinite(investmentEscrowCredits) || investmentEscrowCredits < 0)
+            throw new IllegalArgumentException("Investment escrow must be finite and non-negative");
+    }
+    public ShipConstructionOrder(String id, String ownerEntityId, String designId, String systemId, String yardBodyId,
+            double accumulatedWorkHours, double requiredWorkHours, Map<String, Double> requiredMaterialsKg,
+            Map<String, Double> consumedMaterialsKg, ShipyardContract yardContract, ShipConstructionPriority priority,
+            ShipDeploymentIntent deployment, ShipRefitPlan refit, ShipReplacementPlan replacement,
+            ShipRetirementPlan retirement, Map<String, Double> consumedSourcesKg,
+            com.spaceconquest.engine.macrostructure.ConstructionAccessPolicy.ConstructionType constructionType) {
+        this(id, ownerEntityId, designId, systemId, yardBodyId, accumulatedWorkHours, requiredWorkHours,
+                requiredMaterialsKg, consumedMaterialsKg, yardContract, priority, deployment, refit, replacement,
+                retirement, consumedSourcesKg, constructionType, 0.0);
+    }
+    public ShipConstructionOrder(String id, String ownerEntityId, String designId, String systemId, String yardBodyId,
+            double accumulatedWorkHours, double requiredWorkHours, Map<String, Double> requiredMaterialsKg,
+            Map<String, Double> consumedMaterialsKg, ShipyardContract yardContract, ShipConstructionPriority priority,
+            ShipDeploymentIntent deployment, ShipRefitPlan refit, ShipReplacementPlan replacement,
+            ShipRetirementPlan retirement, Map<String, Double> consumedSourcesKg) {
+        this(id, ownerEntityId, designId, systemId, yardBodyId, accumulatedWorkHours, requiredWorkHours,
+                requiredMaterialsKg, consumedMaterialsKg, yardContract, priority, deployment, refit, replacement,
+                retirement, consumedSourcesKg,
+                com.spaceconquest.engine.macrostructure.ConstructionAccessPolicy.ConstructionType.CIVILIAN);
     }
     public ShipConstructionOrder(String id, String ownerEntityId, String designId, String systemId, String yardBodyId,
             double accumulatedWorkHours, double requiredWorkHours, Map<String, Double> requiredMaterialsKg,
@@ -47,7 +75,7 @@ public record ShipConstructionOrder(
     public ShipConstructionOrder withRetirement(ShipRetirementPlan value) {
         return new ShipConstructionOrder(id, ownerEntityId, designId, systemId, yardBodyId, accumulatedWorkHours, requiredWorkHours,
                 requiredMaterialsKg, consumedMaterialsKg, yardContract, priority, deployment, refit, replacement, value,
-                consumedSourcesKg);
+                consumedSourcesKg, constructionType, investmentEscrowCredits);
     }
     public ShipConstructionOrder(String id, String ownerEntityId, String designId, String systemId, String yardBodyId, double accumulatedWorkHours,
                                  double requiredWorkHours, Map<String, Double> requiredMaterialsKg, Map<String, Double> consumedMaterialsKg,
@@ -58,7 +86,7 @@ public record ShipConstructionOrder(
     public ShipConstructionOrder withReplacement(ShipReplacementPlan value) {
         return new ShipConstructionOrder(id, ownerEntityId, designId, systemId, yardBodyId, accumulatedWorkHours, requiredWorkHours,
                 requiredMaterialsKg, consumedMaterialsKg, yardContract, priority, deployment, refit, value, retirement,
-                consumedSourcesKg);
+                consumedSourcesKg, constructionType, investmentEscrowCredits);
     }
     public ShipConstructionOrder(String id, String ownerEntityId, String designId, String systemId, String yardBodyId, double accumulatedWorkHours,
                                  double requiredWorkHours, Map<String, Double> requiredMaterialsKg, Map<String, Double> consumedMaterialsKg,
@@ -69,14 +97,16 @@ public record ShipConstructionOrder(
     public ShipConstructionOrder withRefit(ShipRefitPlan value) {
         return new ShipConstructionOrder(id, ownerEntityId, designId, systemId, yardBodyId, accumulatedWorkHours, requiredWorkHours,
                 requiredMaterialsKg, consumedMaterialsKg, yardContract, priority, deployment, value, replacement, retirement,
-                consumedSourcesKg);
+                consumedSourcesKg, constructionType, investmentEscrowCredits);
     }
     public ShipConstructionOrder(String id, String ownerEntityId, String designId, String systemId, String yardBodyId, double accumulatedWorkHours,
                                  double requiredWorkHours, Map<String, Double> requiredMaterialsKg, Map<String, Double> consumedMaterialsKg, ShipyardContract yardContract, ShipConstructionPriority priority) {
         this(id, ownerEntityId, designId, systemId, yardBodyId, accumulatedWorkHours, requiredWorkHours, requiredMaterialsKg, consumedMaterialsKg, yardContract, priority, null);
     }
     public ShipConstructionOrder withDeployment(ShipDeploymentIntent value) {
-        return new ShipConstructionOrder(id, ownerEntityId, designId, systemId, yardBodyId, accumulatedWorkHours, requiredWorkHours, requiredMaterialsKg, consumedMaterialsKg, yardContract, priority, value, refit, replacement, retirement);
+        return new ShipConstructionOrder(id, ownerEntityId, designId, systemId, yardBodyId, accumulatedWorkHours,
+                requiredWorkHours, requiredMaterialsKg, consumedMaterialsKg, yardContract, priority, value, refit,
+                replacement, retirement, consumedSourcesKg, constructionType, investmentEscrowCredits);
     }
     public ShipConstructionOrder(String id, String ownerEntityId, String designId, String systemId, String yardBodyId, double accumulatedWorkHours,
                                  double requiredWorkHours, Map<String, Double> requiredMaterialsKg, Map<String, Double> consumedMaterialsKg, ShipyardContract yardContract) {
@@ -85,13 +115,20 @@ public record ShipConstructionOrder(
     public ShipConstructionOrder withPriority(ShipConstructionPriority value) {
         return new ShipConstructionOrder(id, ownerEntityId, designId, systemId, yardBodyId, accumulatedWorkHours,
                 requiredWorkHours, requiredMaterialsKg, consumedMaterialsKg, yardContract, value, deployment, refit,
-                replacement, retirement, consumedSourcesKg);
+                replacement, retirement, consumedSourcesKg, constructionType, investmentEscrowCredits);
     }
     public ShipConstructionOrder withProgress(double workHours, Map<String, Double> consumed,
             Map<String, Double> sources, ShipyardContract contract, ShipConstructionPriority newPriority) {
         return new ShipConstructionOrder(id, ownerEntityId, designId, systemId, yardBodyId, workHours,
                 requiredWorkHours, requiredMaterialsKg, consumed, contract, newPriority, deployment, refit,
-                replacement, retirement, sources);
+                replacement, retirement, sources, constructionType, investmentEscrowCredits);
+    }
+    public ShipConstructionOrder withProgress(double workHours, Map<String, Double> consumed,
+            Map<String, Double> sources, ShipyardContract contract, ShipConstructionPriority newPriority,
+            double escrowCredits) {
+        return new ShipConstructionOrder(id, ownerEntityId, designId, systemId, yardBodyId, workHours,
+                requiredWorkHours, requiredMaterialsKg, consumed, contract, newPriority, deployment, refit,
+                replacement, retirement, sources, constructionType, escrowCredits);
     }
     public ShipConstructionOrder(String id, String ownerEntityId, String designId, String systemId, String yardBodyId, double accumulatedWorkHours,
                                  double requiredWorkHours, Map<String, Double> requiredMaterialsKg, Map<String, Double> consumedMaterialsKg) {

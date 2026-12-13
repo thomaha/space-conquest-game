@@ -49,8 +49,10 @@ public final class OrbitalFactoryFacilityProcessor {
     public static String facilityId(String moduleId) { return FACILITY_PREFIX + moduleId; }
 
     private void validateApplication(String applicationId) {
-        if (IndustryRecipeCatalog.find(applicationId) == null || FactoryDefinition.find(applicationId) == null)
-            throw new IllegalStateException("Orbital factory module references an application without a production recipe and factory definition: "
+        var recipe = IndustryRecipeCatalog.find(applicationId);
+        if (recipe == null || FactoryDefinition.find(applicationId) == null
+                || recipe.work() != null && recipe.work().populationInitiated())
+            throw new IllegalStateException("Orbital factory module references an application that cannot be commissioned as industrial production: "
                     + applicationId);
     }
 

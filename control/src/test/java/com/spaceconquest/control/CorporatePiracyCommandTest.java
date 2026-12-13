@@ -21,7 +21,7 @@ class CorporatePiracyCommandTest {
         var pirate = new Corporation("pirate_corp", "Free Company", "", "deep_space",
                 "TRANSPORT", 10_000, List.of(), List.of(), List.of());
         var target = new Corporation("target_corp", "Target Freight", "target_nation", "earth",
-                "TRANSPORT", 1_000, List.of(), List.of("target_ship"), List.of());
+                "TRANSPORT", 1_000, List.of(), List.of("target_ship"), List.of(), List.of("corporate-holding"));
         var other = new Corporation("other_corp", "Other Freight", "other_nation", "vulcan",
                 "TRANSPORT", 1_000, List.of(), List.of("other_ship"), List.of());
         var targetEmpire = new Empire("target_nation", "Target Nation", "human", "Individualist",
@@ -46,6 +46,8 @@ class CorporatePiracyCommandTest {
         GameState extorted = allowed.apply(state);
         assertEquals(800, extorted.corporations().stream().filter(c -> c.id().equals(target.id()))
                 .findFirst().orElseThrow().liquidCapitalReserves(), 0.001);
+        assertEquals(List.of("corporate-holding"), extorted.corporations().stream()
+                .filter(c -> c.id().equals(target.id())).findFirst().orElseThrow().controlledSystemIds());
         assertEquals(200, extorted.pirateBases().getFirst().illicitCapitalStored(), 0.001);
     }
 

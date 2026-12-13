@@ -2,6 +2,7 @@ package com.spaceconquest.frontend;
 
 import com.spaceconquest.control.HumanController;
 import com.spaceconquest.control.command.ChargeShipBatteryCommand;
+import com.spaceconquest.control.command.InvestmentOrderPurchaseQuote;
 import com.spaceconquest.control.command.ResupplyShipPowerCommand;
 import com.spaceconquest.control.command.RecoverFleetTravelCommand;
 import com.spaceconquest.control.command.SetShipSolarArraysCommand;
@@ -118,13 +119,9 @@ final class ShipPowerCard {
             CommandLinkStatus.gateFleet(state, fleet, buy);
             buy.setOnAction(event -> {
                 var command = new ResupplyShipPowerCommand(ship.id(), source.getValue(), fuel.getValue(), kg.getValue());
-                if (!command.validate(state)) {
-                    feedback.setText(LocalizationCatalog.text("ui.ship.power.electrical_fuel_unavailable"));
-                    return;
-                }
-                controller.stageCommand(command);
-                feedback.setText(LocalizationCatalog.format("ui.ship.power.electrical_fuel_queued",
-                        FleetDisplayNames.ship(state, ship.id())));
+                submitPaidShipOrder(state, ship, controller, feedback, command,
+                        "ship_generator_fuel_purchase", "ui.ship.power.electrical_fuel_queued",
+                        "ui.ship.power.electrical_fuel_unavailable");
             });
             box.getChildren().add(new HBox(6, source, fuel, kg, buy));
         }
@@ -138,15 +135,30 @@ final class ShipPowerCard {
         CommandLinkStatus.gateFleet(state, fleet, charge);
         charge.setOnAction(event -> {
             var command = new ChargeShipBatteryCommand(ship.id(), current, kwh.getValue());
-            if (!command.validate(state)) {
-                feedback.setText(LocalizationCatalog.text("ui.ship.power.charge_unavailable"));
-                return;
-            }
-            controller.stageCommand(command);
-            feedback.setText(LocalizationCatalog.format("ui.ship.power.charge_queued", FleetDisplayNames.ship(state, ship.id())));
+            submitPaidShipOrder(state, ship, controller, feedback, command,
+                    "ship_grid_electricity_purchase", "ui.ship.power.charge_queued",
+                    "ui.ship.power.charge_unavailable");
         });
         box.getChildren().add(new HBox(6, kwh, charge));
         return box;
+    }
+
+    static void submitPaidShipOrder(GameState state, ShipInstance ship, HumanController controller,
+            Label feedback, com.spaceconquest.control.command.InvestmentOrderCommand command,
+            String purpose, String queuedKey, String rejectedKey) {
+        boolean direct = command.validate(state);
+        String ownerId = ship.ownerEntityId();
+        String ownerType = InvestmentOrderPurchaseQuote.ownerType(state, ownerId);
+        var result = InvestmentLoanConfirmation.submitOrOffer(controller, state, ownerType, ownerId,
+                purpose, command);
+        if (result == InvestmentLoanConfirmation.Result.STAGED) {
+            feedback.setText(direct ? LocalizationCatalog.format(queuedKey, FleetDisplayNames.ship(state, ship.id()))
+                    : LocalizationCatalog.text("ui.finance.loan.confirmed"));
+        } else if (result == InvestmentLoanConfirmation.Result.NO_OFFER) {
+            feedback.setText(LocalizationCatalog.text("ui.finance.loan.unavailable"));
+        } else if (result == InvestmentLoanConfirmation.Result.INVALID) {
+            feedback.setText(LocalizationCatalog.text(rejectedKey));
+        }
     }
 
     private static void addRecovery(VBox box, GameState state, Fleet fleet,

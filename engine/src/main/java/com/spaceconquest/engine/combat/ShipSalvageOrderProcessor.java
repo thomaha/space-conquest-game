@@ -73,7 +73,8 @@ public final class ShipSalvageOrderProcessor {
     private static GameState travelToStation(GameState state, ShipSalvageOrder order, Fleet fleet) {
         if (order == null || fleet == null) return state;
         OrbitalStation station = station(state, order.deliveryStationId());
-        if (station == null || !station.systemId().equals(fleet.currentSystemId())) return state;
+        if (station == null || !StationDockingCapacity.hasDockingService(station)
+                || !station.systemId().equals(fleet.currentSystemId())) return state;
         FleetLocation.Site target = FleetLocation.Site.docked(station.id());
         if (fleet.location().stationaryAt(target)) return unloadOrWait(state, order, fleet);
         return fleet.location().inTransit() ? state : depart(state, order, fleet, target);
@@ -100,7 +101,8 @@ public final class ShipSalvageOrderProcessor {
     private static GameState unloadOrWait(GameState state, ShipSalvageOrder order, Fleet fleet) {
         OrbitalStation station = station(state, order.deliveryStationId());
         ShipInstance ship = fleet.ships().stream().filter(item -> item.id().equals(order.shipId())).findFirst().orElse(null);
-        if (station == null || ship == null || !station.isOperational()) return state;
+        if (station == null || ship == null || !StationDockingCapacity.hasDockingService(station)
+                || !StationDockingCapacity.shipHasStationBerth(state, fleet, ship.id(), station.id())) return state;
         Map<String, Double> transfer = transferable(ship, station.remainingCargoCapacityKg());
         if (transfer.isEmpty()) return state;
         var stationCargo = new HashMap<>(station.storedCargoKg());
@@ -139,7 +141,9 @@ public final class ShipSalvageOrderProcessor {
 
     private static boolean atStation(GameState state, ShipSalvageOrder order, Fleet fleet) {
         OrbitalStation station = station(state, order.deliveryStationId());
-        return station != null && fleet.location().stationaryAt(FleetLocation.Site.docked(station.id()));
+        ShipInstance ship = fleet.ships().stream().filter(item -> item.id().equals(order.shipId())).findFirst().orElse(null);
+        return ship != null && StationDockingCapacity.hasDockingService(station)
+                && StationDockingCapacity.shipHasStationBerth(state, fleet, ship.id(), station.id());
     }
 
     private static boolean atWreck(Fleet fleet, SpaceDebrisField field) {

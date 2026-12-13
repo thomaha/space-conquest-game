@@ -6,7 +6,8 @@ import com.spaceconquest.engine.GameState;
 public record CancelResearchCommand(String empireId, String projectId) implements GameCommand {
     public boolean validate(GameState state) {
         return state != null && empireId != null && projectId != null && state.empires().stream().anyMatch(empire -> empireId.equals(empire.id()))
-                && state.researchProjects().stream().anyMatch(project -> projectId.equals(project.id()) && empireId.equals(project.empireId()));
+                && state.researchProjects().stream().anyMatch(project -> project.ownerType() == com.spaceconquest.engine.technology.ResearchOwnerType.EMPIRE
+                        && projectId.equals(project.id()) && empireId.equals(project.empireId()));
     }
     public GameState apply(GameState state) {
         if (!validate(state)) return state;

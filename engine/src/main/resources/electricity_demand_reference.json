@@ -1,0 +1,23 @@
+{
+  "population": 8300000000,
+  "grossGenerationTwh": 31746.92,
+  "gridAndPlantLossShare": 0.085,
+  "endUseShares": {
+    "industry": 0.422,
+    "residential": 0.268,
+    "commercialAndPublicServices": 0.211,
+    "agricultureAndOther": 0.081,
+    "transport": 0.018
+  },
+  "generationShares": {
+    "thermoelectric_power": 0.331,
+    "natural_gas_power": 0.218,
+    "hydropower": 0.14,
+    "nuclear_power_app": 0.089,
+    "solar_power": 0.088,
+    "wind_power": 0.085,
+    "combustion_power": 0.026,
+    "wood_chip_biomass_power": 0.022,
+    "geothermal_power": 0.003
+  }
+}

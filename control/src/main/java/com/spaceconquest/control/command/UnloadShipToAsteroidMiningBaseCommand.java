@@ -1,6 +1,7 @@
 package com.spaceconquest.control.command;
 
 import com.spaceconquest.engine.GameState;
+import com.spaceconquest.engine.ship.ShipCargoAvailability;
 import java.util.HashMap;
 
 /** Transfers local assayed ore or ordinary cargo into a belt base's finite storage. */
@@ -14,11 +15,12 @@ public record UnloadShipToAsteroidMiningBaseCommand(String ownerId, String shipI
         var fleet = AsteroidMiningBaseCargo.fleet(state, shipId);
         var ship = AsteroidMiningBaseCargo.ship(fleet, shipId);
         if (base == null || ship == null) return false;
+        double ownerCargo = ShipCargoAvailability.ownerCargoKg(state, ship, materialId);
         double eligibleOre = AsteroidMiningBaseCargo.eligibleOreKg(state, ship, base.beltId(), materialId);
-        double ordinaryCargo = AsteroidMiningBaseCargo.nonOreCargoKg(ship, materialId);
+        double ordinaryCargo = Math.min(AsteroidMiningBaseCargo.nonOreCargoKg(ship, materialId), ownerCargo);
         return base != null && ownerId.equals(base.ownerEntityId()) && AsteroidMiningBaseCargo.atBase(fleet, base)
                 && ship != null && ownerId.equals(ship.ownerEntityId())
-                && ship.storedCargoKg().getOrDefault(materialId, 0.0) + 1e-6 >= quantityKg
+                && ownerCargo + 1e-6 >= quantityKg
                 && eligibleOre + ordinaryCargo + 1e-6 >= quantityKg
                 && base.remainingCapacityKg() + 1e-6 >= quantityKg;
     }
@@ -27,7 +29,8 @@ public record UnloadShipToAsteroidMiningBaseCommand(String ownerId, String shipI
         var base = AsteroidMiningBaseCargo.base(state, baseId);
         var fleet = AsteroidMiningBaseCargo.fleet(state, shipId);
         var ship = AsteroidMiningBaseCargo.ship(fleet, shipId);
-        double oreQuantity = Math.min(quantityKg,
+        double ownerCargo = ShipCargoAvailability.ownerCargoKg(state, ship, materialId);
+        double oreQuantity = Math.min(Math.min(quantityKg, ownerCargo),
                 AsteroidMiningBaseCargo.eligibleOreKg(state, ship, base.beltId(), materialId));
         double ordinaryQuantity = quantityKg - oreQuantity;
         var moved = oreQuantity > 1e-6 ? AsteroidMiningBaseCargo.takeBeltOre(state, ship, base.beltId(),

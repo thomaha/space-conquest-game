@@ -15,11 +15,14 @@ class ShipCommissioningTest {
         var module = new StationModule("slipway", "Slipway", StationModule.TYPE_CAPITAL_SLIPWAY,
                 4, 10000, 10, 0, Map.of(), "engineer", 0, true);
         module = module.withPayroll(ShipyardWorkCapacity.requiredWorkers(module), 0);
+        var docking = new StationModule("docking-port", "Docking port", StationModule.TYPE_DOCKING_PORT,
+                1, 100, 0, 0, Map.of(), "", 0, true, 0, 0, 0, 0, 0);
+        var hangar = ShipyardTechnology.stationModuleTemplate("small_cargo_hangar").module().withPayroll(2, 0);
         var yard = new OrbitalStation("yard", "Yard", "sol", "earth", owner, OrbitalStation.OWNERSHIP_PUBLIC_STATE,
-                20, List.of(module), Map.of(), 100, 10, 0, 0, 100, 100, "steel", 0, true);
+                20, List.of(module, docking, hangar), Map.of(), 100, 10, 0, 0, 100, 100, "steel", 0, true);
         var design = new ShipDesign("design", "Ship", owner, role, "steel",
                 List.of("mod_chemical_rocket", PropulsionCatalog.FUEL_TANK_MODULE_ID), "steel", .5,
-                1000, 50, 200, 0, 1000, 0, 1000, true, false);
+                1000, 500, 200, 0, 1000, 0, 1000, true, false);
         var orders = new HashMap<String, MarketOrder>();
         orders.put("steel", new MarketOrder("steel", materials ? 2 : 0, 0, 1, 0));
         PropulsionCatalog.drive("mod_chemical_rocket").propellantMaterials(fuel ? 100 : 0)
@@ -85,5 +88,19 @@ class ShipCommissioningTest {
         assertTrue(after.corporations().getFirst().ownedShipIds().isEmpty());
         assertEquals(before.commercialHubs(), after.commercialHubs());
         assertEquals(before.marketAccounts(), after.marketAccounts());
+    }
+
+    @Test void orbitalShipyardWithoutDockingServicePausesConstructionBeforeCommissioning() {
+        var before = order("player", ShipRole.COMBAT_SHIP, true, true);
+        var station = before.orbitalStations().getFirst();
+        var inaccessible = station.withCombatState(station.currentHullHealth(), station.currentShieldHealth(),
+                station.storedCargoKg(), station.modules().stream().filter(module ->
+                        !StationModule.TYPE_DOCKING_PORT.equalsIgnoreCase(module.type())
+                                && !StationModule.TYPE_CIVILIAN_HANGAR.equalsIgnoreCase(module.type())
+                                && !StationModule.TYPE_MILITARY_HANGAR.equalsIgnoreCase(module.type())).toList());
+        var blocked = new ShipConstructionProcessor().process(before.withOrbitalStations(List.of(inaccessible)));
+        assertEquals(1, blocked.shipConstructionOrders().size());
+        assertTrue(blocked.fleets().isEmpty());
+        assertTrue(blocked.shipyardLedger().history().getLast().status().contains("no operational docking"));
     }
 }

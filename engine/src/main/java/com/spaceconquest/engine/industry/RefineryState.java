@@ -1,5 +1,7 @@
 package com.spaceconquest.engine.industry;
 
+import com.spaceconquest.engine.PhysicalUnitRounding;
+
 import java.util.List;
 import java.util.Map;
 
@@ -14,7 +16,10 @@ public record RefineryState(String feedstockMaterialId, String selectedTailingsI
     public record Receipt(long turn, String recoveryApplicationId, RefineryLot intake,
                           Map<String, Double> purchasedInputsKg, Map<String, Double> productsKg,
                           RefineryLot residue, double batches) {
-        public Receipt { purchasedInputsKg = Map.copyOf(purchasedInputsKg); productsKg = Map.copyOf(productsKg); }
+        public Receipt {
+            purchasedInputsKg = PhysicalUnitRounding.kilograms(purchasedInputsKg);
+            productsKg = PhysicalUnitRounding.kilograms(productsKg);
+        }
     }
     public RefineryState {
         tailings = tailings == null ? List.of() : List.copyOf(tailings);

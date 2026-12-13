@@ -48,8 +48,7 @@ public class TerritoryProcessor {
                 emp.treasuryCredits(), emp.corporateTaxRate(),
                 newControlMap.getOrDefault(emp.id(), List.of()),
                 emp.ministries(), emp.systemGovernorAssignments(),
-                emp.unlockedTechIds(), emp.activeShipDesignIds()
-        )).toList();
+                emp.unlockedTechIds(), emp.activeShipDesignIds(), emp.corporateInterestExpenseDeductibility())).toList();
     }
 
     private Map<String, String> buildBodyToSystemMap(List<SolarSystem> solarSystems, List<OrbitalStation> stations) {

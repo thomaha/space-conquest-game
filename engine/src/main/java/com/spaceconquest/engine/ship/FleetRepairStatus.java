@@ -34,6 +34,11 @@ public record FleetRepairStatus(List<Ship> ships, List<Provider> providers, doub
                 var module = ShipModuleDamage.damageableModule(design, design.equippedModuleIds().get(mount));
                 mounts.add(new Mount(mount, module.id(), module.name(), ship.moduleDamage().damageByMount().get(mount)));
             }
+            if (design != null && !ShipModuleDamage.returnProtectionMaterialsPerPoint(design).isEmpty()
+                    && ship.moduleDamage().returnProtectionDamage() > 1e-9)
+                mounts.add(new Mount(ShipModuleDamage.RETURN_PROTECTION_MOUNT,
+                        "", "Vehicle return protection",
+                        ship.moduleDamage().returnProtectionDamage()));
             ships.add(new Ship(ship.id(), hullNeed(ship), mounts, design != null, ship.currentHullHealth() > 0));
             if (design == null) continue;
             double installed = ship.moduleDamage().capability(design, "repairPointsPerDay");
@@ -86,7 +91,7 @@ public record FleetRepairStatus(List<Ship> ships, List<Provider> providers, doub
                 || fleet.location().localFlight() != null && fleet.location().localFlight().interrupted())
                 && !PropulsionDamage.damaged(state, fleet) && !ShipElectricalDamage.damaged(state, fleet)) result.add("Interrupted flight or recovery");
         if (state.tradeRoutes().stream().anyMatch(route -> route.assignedFreighterIds().contains(ship.id())
-                && (route.isActive() || route.onboardKg() > 1e-9))) result.add("Repair cargo protected for trade delivery");
+                && route.onboardKg() > 1e-9)) result.add("Repair cargo protected for trade delivery");
         return result;
     }
 
@@ -101,6 +106,10 @@ public record FleetRepairStatus(List<Ship> ships, List<Provider> providers, doub
                 module.materialCostsKg().forEach((id, kg) -> recipe.put(id, kg / ShipModuleDamage.DURABILITY));
                 return new Job(ship.id(), module.name(), ship.moduleDamage().damageByMount().get(mount), Map.copyOf(recipe));
             }
+            double returnProtection = ship.moduleDamage().returnProtectionDamage();
+            var returnRecipe = ShipModuleDamage.returnProtectionMaterialsPerPoint(design);
+            if (returnProtection > 1e-9 && !returnRecipe.isEmpty())
+                return new Job(ship.id(), "Vehicle return protection", returnProtection, returnRecipe);
             if (hullNeed(ship) > 1e-9) return new Job(ship.id(), "Hull", hullNeed(ship), Map.of(design.hullMaterialId(), 1.0));
         }
         return null;
@@ -112,10 +121,11 @@ public record FleetRepairStatus(List<Ship> ships, List<Provider> providers, doub
                 && fleet.currentSystemId().equals(item.systemId())).findFirst().orElse(null);
         if (station == null) return null;
         var blockers = new ArrayList<String>(); double capacity = BaseRepairCatalog.capacity(state, station);
+        if (!StationDockingCapacity.hasDockingService(station)) blockers.add("Station has no operational docking or hangar service");
         if (!BaseRepairCatalog.accessible(state, station, fleet.ownerEntityId())) blockers.add("No base repair access");
         if (fleet.isInWarp() || fleet.hasInterstellarOrder()) blockers.add("Departure order prevents base service");
         if (!station.isOperational() || station.currentHullHealth() <= 0) blockers.add("Repair station unavailable");
-        if (station.currentPowerGenerationKw() + 1e-9 < station.currentPowerDemandKw()) blockers.add("Repair station power shortage");
+        if (StationPowerAvailability.operatingFraction(state, station) <= 1e-9) blockers.add("Repair station has no available power");
         var workshops = station.modules().stream().filter(module ->
                 com.spaceconquest.engine.macrostructure.StationModule.TYPE_REPAIR_WORKSHOP.equals(module.type())).toList();
         if (workshops.isEmpty()) blockers.add("Base workshop absent");
@@ -145,6 +155,7 @@ public record FleetRepairStatus(List<Ship> ships, List<Provider> providers, doub
             var design = FleetSupplySimulation.design(state, ship);
             if (design == null || ship.currentHullHealth() <= 0 || !fleet.ownerEntityId().equals(ship.ownerEntityId())) continue;
             points += hullNeed(ship);
+            points += ship.moduleDamage().returnProtectionDamage();
             for (int mount : ShipRepairPriority.mounts(new ShipRepairPriority.Context(false, FleetThreatAssessment.Action.NO_CONTACT, false), design, ship))
                 points += ship.moduleDamage().damageByMount().get(mount);
         }

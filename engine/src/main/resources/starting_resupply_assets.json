@@ -9,7 +9,8 @@
           "mod_chemical_rocket",
           "mod_propellant_tank",
           "mod_cargo_vault",
-          "mod_solar_array",
+          "mod_ship_battery",
+          "mod_ship_battery",
           "mod_ship_battery",
           "mod_uncrewed_control_module"
         ],

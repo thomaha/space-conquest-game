@@ -8,10 +8,9 @@ import com.spaceconquest.engine.market.MarketCreditPolicy;
 public final class FactoryStaffing {
     private FactoryStaffing() {}
 
-    /** Crops must be planted while the market still has enough stock to bridge their growing season. */
+    /** Staggered fields bridge crop lead time; finished goods use the normal market refill horizon. */
     public static double replenishmentHorizonDays(IndustryRecipeCatalog.Recipe recipe) {
-        return Math.max(com.spaceconquest.engine.market.MarketStockpilePolicy.refillHorizonDays(),
-                recipe == null || recipe.farming() == null ? 0 : recipe.farming().growingDays());
+        return com.spaceconquest.engine.market.MarketStockpilePolicy.refillHorizonDays();
     }
 
     public static double replenishmentTargetKg(com.spaceconquest.engine.CommercialHub hub,
@@ -20,7 +19,34 @@ public final class FactoryStaffing {
         var explicit = hub.stockTargets().get(materialId);
         if (explicit != null) return explicit.targetStockKg();
         var order = hub.activeOrders().get(materialId);
-        return order == null ? 0 : order.demandKg() * replenishmentHorizonDays(recipe);
+        return order == null ? 0 : com.spaceconquest.engine.market.MarketStockpilePolicy.targetStockKg(order);
+    }
+
+    /** Estimates how long current output stock can satisfy demand before this line needs to restart. */
+    public static double expectedIdleDays(GameState state, IndustrialFacility facility,
+            IndustryRecipeCatalog.Recipe recipe, com.spaceconquest.engine.CommercialHub hub) {
+        if (hub == null || recipe == null || replenishmentBatches(state, facility, recipe, hub) > 0)
+            return Double.NaN;
+        var byproducts = recipe.infrastructure() == null ? java.util.Set.<String>of()
+                : java.util.Set.copyOf(recipe.infrastructure().byproductMaterialIds());
+        boolean hasPrimary = recipe.outputsKg().keySet().stream().anyMatch(id -> !byproducts.contains(id));
+        boolean valuableByproducts = hasPrimary && byproductsCanDriveProduction(state, facility, recipe, hub, byproducts);
+        double earliestNeed = Double.POSITIVE_INFINITY;
+        for (var output : recipe.outputsKg().entrySet()) {
+            if (hasPrimary && !valuableByproducts && byproducts.contains(output.getKey())) continue;
+            var order = hub.activeOrders().get(output.getKey());
+            if (order == null || order.demandKg() <= 0) continue;
+            double target = replenishmentTargetKg(hub, recipe, output.getKey());
+            var account = state.industryAccounts().stream()
+                    .filter(value -> value.facilityId().equals(facility.id())).findFirst().orElse(null);
+            double heldOutput = account == null ? 0 : account.unsoldStockKg().getOrDefault(output.getKey(), 0.0)
+                    + account.pendingProduction().stream()
+                    .mapToDouble(batch -> batch.outputsKg().getOrDefault(output.getKey(), 0.0)).sum()
+                    + cultivatedOutputKg(account, recipe, output.getKey());
+            earliestNeed = Math.min(earliestNeed,
+                    Math.max(0, order.supplyKg() + heldOutput - target) / order.demandKg());
+        }
+        return earliestNeed;
     }
     public static IndustrialFacility forAvailableWork(GameState state, IndustrialFacility facility, double availableKwh) {
         return forAvailableWork(state, facility, availableKwh, null);
@@ -31,19 +57,19 @@ public final class FactoryStaffing {
     public static IndustrialFacility forAvailableWork(GameState state, IndustrialFacility facility, double availableKwh,
                                                        String requestedMaterial,
                                                        IndustryRecipeCatalog.FacilityPlan resolvedPlan) {
-        var policy = OperatingReservePolicy.forApplication(facility.applicationId());
         if (IndustrialFacility.HIVE_GRID.equals(facility.ownershipType())
                 || ProductionWork.definition(facility.applicationId()) == null
-                || IndustrialFacility.PUBLIC_STATE.equals(facility.ownershipType()) && policy != null
-                && policy.infrastructureFundingShare() > 0) return facility;
+                || IndustrialFacility.PUBLIC_STATE.equals(facility.ownershipType())
+                && OperatingReservePolicy.forFacilityApplication(facility.applicationId()).infrastructureFundingShare() > 0) return facility;
+        var stockedInputs = facilityInputStock(state, facility);
         var facilityPlan = resolvedPlan == null
-                ? IndustryRecipeCatalog.planForFacility(state, facility) : resolvedPlan;
+                ? IndustryRecipeCatalog.planForFacility(state, facility, stockedInputs) : resolvedPlan;
         var recipe = facilityPlan.recipe();
         var quote = ProductionWork.quote(state, facility, facility.allocatedWorkers(), facilityPlan);
         double batches = Math.min(quote.batchesPerDay(), Math.max(0, availableKwh)
                 / ProductionWork.definition(facilityPlan).energyKwhPerBatch());
         var hub = FacilityMarketAccess.hub(state, facility);
-        batches = Math.min(batches, marketInputBatches(recipe, batches, hub));
+        batches = Math.min(batches, marketInputBatches(state, facility, recipe, batches, hub));
         batches = Math.min(batches, ProcessInput.maximumBatches(state, facility.planetId(), recipe.inputSources(), state.geologicalDeposits()));
         batches = Math.min(batches, FactoryOutputStorage.maximumBatches(state, facility, recipe));
         batches = Math.min(batches, replenishmentBatches(state, facility, recipe, hub, requestedMaterial));
@@ -64,17 +90,30 @@ public final class FactoryStaffing {
         return replenishmentBatches(state, facility, recipe, hub, null);
     }
 
-    private static double marketInputBatches(IndustryRecipeCatalog.Recipe recipe, double requested,
+    private static double marketInputBatches(GameState state, IndustrialFacility facility,
+                                              IndustryRecipeCatalog.Recipe recipe, double requested,
                                               com.spaceconquest.engine.CommercialHub hub) {
         if (hub == null) return 0;
-        return MaterialGradePolicy.planMarketInputs(recipe.inputsKg(), requested,
-                MaterialGradePolicy.marketStock(hub), MaterialGradePolicy.catalog()).batches();
+        var available = new java.util.HashMap<>(MaterialGradePolicy.marketStock(state, facility, hub));
+        facilityInputStock(state, facility).forEach((id, kg) -> {
+                    var market = available.get(id);
+                    available.put(id, new MaterialGradePolicy.MarketStock(
+                            Math.max(0, kg) + (market == null ? 0 : market.availableKg()),
+                            market == null ? 0 : market.pricePerKg()));
+                });
+        return MaterialGradePolicy.planMarketInputs(recipe.requiredInputsKg(), requested,
+                available, MaterialGradePolicy.catalog()).batches();
+    }
+
+    private static java.util.Map<String, Double> facilityInputStock(GameState state, IndustrialFacility facility) {
+        return state.industryAccounts().stream().filter(account -> account.facilityId().equals(facility.id()))
+                .findFirst().map(IndustryAccount::inputStockKg).orElse(java.util.Map.of());
     }
     public static double replenishmentBatches(GameState state, IndustrialFacility facility,
             IndustryRecipeCatalog.Recipe recipe, com.spaceconquest.engine.CommercialHub hub, String requestedMaterial) {
-        var policy = OperatingReservePolicy.forApplication(facility.applicationId());
         if (IndustrialFacility.HIVE_GRID.equals(facility.ownershipType()) || IndustrialFacility.PUBLIC_STATE.equals(facility.ownershipType())
-                && policy != null && policy.infrastructureFundingShare() > 0) return Double.POSITIVE_INFINITY;
+                && OperatingReservePolicy.forFacilityApplication(facility.applicationId()).infrastructureFundingShare() > 0)
+            return Double.POSITIVE_INFINITY;
         if (hub == null) return 0;
         double batches = 0;
         var byproducts = recipe.infrastructure() == null ? java.util.Set.<String>of()
@@ -123,18 +162,19 @@ public final class FactoryStaffing {
             com.spaceconquest.engine.CommercialHub hub, String id, String requestedMaterial) {
         var account = state.industryAccounts().stream().filter(a -> a.facilityId().equals(facility.id())).findFirst().orElse(null);
         var order = hub.activeOrders().get(id);
-        double stock = order == null ? 0 : order.supplyKg();
         var target = hub.stockTargets().get(id);
-        double wanted = Math.max(0, replenishmentTargetKg(hub, recipe, id) - stock);
         double contracted = state.businessLedger().contracts().stream().filter(c -> c.openAt(state.turn())
                 && c.facilityId().equals(facility.id()) && c.supplierOwnerId().equals(facility.ownerEntityId())
                 && c.hubId().equals(hub.id()) && c.materialId().equals(id)).mapToDouble(c -> c.remainingKg()).sum();
-        // A byproduct cannot drive production from empty storage alone, but real market demand still can.
         if (recipe.infrastructure() != null && recipe.infrastructure().byproductMaterialIds().contains(id)
-                && !id.equals(requestedMaterial) && target == null && (order == null || order.demandKg() <= 0)) wanted = 0;
-        double held = account == null ? 0 : account.unsoldStockKg().getOrDefault(id, 0.0)
-                + account.pendingProduction().stream().mapToDouble(p -> p.outputsKg().getOrDefault(id, 0.0)).sum();
-        return Math.max(0, Math.max(wanted, contracted) - held);
+                && !id.equals(requestedMaterial) && target == null && (order == null || order.demandKg() <= 0)) return 0;
+        double stock = order == null ? 0 : Math.max(0, order.supplyKg());
+        double targetKg = replenishmentTargetKg(hub, recipe, id);
+        double held = heldOutputKg(account, recipe, id);
+        double desiredRate = demandResponsiveOutputKg(order == null ? 0 : order.demandKg(),
+                targetKg, stock + held);
+        double contractNeed = Math.max(0, contracted - held);
+        return Math.max(desiredRate, contractNeed);
     }
 
     public static double replenishmentKg(GameState state, IndustrialFacility facility,
@@ -143,11 +183,46 @@ public final class FactoryStaffing {
         var order = hub.activeOrders().get(id);
         double stock = order == null ? 0 : order.supplyKg();
         var target = hub.stockTargets().get(id);
-        double wanted = Math.max(0, replenishmentTargetKg(hub, recipe, id) - stock);
         if (recipe.infrastructure() != null && recipe.infrastructure().byproductMaterialIds().contains(id)
-                && !id.equals(requestedMaterial) && target == null && (order == null || order.demandKg() <= 0)) wanted = 0;
-        double held = account == null ? 0 : account.unsoldStockKg().getOrDefault(id, 0.0)
-                + account.pendingProduction().stream().mapToDouble(p -> p.outputsKg().getOrDefault(id, 0.0)).sum();
-        return Math.max(0, Math.max(wanted, contracted) - held);
+                && !id.equals(requestedMaterial) && target == null && (order == null || order.demandKg() <= 0)) return 0;
+        double targetKg = replenishmentTargetKg(hub, recipe, id);
+        double held = heldOutputKg(account, recipe, id);
+        double desiredRate = demandResponsiveOutputKg(order == null ? 0 : order.demandKg(),
+                targetKg, stock + held);
+        double contractNeed = Math.max(0, contracted - held);
+        return Math.max(desiredRate, contractNeed);
+    }
+
+    private static double heldOutputKg(IndustryAccount account,
+            IndustryRecipeCatalog.Recipe recipe, String materialId) {
+        if (account == null) return 0;
+        return account.unsoldStockKg().getOrDefault(materialId, 0.0)
+                + account.pendingProduction().stream().mapToDouble(batch ->
+                        batch.outputsKg().getOrDefault(materialId, 0.0)).sum()
+                + cultivatedOutputKg(account, recipe, materialId);
+    }
+
+    static double demandResponsiveOutputKg(double demandKgPerDay, double targetStockKg, double marketStockKg) {
+        double demand = Double.isFinite(demandKgPerDay) ? Math.max(0, demandKgPerDay) : 0;
+        if (!Double.isFinite(targetStockKg) || targetStockKg <= 0) return demand;
+        double stock = Math.max(0, marketStockKg);
+        if (demand <= 0) {
+            double fillFraction = Math.max(0, 1 - stock / targetStockKg);
+            return targetStockKg / com.spaceconquest.engine.market.MarketStockpilePolicy.refillHorizonDays()
+                    * fillFraction;
+        }
+        // MarketDemandProcessor has already added a proportional stock refill to
+        // order demand while inventory is below target. Applying a second fill
+        // multiplier here double-counts that refill and creates persistent
+        // overproduction. Only reduce demand-responsive output when stock is
+        // above its target so the excess can drain gradually.
+        double rate = stock >= targetStockKg ? targetStockKg / Math.max(targetStockKg, stock) : 1.0;
+        return demand * Math.max(0, rate);
+    }
+
+    private static double cultivatedOutputKg(IndustryAccount account,
+            IndustryRecipeCatalog.Recipe recipe, String materialId) {
+        if (account == null || recipe == null || recipe.farming() == null) return 0;
+        return account.farmingState().expectedOutputBatches() * recipe.outputsKg().getOrDefault(materialId, 0.0);
     }
 }

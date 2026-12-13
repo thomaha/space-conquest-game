@@ -25,9 +25,18 @@ public record AssayProcess(String feedstock, Map<String, Map<String, Double>> ou
     public record Plan(IndustryRecipeCatalog.Recipe recipe, OreInventory outputsPerBatch) {}
 
     public Plan planFor(IndustryRecipeCatalog.Recipe template, CommercialHub hub) {
+        return planFor(template, hub, OreInventory.empty(), Map.of());
+    }
+
+    public Plan planFor(IndustryRecipeCatalog.Recipe template, CommercialHub hub,
+                        OreInventory inputOreInventory, Map<String, Double> inputStockKg) {
         if (balanced != null) return balanced.plan(template, hub, this);
         var order = hub == null ? null : hub.activeOrders().get(feedstock);
-        var assay = order == null ? OreAssay.standard(feedstock) : order.oreInventory().assay(feedstock, order.supplyKg());
+        double localStock = inputStockKg == null ? 0 : inputStockKg.getOrDefault(feedstock, 0.0);
+        var localAssays = inputOreInventory == null ? OreInventory.empty() : inputOreInventory;
+        var assay = localStock > 0
+                ? localAssays.assay(feedstock, localStock)
+                : order == null ? OreAssay.standard(feedstock) : order.oreInventory().assay(feedstock, order.supplyKg());
         var outputElements = outputs(template, assay);
         return result(template, outputElements);
     }
@@ -75,6 +84,12 @@ public record AssayProcess(String feedstock, Map<String, Map<String, Double>> ou
 
     public static Plan plan(IndustryRecipeCatalog.Recipe recipe, CommercialHub hub) {
         return recipe == null || recipe.assayProcess() == null ? null : recipe.assayProcess().planFor(recipe, hub);
+    }
+
+    public static Plan plan(IndustryRecipeCatalog.Recipe recipe, CommercialHub hub,
+                            OreInventory inputOreInventory, Map<String, Double> inputStockKg) {
+        return recipe == null || recipe.assayProcess() == null ? null
+                : recipe.assayProcess().planFor(recipe, hub, inputOreInventory, inputStockKg);
     }
 
     /** Fixed recipes cannot silently manufacture reference-grade outputs from different chemistry. */

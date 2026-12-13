@@ -699,6 +699,7 @@ class ShipAssemblyTest {
         assertTrue(complete.shipConstructionOrders().isEmpty()); assertEquals(realized.id(), complete.fleets().getFirst().ships().getFirst().designId());
         assertEquals(realized.assembly(), complete.shipDesigns().stream().filter(design -> realized.id().equals(design.id())).findFirst().orElseThrow().assembly());
     }
+
     @Test void shipBuildWaitsForFinishedEngineStockThenContinuesAfterDelivery() throws Exception {
         var state = world(); var blueprint = design(state, "engine-stock-build", modules(), List.of());
         var yard = state.orbitalStations().getFirst();

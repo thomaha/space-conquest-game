@@ -1,8 +1,12 @@
 package com.spaceconquest.engine.demographics;
 
 import com.spaceconquest.engine.Population;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.spaceconquest.engine.economy.SystemEconomy;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -284,7 +288,7 @@ public class CohortFragmentationProcessor {
 
         for (CitizenCohort cohort : demographics.cohorts()) {
             String prof = cohort.professionId().toLowerCase();
-            boolean isLowComplexity = prof.equals("miner") || prof.equals("farmer")
+            boolean isLowComplexity = prof.equals("miner") || prof.equals("farmer") || prof.equals("fisher")
                     || prof.equals("laborer") || prof.equals("industrial_worker");
 
             if (!isLowComplexity || cohort.headcount() <= 10) {
@@ -302,12 +306,12 @@ public class CohortFragmentationProcessor {
             updatedCohorts.add(cohort.withHeadcount(remaining));
 
             // Distribute retrained into higher tiers:
-            // technician (40%), engineer (25%), teacher (20%), medic (10%), scientist (5%)
+            // technician (40%), engineer (25%), teacher (20%), medical worker (10%), scientist (5%)
             long techCount = Math.round(retrained * 0.40);
             long engCount = Math.round(retrained * 0.25);
             long teacherCount = Math.round(retrained * 0.20);
-            long medicCount = Math.round(retrained * 0.10);
-            long sciCount = retrained - (techCount + engCount + teacherCount + medicCount);
+            long medicalWorkerCount = Math.round(retrained * 0.10);
+            long sciCount = retrained - (techCount + engCount + teacherCount + medicalWorkerCount);
 
             String race = cohort.raceId();
             int age = cohort.ageBracket();
@@ -315,7 +319,7 @@ public class CohortFragmentationProcessor {
             if (techCount > 0) newlyTrained.add(new CitizenCohort(race, "technician", age, techCount));
             if (engCount > 0) newlyTrained.add(new CitizenCohort(race, "engineer", age, engCount));
             if (teacherCount > 0) newlyTrained.add(new CitizenCohort(race, "teacher", age, teacherCount));
-            if (medicCount > 0) newlyTrained.add(new CitizenCohort(race, "medic", age, medicCount));
+            if (medicalWorkerCount > 0) newlyTrained.add(new CitizenCohort(race, "medical_worker", age, medicalWorkerCount));
             if (sciCount > 0) newlyTrained.add(new CitizenCohort(race, "scientist", age, sciCount));
         }
 
@@ -324,62 +328,46 @@ public class CohortFragmentationProcessor {
     }
 
     private Map<String, Double> getDistributionProfile(ColonyFocus focus) {
-        Map<String, Double> dist = new LinkedHashMap<>();
-        switch (focus) {
-            case MINING -> {
-                dist.put("miner", 0.64);
-                dist.put("technician", 0.16);
-                dist.put("engineer", 0.08);
-                dist.put("medic", 0.06);
-                dist.put("bureaucrat", 0.04);
-                dist.put("police", 0.02);
-            }
-            case AGRICULTURE -> {
-                dist.put("farmer", 0.64);
-                dist.put("technician", 0.16);
-                dist.put("engineer", 0.08);
-                dist.put("medic", 0.06);
-                dist.put("bureaucrat", 0.04);
-                dist.put("police", 0.02);
-            }
-            case INDUSTRIAL -> {
-                dist.put("industrial_worker", 0.50);
-                dist.put("technician", 0.20);
-                dist.put("engineer", 0.12);
-                dist.put("bureaucrat", 0.08);
-                dist.put("medic", 0.06);
-                dist.put("police", 0.04);
-            }
-            case RESEARCH -> {
-                dist.put("scientist", 0.45);
-                dist.put("technician", 0.25);
-                dist.put("engineer", 0.15);
-                dist.put("bureaucrat", 0.08);
-                dist.put("medic", 0.05);
-                dist.put("police", 0.02);
-            }
-            case MILITARY_OUTPOST -> {
-                dist.put("soldier", 0.60);
-                dist.put("technician", 0.15);
-                dist.put("engineer", 0.10);
-                dist.put("medic", 0.08);
-                dist.put("bureaucrat", 0.04);
-                dist.put("police", 0.03);
-            }
-            case BALANCED -> {
-                dist.put("miner", 0.15);
-                dist.put("farmer", 0.15);
-                dist.put("industrial_worker", 0.15);
-                dist.put("technician", 0.15);
-                dist.put("engineer", 0.10);
-                dist.put("teacher", 0.08);
-                dist.put("medic", 0.07);
-                dist.put("bureaucrat", 0.05);
-                dist.put("police", 0.04);
-                dist.put("scientist", 0.03);
-                dist.put("soldier", 0.03);
+        return ProfessionDistributionPolicy.profile(focus);
+    }
+
+    private static final class ProfessionDistributionPolicy {
+        private static final Map<String, Map<String, Double>> PROFILES = load();
+
+        private static Map<String, Double> profile(ColonyFocus focus) {
+            Map<String, Double> profile = PROFILES.get(focus.name());
+            if (profile == null) throw new IllegalArgumentException("Missing profession profile for " + focus);
+            return profile;
+        }
+
+        private static Map<String, Map<String, Double>> load() {
+            try (var stream = CohortFragmentationProcessor.class
+                    .getResourceAsStream("/population_profession_distribution.json")) {
+                if (stream == null) throw new IOException("Missing population profession distribution");
+                var data = new ObjectMapper().readValue(stream,
+                        new TypeReference<Map<String, Map<String, Double>>>() {});
+                validate(data);
+                return data.entrySet().stream().collect(java.util.stream.Collectors.toUnmodifiableMap(
+                        Map.Entry::getKey, entry -> Map.copyOf(entry.getValue())));
+            } catch (IOException failure) {
+                throw new UncheckedIOException(failure);
             }
         }
-        return dist;
+
+        private static void validate(Map<String, Map<String, Double>> profiles) throws IOException {
+            var knownProfessions = com.spaceconquest.engine.DataModelLoader.loadProfessions().stream()
+                    .map(com.spaceconquest.engine.Profession::id).collect(java.util.stream.Collectors.toSet());
+            for (ColonyFocus focus : ColonyFocus.values()) {
+                Map<String, Double> profile = profiles.get(focus.name());
+                if (profile == null || profile.isEmpty()
+                        || Math.abs(profile.values().stream().mapToDouble(Double::doubleValue).sum() - 1.0) > 1e-9)
+                    throw new IOException("Invalid profession distribution for " + focus);
+                for (var entry : profile.entrySet()) {
+                    if (!knownProfessions.contains(entry.getKey()) || entry.getValue() == null
+                            || !Double.isFinite(entry.getValue()) || entry.getValue() < 0.0 || entry.getValue() > 1.0)
+                        throw new IOException("Invalid profession share for " + focus + ": " + entry.getKey());
+                }
+            }
+        }
     }
 }
