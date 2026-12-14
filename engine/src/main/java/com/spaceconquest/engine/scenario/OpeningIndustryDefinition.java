@@ -22,7 +22,8 @@ public record OpeningIndustryDefinition(GameStartScenario scenario, String empir
         Map<String, Map<String, Double>> residentAnnualOutputSupplierShares,
         Map<String, Map<String, Double>> householdProductionSupplierShares,
         boolean seedMunicipalLegacyAssets,
-        List<String> coproductMaterials) {
+        List<String> coproductMaterials,
+        Map<String, String> corporationOwnedApplications) {
     public OpeningIndustryDefinition {
         roots = Map.copyOf(roots); replaceApplications = List.copyOf(replaceApplications);
         var conditional = new TreeMap<String, Map<String, Integer>>();
@@ -30,6 +31,8 @@ public record OpeningIndustryDefinition(GameStartScenario scenario, String empir
                 conditional.put(resource, Map.copyOf(applications)));
         conditionalRoots = Map.copyOf(conditional);
         suppliers = Map.copyOf(suppliers); externalReserveDays = Map.copyOf(externalReserveDays);
+        corporationOwnedApplications = corporationOwnedApplications == null
+                ? Map.of() : Map.copyOf(corporationOwnedApplications);
         outputSupplierShares = normalizedShares(outputSupplierShares, "output supplier");
         coproductMaterials = coproductMaterials == null ? List.of() : List.copyOf(coproductMaterials);
         geologyOwnedDepositMaterials = geologyOwnedDepositMaterials == null ? List.of() : List.copyOf(geologyOwnedDepositMaterials);
@@ -83,6 +86,8 @@ public record OpeningIndustryDefinition(GameStartScenario scenario, String empir
                 || operatingReserveDays < 1 || !Double.isFinite(treasuryReserveFraction)
                 || treasuryReserveFraction < 0 || treasuryReserveFraction >= 1 || maximumUnits < 1 || maximumPasses < 1
                 || externalReserveDays.keySet().stream().anyMatch(suppliers::containsKey)
+                || !suppliers.values().containsAll(corporationOwnedApplications.keySet())
+                || corporationOwnedApplications.values().stream().anyMatch(role -> role == null || role.isBlank())
                 || coproductMaterials.stream().anyMatch(id -> id == null || id.isBlank())
                 || coproductMaterials.stream().anyMatch(suppliers::containsKey)
                 || coproductMaterials.stream().anyMatch(externalReserveDays::containsKey))

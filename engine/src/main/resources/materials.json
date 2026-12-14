@@ -2807,7 +2807,7 @@
   {
     "id": "sawn_timber",
     "name": "Sawn timber",
-    "description": "Broad structural wood stock produced by sawing industrial roundwood, represented on a dry-mass basis.",
+    "description": "Aggregate industrial wood-product stock representing sawnwood and wood-based panels. The opening economy uses one material as a proxy for both product groups, represented on a dry-mass basis.",
     "foundInNature": false,
     "composition": {
       "C": 45,
@@ -2872,7 +2872,7 @@
   {
     "id": "consumer_goods",
     "name": "Consumer goods",
-    "description": "Aggregate household consumer goods, including clothing and textiles, furnishings, utensils, appliances, small electronics, personal products and private vehicles. Production routes may also represent beverages and other short-lived goods. The average material mix uses steel, biomass-derived fibers and polymers, polypropylene, glass, aluminum and copper with modest silicon and solder, without mixed rare earths.",
+    "description": "Aggregate household consumer goods, including paper and packaging, clothing and textiles, furnishings, utensils, appliances, small electronics, personal products and private vehicles. Production routes may also represent beverages and other short-lived goods. The average material mix uses steel, biomass-derived fibers and polymers, polypropylene, glass, aluminum and copper with modest silicon and solder, without mixed rare earths.",
     "foundInNature": false,
     "composition": {
       "C": 31.3571428571,
@@ -26150,7 +26150,7 @@
   {
     "id": "cellulose_pulp",
     "name": "Cellulose pulp",
-    "description": "Cellulose-rich pulp feedstock for chemical derivatives, represented by the cellulose repeat unit C6H10O5.",
+    "description": "Cellulose-rich pulp feedstock for paper and board goods within the consumer-goods aggregate and for chemical derivatives, represented by the cellulose repeat unit C6H10O5.",
     "foundInNature": false,
     "composition": {
       "C": 44.4444444444,

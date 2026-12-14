@@ -13,7 +13,8 @@ public record ArtisanConsumerGoodsPolicy(String outputMaterialId,
         Map<String, Double> fallbackInputsKgPerOutputKg, Map<String, Double> formalInputsKgPerOutputKg,
         Map<String, Map<String, Double>> fallbackAlternativeInputsKgPerOutputKg,
         Map<String, CollectionCraftSeason> inputSeasonProfiles,
-        double minimumInputReserveDays, double consumerGoodsWorkerShare) {
+        double minimumInputReserveDays, double consumerGoodsWorkerShare,
+        double helperConsumerGoodsWorkerShare) {
 
     public record CollectionCraftSeason(int collectionDaysPerYear, int craftingDaysPerYear) {
         public CollectionCraftSeason {
@@ -51,7 +52,9 @@ public record ArtisanConsumerGoodsPolicy(String outputMaterialId,
         if (!Double.isFinite(minimumInputReserveDays) || minimumInputReserveDays < 0
                 || minimumInputReserveDays > 365
                 || !Double.isFinite(consumerGoodsWorkerShare) || consumerGoodsWorkerShare < 0
-                || consumerGoodsWorkerShare > 1)
+                || consumerGoodsWorkerShare > 1
+                || !Double.isFinite(helperConsumerGoodsWorkerShare)
+                || helperConsumerGoodsWorkerShare < 0 || helperConsumerGoodsWorkerShare > 1)
             throw new IllegalArgumentException("Invalid household artisan input reserve settings");
     }
 
@@ -126,6 +129,11 @@ public record ArtisanConsumerGoodsPolicy(String outputMaterialId,
         var season = inputSeasonProfiles.get(materialId);
         if (season == null) season = new CollectionCraftSeason(365, 365);
         return Math.max(minimumInputReserveDays, season.uncoveredCraftingDays());
+    }
+
+    /** Reserves a configurable share of unpaid household help for cottage consumer-goods work. */
+    public long helperConsumerGoodsWorkerDays(long helperWorkerDays) {
+        return Math.round(Math.max(0, helperWorkerDays) * helperConsumerGoodsWorkerShare);
     }
 
     private String bestSupportedRoute(double requestedDays, Map<String, Map<String, Double>> routes,

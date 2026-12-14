@@ -52,7 +52,7 @@ public final class PublicFacilityProfitDistribution {
                 accounts.add(account);
                 continue;
             }
-            double reserve = operatingReserve(facility, account);
+            double reserve = operatingReserve(state, facility, account);
             double availableSurplus = Math.max(0.0, account.operatingCashCredits() - reserve);
             String systemId = com.spaceconquest.engine.industry.ConstructionMaterials
                     .systemForBody(state, facility.planetId());
@@ -127,10 +127,13 @@ public final class PublicFacilityProfitDistribution {
         }
     }
 
-    private static double operatingReserve(IndustrialFacility facility, IndustryAccount account) {
+    private static double operatingReserve(GameState state, IndustrialFacility facility, IndustryAccount account) {
         OperatingReservePolicy policy = OperatingReservePolicy.forFacilityApplication(facility.applicationId());
-        double dailyCost = account.inputCostsCredits() + account.wageCostsCredits()
+        double observedCost = account.inputCostsCredits() + account.wageCostsCredits()
                 + account.tariffCredits() + account.powerCostsCredits() + account.maintenanceCostsCredits();
+        double forecastCost = com.spaceconquest.engine.industry.FacilityOperatingReadiness
+                .inspect(state, facility.ownerEntityId(), facility.id(), policy).dailyCostCredits();
+        double dailyCost = Math.max(observedCost, forecastCost);
         if (!Double.isFinite(dailyCost) || dailyCost <= 0.0) return account.operatingCashCredits();
         double capacity = OperatingReservePolicy.capacityUnits(facility);
         double dataCap = policy.maximumCashCredits() * capacity;

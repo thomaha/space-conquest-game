@@ -178,7 +178,9 @@ public record HouseholdAccount(
                 || !validFraction(secondaryNeedsMetFraction) || !validFraction(luxuryNeedsMetFraction)) {
             throw new IllegalArgumentException("Invalid household counts, credits or need fulfillment");
         }
-        unmetBasicKg = PhysicalUnitRounding.kilograms(unmetBasicKg);
+        unmetBasicKg = PhysicalUnitRounding.kilograms(unmetBasicKg).entrySet().stream()
+                .filter(entry -> entry.getValue() > 0.0)
+                .collect(java.util.stream.Collectors.toUnmodifiableMap(Map.Entry::getKey, Map.Entry::getValue));
         wellbeing = wellbeing == null ? HouseholdWellbeing.healthy() : wellbeing;
         employment = employment == null ? HouseholdEmployment.none() : employment;
         durables = durables == null ? HouseholdDurables.empty() : durables;
@@ -230,7 +232,15 @@ public record HouseholdAccount(
     public HouseholdAccount withElectricitySettlement(double deliveredKwh, double spentCredits,
                                                        double sanitationWellbeingPenalty,
                                                        double sanitationHealthStress) {
-        double requestedKwh = unmetBasicElectricityKwh;
+        return withElectricitySettlement(unmetBasicElectricityKwh, deliveredKwh, spentCredits,
+                sanitationWellbeingPenalty, sanitationHealthStress);
+    }
+
+    public HouseholdAccount withElectricitySettlement(double requestedKwh, double deliveredKwh,
+                                                       double spentCredits,
+                                                       double sanitationWellbeingPenalty,
+                                                       double sanitationHealthStress) {
+        requestedKwh = Math.max(0.0, requestedKwh);
         double electricityCoverage = requestedKwh <= 0.0 ? 1.0
                 : Math.clamp(deliveredKwh / requestedKwh, 0.0, 1.0);
         return new HouseholdAccount(bodyId, systemId, empireId, raceId, professionId, headcount,
@@ -244,6 +254,15 @@ public record HouseholdAccount(
                         water.sanitationCoverage(), sanitationWellbeingPenalty, sanitationHealthStress),
                 employment, durables, water, skills, welfareClaimCredits, transportSpendingCredits,
                 selfEmploymentIncomeCredits, foodPantry, artisanInventory, incomeStatus);
+    }
+
+    public HouseholdAccount withUnmetBasicElectricityKwh(double unmetKwh) {
+        return new HouseholdAccount(bodyId, systemId, empireId, raceId, professionId, headcount, savingsCredits,
+                wageIncomeCredits, welfareIncomeCredits, incomeTaxPaidCredits, marketSpendingCredits,
+                serviceSpendingCredits, unmetBasicKg, secondaryNeedsMetFraction, luxuryNeedsMetFraction,
+                electricitySpendingCredits, unmetKwh, wellbeing, employment, durables, water, skills,
+                welfareClaimCredits, transportSpendingCredits, selfEmploymentIncomeCredits, foodPantry,
+                artisanInventory, incomeStatus);
     }
 
     public HouseholdAccount withResetAnnualShortfall() {

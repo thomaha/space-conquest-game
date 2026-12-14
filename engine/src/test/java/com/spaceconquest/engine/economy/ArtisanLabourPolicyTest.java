@@ -25,6 +25,16 @@ class ArtisanLabourPolicyTest {
     }
 
     @Test
+    void matureOpeningUsesViableArtisanCapacityWithoutCampaignRampUp() {
+        var policy = policy();
+
+        assertEquals(1_000, policy.workersForNextDay(0, 1_000, 1_000, 0,
+                "mature-opening", 1));
+        assertEquals(10, policy.workersForNextDay(0, 1_000, 1_000, 0,
+                "new-campaign-opportunity", 2));
+    }
+
+    @Test
     void fullWelfareSupportReducesTheArtisanParticipationTarget() {
         var policy = policy();
 

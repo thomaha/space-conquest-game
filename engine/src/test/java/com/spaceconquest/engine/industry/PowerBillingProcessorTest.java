@@ -220,6 +220,24 @@ class PowerBillingProcessorTest {
     }
 
     @Test
+    void householdBillingUsesCurrentDemandWhenPriorShortfallIsZero() {
+        GameState base = state(1_000.0, 1_000.0);
+        Empire empire = base.empires().getFirst();
+        double demand = PowerBillingProcessor.householdDemandKwh(empire, 100);
+        double tariff = 0.02;
+        var grid = new PowerGridState("earth", demand / 24.0, demand / 24.0, 0.0,
+                0.0, 0.0, false);
+        GameState state = base.toBuilder().powerGrids(List.of(grid)).build();
+
+        var result = billing.process(state, new PowerProcessor.DayResult(List.of(grid), Map.of()),
+                List.of(generation(demand)), Map.of(), Map.of("earth", tariff));
+
+        assertEquals(0.0, result.households().getFirst().unmetBasicElectricityKwh(), 0.001);
+        assertEquals(demand * tariff, result.households().getFirst().electricitySpendingCredits(), 0.001);
+        assertEquals(1_000.0 - demand * tariff, result.households().getFirst().savingsCredits(), 0.001);
+    }
+
+    @Test
     void industrialShiftsPayPlantAndStopWhenOwnerCannotAffordElectricity() {
         GameState state = state(1.0, 10.0);
         var requested = new PowerProcessor().balanceDay(state, Map.of("earth", 6_000.0),

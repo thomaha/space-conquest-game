@@ -127,6 +127,49 @@ public final class MaterialGradePolicy {
         return Map.copyOf(allocated);
     }
 
+    /** Returns the recipe inputs still needing purchase after allocating inventory already held by a facility. */
+    public static Map<String, Double> requirementsAfterStock(Map<String, Double> requirements,
+            Map<String, Double> heldStock, Collection<Material> catalog) {
+        var remaining = new HashMap<String, Double>();
+        heldStock.forEach((id, kg) -> {
+            if (id != null && kg != null && Double.isFinite(kg) && kg > 0) remaining.put(id, kg);
+        });
+        var deficits = new HashMap<String, Double>();
+        var ordered = requirements.entrySet().stream()
+                .sorted(Comparator.<Map.Entry<String, Double>>comparingInt(
+                        entry -> gradeOf(entry.getKey(), catalog)).reversed()
+                        .thenComparing(Map.Entry::getKey)).toList();
+        for (var requirement : ordered) {
+            double needed = Math.max(0, requirement.getValue());
+            double tolerance = quantityTolerance(needed);
+            for (String candidate : qualifyingMaterialIds(requirement.getKey(), catalog)) {
+                double used = Math.min(needed, remaining.getOrDefault(candidate, 0.0));
+                if (used > 0) {
+                    remaining.put(candidate, remaining.get(candidate) - used);
+                    needed -= used;
+                }
+                if (needed <= tolerance) break;
+            }
+            if (needed > tolerance) deficits.put(requirement.getKey(), needed);
+        }
+        return Map.copyOf(deficits);
+    }
+
+    /** Adds facility-held input inventory to market availability for production planning and quoting. */
+    public static Map<String, MarketStock> includeHeldStock(Map<String, MarketStock> marketStock,
+            Map<String, Double> heldStock, ToDoubleBiFunction<String, Double> fallbackPrice) {
+        var combined = new HashMap<>(marketStock);
+        heldStock.forEach((id, quantity) -> {
+            if (id == null || quantity == null || !Double.isFinite(quantity) || quantity <= 0) return;
+            MarketStock market = combined.get(id);
+            double marketQuantity = market == null ? 0 : Math.max(0, market.availableKg());
+            double price = market == null ? fallbackPrice.applyAsDouble(id, quantity) : market.pricePerKg();
+            if (!Double.isFinite(price) || price < 0) price = 0;
+            combined.put(id, new MarketStock(marketQuantity + quantity, price));
+        });
+        return Map.copyOf(combined);
+    }
+
     public static InputPlan planMarketInputs(Map<String, Double> needsKgPerBatch, double requestedBatches,
                                              Map<String, MarketStock> stock, Collection<Material> catalog) {
         if (!Double.isFinite(requestedBatches) || requestedBatches < 0)

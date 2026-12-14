@@ -28,8 +28,11 @@ class HouseholdWaterTest {
 
     @Test void speciesDemandIsExplicitAndIndependentOfBreathableAir() {
         var processor = new PopulationProcessor();
-        assertEquals(20, processor.calculateDailyMarketRequirements(100, race("Organic", "Carbon"), "BREATHABLE").get("purified_water"));
-        assertEquals(20, processor.calculateDailyMarketRequirements(100, race("Organic", "Carbon"), "NONE").get("purified_water"));
+        var humanLikeOrganic = race("Organic", "Carbon");
+        assertEquals(172, HouseholdWaterPolicy.load().requiredKg(1, humanLikeOrganic),
+                "surface demand represents average municipal use per resident, not drinking water alone");
+        assertEquals(17_200, processor.calculateDailyMarketRequirements(100, humanLikeOrganic, "BREATHABLE").get("purified_water"));
+        assertEquals(17_200, processor.calculateDailyMarketRequirements(100, humanLikeOrganic, "NONE").get("purified_water"));
         assertEquals(260, processor.calculateDailyMarketRequirements(100, race("Organic", "Carbon"), "NONE", true)
                 .get("purified_water"));
         for (String nutrient : List.of("Rock", "Metal", "Gas", "Electricity"))
@@ -87,8 +90,8 @@ class HouseholdWaterTest {
         assertEquals(5, planetaryHousehold.water().releasedElementsKg().values().stream()
                 .mapToDouble(Double::doubleValue).sum(), 1e-9);
         var followingMonth = planetaryHousehold.withMonthlySanitationCoping(false);
-        assertEquals(90.25, followingMonth.water().wastewater().massKg("household_wastewater"), 1e-9);
-        assertEquals(9.75, followingMonth.water().unmanagedWasteDisposedKg(), 1e-9);
+        assertEquals(90, followingMonth.water().wastewater().massKg("household_wastewater"), 1e-9);
+        assertEquals(10, followingMonth.water().unmanagedWasteDisposedKg(), 1e-9);
         var stationHousehold = account("station", 100).withWater(heldWater)
                 .withMonthlySanitationCoping(true);
         assertEquals(100, stationHousehold.water().wastewater().massKg("household_wastewater"), 1e-9,
@@ -97,15 +100,16 @@ class HouseholdWaterTest {
     }
 
     @Test void onlyActualSupplyCreatesWastewaterAndReleasedElementsFollowTheAssay() {
-        var actual = new OreInventory(List.of(new OreLot("purified_water", "actual", 10,
+        var actual = new OreInventory(List.of(new OreLot("purified_water", "actual", 100,
                 new OreAssay(Map.of("H", 10.0, "O", 89.0, "Ca", 1.0)))));
-        var water = HouseholdWater.empty().consumed(1, 20, actual);
+        var water = HouseholdWater.empty().consumed(1, 200, actual);
         assertEquals(.5, water.fulfillment());
-        assertEquals(8, water.wastewater().massKg("household_wastewater"), 1e-9);
-        assertEquals(2, water.releasedElementsKg().values().stream().mapToDouble(Double::doubleValue).sum(), 1e-9);
+        assertEquals(80, water.wastewater().massKg("household_wastewater"), 1e-9);
+        assertEquals(20, water.releasedElementsKg().values().stream().mapToDouble(Double::doubleValue).sum(), 1e-9);
         var combined = new TreeMap<>(water.releasedElementsKg());
-        water.wastewater().elementsKg("household_wastewater", 8).forEach((e, kg) -> combined.merge(e, kg, Double::sum));
-        actual.elementsKg("purified_water", 10).forEach((e, kg) -> assertEquals(kg, combined.get(e), 1e-9));
+        water.wastewater().elementsKg("household_wastewater", 80).forEach((e, kg) -> combined.merge(e, kg, Double::sum));
+        actual.elementsKg("purified_water", 100).forEach((e, kg) ->
+                assertEquals(kg, combined.get(e), 1.0, "elemental mass is tracked to the nearest kilogram"));
         var dry = HouseholdWater.empty().consumed(1, 20, OreInventory.empty());
         assertEquals(0, dry.fulfillment()); assertFalse(dry.hasCustody());
     }
@@ -144,7 +148,8 @@ class HouseholdWaterTest {
         assertEquals(1, account.wellbeing().subsistence().waterShortageDays());
         assertEquals(0, account.withElectricitySettlement(0, 0).wellbeing().annualShortfallDays(), 1e-9,
                 "Subsistence now has daily mortality exposure rather than duplicate annual mortality stress");
-        assertEquals(20, result.householdAccounts().stream().mapToDouble(a -> a.unmetBasicKg().getOrDefault("purified_water", 0.0)).sum(), 1e-9);
+        assertEquals(17_200, result.householdAccounts().stream()
+                .mapToDouble(a -> a.unmetBasicKg().getOrDefault("purified_water", 0.0)).sum(), 1.0);
         assertEquals(100, result.commercialHubs().stream().filter(h -> h.id().equals("remote")).findFirst().orElseThrow()
                 .activeOrders().get("purified_water").supplyKg());
         assertEquals(100, result.commercialHubs().getFirst().activeOrders().get("reclaimed_household_water").supplyKg());
@@ -168,10 +173,22 @@ class HouseholdWaterTest {
         var state = world(100).withMarketAccounts(List.of(new MarketAccount("hub", 0, 10)));
         var result = new HouseholdEconomyProcessor().process(state, List.of(race("Organic", "Carbon")));
         var a = result.householdAccounts().getFirst();
-        assertEquals(1, a.water().fulfillment());
-        assertEquals(16, result.householdAccounts().stream().mapToDouble(h -> h.water().wastewater().massKg("household_wastewater")).sum(), 1e-9);
-        assertEquals(30, result.householdAccounts().stream().mapToDouble(HouseholdAccount::marketSpendingCredits).sum(), 1e-9);
-        assertEquals(20, result.marketAccounts().getFirst().unsettledSalesCredits(), 1e-9,
+        assertEquals(17_200, result.householdAccounts().stream()
+                .mapToDouble(h -> h.water().requiredKg()).sum(), 1e-9,
+                "all population cohorts together need the full municipal water allocation");
+        assertTrue(a.water().fulfillment() > 0 && a.water().fulfillment() < 1,
+                "the test market and household funds provide only partial water coverage");
+        double capturedWastewater = result.householdAccounts().stream()
+                .mapToDouble(h -> h.water().wastewater().massKg("household_wastewater")).sum();
+        double roundedExpectedWastewater = result.householdAccounts().stream()
+                .mapToDouble(h -> Math.round(h.water().purchasedKg() * HouseholdWaterPolicy.load().wastewaterFraction()))
+                .sum();
+        assertEquals(roundedExpectedWastewater, capturedWastewater, 1e-9);
+        double totalMarketSpending = result.householdAccounts().stream()
+                .mapToDouble(HouseholdAccount::marketSpendingCredits).sum();
+        assertTrue(totalMarketSpending > 30,
+                "water purchases are included in household spending");
+        assertEquals(totalMarketSpending - 10, result.marketAccounts().getFirst().unsettledSalesCredits(), 1e-9,
                 "household purchases repay demand-backed supplier credit before adding hub cash");
         assertEquals(0, result.marketAccounts().getFirst().demandBackedCreditDebtCredits(), 1e-9);
         assertEquals(a.water(), a.withDurables(HouseholdDurables.empty()).water());

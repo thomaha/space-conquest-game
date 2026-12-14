@@ -56,7 +56,7 @@
     "oxygen_gas": 0.10,
     "nitrogen_gas": 0.10,
     "water_ice": 1.0,
-    "purified_water": 1.5,
+    "purified_water": 0.003,
     "hydroponic_reclaimed_water": 0.6,
     "hydroponic_water_treatment_residue": 0.01,
     "gold": 200.0,

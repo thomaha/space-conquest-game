@@ -12,6 +12,8 @@ import java.util.*;
 
 /** Finite supply offers influence scarcity prices without manufacturing goods or buyer cash. */
 public final class SupplyMarketPricing {
+    private static final double MIN_MEANINGFUL_REPLACEMENT_SHARE = 1e-6;
+    private static final double FULL_SUPPLIER_FLOOR_SHARE = 0.10;
     private record TradeSource(Fleet fleet, CommercialHub hub, String systemId) {}
     private record TradeSourceKey(String systemId, String materialId) {}
     private record TradeSiteKey(String systemId, FleetLocation.Site site) {}
@@ -152,7 +154,7 @@ public final class SupplyMarketPricing {
         return Map.copyOf(result);
     }
 
-    private static MarketOrder reprice(MarketProcessor base, CommercialHub hub, MarketOrder order,
+    static MarketOrder reprice(MarketProcessor base, CommercialHub hub, MarketOrder order,
                                        Map<String, Double> leadTimes, List<SupplyOffer> offers) {
         double leadDays = offers.stream().mapToDouble(SupplyOffer::deliveryDays).max().orElse(0);
         double buffer = MarketStockpilePolicy.targetStockKg(order, MarketStockpilePolicy.refillHorizonDays()
@@ -160,12 +162,15 @@ public final class SupplyMarketPricing {
         double wanted = Math.max(0, buffer - order.supplyKg());
         double price = base.calculateSpotPrice(MarketProcessor.basePricePerKg(order.resourceId()),
                 order.supplyKg(), buffer);
+        double supplierFloor = 0;
         if (wanted > buffer * 1e-9) {
             double requestedKg = Math.min(order.demandKg(), wanted);
-            price = Math.max(price, replacementPriceSignal(price, offers, requestedKg));
+            supplierFloor = replacementPriceSignal(price, offers, requestedKg);
+            price = Math.max(price, supplierFloor);
         }
         price *= OrePricing.stockFactor(order, hub);
         price = SupplyPricingPolicy.current().adjustMarketPrice(order.pricePerKg(), price);
+        price = Math.max(price, supplierFloor);
         double reference = MarketProcessor.basePricePerKg(order.resourceId());
         double modifier = reference == 0 ? 0 : price / reference;
         return new MarketOrder(order.resourceId(), order.supplyKg(), order.demandKg(), price,
@@ -187,7 +192,7 @@ public final class SupplyMarketPricing {
         return acquired <= 0 ? 0 : cost / acquired;
     }
 
-    /** A small attainable offer should influence the quote only for the share it can replace. */
+    /** Meaningful supplier capacity sets a viable price floor; vanishing quotes retain only proportional influence. */
     static double replacementPriceSignal(double marketTarget, List<SupplyOffer> offers, double requestedKg) {
         if (!Double.isFinite(marketTarget) || marketTarget < 0 || !Double.isFinite(requestedKg) || requestedKg <= 0)
             return marketTarget;
@@ -196,6 +201,16 @@ public final class SupplyMarketPricing {
         if (availableKg <= 0) return marketTarget;
         double supplierFloor = replacementFloor(offers, requestedKg);
         double attainableShare = Math.min(1, availableKg / requestedKg);
-        return marketTarget + (supplierFloor - marketTarget) * attainableShare;
+        double influence = replacementInfluence(attainableShare);
+        return marketTarget + (Math.max(marketTarget, supplierFloor) - marketTarget) * influence;
+    }
+
+    private static double replacementInfluence(double attainableShare) {
+        if (attainableShare < MIN_MEANINGFUL_REPLACEMENT_SHARE)
+            return attainableShare * attainableShare / MIN_MEANINGFUL_REPLACEMENT_SHARE;
+        double progress = Math.clamp((attainableShare - MIN_MEANINGFUL_REPLACEMENT_SHARE)
+                / (FULL_SUPPLIER_FLOOR_SHARE - MIN_MEANINGFUL_REPLACEMENT_SHARE), 0, 1);
+        double smooth = progress * progress * (3 - 2 * progress);
+        return attainableShare + (1 - attainableShare) * smooth;
     }
 }

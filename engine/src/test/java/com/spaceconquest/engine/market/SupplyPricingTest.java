@@ -93,6 +93,27 @@ class SupplyPricingTest {
                 SupplyMarketPricing.replacementPriceSignal(1.4, List.of(offer), 8.8), 1e-6);
     }
 
+    @Test void meaningfulPartialSupplierCapacityRaisesTheMarketToItsViableOfferFloor() {
+        var offer = new SupplyOffer("livestock", "animal_source_food", 5_900_000_000.0,
+                20.28249566996252, 1, 0, 0, 0);
+
+        assertEquals(20.28249566996252,
+                SupplyMarketPricing.replacementPriceSignal(16.56, List.of(offer), 8_946_642_411.0), 1e-9);
+
+        var order = new MarketOrder("animal_source_food", 0, 8_946_642_411.0, 16.56, 0);
+        var hub = new CommercialHub("hub", "site", 0, 1e12, 0, 10, Map.of(order.resourceId(), order));
+        var repriced = SupplyMarketPricing.reprice(new MarketProcessor(), hub, order, Map.of(), List.of(offer));
+
+        assertTrue(repriced.pricePerKg() >= offer.retailPricePerKg());
+    }
+
+    @Test void fixedFacilityCostsAreAllocatedByTheShareOfInstalledCapacityQuoted() {
+        assertEquals(.0003, FacilitySupplyPricing.fixedCostShare(3, 10_000), 1e-12);
+        assertEquals(.5, FacilitySupplyPricing.fixedCostShare(5, 10), 1e-12);
+        assertEquals(1, FacilitySupplyPricing.fixedCostShare(12, 10), 1e-12);
+        assertEquals(0, FacilitySupplyPricing.fixedCostShare(3, 0), 1e-12);
+    }
+
     @Test void plantsOwnedByOneBusinessPoolCostsBeforeQuotingTheirElectricity() throws Exception {
         var state = world(); var generator = state.industrialFacilities().getLast();
         var second = new IndustrialFacility("small-plant", generator.planetId(), generator.applicationId(), generator.ownerEntityId(),
@@ -175,6 +196,21 @@ class SupplyPricingTest {
         var poor = state.toBuilder().corporations(List.of(new Corporation(c.id(), c.name(), c.empireId(), c.headquartersEntityId(),
                 c.marketOrientation(), 0, c.ownedFacilityIds(), c.ownedShipIds(), c.claimedVeinIds()))).build();
         assertTrue(FacilitySupplyPricing.offers(poor, hub, .5).isEmpty());
+    }
+
+    @Test void heldFacilityInputsKeepProductionQuotesAvailableWhenMarketStocksRunOut() throws Exception {
+        var market = Map.of("feed", new MaterialGradePolicy.MarketStock(0, 2));
+        var held = Map.of("feed", 12.0);
+        var requirements = Map.of("feed", 1.0);
+        var unavailable = MaterialGradePolicy.planMarketInputs(requirements, 12, market,
+                MaterialGradePolicy.catalog());
+        var accessible = MaterialGradePolicy.includeHeldStock(market, held, (id, quantity) -> 2);
+        var supplied = MaterialGradePolicy.planMarketInputs(requirements, 12, accessible,
+                MaterialGradePolicy.catalog());
+
+        assertEquals(0, unavailable.batches());
+        assertEquals(12, supplied.batches());
+        assertEquals(24, supplied.costCredits());
     }
 
     @Test void scarceFoodCanExceedTheOldCapWhileQuotesNeverCreateStockCashOrGuaranteedSales() throws Exception {

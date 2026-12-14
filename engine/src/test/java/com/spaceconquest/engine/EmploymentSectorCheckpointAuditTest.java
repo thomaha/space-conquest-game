@@ -11,6 +11,7 @@ import com.spaceconquest.engine.industry.ProductionWork;
 import org.junit.jupiter.api.Test;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -27,6 +28,7 @@ class EmploymentSectorCheckpointAuditTest {
                 .filter(planet -> !planet.populations().isEmpty()).findFirst().orElseThrow().id();
         for (int day = 1; day <= 20; day++) engine.stepTurn();
         GameState state = engine.getGameState();
+        printArtisanActivities(20, state, home);
         var facilities = state.industrialFacilities().stream().filter(facility -> home.equals(facility.planetId())
                 && Set.of("industrial_soil_cultivation", "managed_pasture_forage", "livestock_food_production",
                 "food_processing", "fine_food_preparation", "consumer_goods_mfg").contains(facility.applicationId())).toList();
@@ -74,6 +76,56 @@ class EmploymentSectorCheckpointAuditTest {
                         .filter(account -> hub.id().equals(account.hubId())).mapToDouble(a -> a.unsettledSalesCredits()).sum())
                 .toList();
         System.out.println("Local market topology day 20: " + byBody);
+        var forecast = com.spaceconquest.engine.industry.GridSupplyPricing.forecast(state);
+        for (var facility : facilities.stream().filter(value -> Set.of("fine_food_preparation",
+                "livestock_food_production").contains(value.applicationId())).toList()) {
+            var hub = com.spaceconquest.engine.industry.FacilityMarketAccess.hub(state, facility);
+            var account = state.industryAccounts().stream().filter(value -> facility.id().equals(value.facilityId()))
+                    .findFirst().orElse(IndustryAccount.empty(facility.id()));
+            var municipal = state.planetaryBalanceSheets().stream().filter(value -> home.equals(value.planetId()))
+                    .findFirst().orElse(null);
+            var offers = hub == null ? java.util.List.<com.spaceconquest.engine.market.SupplyOffer>of()
+                    : com.spaceconquest.engine.market.FacilitySupplyPricing.offers(state, hub,
+                    forecast.tariffs().getOrDefault(hub.entityId(), .02), forecast.productionEnergyKwh(), facility.id());
+            var order = hub == null ? null : hub.activeOrders().get(
+                    facility.applicationId().equals("fine_food_preparation") ? "fine_food" : "animal_source_food");
+            var readiness = com.spaceconquest.engine.industry.FacilityOperatingReadiness.inspect(
+                    state, facility.ownerEntityId(), facility.id());
+            System.out.println("Food line financial day 20 " + facility.applicationId()
+                    + " cash=" + Math.round(account.operatingCashCredits())
+                    + " flows=sales:" + Math.round(account.salesCredits()) + ",inputs:"
+                    + Math.round(account.inputCostsCredits()) + ",wages:" + Math.round(account.wageCostsCredits())
+                    + ",power:" + Math.round(account.powerCostsCredits())
+                    + " marketPrice=" + Math.round(order == null ? 0 : order.pricePerKg() * 100) / 100.0
+                    + " decision=" + state.businessLedger().operatingDecisions().get(facility.id())
+                    + " readiness=" + readiness + " municipalCash/debt="
+                    + Math.round(municipal == null ? 0 : municipal.uncollectedLocalCredits()) + "/"
+                    + Math.round(municipal == null ? 0 : municipal.outstandingDebtCredits())
+                    + " offers=" + offers);
+        }
+    }
+
+    @Test
+    void comparesEarlyEconomyAcrossSeedsAtDayTwenty() {
+        for (long seed : new long[]{20261213L, 20261214L, 20261215L}) {
+            SpaceConquestEngine engine = new SpaceConquestEngine(GameStartScenario.PRE_SPACE_FLIGHT, 10, seed);
+            String home = engine.getGameState().solarSystems().getFirst().planets().stream()
+                    .filter(planet -> !planet.populations().isEmpty()).findFirst().orElseThrow().id();
+            for (int day = 1; day <= 20; day++) engine.stepTurn();
+            GameState state = engine.getGameState();
+            Employment employment = snapshot(state, home);
+            System.out.printf("Seed %d day 20 employed %d/%d: primary %d, secondary %d, services %d, public %d, unassigned %d%n",
+                    seed, employment.employed(), employment.workingAge(), employment.primary(), employment.secondary(),
+                    employment.services(), employment.publicJobs(), employment.noAssignedJob());
+            printGlobalSectorReference(employment);
+            printArtisanActivities(20, state, home);
+            printService(20, state, home);
+            printFacilityAudit(20, state, home);
+            printFactoryOrderDiagnostics(20, state, home);
+            printPowerAudit(20, state, home);
+            printFiscal(20, state, home);
+            printCash("seed " + seed + " day 20", state, home);
+        }
     }
 
     @Test
@@ -90,14 +142,16 @@ class EmploymentSectorCheckpointAuditTest {
                 Employment employment = snapshot(state, home);
                 snapshots.put(day, employment);
                 print(day, employment);
+                printGlobalSectorReference(employment);
+                printArtisanActivities(day, state, home);
                 printService(day, state, home);
                 printHouseholdIncome(day, state, home);
                 printProfessionIncome(day, state, home);
                 printFoodAudit(day, state, home);
                 if (day == 1) {
                     double coverage = state.businessLedger().serviceCoverageRatio(home);
-                    assertTrue(coverage >= 0.4 && coverage <= 0.6,
-                            "Day-one service satisfaction should match the 50% opening target");
+                    assertTrue(coverage >= 0.7 && coverage <= 0.8,
+                            "Day-one service satisfaction should match the 75% opening target");
                 }
                 printFacilityAudit(day, state, home);
                 printCommercialCashAndDemand(day, state, home);
@@ -115,19 +169,26 @@ class EmploymentSectorCheckpointAuditTest {
     private Employment snapshot(GameState state, String home) {
         var households = state.householdAccounts().stream()
                 .filter(account -> home.equals(account.bodyId()) && account.headcount() > 0).toList();
+        long residents = households.stream().mapToLong(HouseholdAccount::headcount).sum();
         long workingAge = households.stream().mapToLong(account -> account.employment().workingAge()).sum();
         long publicJobs = households.stream().mapToLong(account -> account.employment().publicWorkers()).sum();
         long serviceJobs = households.stream().mapToLong(account -> account.employment().serviceWorkers()).sum();
         long facilityJobs = households.stream().mapToLong(account -> account.employment().industryWorkers()).sum();
         long artisanJobs = households.stream().mapToLong(account -> account.employment().artisanWorkers()).sum();
+        long unemployed = households.stream().mapToLong(account -> account.employment().unemployedWorkers()).sum();
+        long outsideLaborForce = households.stream().mapToLong(account -> account.employment().outsideLaborForceWorkers()).sum();
+        long unpaidDomestic = households.stream().mapToLong(account -> account.employment().unpaidDomesticWorkers()).sum();
+        long otherOutsideLaborForce = households.stream().mapToLong(account -> account.employment()
+                .otherOutsideLaborForceWorkers()).sum();
         long artisanPrimary = artisanPrimary(households);
         long formalPrimary = formalPrimary(state, home);
         long primary = formalPrimary + artisanPrimary;
         long secondary = facilityJobs - formalPrimary + artisanJobs - artisanPrimary;
         long employed = primary + secondary + publicJobs + serviceJobs;
-        long unassigned = workingAge - employed;
-        return new Employment(workingAge, primary, secondary, serviceJobs, publicJobs,
-                artisanJobs, artisanPrimary, facilityJobs, formalPrimary, employed, unassigned);
+        long noAssignedJob = workingAge - employed;
+        return new Employment(residents, workingAge, primary, secondary, serviceJobs, publicJobs,
+                artisanJobs, artisanPrimary, facilityJobs, formalPrimary, employed, noAssignedJob,
+                unemployed, outsideLaborForce, unpaidDomestic, otherOutsideLaborForce);
     }
 
     private long artisanPrimary(java.util.List<HouseholdAccount> households) {
@@ -223,6 +284,37 @@ class EmploymentSectorCheckpointAuditTest {
                 + summaries);
     }
 
+    private void printArtisanActivities(int day, GameState state, String home) {
+        Map<String, Long> activityWorkers = new java.util.TreeMap<>();
+        state.householdAccounts().stream().filter(account -> home.equals(account.bodyId()))
+                .forEach(account -> account.employment().artisanActivityWorkers().forEach(
+                        (activity, workers) -> activityWorkers.merge(activity, workers, Long::sum)));
+        long artisanWorkers = state.householdAccounts().stream().filter(account -> home.equals(account.bodyId()))
+                .mapToLong(account -> account.employment().artisanWorkers()).sum();
+        var farming = com.spaceconquest.engine.economy.ArtisanFarmingPolicy.load();
+        double suitableLand = farming.suitableLandHectares(state, home);
+        double marginalLand = farming.marginalLandHectares(state, home);
+        double industrialLand = farming.industrialLandHectares(state, home);
+        double artisanLand = farming.artisanLandCapacity(state, home);
+        Map<String, Double> industrialLandByApplication = new java.util.TreeMap<>();
+        state.industrialFacilities().stream().filter(facility -> home.equals(facility.planetId()))
+                .forEach(facility -> {
+                    var recipe = IndustryRecipeCatalog.find(facility.applicationId());
+                    if (recipe != null && recipe.farming() != null)
+                        industrialLandByApplication.merge(facility.applicationId(),
+                                recipe.farming().reservedHectares(state, facility), Double::sum);
+                });
+        System.out.println("Artisan self-employment day " + day + ": workers=" + artisanWorkers
+                + ", activity assignments=" + activityWorkers
+                + ", disjoint land hectares industrial-suitable/industrial-reserved/artisan-marginal/artisan-available="
+                + Math.round(suitableLand) + "/" + Math.round(industrialLand) + "/" + Math.round(marginalLand)
+                + "/" + Math.round(artisanLand)
+                + ", industrial land by application=" + industrialLandByApplication.entrySet().stream()
+                .collect(java.util.stream.Collectors.toMap(Map.Entry::getKey,
+                        entry -> Math.round(entry.getValue()), (left, right) -> left, java.util.TreeMap::new))
+                + "; unpaid family work is not separately assigned; domestic non-paid workers are estimated for classification");
+    }
+
     private void printFoodAudit(int day, GameState state, String home) {
         var hub = state.commercialHubs().stream().filter(value -> home.equals(value.entityId())).findFirst().orElse(null);
         if (hub == null) return;
@@ -301,6 +393,7 @@ class EmploymentSectorCheckpointAuditTest {
                 .collect(java.util.stream.Collectors.toMap(IndustryAccount::facilityId, account -> account));
         Map<String, Long> reasons = new java.util.TreeMap<>();
         Map<String, Long> constraints = new java.util.TreeMap<>();
+        List<String> facilityBlockers = new java.util.ArrayList<>();
         Map<String, long[]> staffingByApplication = new java.util.TreeMap<>();
         Map<String, Long> zeroWorkerFacilitiesByApplication = new java.util.TreeMap<>();
         long primaryWorkers = 0, secondaryWorkers = 0, primaryProducing = 0, secondaryProducing = 0;
@@ -345,11 +438,20 @@ class EmploymentSectorCheckpointAuditTest {
             if (decision == null) continue;
             if (!decision.operate()) reasons.merge((primary ? "primary:" : "secondary:")
                     + decision.reason(), 1L, Long::sum);
+            var limiting = new java.util.ArrayList<String>();
             for (ProductionConstraints.Constraint constraint : decision.constraints()) {
-                if (constraint.required() > constraint.available() + 0.001)
+                if (constraint.required() > constraint.available() + 0.001) {
                     constraints.merge((primary ? "primary:" : "secondary:") + constraint.kind(),
                             1L, Long::sum);
+                    limiting.add(constraint.kind() + "=" + Math.round(constraint.available())
+                            + "/" + Math.round(constraint.required()));
+                }
             }
+            if (assigned >= 1_000_000 && (!decision.operate() || !limiting.isEmpty()))
+                facilityBlockers.add(facility.applicationId() + " workers=" + account.paidWorkers() + "/"
+                        + assigned + " reason=" + decision.reason() + " receipts="
+                        + Math.round(decision.expectedReceipts()) + "/" + Math.round(decision.requiredReceipts())
+                        + " limits=" + limiting);
         }
         long householdIndustryWorkers = state.householdAccounts().stream()
                 .filter(account -> home.equals(account.bodyId()))
@@ -371,6 +473,7 @@ class EmploymentSectorCheckpointAuditTest {
                         + ",idle=" + (entry.getValue()[0] - entry.getValue()[1])).toList());
         System.out.println("Facility idle reasons day " + day + ": " + reasons);
         System.out.println("Facility measured shortfalls day " + day + ": " + constraints);
+        System.out.println("Facility blockers day " + day + " (capacity >=1M workers): " + facilityBlockers);
     }
 
     private void printCash(String label, GameState state, String home) {
@@ -405,7 +508,8 @@ class EmploymentSectorCheckpointAuditTest {
         if (hub == null) return;
         var tracked = Set.of("consumer_goods", "luxury_goods", "basic_food", "fine_food", "exclusive_food",
                 "food_matrix", "animal_source_food", "steel", "refined_iron", "machinery", "machine_tools",
-                "machine_tool", "metalworking_tools_l1", "forage", "field_crop_seed_stock");
+                "machine_tool", "metalworking_tools_l1", "forage", "field_crop_seed_stock",
+                "industrial_roundwood", "sawn_timber", "wood_chips", "cellulose_pulp");
         var soldByMaterial = new java.util.HashMap<String, Double>();
         state.industryAccounts().forEach(account -> account.soldKg().forEach((id, kg) ->
                 soldByMaterial.merge(id, kg, Double::sum)));
@@ -431,8 +535,10 @@ class EmploymentSectorCheckpointAuditTest {
     }
 
     private void printFactoryOrderDiagnostics(int day, GameState state, String home) {
+        var forecast = com.spaceconquest.engine.industry.GridSupplyPricing.forecast(state);
         var applications = Set.of("consumer_goods_mfg", "industrial_soil_cultivation", "managed_pasture_forage",
-                "livestock_food_production", "food_processing", "fine_food_preparation", "machine_tool_manufacturing");
+                "livestock_food_production", "food_processing", "fine_food_preparation", "machine_tool_manufacturing",
+                "managed_forestry", "sawmilling", "cellulose_pulp_preparation", "wood_chip_preparation");
         var hubs = state.commercialHubs().stream().filter(hub -> home.equals(hub.entityId()))
                 .collect(java.util.stream.Collectors.toMap(com.spaceconquest.engine.CommercialHub::id, hub -> hub));
         var accounts = state.industryAccounts().stream()
@@ -455,12 +561,47 @@ class EmploymentSectorCheckpointAuditTest {
                                         + ",demand=" + (order == null ? 0 : Math.round(order.demandKg()))
                                         + ",target=" + Math.round(target) + ",need=" + Math.round(replenishment) + "]";
                             }).toList().toString();
+                    String inputs = recipe == null ? "none" : trackedRecipeInputs(recipe).stream()
+                            .map(id -> id + "=" + Math.round(account.inputStockKg().getOrDefault(id, 0.0)))
+                            .toList().toString();
+                    if (Set.of("fine_food_preparation", "livestock_food_production").contains(facility.applicationId())) {
+                        var plan = IndustryRecipeCatalog.planForFacility(state, facility, account.inputStockKg());
+                        var quote = ProductionWork.quote(state, facility, facility.allocatedWorkers(), plan);
+                        var feasible = com.spaceconquest.engine.industry.FactoryStaffing.forAvailableWork(state, facility,
+                                forecast.productionEnergyKwh().getOrDefault(facility.id(), 0.0), null, plan);
+                        var readiness = com.spaceconquest.engine.industry.FacilityOperatingReadiness.inspect(
+                                state, facility.ownerEntityId(), facility.id());
+                        var municipal = state.planetaryBalanceSheets().stream()
+                                .filter(sheet -> home.equals(sheet.planetId())).findFirst().orElse(null);
+                        var offers = hub == null ? java.util.List.<com.spaceconquest.engine.market.SupplyOffer>of()
+                                : com.spaceconquest.engine.market.FacilitySupplyPricing.offers(state, hub,
+                                forecast.tariffs().getOrDefault(hub.entityId(), .02),
+                                forecast.productionEnergyKwh(), facility.id());
+                        System.out.println("Production gate day " + day + " " + facility.applicationId()
+                                + " quote=" + quote + " staffed=" + feasible.allocatedWorkers() + "/"
+                                + facility.allocatedWorkers() + " powerKwh="
+                                + Math.round(forecast.productionEnergyKwh().getOrDefault(facility.id(), 0.0))
+                                + " constraints=" + ProductionConstraints.inspect(state, facility, forecast)
+                                + " readiness=" + readiness + " municipalCash/debt="
+                                + Math.round(municipal == null ? 0 : municipal.uncollectedLocalCredits()) + "/"
+                                + Math.round(municipal == null ? 0 : municipal.outstandingDebtCredits())
+                                + " accountFlows=sales:" + Math.round(account.salesCredits()) + ",inputs:"
+                                + Math.round(account.inputCostsCredits()) + ",wages:"
+                                + Math.round(account.wageCostsCredits()) + ",power:"
+                                + Math.round(account.powerCostsCredits()) + " offers=" + offers);
+                    }
                     return facility.applicationId() + " workers=" + account.paidWorkers() + "/" + facility.allocatedWorkers()
-                            + " cash=" + Math.round(account.operatingCashCredits()) + " output=" + output
+                            + " cash=" + Math.round(account.operatingCashCredits()) + " inputs=" + inputs + " output=" + output
                             + " decision=" + (decision == null ? "none" : decision.reason() + " "
                             + Math.round(decision.expectedReceipts()) + "/" + Math.round(decision.requiredReceipts()));
                 }).toList();
         System.out.println("Factory order diagnostics day " + day + ": " + rows);
+    }
+
+    private Set<String> trackedRecipeInputs(IndustryRecipeCatalog.Recipe recipe) {
+        var inputs = new java.util.TreeSet<>(recipe.inputsKg().keySet());
+        recipe.inputOptions().forEach(option -> inputs.addAll(option.materialsKg().keySet()));
+        return inputs;
     }
 
     private void printFiscal(int day, GameState state, String home) {
@@ -500,7 +641,9 @@ class EmploymentSectorCheckpointAuditTest {
     }
 
     private static void assertReconciles(Employment value) {
-        assertEquals(value.workingAge(), value.employed() + value.unassigned());
+        assertEquals(value.workingAge(), value.employed() + value.noAssignedJob());
+        assertEquals(value.noAssignedJob(), value.unemployed() + value.outsideLaborForce());
+        assertEquals(value.outsideLaborForce(), value.unpaidDomestic() + value.otherOutsideLaborForce());
         assertEquals(value.facilityJobs(), value.formalPrimary() + value.secondaryFacilityJobs());
         assertTrue(value.artisanPrimary() <= value.artisanJobs());
     }
@@ -508,16 +651,37 @@ class EmploymentSectorCheckpointAuditTest {
     private static void print(int day, Employment value) {
         System.out.printf("Employment day %d (workers): primary %d [formal %d, artisan %d], "
                         + "secondary %d, services %d, public %d, artisans total %d, "
-                        + "employed %d, no assigned job %d of working-age %d (%.1f%%)%n",
+                        + "employed %d, no assigned job %d, est. unemployed %d, outside labor force %d "
+                        + "(unpaid domestic %d, other inactive %d) of working-age %d%n",
                 day, value.primary(), value.formalPrimary(), value.artisanPrimary(), value.secondary(),
                 value.services(), value.publicJobs(), value.artisanJobs(), value.employed(),
-                value.unassigned(), value.workingAge(),
-                value.workingAge() == 0 ? 0.0 : 100.0 * value.unassigned() / value.workingAge());
+                value.noAssignedJob(), value.unemployed(), value.outsideLaborForce(), value.unpaidDomestic(),
+                value.otherOutsideLaborForce(), value.workingAge());
     }
 
-    private record Employment(long workingAge, long primary, long secondary, long services,
+    private static void printGlobalSectorReference(Employment value) {
+        long artisanSecondary = Math.max(0, value.artisanJobs() - value.artisanPrimary());
+        long formalSecondary = Math.max(0, value.secondary() - artisanSecondary);
+        long tertiary = value.services() + value.publicJobs();
+        double populationScale = value.residents() / 8_300_000_000.0;
+        System.out.printf("Global sector reference scaled to %.2fB residents: primary %d/%d/%d vs %d/%d/%d "
+                        + "total/formal/artisan; secondary %d/%d/%d vs %d/%d/%d; tertiary %d vs %d total "
+                        + "(formal/informal service split is not modeled)%n",
+                value.residents() / 1e9,
+                value.primary() / 1_000_000, value.formalPrimary() / 1_000_000,
+                value.artisanPrimary() / 1_000_000, Math.round(950 * populationScale),
+                Math.round(110 * populationScale), Math.round(840 * populationScale),
+                value.secondary() / 1_000_000, formalSecondary / 1_000_000,
+                artisanSecondary / 1_000_000, Math.round(831 * populationScale),
+                Math.round(350 * populationScale), Math.round(481 * populationScale),
+                tertiary / 1_000_000, Math.round(1_820 * populationScale));
+    }
+
+    private record Employment(long residents, long workingAge, long primary, long secondary, long services,
                               long publicJobs, long artisanJobs, long artisanPrimary,
-                              long facilityJobs, long formalPrimary, long employed, long unassigned) {
+                              long facilityJobs, long formalPrimary, long employed, long noAssignedJob,
+                              long unemployed, long outsideLaborForce, long unpaidDomestic,
+                              long otherOutsideLaborForce) {
         long secondaryFacilityJobs() { return facilityJobs - formalPrimary; }
     }
 }

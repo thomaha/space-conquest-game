@@ -5,6 +5,8 @@ import com.spaceconquest.engine.GalaxyGenerator;
 import com.spaceconquest.engine.SpaceConquestEngine;
 import com.spaceconquest.engine.industry.IndustryRecipeCatalog;
 import com.spaceconquest.engine.industry.ProductionWork;
+import com.spaceconquest.engine.market.FacilitySupplyPricing;
+import com.spaceconquest.engine.market.SupplyLeadTimes;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -82,6 +84,25 @@ class OpeningFarmSeederTest {
         assertTrue(food.supplyKg() <= food.demandKg()
                 * com.spaceconquest.engine.scenario.StartingEconomySetup.load().liveChainReserveDays() + 1e-6,
                 "standing crop harvest already covers the growth cycle; market inventory should use its normal reserve");
+    }
+
+    @Test
+    void staggeredOpeningHarvestsDoNotImposeAFullGrowingCycleMarketLead() throws Exception {
+        var state = new GalaxyGenerator(42L).generateGameState(2, 0, GameStartScenario.PRE_SPACE_FLIGHT);
+        var home = state.solarSystems().stream().flatMap(system -> system.planets().stream())
+                .filter(planet -> !planet.populations().isEmpty())
+                .max(java.util.Comparator.comparingLong(planet -> planet.populations().stream()
+                        .mapToLong(com.spaceconquest.engine.Population::totalCount).sum())).orElseThrow();
+        var hub = state.commercialHubs().stream().filter(value -> value.entityId().equals(home.id()))
+                .findFirst().orElseThrow();
+
+        var localLeadTimes = SupplyLeadTimes.local(state, hub);
+        assertTrue(localLeadTimes.getOrDefault("harvested_crops", 0.0) <= 1,
+                "Opening crop cohorts already provide staggered near-term harvests");
+        assertTrue(FacilitySupplyPricing.offers(state, hub, .1).stream()
+                        .filter(offer -> offer.materialId().equals("harvested_crops"))
+                        .allMatch(offer -> offer.deliveryDays() <= 1),
+                "Farm quotes should use their next scheduled harvest, not the full crop growth duration");
     }
 
     @Test

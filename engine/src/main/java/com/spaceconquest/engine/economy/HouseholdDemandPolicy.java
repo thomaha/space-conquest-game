@@ -1,6 +1,7 @@
 package com.spaceconquest.engine.economy;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.spaceconquest.engine.PhysicalUnitRounding;
 import com.spaceconquest.engine.Population;
 import java.io.*;
 import java.util.*;
@@ -188,8 +189,8 @@ public record HouseholdDemandPolicy(String defaultStratum, Map<String, Rates> st
         double held = goods.assets().massKg(material);
         double retired = goods.retiredKg().getOrDefault(material, 0.0);
         double gap = Math.max(0, target - held);
-        return Math.min(gap, retired + Math.max(0, target - held - retired)
-                / (rule.acquisitionDays() * durableUseMultiplierForStratum(stratum)));
+        return PhysicalUnitRounding.kilograms(Math.min(gap, retired + Math.max(0, target - held - retired)
+                / (rule.acquisitionDays() * durableUseMultiplierForStratum(stratum))));
     }
 
     public double optionalConsumerGoodsPurchase(String profession, long residents, HouseholdDurables goods) {

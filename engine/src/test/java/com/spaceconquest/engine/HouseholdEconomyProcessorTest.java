@@ -117,6 +117,20 @@ class HouseholdEconomyProcessorTest {
                 .anyMatch(account -> account.employment().artisanActivityWorkers()
                         .getOrDefault("farming", 0L) > 0),
                 "The farming work subgroup should move with its transitioning workers");
+
+        long firstDayArtisans = result.householdAccounts().stream()
+                .mapToLong(account -> account.employment().artisanWorkers()).sum();
+        GameState continuing = readyForNextDay.toBuilder()
+                .householdAccounts(nextDay.householdAccounts()).turn(2).build();
+        for (int day = 2; day < 15; day++) {
+            var daily = processor.process(continuing, List.of(human()));
+            continuing = continuing.toBuilder().turn(day + 1)
+                    .householdAccounts(daily.householdAccounts()).build();
+        }
+        long laterArtisans = continuing.householdAccounts().stream()
+                .mapToLong(account -> account.employment().artisanWorkers()).sum();
+        assertTrue(laterArtisans > firstDayArtisans,
+                "Eligible unemployed workers should continue entering artisan farming over time");
     }
 
     @Test
@@ -852,7 +866,9 @@ class HouseholdEconomyProcessorTest {
         assertTrue(accounts.stream().anyMatch(account -> account.employment().unemployedWorkers() > 0));
         assertTrue(accounts.stream().allMatch(account -> account.employment().workingAge()
                 == account.employment().publicWorkers() + account.employment().industryWorkers()
-                        + account.employment().unemployedWorkers()));
+                        + account.employment().serviceWorkers() + account.employment().artisanWorkers()
+                        + account.employment().unemployedWorkers()
+                        + account.employment().outsideLaborForceWorkers()));
     }
 
     @Test

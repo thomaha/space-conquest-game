@@ -146,7 +146,7 @@
     },
     {
       "id": "water",
-      "application": "surface_water_treatment",
+      "application": "industrial_surface_water_treatment",
       "ownerRole": "agriculture",
       "ownership": "PRIVATE_CORPORATE",
       "job": "water",

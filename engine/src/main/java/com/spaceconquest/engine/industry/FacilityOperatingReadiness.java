@@ -150,7 +150,11 @@ public record FacilityOperatingReadiness(String facilityId, Status status, int p
         var availablePlan = MaterialGradePolicy.planMarketInputs(requirements, 1,
                 accessible, MaterialGradePolicy.catalog());
         if (availablePlan.batches() + 1e-8 < 1) return new Operation(Status.NO_INPUTS, 0);
-        var marketPlan = MaterialGradePolicy.planMarketInputs(requirements, 1,
+        var held = state.industryAccounts().stream().filter(account -> facility.id().equals(account.facilityId()))
+                .findFirst().map(IndustryAccount::inputStockKg).orElse(Map.of());
+        var cashRequirements = MaterialGradePolicy.requirementsAfterStock(requirements, held,
+                MaterialGradePolicy.catalog());
+        var marketPlan = MaterialGradePolicy.planMarketInputs(cashRequirements, 1,
                 market, MaterialGradePolicy.catalog());
         return new Operation(null, marketPlan.costCredits());
     }

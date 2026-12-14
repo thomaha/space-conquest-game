@@ -22,6 +22,25 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class BusinessOperatingPlanTest {
     @Test
+    void profitabilityThrottleUsesVisibleProductionLineCapacityPoints() {
+        var equipment = new com.spaceconquest.engine.industry.ProductionEquipment("test", "manufacturing",
+                1, 1, "industrial_worker", 0, 1, 4, null, 75);
+        var facility = new IndustrialFacility("line", "earth", "consumer_goods_mfg", "owner",
+                IndustrialFacility.PRIVATE_CORPORATE, 1, 100_000, "industrial_worker", false, 0, equipment);
+
+        int points = OperatingCapacityPoints.forFacility(facility, facility.allocatedWorkers());
+
+        assertEquals(75, points);
+        assertEquals(1_334, OperatingCapacityPoints.workersAtPoint(100_000, 1, points));
+        assertEquals(33_334, OperatingCapacityPoints.workersAtPoint(100_000, 25, points));
+        assertEquals(100_000, OperatingCapacityPoints.workersAtPoint(100_000, points, points));
+        assertEquals(3, OperatingCapacityPoints.forFacility(facility, 3),
+                "Small crews retain worker-level resolution instead of repeated capacity points");
+        assertEquals(70, OperatingCapacityPoints.largestFundedPoint(100, point -> point >= 20 && point <= 70),
+                "The search must find profitable capacity above an unprofitable minimum size");
+    }
+
+    @Test
     void factoryIdleStaffRetentionIsConfiguredByEmpirePolicy() {
         var policy = com.spaceconquest.engine.governance.EmpirePolicyCatalog.find("factory_idle_staffing");
         assertTrue(policy != null);

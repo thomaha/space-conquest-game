@@ -3,6 +3,9 @@
     "scenario":  "PRE_SPACE_FLIGHT",
     "empireId":  "terran_confederation",
     "seedMunicipalLegacyAssets": true,
+    "corporationOwnedApplications": {
+      "livestock_food_production": "agriculture"
+    },
     "roots":  {
                   "steel_casting_rolling":  1,
                   "natural_gas_power":  1,
@@ -41,6 +44,7 @@
                   "lead_acid_battery_manufacturing":  1,
                   "tin_copper_solder_manufacturing":  1,
                   "biofuel_production": 1,
+                  "wood_chip_preparation": 1,
                   "tinplate_manufacturing":  1
               },
     "conditionalRoots": {
@@ -51,6 +55,8 @@
                                 "consumer_goods_mfg",
                                 "luxury_goods_mfg",
                                 "biomass_processing",
+                                "sawmilling",
+                                "cellulose_pulp_preparation",
                                 "combustion_power",
                                 "geothermal_power",
                                 "hydropower",
@@ -89,6 +95,7 @@
                       "photovoltaic_panel_stock": "solar_panel_manufacturing",
                       "sawn_timber": "sawmilling",
                       "industrial_roundwood": "managed_forestry",
+                      "cellulose_pulp": "cellulose_pulp_preparation",
                       "lead_acid_batteries": "lead_acid_battery_manufacturing",
                       "exclusive_food": "exclusive_food_preparation",
                       "pasture_forage": "managed_pasture_forage",
@@ -347,7 +354,7 @@
                                 "carbon_monoxide_gas": 2
                             },
     "depositReserveDays":  3650,
-    "operatingReserveDays":  3,
+    "operatingReserveDays":  10,
     "treasuryReserveFraction":  0.25,
     "maximumUnits":  550000000,
     "maximumPasses":  32,
@@ -357,7 +364,7 @@
     "householdProductionFractions": {"consumer_goods": 1.0, "luxury_goods": 0.0, "fine_food": 1.0, "animal_source_food": 0.97, "exclusive_food": 1.0},
     "householdProductionSupplierShares": {"animal_source_food": {"livestock_food_production": 1.0}},
     "coproductMaterials": ["fishmeal", "fish_oil", "distillers_grains"],
-    "householdProductionCapacityMultiplierByMaterial": {"consumer_goods": 4.5, "animal_source_food": 1.0},
+    "householdProductionCapacityMultiplierByMaterial": {"consumer_goods": 1.5, "animal_source_food": 1.0},
     "residentAnnualOutputKgPerResident": {
       "steel": 207,
       "machinery": 28.5,
@@ -382,7 +389,9 @@
       "refined_molybdenum": 0.0313,
       "refined_vanadium": 0.0133,
       "refined_tungsten": 0.0102,
-      "industrial_roundwood": 250.0,
+      "sawn_timber": 63.6585365854,
+      "cellulose_pulp": 23.0487804878,
+      "industrial_roundwood": 21.3588850174,
       "biofuel": 20.0
     },
     "residentAnnualOutputSupplierShares": {

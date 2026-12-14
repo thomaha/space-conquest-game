@@ -67,6 +67,29 @@ class PublicOperatingCapitalTest {
         assertSame(funded, PublicOperatingCapital.prepare(funded));
     }
 
+    @Test void partialLocalAndEmpireReservesStillFundPublicWork() throws Exception {
+        var state = world(1); var facility = state.industrialFacilities().getFirst();
+        var quote = FacilityOperatingReadiness.inspect(state, "owner", facility.id());
+        double each = quote.transferCredits() / 4;
+        var reserve = OperatingReservePolicy.forFacilityApplication(facility.applicationId());
+        var owner = state.empires().getFirst();
+        var limitedOwner = new Empire(owner.id(), owner.name(), owner.raceId(), owner.societyStructure(),
+                each + reserve.treasuryReserveCredits(),
+                owner.corporateTaxRate(), owner.controlledSystemIds(), owner.ministries(),
+                owner.systemGovernorAssignments(), owner.unlockedTechIds(), owner.activeShipDesignIds(),
+                owner.corporateInterestExpenseDeductibility());
+        var local = PlanetaryBalanceSheet.createEmpty("earth", "sol", "owner")
+                .withUncollectedLocalCredits(each);
+        var limited = state.toBuilder().empires(List.of(limitedOwner)).planetaryBalanceSheets(List.of(local)).build();
+
+        var funded = PublicOperatingCapital.prepare(limited);
+
+        assertEquals(each * 2, funded.industryAccounts().getFirst().operatingCashCredits(), 1e-7);
+        assertEquals(0, funded.planetaryBalanceSheets().getFirst().uncollectedLocalCredits(), 1e-7);
+        assertEquals(reserve.treasuryReserveCredits(), funded.empires().getFirst().treasuryCredits(), 1e-7);
+        assertEquals(2, funded.financialDebtLedger().journal().size());
+    }
+
     @Test void refillUsesObservedDailyCostsWhenTodaysOrderQuoteIsBlocked() throws Exception {
         var state = world(1); var facility = state.industrialFacilities().getFirst();
         var hub = state.commercialHubs().getFirst(); var orders = new TreeMap<>(hub.activeOrders());
@@ -198,6 +221,17 @@ class PublicOperatingCapitalTest {
         assertEquals(operated.financialDebtLedger(), restored.financialDebtLedger());
         assertSame(restored, PublicOperatingCapital.prepare(restored),
                 "The saved reserve must not transfer a second time");
+    }
+
+    @Test void operatingReserveQuoteExcludesRecipeInputsAlreadyInTheFacilityBuffer() throws Exception {
+        var state = foodWorld(); var factory = state.industrialFacilities().getFirst();
+        var withoutStock = FacilityOperatingReadiness.inspect(state, "owner", factory.id());
+        var stocked = state.withIndustryAccounts(List.of(IndustryAccount.empty(factory.id())
+                .withInputStockKg(Map.of("harvested_crops", 1_000_000.0))));
+        var withStock = FacilityOperatingReadiness.inspect(stocked, "owner", factory.id());
+
+        assertTrue(withStock.dailyCostCredits() < withoutStock.dailyCostCredits());
+        assertTrue(withStock.targetCashCredits() < withoutStock.targetCashCredits());
     }
 
     private GameState foodWorld() throws Exception {

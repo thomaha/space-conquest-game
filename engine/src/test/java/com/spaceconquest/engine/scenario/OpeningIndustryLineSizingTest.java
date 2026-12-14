@@ -10,6 +10,35 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class OpeningIndustryLineSizingTest {
+    @Test void livestockSupplierIsOwnedByAgricultureCorporation() throws Exception {
+        var state = new GalaxyGenerator().generateGameState(2, 0, GameStartScenario.PRE_SPACE_FLIGHT);
+        var livestock = state.industrialFacilities().stream()
+                .filter(facility -> facility.applicationId().equals("livestock_food_production"))
+                .findFirst().orElseThrow();
+        var agriculture = state.corporations().stream()
+                .filter(corporation -> corporation.marketOrientation().equals("AGRICULTURE"))
+                .findFirst().orElseThrow();
+
+        assertEquals(com.spaceconquest.engine.industry.IndustrialFacility.PRIVATE_CORPORATE,
+                livestock.ownershipType());
+        assertEquals(agriculture.id(), livestock.ownerEntityId());
+        assertTrue(agriculture.ownedFacilityIds().contains(livestock.id()));
+        var account = state.industryAccounts().stream()
+                .filter(value -> value.facilityId().equals(livestock.id())).findFirst().orElseThrow();
+        assertEquals(0.0, account.operatingCashCredits(), 1e-9,
+                "Private-facility working capital belongs to the corporation cash account");
+        assertTrue(agriculture.liquidCapitalReserves() > 0,
+                "The private operator needs usable opening funds for payroll and inputs");
+        assertTrue(state.financialDebtLedger().journal().stream()
+                .filter(batch -> batch.eventType().equals("OPENING_PRIVATE_FACILITY_OPERATING_CAPITAL"))
+                .flatMap(batch -> batch.postings().stream())
+                .anyMatch(posting -> posting.accountType().equals("CORPORATION")
+                        && posting.accountId().equals(agriculture.id())
+                        && posting.accountClass().equals("CASH")
+                        && posting.debitCredits() > 0),
+                "The opening funding journal should credit the actual private owner");
+    }
+
     @Test void householdCapacityMultiplierPlansItsFullInputChain() throws Exception {
         var state = new GalaxyGenerator().generateGameState(2, 0, GameStartScenario.PRE_SPACE_FLIGHT);
         var definition = OpeningIndustryDefinition.load().stream()

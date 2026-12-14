@@ -2,17 +2,17 @@
     "defaultStratum":  "basic",
     "strata":  {
                    "basic":  {
-                                 "consumerKgPerPersonDay":  0.25,
+                                 "consumerKgPerPersonDay":  0.275,
                                  "luxuryKgPerPersonDay":  0.0,
                                  "durableUseMultiplier": 3.0
                              },
                    "comfortable":  {
-                                       "consumerKgPerPersonDay":  0.375,
+                                       "consumerKgPerPersonDay":  0.4125,
                                        "luxuryKgPerPersonDay":  0.001,
                                        "durableUseMultiplier": 2.0
                                    },
                    "affluent":  {
-                                    "consumerKgPerPersonDay":  0.5,
+                                    "consumerKgPerPersonDay":  0.55,
                                     "luxuryKgPerPersonDay":  0.003,
                                     "durableUseMultiplier": 1.0
                                 }

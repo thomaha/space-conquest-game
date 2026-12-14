@@ -38,5 +38,6 @@
     "tin_ore": {"collectionDaysPerYear": 365, "craftingDaysPerYear": 365}
   },
   "minimumInputReserveDays": 30,
-  "consumerGoodsWorkerShare": 0.1
+  "consumerGoodsWorkerShare": 0.1,
+  "helperConsumerGoodsWorkerShare": 0.5
 }

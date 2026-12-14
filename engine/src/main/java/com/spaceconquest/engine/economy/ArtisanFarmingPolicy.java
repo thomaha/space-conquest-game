@@ -11,8 +11,25 @@ import java.util.Map;
 /** Data-defined household farming land, seasonal harvest and household-scale food conversion. */
 public record ArtisanFarmingPolicy(String farmingApplicationId, String farmerProfessionId,
         String cropMaterialId, List<FoodProcessingRoute> foodProcessingRoutes,
-        double landHectaresPerArtisanWorker, double farmerWorkerShare, double maximumSuitableLandShare,
+        double landHectaresPerArtisanWorker, double farmerWorkerShare, double maximumMarginalLandShare,
         double annualCropYieldKgPerHectare, int harvestStartDay, int harvestSeasonDays) {
+
+    public record LandAccess(double allowanceHectares, double existingClaimsHectares) {
+        public LandAccess {
+            if (!Double.isFinite(allowanceHectares) || allowanceHectares < 0
+                    || !Double.isFinite(existingClaimsHectares) || existingClaimsHectares < 0)
+                throw new IllegalArgumentException("Invalid artisan land access");
+        }
+
+        public double unclaimedLandHectares() {
+            return Math.max(0, allowanceHectares - existingClaimsHectares);
+        }
+
+        public double retainedClaimFraction() {
+            return existingClaimsHectares <= 0 ? 1
+                    : Math.min(1, allowanceHectares / existingClaimsHectares);
+        }
+    }
 
     public record FoodProcessingRoute(String inputMaterialId, String foodMaterialId, String residueMaterialId,
             double foodOutputShare, double residueOutputShare, double inputKgPerWorkerDay,
@@ -36,7 +53,7 @@ public record ArtisanFarmingPolicy(String farmingApplicationId, String farmerPro
                 != foodProcessingRoutes.size()
                 || foodProcessingRoutes.stream().mapToDouble(FoodProcessingRoute::workerShare).sum() > 1
                 || !positive(landHectaresPerArtisanWorker) || !fraction(farmerWorkerShare)
-                || !positive(maximumSuitableLandShare) || maximumSuitableLandShare > 1
+                || !positive(maximumMarginalLandShare) || maximumMarginalLandShare > 1
                 || !positive(annualCropYieldKgPerHectare) || harvestStartDay < 0 || harvestStartDay >= 365
                 || harvestSeasonDays < 1 || harvestSeasonDays > 365)
             throw new IllegalArgumentException("Invalid artisan farming policy");
@@ -58,24 +75,50 @@ public record ArtisanFarmingPolicy(String farmingApplicationId, String farmerPro
                 : recipe.farming().availableHectares(state, bodyId);
     }
 
+    public double marginalLandHectares(GameState state, String bodyId) {
+        var recipe = IndustryRecipeCatalog.find(farmingApplicationId);
+        return recipe == null || recipe.farming() == null ? 0
+                : recipe.farming().marginalLandHectares(state, bodyId);
+    }
+
     public double industrialLandHectares(GameState state, String bodyId) {
+        var artisanLand = IndustryRecipeCatalog.find(farmingApplicationId);
+        if (artisanLand == null || artisanLand.farming() == null) return 0;
         double occupied = 0;
         for (var facility : state.industrialFacilities()) {
             if (!bodyId.equals(facility.planetId())) continue;
             var recipe = IndustryRecipeCatalog.find(facility.applicationId());
-            if (recipe != null && recipe.farming() != null)
+            if (recipe != null && artisanLand.farming().sharesLandUseWith(recipe.farming()))
                 occupied += recipe.farming().reservedHectares(state, facility);
         }
         return occupied;
     }
 
     public double artisanLandCapacity(GameState state, String bodyId) {
-        double suitable = suitableLandHectares(state, bodyId);
-        double artisanShare = Math.min(suitable * maximumSuitableLandShare,
-                suitable - industrialLandHectares(state, bodyId));
-        double claimed = state.householdAccounts().stream().filter(account -> bodyId.equals(account.bodyId()))
+        return landAccess(state, bodyId).unclaimedLandHectares();
+    }
+
+    /** Land artisans may occupy after industrial cultivation has claimed its suitable parcels. */
+    public double artisanLandAllowanceHectares(GameState state, String bodyId) {
+        double suitableLandNotReservedByIndustry = Math.max(0,
+                suitableLandHectares(state, bodyId) - industrialLandHectares(state, bodyId));
+        double marginalAllowance = marginalLandHectares(state, bodyId) * maximumMarginalLandShare;
+        return suitableLandNotReservedByIndustry + marginalAllowance;
+    }
+
+    /** Scales old artisan plots down when new industrial land use displaces them. */
+    public double retainedLandClaimFraction(GameState state, String bodyId) {
+        return landAccess(state, bodyId).retainedClaimFraction();
+    }
+
+    public LandAccess landAccess(GameState state, String bodyId) {
+        return new LandAccess(artisanLandAllowanceHectares(state, bodyId),
+                claimedFarmlandHectares(state, bodyId));
+    }
+
+    public double claimedFarmlandHectares(GameState state, String bodyId) {
+        return state.householdAccounts().stream().filter(account -> bodyId.equals(account.bodyId()))
                 .mapToDouble(account -> account.artisanInventory().farmlandHectares()).sum();
-        return Math.max(0, artisanShare - claimed);
     }
 
     public double desiredLandHectares(long artisanWorkers) {

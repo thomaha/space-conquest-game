@@ -71,7 +71,7 @@ class ServiceSectorPolicyTest {
         assertEquals(0.18, policy.serviceRequirementUnitsPerResidentDay());
         assertEquals(1.05, policy.serviceUnitsPerWorkerDay());
         assertEquals(0.05, policy.factoryServiceUnitsPerWorkerDay());
-        assertEquals(0.5, policy.unobservedServiceCoverage());
+        assertEquals(0.75, policy.unobservedServiceCoverage());
         assertEquals(1_494_000_000.0, policy.dailyRequiredServiceUnits(8_300_000_000L), 0.001);
         assertEquals(1_050.0, policy.dailyServiceCapacityUnits(1_000));
         assertEquals(50.0, policy.dailyFactoryRequirementUnits(1_000));

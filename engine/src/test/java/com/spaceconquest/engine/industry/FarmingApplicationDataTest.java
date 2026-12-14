@@ -42,21 +42,44 @@ class FarmingApplicationDataTest {
         assertEquals(120, recipe.farming().growingDays());
     }
 
-    @Test void industrialFarmInstallationCannotDoubleBookArtisanOwnedFarmland() throws Exception {
+    @Test void industrialFarmCanClaimSuitableLandWithoutFindingReplacementLandForArtisans() throws Exception {
         var recipe = IndustryRecipeCatalog.find("industrial_soil_cultivation");
         var base = GameState.builder().solarSystems(DataModelLoader.loadSolarSystems()).build();
-        double suitableLand = recipe.farming().availableHectares(base, "earth");
-        assertTrue(suitableLand > 0);
+        double artisanAllowance = com.spaceconquest.engine.economy.ArtisanFarmingPolicy.load()
+                .artisanLandAllowanceHectares(base, "earth");
+        assertTrue(artisanAllowance > 0);
         var household = new com.spaceconquest.engine.economy.HouseholdAccount("earth", "sol", "owner",
                 "human", "farmer", 1, 0, 0, 0, 0, 0, Map.of(), 1, 1, 0, 0,
                 com.spaceconquest.engine.economy.HouseholdWellbeing.healthy(),
                 com.spaceconquest.engine.economy.HouseholdEmployment.none())
                 .withArtisanInventory(new com.spaceconquest.engine.economy.HouseholdArtisanInventory(
-                        Map.of(), suitableLand));
+                        Map.of(), artisanAllowance));
         var occupied = base.withHouseholdAccounts(List.of(household));
 
-        assertFalse(FarmingDefinition.canInstall(occupied, recipe.applicationId(), "earth", "industrial-farm", 1,
+        assertTrue(FarmingDefinition.canInstall(occupied, recipe.applicationId(), "earth", "industrial-farm", 1,
                 recipe.work().equipment()));
+    }
+
+    @Test void industrialFarmDisplacesArtisanLandClaimsWhenUsingTheSameSuitableLand() throws Exception {
+        var recipe = IndustryRecipeCatalog.find("industrial_soil_cultivation");
+        var base = GameState.builder().solarSystems(DataModelLoader.loadSolarSystems()).build();
+        var policy = com.spaceconquest.engine.economy.ArtisanFarmingPolicy.load();
+        double combinedArtisanCapacity = policy.artisanLandAllowanceHectares(base, "earth");
+        var household = new com.spaceconquest.engine.economy.HouseholdAccount("earth", "sol", "owner",
+                "human", "farmer", 1, 0, 0, 0, 0, 0, Map.of(), 1, 1, 0, 0,
+                com.spaceconquest.engine.economy.HouseholdWellbeing.healthy(),
+                com.spaceconquest.engine.economy.HouseholdEmployment.none())
+                .withArtisanInventory(new com.spaceconquest.engine.economy.HouseholdArtisanInventory(
+                        Map.of(), combinedArtisanCapacity));
+        var occupied = base.withHouseholdAccounts(List.of(household));
+
+        assertTrue(FarmingDefinition.canInstall(occupied, recipe.applicationId(), "earth", "industrial-farm", 1,
+                recipe.work().equipment()));
+        var expanded = occupied.toBuilder().industrialFacilities(List.of(new IndustrialFacility(
+                "industrial-farm", "earth", recipe.applicationId(), "owner", IndustrialFacility.PUBLIC_STATE, 1, 0,
+                recipe.work().equipment().operatorProfession(), false, 0, recipe.work().equipment()))).build();
+        assertTrue(policy.retainedLandClaimFraction(expanded, "earth") < 1,
+                "After industrial expansion, existing artisan claims shrink to the land that remains available");
     }
 
     @Test void managedForestrySuppliesAnnualRoundwoodAndRecoverableChips() {

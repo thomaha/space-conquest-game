@@ -47,6 +47,7 @@ public record ArtisanLabourPolicy(double dailyDeindustrializationFraction,
         long target = Math.min(capacity, (long) Math.floor(capacity * willingness));
         long current = Math.min(priorArtisanWorkers, capacity);
         if (target == current) return current;
+        if (turn == 1 && priorArtisanWorkers == 0) return target;
         double rate = target > current ? dailyActivityEntryFraction : dailyActivityExitFraction;
         if (rate <= 0.0) return current;
         double expectedChange = Math.abs(target - current) * rate;

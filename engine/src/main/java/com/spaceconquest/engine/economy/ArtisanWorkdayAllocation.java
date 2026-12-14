@@ -103,6 +103,38 @@ public record ArtisanWorkdayAllocation(Map<String, Double> workerShareByActivity
         return total;
     }
 
+    /** Scales production workdays to the employed artisan count for employment reporting. */
+    public static Map<String, Long> limitToWorkers(Map<String, Long> activityWorkers, long maximumWorkers) {
+        if (activityWorkers == null || maximumWorkers < 0 || activityWorkers.values().stream()
+                .anyMatch(workers -> workers == null || workers < 0))
+            throw new IllegalArgumentException("Invalid artisan employment counts");
+        var result = new TreeMap<String, Long>();
+        long total = totalCapacity(activityWorkers);
+        if (total <= maximumWorkers) {
+            result.putAll(activityWorkers);
+            return Map.copyOf(result);
+        }
+        if (maximumWorkers == 0 || total == 0) return Map.of();
+        var remainders = new TreeMap<String, Double>();
+        long assigned = 0;
+        for (var entry : activityWorkers.entrySet()) {
+            double exact = (double) entry.getValue() * maximumWorkers / total;
+            long whole = (long) Math.floor(exact);
+            result.put(entry.getKey(), whole);
+            remainders.put(entry.getKey(), exact - whole);
+            assigned += whole;
+        }
+        long remaining = maximumWorkers - assigned;
+        for (String activity : remainders.entrySet().stream()
+                .sorted(Map.Entry.<String, Double>comparingByValue().reversed()
+                        .thenComparing(Map.Entry::getKey)).map(Map.Entry::getKey).toList()) {
+            if (remaining <= 0) break;
+            result.merge(activity, 1L, Long::sum);
+            remaining--;
+        }
+        return Map.copyOf(result);
+    }
+
     /** Combines activity subgroups under the same household cohort and workforce cap. */
     public static ArtisanWorkdayAllocation householdProduction(ArtisanFarmingPolicy farming,
                                                                ArtisanConsumerGoodsPolicy consumerGoods) {

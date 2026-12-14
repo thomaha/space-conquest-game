@@ -8,13 +8,40 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class HouseholdEmploymentTest {
     @Test
+    void artisanHelpersContributeMarginalProductionWithoutAddingEmployment() {
+        var policy = new LabourForceParticipationPolicy(0.70, 0.15, 0.049, 0.10);
+
+        assertEquals(37, policy.availableArtisanWorkers(100, 30));
+        assertEquals(0, policy.availableArtisanWorkers(100, 80));
+        assertEquals(1, policy.artisanHelperWorkerDays(100, 20, 30));
+        assertEquals(89, policy.activeLaborForce(100, 85));
+    }
+
+    @Test
+    void helperProductionDaysDoNotInflateReportedArtisanEmployment() {
+        Map<String, Long> productionDays = Map.of("farming", 54L, "fishing", 6L);
+        Map<String, Long> employedArtisans = ArtisanWorkdayAllocation.limitToWorkers(productionDays, 50);
+
+        assertEquals(50, employedArtisans.values().stream().mapToLong(Long::longValue).sum());
+        HouseholdEmployment employment = HouseholdEmployment.none().settle(
+                100, 0, 0, 0, 50, employedArtisans);
+        assertEquals(50, employment.employedWorkers());
+        assertEquals(100, employment.employedWorkers() + employment.unemployedWorkers()
+                + employment.outsideLaborForceWorkers());
+    }
+
+    @Test
     void unemploymentPressurePersistsAndFallsWhenJobsReturn() {
         HouseholdEmployment first = HouseholdEmployment.none().settle(100, 10, 20);
-        assertEquals(70, first.unemployedWorkers());
-        assertEquals(0.035, first.unemploymentPressure(), 0.000001);
+        assertEquals(40, first.unemployedWorkers());
+        assertEquals(30, first.outsideLaborForceWorkers());
+        assertEquals(15, first.unpaidDomesticWorkers());
+        assertEquals(15, first.otherOutsideLaborForceWorkers());
+        assertEquals(0.0285714286, first.unemploymentPressure(), 0.000001);
 
         HouseholdEmployment second = first.settle(100, 50, 50);
         assertEquals(0, second.unemployedWorkers());
+        assertEquals(0, second.outsideLaborForceWorkers());
         assertTrue(second.unemploymentPressure() > 0.0);
         assertTrue(second.unemploymentPressure() < first.unemploymentPressure());
     }
@@ -24,7 +51,8 @@ class HouseholdEmploymentTest {
         HouseholdEmployment employment = HouseholdEmployment.none().settle(100, 10, 20, 30);
 
         assertEquals(30, employment.serviceWorkers());
-        assertEquals(40, employment.unemployedWorkers());
+        assertEquals(10, employment.unemployedWorkers());
+        assertEquals(30, employment.outsideLaborForceWorkers());
     }
 
     @Test
@@ -33,7 +61,8 @@ class HouseholdEmploymentTest {
 
         assertEquals(20, employment.industryWorkers());
         assertEquals(25, employment.artisanWorkers());
-        assertEquals(15, employment.unemployedWorkers());
+        assertEquals(4, employment.unemployedWorkers());
+        assertEquals(11, employment.outsideLaborForceWorkers());
     }
 
     @Test

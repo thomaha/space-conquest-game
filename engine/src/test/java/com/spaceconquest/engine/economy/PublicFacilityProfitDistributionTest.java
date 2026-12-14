@@ -22,9 +22,10 @@ class PublicFacilityProfitDistributionTest {
 
         var result = PublicFacilityProfitDistribution.settle(initial);
 
-        assertEquals(300.0, operatingCash(result.state()), 1e-6);
-        assertEquals(100_000_475.0, result.state().empires().getFirst().treasuryCredits(), 1e-6);
-        assertEquals(225.0, result.taxCollectedByBody().get("site"), 1e-6);
+        assertEquals(1_000.0, operatingCash(result.state()), 1e-6,
+                "The ten-day reserve keeps this facility's opening operating cash in place");
+        assertEquals(100_000_000.0, result.state().empires().getFirst().treasuryCredits(), 1e-6);
+        assertEquals(0.0, result.taxCollectedByBody().getOrDefault("site", 0.0), 1e-6);
     }
 
     @Test
@@ -95,10 +96,10 @@ class PublicFacilityProfitDistributionTest {
                                 java.util.Map.of(), 0, 100, 1_000, 0, 0, 0)) : account).toList());
         var second = PublicFacilityProfitDistribution.settle(replenished);
 
-        assertEquals(300.0, operatingCash(second.state()), 1e-6);
-        assertEquals(450.0, second.taxCollectedByBody().get("site"), 1e-6);
-        assertEquals(100_000_450.0, second.state().empires().getFirst().treasuryCredits(), 1e-6);
-        assertEquals(java.util.Map.of(), second.state().businessLedger().unpaidPublicProfitTaxByFacility());
+        assertEquals(1_000.0, operatingCash(second.state()), 1e-6);
+        assertEquals(200.0, second.taxCollectedByBody().get("site"), 1e-6);
+        assertEquals(100_000_000.0, second.state().empires().getFirst().treasuryCredits(), 1e-6);
+        assertEquals(250.0, second.state().businessLedger().unpaidPublicProfitTaxByFacility().get("processor"), 1e-6);
         second.state().financialDebtLedger().journal().stream()
                 .filter(batch -> batch.eventType().equals("PUBLIC_FACILITY_TAX_SETTLEMENT"))
                 .forEach(batch -> assertEquals(

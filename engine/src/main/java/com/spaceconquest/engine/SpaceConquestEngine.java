@@ -505,7 +505,7 @@ public class SpaceConquestEngine implements GameEngine {
         return new IndustryPayrollSnapshot(Map.copyOf(workers), Map.copyOf(wages));
     }
 
-    private void updateIndustryAndPower(IndustryPayrollSnapshot payroll,
+    private Map<String, Double> updateIndustryAndPower(IndustryPayrollSnapshot payroll,
                                         com.spaceconquest.engine.market.MarketPurchaseQueue marketPurchases,
                                         Map<String, Double> dailyPowerTariffs) {
         List<Empire> beforeConstruction = empires;
@@ -578,6 +578,8 @@ public class SpaceConquestEngine implements GameEngine {
         commercialHubs = recovery.commercialHubs();
         industryAccounts = recovery.industryAccounts();
         imperialFinance.recordIndustryFlows(marketResult.imperialReceipts(), marketResult.imperialExpenses());
+        return billing.households().stream().collect(java.util.stream.Collectors.toMap(
+                HouseholdAccount::key, HouseholdAccount::unmetBasicElectricityKwh, (left, right) -> right));
     }
     private void updateFleets() {
         updateFleets(marketPurchasesForTurn);
@@ -793,11 +795,15 @@ public class SpaceConquestEngine implements GameEngine {
         GameState operatingPlan = com.spaceconquest.engine.economy.BusinessOperatingPlan
                 .prepare(householdOpening, operatingForecast);
         businessLedger = operatingPlan.businessLedger();
-        updateIndustryAndPower(previousIndustryPayroll(), marketPurchases, operatingForecast.tariffs());
+        Map<String, Double> powerShortfalls = updateIndustryAndPower(previousIndustryPayroll(),
+                marketPurchases, operatingForecast.tariffs());
         HouseholdEconomyProcessor.TurnResult householdResult = householdEconomyProcessor.processPrepared(
                 getGameState(), races, gameClock.beginsNewMonthAtTurn(turn), marketPurchases,
                 operatingForecast.tariffs());
-        householdAccounts = householdResult.householdAccounts();
+        householdAccounts = householdResult.householdAccounts().stream()
+                .map(account -> account.withUnmetBasicElectricityKwh(
+                        powerShortfalls.getOrDefault(account.key(), account.unmetBasicElectricityKwh())))
+                .toList();
         wildResourceStocks = new ArrayList<>(householdResult.wildResourceStocks());
         geologicalDeposits = new ArrayList<>(householdResult.geologicalDeposits());
         financialDebtLedger = householdResult.financialDebtLedger();
@@ -903,6 +909,14 @@ public class SpaceConquestEngine implements GameEngine {
         for (var sale : municipalMaterials.publicSales())
             financialDebtLedger = financialDebtLedger.recordPublicMaterialSale(sale.bodyId(), sale.hubId(),
                     sale.cashPaidCredits(), sale.supplierCreditIssuedCredits(), turn);
+        var beforeFinalMarketSettlement = empires;
+        var finalMarketSettlement = com.spaceconquest.engine.economy.MarketHubProfitDistributionProcessor
+                .settle(getGameState());
+        empires = finalMarketSettlement.state().empires();
+        corporations = finalMarketSettlement.state().corporations();
+        marketAccounts = finalMarketSettlement.state().marketAccounts();
+        financialDebtLedger = finalMarketSettlement.state().financialDebtLedger();
+        imperialFinance.recordTreasuryChanges(beforeFinalMarketSettlement, empires);
         householdAccounts = com.spaceconquest.engine.economy.WorkforceSkillPolicy.settleDailyLearning(getGameState());
         financialDebtLedger = financialDebtLedger.recordMunicipalSettlement(openingMunicipalSheets,
                 municipalMaterials.balanceSheets(), municipalResult.dispatchedCouriers(), industrialFacilities,

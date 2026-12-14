@@ -117,6 +117,17 @@ public record FarmingState(String applicationId, long startedTurn, long lastWork
                 entry.getValue() * scheduledYieldMultipliers.getOrDefault(entry.getKey(), 1.0)).sum();
     }
 
+    /** Estimates time to the next harvest, respecting staggered crop installments. */
+    public double nextHarvestLeadDays(long turn, int growingDays) {
+        if (turn < 0 || growingDays < 1) throw new IllegalArgumentException("Invalid harvest forecast date");
+        if (!scheduledHarvestBatches.isEmpty()) {
+            long nextHarvest = scheduledHarvestBatches.keySet().stream().mapToLong(Long::longValue).min().orElseThrow();
+            return Math.max(1, nextHarvest - turn);
+        }
+        if (cultivatedBatches > 0) return Math.max(1, startedTurn + growingDays - 1L - turn);
+        return growingDays;
+    }
+
     public FarmingState harvested(long turn, FarmingDefinition definition) {
         if (scheduledHarvestBatches.isEmpty()) return harvested();
         var remaining = new HashMap<>(scheduledHarvestBatches);

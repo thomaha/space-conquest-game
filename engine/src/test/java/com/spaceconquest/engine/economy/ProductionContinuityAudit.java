@@ -19,10 +19,16 @@ import java.util.stream.Collectors;
 /** Summarizes daily material output continuity and recorded zero-output decisions for an economy audit. */
 final class ProductionContinuityAudit {
     private static final double OUTPUT_EPSILON_KG = 1e-6;
+    private static final Map<String, String> FOOD_OUTPUTS = Map.of(
+            "food_processing", "food_matrix",
+            "fine_food_preparation", "fine_food",
+            "exclusive_food_preparation", "exclusive_food",
+            "livestock_food_production", "animal_source_food");
     private final Map<String, List<Double>> outputKgByApplication = new TreeMap<>();
     private final Map<String, Set<String>> facilitiesByApplication = new HashMap<>();
     private final Map<String, Map<String, Integer>> zeroOutputReasonsByApplication = new HashMap<>();
     private final Map<String, Integer> zeroOutputFacilityDaysByApplication = new HashMap<>();
+    private final List<FoodDay> foodDays = new ArrayList<>();
     private int daysRecorded;
 
     void record(GameState state, String bodyId) {
@@ -39,6 +45,7 @@ final class ProductionContinuityAudit {
             double outputKg = account.producedKg().values().stream().mapToDouble(Double::doubleValue).sum();
             outputToday.merge(application, outputKg, Double::sum);
             if (outputKg <= OUTPUT_EPSILON_KG) recordZeroOutputReason(state, account, application);
+            if (FOOD_OUTPUTS.containsKey(application)) recordFoodDay(state, facility, account, outputKg);
         }
         facilities.values().forEach(facility -> facilitiesByApplication
                 .computeIfAbsent(facility.applicationId(), ignored -> new java.util.HashSet<>()).add(facility.id()));
@@ -58,6 +65,28 @@ final class ProductionContinuityAudit {
         if (decision != null) decision.constraints().stream()
                 .map(constraint -> "Constraint: " + constraint.kind() + " / " + constraint.resource())
                 .distinct().limit(3).forEach(constraint -> counts.merge(constraint, 1, Integer::sum));
+    }
+
+    private void recordFoodDay(GameState state, IndustrialFacility facility, IndustryAccount account,
+                               double outputKg) {
+        String material = FOOD_OUTPUTS.get(facility.applicationId());
+        var hub = state.commercialHubs().stream().filter(item -> item.entityId().equals(facility.planetId()))
+                .findFirst().orElse(null);
+        var order = hub == null ? null : hub.activeOrders().get(material);
+        var decision = state.businessLedger().operatingDecisions().get(facility.id());
+        String inputs = account.inputStockKg().entrySet().stream().sorted(Map.Entry.comparingByKey())
+                .map(entry -> entry.getKey() + "=" + Math.round(entry.getValue()))
+                .collect(Collectors.joining("; "));
+        String constraints = decision == null ? "" : decision.constraints().stream()
+                .map(constraint -> constraint.kind() + "/" + constraint.resource())
+                .collect(Collectors.joining("; "));
+        foodDays.add(new FoodDay(state.turn(), facility.applicationId(), outputKg,
+                account.soldKg().getOrDefault(material, 0.0), account.paidWorkers(), account.operatingCashCredits(),
+                account.salesCredits(), account.inputCostsCredits(), account.wageCostsCredits(),
+                account.powerCostsCredits(), inputs, decision == null ? "no decision" : decision.reason(),
+                decision == null ? 0 : decision.expectedReceipts(), decision == null ? 0 : decision.requiredReceipts(),
+                constraints, order == null ? 0 : order.supplyKg(), order == null ? 0 : order.demandKg(),
+                order == null ? 0 : order.pricePerKg()));
     }
 
     private String readableReason(String reason) {
@@ -89,7 +118,22 @@ final class ProductionContinuityAudit {
                         .thenComparing(Comparator.comparingDouble(ProductionMetrics::activeShare)))
                 .limit(100)
                 .forEach(metrics -> appendMetrics(report, metrics));
+        appendFoodDays(report);
         report.append("\nThis table is limited to 100 applications and prioritizes the largest mean output among intermittent producers. Applications with continuous output and CV below 0.5 are omitted. Constraint entries are diagnostics and may overlap; they do not prove the cause of every zero-output day.\n");
+    }
+
+    private void appendFoodDays(StringBuilder report) {
+        report.append("\n### Daily food producer diagnostics\n\n")
+                .append("Facility ledgers and output market state show why food production paused or changed scale. Input stock is held inside the facility.\n\n")
+                .append("| Day | Application | Output kg | Sold kg | Paid workers | Operating cash | Sales credits | Input cost | Wage cost | Power cost | Input stock kg | Operating decision | Expected / required credits | Constraints | Market stock kg | Market demand kg/day | Price credits/kg |\n")
+                .append("| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- | --- | ---: | --- | ---: | ---: | ---: |\n");
+        foodDays.stream().sorted(Comparator.comparingLong(FoodDay::day).thenComparing(FoodDay::application))
+                .forEach(day -> report.append(String.format(Locale.ROOT,
+                        "| %d | %s | %.0f | %.0f | %d | %.0f | %.0f | %.0f | %.0f | %.0f | %s | %s | %.0f / %.0f | %s | %.0f | %.0f | %.4f |%n",
+                        day.day(), day.application(), day.outputKg(), day.soldKg(), day.paidWorkers(),
+                        day.operatingCash(), day.salesCredits(), day.inputCost(), day.wageCost(), day.powerCost(),
+                        day.inputStock(), day.reason(), day.expectedReceipts(), day.requiredReceipts(),
+                        day.constraints(), day.marketStock(), day.marketDemand(), day.marketPrice())));
     }
 
     private void appendIdleApplication(StringBuilder report, String application) {
@@ -139,4 +183,10 @@ final class ProductionContinuityAudit {
                                      double minimumPositiveKgPerDay, double maximumKgPerDay,
                                      double coefficientOfVariation, int zeroOutputFacilityDays,
                                      String zeroOutputReasons) {}
+
+    private record FoodDay(long day, String application, double outputKg, double soldKg,
+                           int paidWorkers, double operatingCash, double salesCredits, double inputCost,
+                           double wageCost, double powerCost, String inputStock, String reason,
+                           double expectedReceipts, double requiredReceipts, String constraints,
+                           double marketStock, double marketDemand, double marketPrice) {}
 }

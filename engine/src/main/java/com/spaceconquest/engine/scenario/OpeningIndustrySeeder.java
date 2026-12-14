@@ -44,9 +44,15 @@ public final class OpeningIndustrySeeder {
                 throw new IllegalArgumentException("Opening process environment unavailable: " + facility.applicationId());
         }
         facilities.addAll(additions);
-        var corporations = state.corporations().stream().map(c -> new Corporation(c.id(), c.name(), c.empireId(),
-                c.headquartersEntityId(), c.marketOrientation(), c.liquidCapitalReserves(),
-                c.ownedFacilityIds().stream().filter(id -> !removed.contains(id)).toList(), c.ownedShipIds(), c.claimedVeinIds(), c.controlledSystemIds())).toList();
+        var corporations = state.corporations().stream().map(c -> {
+            var retained = c.ownedFacilityIds().stream().filter(id -> !removed.contains(id));
+            var added = additions.stream().filter(facility -> c.id().equals(facility.ownerEntityId()))
+                    .map(IndustrialFacility::id);
+            var owned = java.util.stream.Stream.concat(retained, added).distinct().toList();
+            return new Corporation(c.id(), c.name(), c.empireId(), c.headquartersEntityId(),
+                    c.marketOrientation(), c.liquidCapitalReserves(), owned, c.ownedShipIds(),
+                    c.claimedVeinIds(), c.controlledSystemIds());
+        }).toList();
         var hub = state.commercialHubs().stream().filter(h -> h.entityId().equals(body.id())).findFirst().orElseThrow();
         var orders = new HashMap<>(hub.activeOrders());
         plan.dailyInputs.forEach((material, kg) -> {
@@ -191,6 +197,8 @@ public final class OpeningIndustrySeeder {
         double empireFunding = Math.min(total, Math.max(0, available));
         double empireFundingShare = total <= 0 ? 0 : empireFunding / total;
         var accounts = new ArrayList<>(state.industryAccounts().stream().filter(a -> !removed.contains(a.facilityId())).toList());
+        var corporations = new HashMap<String, Corporation>();
+        state.corporations().forEach(corporation -> corporations.put(corporation.id(), corporation));
         var financialLedger = state.financialDebtLedger();
         var markets = new ArrayList<>(state.marketAccounts());
         var marketAccount = markets.stream().filter(a -> a.hubId().equals(hubId)).findFirst().orElse(null);
@@ -211,13 +219,24 @@ public final class OpeningIndustrySeeder {
             int openingPaidWorkers = openingPaidWorkers(facility, operatingCapital);
             double openingWages = openingPaidWorkers
                     * Profession.getBaseWageForProfession(facility.workerProfessionId());
-            account = account.withOperatingCash(operatingCapital)
+            boolean privateFacility = IndustrialFacility.PRIVATE_CORPORATE.equals(facility.ownershipType());
+            account = account.withOperatingCash(privateFacility ? 0.0 : operatingCapital)
                     .withDailyPayroll(openingPaidWorkers, openingWages);
-            financialLedger = recordOpeningFunding(financialLedger, owner.id(), id, cash,
-                    empireFundingShare, state.turn());
-            if (inputCost > 0) financialLedger = financialLedger.recordCashTransfer("INDUSTRY_ACCOUNT", id,
-                    "CASH", "MARKET_HUB", hubId, "CASH", inputCost, state.turn(),
-                    "OPENING_INDUSTRY_INPUT_BUFFER", id);
+            if (privateFacility) {
+                Corporation corporation = corporations.get(facility.ownerEntityId());
+                if (corporation == null) throw new IllegalArgumentException(
+                        "Private opening facility has no corporation owner: " + id);
+                corporations.put(corporation.id(), withCash(corporation,
+                        corporation.liquidCapitalReserves() + operatingCapital));
+                financialLedger = recordPrivateOpeningFunding(financialLedger, owner.id(), corporation.id(),
+                        hubId, id, operatingCapital, inputCost, empireFundingShare, state.turn());
+            } else {
+                financialLedger = recordOpeningFunding(financialLedger, owner.id(), id, cash,
+                        empireFundingShare, state.turn());
+                if (inputCost > 0) financialLedger = financialLedger.recordCashTransfer("INDUSTRY_ACCOUNT", id,
+                        "CASH", "MARKET_HUB", hubId, "CASH", inputCost, state.turn(),
+                        "OPENING_INDUSTRY_INPUT_BUFFER", id);
+            }
             accounts.add(account);
             if (inputCost > 0) marketAccount = marketAccount.receive(inputCost);
         }
@@ -232,8 +251,41 @@ public final class OpeningIndustrySeeder {
                 "SCENARIO_ENDOWMENT", plan.body.id(), "OPENING_CAPITAL", "MARKET_HUB", hubId,
                 "CASH", market * (1.0 - empireFundingShare), state.turn(), "OPENING_INDUSTRY_MARKET_CAPITAL", hubId);
         return state.toBuilder().industryAccounts(accounts).marketAccounts(markets)
+                .corporations(state.corporations().stream().map(corporation -> corporations.get(corporation.id())).toList())
                 .empires(state.empires().stream().map(e -> e.id().equals(owner.id()) ? funded : e).toList())
                 .financialDebtLedger(financialLedger).build();
+    }
+
+    private static Corporation withCash(Corporation corporation, double cash) {
+        return new Corporation(corporation.id(), corporation.name(), corporation.empireId(),
+                corporation.headquartersEntityId(), corporation.marketOrientation(), cash,
+                corporation.ownedFacilityIds(), corporation.ownedShipIds(), corporation.claimedVeinIds(),
+                corporation.controlledSystemIds());
+    }
+
+    private static com.spaceconquest.engine.economy.FinancialDebtLedger recordPrivateOpeningFunding(
+            com.spaceconquest.engine.economy.FinancialDebtLedger ledger, String empireId, String corporationId,
+            String hubId, String facilityId, double operatingCapital, double inputCost,
+            double empireShare, long turn) {
+        ledger = recordPrivateDestination(ledger, "CORPORATION", corporationId, "CASH", empireId,
+                facilityId, operatingCapital, empireShare, turn, "OPENING_PRIVATE_FACILITY_OPERATING_CAPITAL");
+        return recordPrivateDestination(ledger, "MARKET_HUB", hubId, "CASH", empireId,
+                facilityId, inputCost, empireShare, turn, "OPENING_PRIVATE_FACILITY_INPUT_BUFFER");
+    }
+
+    private static com.spaceconquest.engine.economy.FinancialDebtLedger recordPrivateDestination(
+            com.spaceconquest.engine.economy.FinancialDebtLedger ledger, String destinationType,
+            String destinationId, String destinationClass, String empireId, String facilityId,
+            double amount, double empireShare, long turn, String reason) {
+        if (amount <= 0) return ledger;
+        double fromEmpire = amount * empireShare;
+        double fromEndowment = amount - fromEmpire;
+        if (fromEmpire > 0) ledger = ledger.recordCashTransfer("EMPIRE", empireId, "CASH",
+                destinationType, destinationId, destinationClass, fromEmpire, turn, reason, facilityId);
+        if (fromEndowment > 0) ledger = ledger.recordCashTransfer("SCENARIO_ENDOWMENT", facilityId,
+                "OPENING_CAPITAL", destinationType, destinationId, destinationClass, fromEndowment,
+                turn, reason, facilityId);
+        return ledger;
     }
 
     private static com.spaceconquest.engine.economy.FinancialDebtLedger recordOpeningFunding(

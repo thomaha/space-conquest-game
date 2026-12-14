@@ -16,7 +16,7 @@
   ],
   "landHectaresPerArtisanWorker": 0.5,
   "farmerWorkerShare": 0.5,
-  "maximumSuitableLandShare": 0.2,
+  "maximumMarginalLandShare": 0.05,
   "annualCropYieldKgPerHectare": 1800.0,
   "harvestStartDay": 180,
   "harvestSeasonDays": 45

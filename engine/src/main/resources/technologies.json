@@ -63632,7 +63632,7 @@
         "researchPoints": 500,
         "refinementResearchPoints": 500,
         "name": "Consumer goods manufacturing",
-        "description": "Assembles ordinary furnishings, household equipment and basic appliances from common metals, glass and biopolymers with modest silicon and lead-free solder. No mixed rare-earth feed is required.",
+        "description": "Produces the consumer-goods aggregate through furnishings and appliance recipes plus a pulp-and-biofiber route for paper and board goods. No mixed rare-earth feed is required.",
         "requiredTechnologies": [],
         "affectedFactors": [
           "consumer_goods_production"
@@ -63795,6 +63795,21 @@
                   "Si": 6.032,
                   "Cu": 4.9007,
                   "Sn": 0.0993
+                }
+              }
+            },
+            {
+              "id": "paper_fiber_goods",
+              "materialsKg": {
+                "cellulose_pulp": 450,
+                "bio_polymers": 550
+              },
+              "outputAssays": {
+                "consumer_goods": {
+                  "C": 53,
+                  "H": 13.7777777778,
+                  "O": 30.4722222222,
+                  "N": 2.75
                 }
               }
             }
@@ -63983,6 +63998,21 @@
                         "Si": 6.032,
                         "Cu": 4.9007,
                         "Sn": 0.0993
+                      }
+                    }
+                  },
+                  {
+                    "id": "paper_fiber_goods",
+                    "materialsKg": {
+                      "cellulose_pulp": 450,
+                      "bio_polymers": 550
+                    },
+                    "outputAssays": {
+                      "consumer_goods": {
+                        "C": 53,
+                        "H": 13.7777777778,
+                        "O": 30.4722222222,
+                        "N": 2.75
                       }
                     }
                   }
@@ -69563,9 +69593,9 @@
                           "operatorSkill": 1,
                           "parallelLines": 1
                         }
-                      }
                     }
-                  ],
+                  }
+                ],
                   "tailingsCapacityKg": 1000000000
                 },
                 "assayProcess": null
@@ -185987,7 +186017,7 @@
       "cellulose_pulp": 40000,
       "cellulose_pulping_residue": 60000
     },
-    "workersPerBatch": 1000,
+    "workersPerBatch": 525,
     "minTier": 1,
     "powerDrawKw": 4166.666666666667,
     "extractsDeposit": false,
@@ -186001,7 +186031,7 @@
         "id": "cellulose_pulp_preparation_line",
         "processType": "PROCESSING",
         "workUnitsPerDay": 1000,
-        "referenceOperators": 1000,
+        "referenceOperators": 525,
         "operatorProfession": "industrial_worker",
         "autonomousFraction": 0,
         "operatorSkill": 1,
@@ -186111,7 +186141,7 @@
             "cellulose_pulp": 40000,
             "cellulose_pulping_residue": 60000
           },
-          "workersPerBatch": 1000,
+          "workersPerBatch": 525,
           "minTier": 1,
           "powerDrawKw": 4166.666666666667,
           "extractsDeposit": false,
@@ -186125,7 +186155,7 @@
               "id": "cellulose_pulp_preparation_line",
               "processType": "PROCESSING",
               "workUnitsPerDay": 1000,
-              "referenceOperators": 1000,
+              "referenceOperators": 525,
               "operatorProfession": "industrial_worker",
               "autonomousFraction": 0,
               "operatorSkill": 1,
@@ -187658,7 +187688,7 @@
           "refillBelowDays": 10,
           "maximumCashCredits": 1000000000000000,
           "treasuryReserveCredits": 10000,
-          "maintenanceCreditsPerTier": 80,
+          "maintenanceCreditsPerTier": 1225,
           "automaticFunding": true
         },
         "researchPoints": 500,
@@ -187672,7 +187702,7 @@
           "biomass_production",
           "metal_production"
         ],
-        "costToBuildPerUnit": 45,
+        "costToBuildPerUnit": 689,
         "requiredMaterials": [
           "refined_iron",
           "refined_aluminum",
@@ -187686,19 +187716,19 @@
           "improvements": {},
           "inputsKg": {},
           "outputsKg": {
-            "industrial_roundwood": 60000,
-            "wood_chips": 30000,
-            "oxygen_gas": 111190.9090909091
+            "industrial_roundwood": 919074,
+            "wood_chips": 459537,
+            "oxygen_gas": 1703211
           },
           "workersPerBatch": 7,
           "minTier": 1,
-          "powerDrawKw": 1.141552511415525,
+          "powerDrawKw": 17,
           "extractsDeposit": false,
           "work": {
             "applicationId": "managed_forestry",
             "processType": "FORESTRY",
             "workPerBatch": 1000,
-            "energyKwhPerBatch": 10000,
+            "energyKwhPerBatch": 153179,
             "minimumProcessingDays": 0,
             "equipment": {
               "id": "managed_forestry_equipment",
@@ -187715,21 +187745,21 @@
             {
               "source": "SURFACE_LIQUID_WATER",
               "materialId": "purified_water",
-              "kgPerBatch": 49090.9090909091
+              "kgPerBatch": 751970
             },
             {
               "source": "AMBIENT_ATMOSPHERE",
               "materialId": "carbon_dioxide_gas",
-              "kgPerBatch": 148500
+              "kgPerBatch": 2274708
             },
             {
               "source": "AMBIENT_ATMOSPHERE",
               "materialId": "nitrogen_gas",
-              "kgPerBatch": 3600
+              "kgPerBatch": 55144
             }
           ],
           "farming": {
-            "hectaresPerLine": 20,
+            "hectaresPerLine": 306.358024691358,
             "growingDays": 365,
             "usableLandFraction": 0.2,
             "requiresLiquidWater": true,
@@ -187745,15 +187775,15 @@
               "nitrogen_oxygen"
             ],
             "infrastructure": {
-              "constructionWorkPerTier": 1000,
-              "expansionWorkPerTier": 400,
-              "investmentCredits": 12000,
-              "constructionWorkPerDay": 100,
+              "constructionWorkPerTier": 15318,
+              "expansionWorkPerTier": 6127,
+              "investmentCredits": 183815,
+              "constructionWorkPerDay": 1532,
               "constructionMaterialsKg": {
-                "refined_iron": 2000,
-                "refined_aluminum": 500,
-                "refined_copper": 150,
-                "silicon": 25
+                "refined_iron": 30636,
+                "refined_aluminum": 7659,
+                "refined_copper": 2298,
+                "silicon": 383
               },
               "tierCapacityMultiplier": 1,
               "expansionCapacityFraction": 0.5,
@@ -187791,20 +187821,20 @@
               "sizes": {
                 "1": {
                   "materialsKg": {
-                    "refined_iron": 2000,
-                    "refined_aluminum": 500,
-                    "refined_copper": 150,
-                    "silicon": 25
+                    "refined_iron": 30636,
+                    "refined_aluminum": 7659,
+                    "refined_copper": 2298,
+                    "silicon": 383
                   },
                   "equipment": [
                     {
                       "type": "metalworking",
                       "minimumLevel": 0,
-                      "quantityKg": 100
+                      "quantityKg": 1532
                     }
                   ],
-                  "constructionWork": 1000,
-                  "expansionWork": 400
+                  "constructionWork": 15318,
+                  "expansionWork": 6127
                 }
               },
               "recipe": {
@@ -187813,19 +187843,19 @@
                 "improvements": {},
                 "inputsKg": {},
                 "outputsKg": {
-                  "industrial_roundwood": 60000,
-                  "wood_chips": 30000,
-                  "oxygen_gas": 111190.9090909091
+                  "industrial_roundwood": 919074,
+                  "wood_chips": 459537,
+                  "oxygen_gas": 1703211
                 },
                 "workersPerBatch": 7,
                 "minTier": 1,
-                "powerDrawKw": 1.141552511415525,
+                "powerDrawKw": 17,
                 "extractsDeposit": false,
                 "work": {
                   "applicationId": "managed_forestry",
                   "processType": "FORESTRY",
                   "workPerBatch": 1000,
-                  "energyKwhPerBatch": 10000,
+                  "energyKwhPerBatch": 153179,
                   "minimumProcessingDays": 0,
                   "equipment": {
                     "id": "managed_forestry_equipment",
@@ -187842,21 +187872,21 @@
                   {
                     "source": "SURFACE_LIQUID_WATER",
                     "materialId": "purified_water",
-                    "kgPerBatch": 49090.9090909091
+                    "kgPerBatch": 751970
                   },
                   {
                     "source": "AMBIENT_ATMOSPHERE",
                     "materialId": "carbon_dioxide_gas",
-                    "kgPerBatch": 148500
+                    "kgPerBatch": 2274708
                   },
                   {
                     "source": "AMBIENT_ATMOSPHERE",
                     "materialId": "nitrogen_gas",
-                    "kgPerBatch": 3600
+                    "kgPerBatch": 55144
                   }
                 ],
                 "farming": {
-                  "hectaresPerLine": 20,
+                  "hectaresPerLine": 306.358024691358,
                   "growingDays": 365,
                   "usableLandFraction": 0.2,
                   "requiresLiquidWater": true,
@@ -187872,15 +187902,15 @@
                     "nitrogen_oxygen"
                   ],
                   "infrastructure": {
-                    "constructionWorkPerTier": 1000,
-                    "expansionWorkPerTier": 400,
-                    "investmentCredits": 12000,
-                    "constructionWorkPerDay": 100,
+                    "constructionWorkPerTier": 15318,
+                    "expansionWorkPerTier": 6127,
+                    "investmentCredits": 183815,
+                    "constructionWorkPerDay": 1532,
                     "constructionMaterialsKg": {
-                      "refined_iron": 2000,
-                      "refined_aluminum": 500,
-                      "refined_copper": 150,
-                      "silicon": 25
+                      "refined_iron": 30636,
+                      "refined_aluminum": 7659,
+                      "refined_copper": 2298,
+                      "silicon": 383
                     },
                     "tierCapacityMultiplier": 1,
                     "expansionCapacityFraction": 0.5,
@@ -187913,7 +187943,7 @@
                   "parallelLines": 1
                 },
                 "equipmentMaterialsKg": {
-                  "metalworking_tools_l0": 50
+                  "metalworking_tools_l0": 765
                 }
               },
               "constructionRecoveryProfiles": {
@@ -187959,7 +187989,7 @@
   "researchPoints": 500,
   "refinementResearchPoints": 500,
   "name": "Sawmilling",
-  "description": "Converts managed-forest roundwood into sawn timber and recoverable wood-processing residues for pulp, panels or energy. The broad yield is provisional and does not model species or product grades.",
+  "description": "Converts managed-forest roundwood into aggregate sawnwood and wood-based panel products plus recoverable chips for pulp or energy. The opening economy uses this line as a simplified wood-products sector and does not model product grades separately.",
   "requiredTechnologies": [
     "industrial_production",
     "managed_forestry"
@@ -187986,7 +188016,7 @@
       "sawn_timber": 42000,
       "wood_chips": 58000
     },
-    "workersPerBatch": 1000,
+    "workersPerBatch": 717,
     "minTier": 1,
     "powerDrawKw": 208.33333333333334,
     "extractsDeposit": false,
@@ -188000,7 +188030,7 @@
         "id": "sawmilling_line",
         "processType": "PROCESSING",
         "workUnitsPerDay": 1000,
-        "referenceOperators": 1000,
+        "referenceOperators": 717,
         "operatorProfession": "industrial_worker",
         "autonomousFraction": 0,
         "operatorSkill": 1,
@@ -188045,7 +188075,7 @@
     "assayProcess": null
   }
 ,
-      "development":{"generations":[{"level":1,"researchPoints":500.0,"researchRequirements":{"industrial_production":1,"managed_forestry":1},"constructionRequirements":{"industrial_production":1,"managed_forestry":1},"productRequirements":{"industrial_production":1,"managed_forestry":1},"sizes":{"1":{"materialsKg":{"steel":10000000,"refined_aluminum":200000,"refined_copper":100000,"silicon":5000},"equipment":[{"type":"metalworking","minimumLevel":0,"quantityKg":100.0}],"constructionWork":2000000.0,"expansionWork":1000000.0}},"recipe":{"applicationId":"sawmilling","requiredTechnologies":[],"improvements":{},"inputsKg":{"industrial_roundwood":100000},"outputsKg":{"sawn_timber":42000,"wood_chips":58000},"workersPerBatch":1000,"minTier":1,"powerDrawKw":208.33333333333334,"extractsDeposit":false,"work":{"applicationId":"sawmilling","processType":"PROCESSING","workPerBatch":1000,"energyKwhPerBatch":5000,"minimumProcessingDays":1,"equipment":{"id":"sawmilling_line","processType":"PROCESSING","workUnitsPerDay":1000,"referenceOperators":1000,"operatorProfession":"industrial_worker","autonomousFraction":0,"operatorSkill":1,"parallelLines":1}},"factory":{"constructionWorkPerTier":2000000,"expansionWorkPerTier":1000000,"investmentCredits":8000,"constructionWorkPerDay":10000,"constructionMaterialsKg":{"steel":10000000,"refined_aluminum":200000,"refined_copper":100000,"silicon":5000},"tierCapacityMultiplier":1,"expansionCapacityFraction":0.5,"complexityOffset":0,"complexityPerTier":1,"shedDuringBrownout":true,"environment":"UNIVERSAL","minimumGravityMs2":0,"maximumGravityMs2":100,"byproductMaterialIds":["wood_chips"],"marketOrientations":["CONSUMER","METALLURGY"]},"inputSources":[{"source":"MARKET","materialId":"industrial_roundwood","kgPerBatch":100000}],"refineryProcess":null,"assayProcess":null},"constructionRecoveryProfiles":{"steel":{"outputsKgPerInputKg":{"steel_scrap":0.92},"residualKgPerInputKg":0.08},"refined_aluminum":{"outputsKgPerInputKg":{"aluminum_scrap":0.95},"residualKgPerInputKg":0.050000000000000044},"refined_copper":{"outputsKgPerInputKg":{"copper_scrap":0.95},"residualKgPerInputKg":0.050000000000000044},"silicon":{"outputsKgPerInputKg":{"silicon":0.7},"residualKgPerInputKg":0.30000000000000004}},"construction":{"equipment":{"id":"surface_construction_equipment","processType":"CONSTRUCTION","workUnitsPerDay":100,"referenceOperators":10,"operatorProfession":"industrial_worker","autonomousFraction":0,"operatorSkill":1,"parallelLines":1},"equipmentMaterialsKg":{"metalworking_tools_l0":50}}}]}
+      "development":{"generations":[{"level":1,"researchPoints":500.0,"researchRequirements":{"industrial_production":1,"managed_forestry":1},"constructionRequirements":{"industrial_production":1,"managed_forestry":1},"productRequirements":{"industrial_production":1,"managed_forestry":1},"sizes":{"1":{"materialsKg":{"steel":10000000,"refined_aluminum":200000,"refined_copper":100000,"silicon":5000},"equipment":[{"type":"metalworking","minimumLevel":0,"quantityKg":100.0}],"constructionWork":2000000.0,"expansionWork":1000000.0}},"recipe":{"applicationId":"sawmilling","requiredTechnologies":[],"improvements":{},"inputsKg":{"industrial_roundwood":100000},"outputsKg":{"sawn_timber":42000,"wood_chips":58000},"workersPerBatch": 717,"minTier":1,"powerDrawKw":208.33333333333334,"extractsDeposit":false,"work":{"applicationId":"sawmilling","processType":"PROCESSING","workPerBatch":1000,"energyKwhPerBatch":5000,"minimumProcessingDays":1,"equipment":{"id":"sawmilling_line","processType":"PROCESSING","workUnitsPerDay":1000,"referenceOperators": 717,"operatorProfession":"industrial_worker","autonomousFraction":0,"operatorSkill":1,"parallelLines":1}},"factory":{"constructionWorkPerTier":2000000,"expansionWorkPerTier":1000000,"investmentCredits":8000,"constructionWorkPerDay":10000,"constructionMaterialsKg":{"steel":10000000,"refined_aluminum":200000,"refined_copper":100000,"silicon":5000},"tierCapacityMultiplier":1,"expansionCapacityFraction":0.5,"complexityOffset":0,"complexityPerTier":1,"shedDuringBrownout":true,"environment":"UNIVERSAL","minimumGravityMs2":0,"maximumGravityMs2":100,"byproductMaterialIds":["wood_chips"],"marketOrientations":["CONSUMER","METALLURGY"]},"inputSources":[{"source":"MARKET","materialId":"industrial_roundwood","kgPerBatch":100000}],"refineryProcess":null,"assayProcess":null},"constructionRecoveryProfiles":{"steel":{"outputsKgPerInputKg":{"steel_scrap":0.92},"residualKgPerInputKg":0.08},"refined_aluminum":{"outputsKgPerInputKg":{"aluminum_scrap":0.95},"residualKgPerInputKg":0.050000000000000044},"refined_copper":{"outputsKgPerInputKg":{"copper_scrap":0.95},"residualKgPerInputKg":0.050000000000000044},"silicon":{"outputsKgPerInputKg":{"silicon":0.7},"residualKgPerInputKg":0.30000000000000004}},"construction":{"equipment":{"id":"surface_construction_equipment","processType":"CONSTRUCTION","workUnitsPerDay":100,"referenceOperators":10,"operatorProfession":"industrial_worker","autonomousFraction":0,"operatorSkill":1,"parallelLines":1},"equipmentMaterialsKg":{"metalworking_tools_l0":50}}}]}
   },
 {
   "id": "pine_resin_tapping",
@@ -189767,14 +189797,15 @@
                               {
         "id": "livestock_food_production",
         "name": "Livestock food production",
-        "description": "Raises livestock and processes animal products for food using feed inputs and recoverable organic coproducts.",
+        "description": "Raises livestock and processes animal products using pasture forage and harvested crops as feed, with recoverable organic coproducts.",
         "requiredTechnologies": [],
         "affectedFactors": [
           "industrial_production"
         ],
         "costToBuildPerUnit": 60,
         "requiredMaterials": [
-          "pasture_forage"
+          "pasture_forage",
+          "harvested_crops"
         ],
         "complexity": 2,
         "researchPoints": 500,
@@ -189792,7 +189823,8 @@
           "requiredTechnologies": [],
           "improvements": {},
           "inputsKg": {
-            "pasture_forage": 6000
+            "pasture_forage": 6000,
+            "harvested_crops": 800
           },
           "outputsKg": {
             "animal_source_food": 1000,
@@ -189824,6 +189856,11 @@
               "source": "MARKET",
               "materialId": "pasture_forage",
               "kgPerBatch": 6000
+            },
+            {
+              "source": "MARKET",
+              "materialId": "harvested_crops",
+              "kgPerBatch": 800
             }
           ],
           "factory": {
@@ -189893,7 +189930,8 @@
                 "requiredTechnologies": [],
                 "improvements": {},
                 "inputsKg": {
-                  "pasture_forage": 6000
+                  "pasture_forage": 6000,
+                  "harvested_crops": 800
                 },
                 "outputsKg": {
                   "animal_source_food": 1000,
@@ -189925,6 +189963,11 @@
                     "source": "MARKET",
                     "materialId": "pasture_forage",
                     "kgPerBatch": 6000
+                  },
+                  {
+                    "source": "MARKET",
+                    "materialId": "harvested_crops",
+                    "kgPerBatch": 800
                   }
                 ],
                 "factory": {
@@ -190086,6 +190129,7 @@
           ],
           "farming": {
             "hectaresPerLine": 6,
+            "landUseType": "PASTURE",
             "growingDays": 120,
             "usableLandFraction": 0.2,
             "requiresLiquidWater": true,
@@ -190214,6 +190258,7 @@
                 ],
                 "farming": {
                   "hectaresPerLine": 6,
+                  "landUseType": "PASTURE",
                   "growingDays": 120,
                   "usableLandFraction": 0.2,
                   "requiresLiquidWater": true,

@@ -11,5 +11,5 @@
   "efficiencyDeficitFloor": -0.30,
   "efficiencySurplusCap": 0.30,
   "fullSurplusCoverageRatio": 2.0,
-  "unobservedServiceCoverage": 0.5
+  "unobservedServiceCoverage": 0.75
 }

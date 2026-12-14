@@ -14,6 +14,9 @@ public record HouseholdEmployment(
         Map<String, Long> artisanActivityWorkers,
         double artisanEffectiveWorkerDays
 ) {
+    private static final LabourForceParticipationPolicy PARTICIPATION_POLICY =
+            LabourForceParticipationPolicy.load();
+
     public HouseholdEmployment {
         var checkedActivities = new TreeMap<String, Long>();
         if (artisanActivityWorkers != null) artisanActivityWorkers.forEach((activity, workers) -> {
@@ -91,8 +94,10 @@ public record HouseholdEmployment(
         long serviceCount = Math.clamp(serviceHired, 0L, available - publicCount - industryCount);
         long artisanCount = Math.clamp(artisanHired, 0L,
                 available - publicCount - industryCount - serviceCount);
-        double unemployedShare = available == 0L ? 0.0
-                : (double) (available - publicCount - industryCount - serviceCount - artisanCount) / available;
+        long employed = publicCount + industryCount + serviceCount + artisanCount;
+        long activeLaborForce = PARTICIPATION_POLICY.activeLaborForce(available, employed);
+        double unemployedShare = activeLaborForce == 0L ? 0.0
+                : (double) (activeLaborForce - employed) / activeLaborForce;
         double pressure = unemploymentPressure * 0.95 + unemployedShare * 0.05;
         return new HouseholdEmployment(available, publicCount, industryCount, serviceCount, artisanCount,
                 pressure, activityWorkers, Math.min(artisanCount, Math.max(0, artisanEffectiveWorkerDays)));
@@ -120,7 +125,27 @@ public record HouseholdEmployment(
         return artisanWorkers == 0 ? 0 : artisanEffectiveWorkerDays / artisanWorkers;
     }
 
+    public long employedWorkers() {
+        return publicWorkers + industryWorkers + serviceWorkers + artisanWorkers;
+    }
+
+    public long activeLaborForceWorkers() {
+        return PARTICIPATION_POLICY.activeLaborForce(workingAge, employedWorkers());
+    }
+
     public long unemployedWorkers() {
-        return workingAge - publicWorkers - industryWorkers - serviceWorkers - artisanWorkers;
+        return Math.max(0, activeLaborForceWorkers() - employedWorkers());
+    }
+
+    public long outsideLaborForceWorkers() {
+        return Math.max(0, workingAge - activeLaborForceWorkers());
+    }
+
+    public long unpaidDomesticWorkers() {
+        return PARTICIPATION_POLICY.unpaidDomesticWorkers(workingAge, outsideLaborForceWorkers());
+    }
+
+    public long otherOutsideLaborForceWorkers() {
+        return Math.max(0, outsideLaborForceWorkers() - unpaidDomesticWorkers());
     }
 }

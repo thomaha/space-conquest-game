@@ -56,6 +56,8 @@ public class PowerBillingProcessor {
         Map<String, Double> costs = new HashMap<>();
         Map<String, Integer> powered = new HashMap<>(balance.poweredWorkers());
         Map<String, ProductionWork.EnergyBudget> workEnergy = new HashMap<>();
+        Map<String, Empire> empireById = new HashMap<>();
+        for (Empire empire : state.empires()) empireById.put(empire.id(), empire);
         var waterPolicy = HouseholdWaterPolicy.load();
         var orbitalBodies = state.orbitalStations().stream().map(com.spaceconquest.engine.macrostructure.OrbitalStation::id)
                 .collect(java.util.stream.Collectors.toUnmodifiableSet());
@@ -74,14 +76,16 @@ public class PowerBillingProcessor {
         for (HouseholdAccount household : state.householdAccounts()) {
             String body = household.bodyId();
             double tariff = tariffs.getOrDefault(body, 0.0);
-            double desired = household.unmetBasicElectricityKwh();
+            Empire empire = empireById.get(household.empireId());
+            double desired = empire == null ? household.unmetBasicElectricityKwh()
+                    : householdDemandKwh(empire, household.headcount());
             double delivered = Math.min(desired, physical.getOrDefault(body, 0.0));
             double priced = Math.min(delivered, billable.getOrDefault(body, 0.0));
             double purchased = tariff <= 0 ? priced : Math.min(priced, household.savingsCredits() / tariff);
             double received = delivered - priced + purchased;
             double payment = purchased * tariff;
             boolean orbital = orbitalBodies.contains(body);
-            households.add(household.withElectricitySettlement(received, payment,
+            households.add(household.withElectricitySettlement(desired, received, payment,
                     orbital ? waterPolicy.orbitalSanitationWellbeingPenalty() : waterPolicy.sanitationWellbeingPenalty(),
                     orbital ? waterPolicy.orbitalSanitationHealthStress() : waterPolicy.sanitationHealthStress()));
             physical.merge(body, -received, Double::sum);

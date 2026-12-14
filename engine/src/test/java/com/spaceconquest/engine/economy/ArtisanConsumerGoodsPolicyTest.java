@@ -64,4 +64,9 @@ class ArtisanConsumerGoodsPolicyTest {
         assertEquals(0.1, plan.inputKgByMaterial().get("raw_hide"), 1e-9);
         assertEquals(0.3, policy.householdInputReserveKg("raw_hide", 10), 1e-9);
     }
+
+    @Test
+    void householdHelpersCanContributeSubstantiallyToCraftingWithoutEmployeeHeadcount() {
+        assertEquals(5, policy.helperConsumerGoodsWorkerDays(10));
+    }
 }

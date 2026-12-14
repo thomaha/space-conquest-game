@@ -330,10 +330,30 @@ final class OpeningIndustryPlan {
         var plant = PowerPlantCatalog.find(app);
         int allocatedWorkers = plant == null ? plannedWorkers(app, equipment, baseBatches(app) * units.get(app))
                 : Math.toIntExact(equipment.referenceCrew());
-        boolean hive = owner.societyStructure() != null && owner.societyStructure().toLowerCase(Locale.ROOT).contains("hive");
         return ScenarioFactoryAssets.commission(new IndustrialFacility("opening:" + owner.id() + ":" + body.id() + ":" + app,
-                body.id(), app, owner.id(), hive ? IndustrialFacility.HIVE_GRID : IndustrialFacility.PUBLIC_STATE,
+                body.id(), app, facilityOwnerId(app), facilityOwnershipType(app),
                 1, allocatedWorkers, equipment.operatorProfession(), false, 0, equipment));
+    }
+
+    private String facilityOwnerId(String application) {
+        String role = definition.corporationOwnedApplications().get(application);
+        if (role == null || isHiveOwner()) return owner.id();
+        var setup = StartingEconomySetup.load();
+        if (setup.corporationGroups().stream().noneMatch(group -> group.role().equals(role)))
+            throw new IllegalArgumentException("Unknown opening-industry corporation role " + role
+                    + " for " + application);
+        return setup.corporationIdPrefix() + owner.id() + "_" + role;
+    }
+
+    private String facilityOwnershipType(String application) {
+        if (isHiveOwner()) return IndustrialFacility.HIVE_GRID;
+        return definition.corporationOwnedApplications().containsKey(application)
+                ? IndustrialFacility.PRIVATE_CORPORATE : IndustrialFacility.PUBLIC_STATE;
+    }
+
+    private boolean isHiveOwner() {
+        return owner.societyStructure() != null
+                && owner.societyStructure().toLowerCase(Locale.ROOT).contains("hive");
     }
 
     private int fitLandCapacity(String application, int desiredUnits) {
@@ -347,7 +367,7 @@ final class OpeningIndustryPlan {
             if (plannedRecipe == null || plannedRecipe.farming() == null) continue;
             var equipment = equipmentForUnits(planned.getKey(), planned.getValue());
             alreadyPlanned.add(new IndustrialFacility("opening-plan-preview:" + body.id() + ":" + planned.getKey(),
-                    body.id(), planned.getKey(), owner.id(), IndustrialFacility.PUBLIC_STATE, 1, 0,
+                    body.id(), planned.getKey(), facilityOwnerId(planned.getKey()), facilityOwnershipType(planned.getKey()), 1, 0,
                     equipment.operatorProfession(), false, 0.0, equipment));
         }
         var previewState = state.toBuilder().industrialFacilities(alreadyPlanned).build();
@@ -356,7 +376,7 @@ final class OpeningIndustryPlan {
             int candidateUnits = low + (high - low + 1) / 2;
             var equipment = equipmentForUnits(application, candidateUnits);
             var preview = new IndustrialFacility("opening-plan-candidate:" + body.id() + ":" + application,
-                    body.id(), application, owner.id(), IndustrialFacility.PUBLIC_STATE, 1, 0,
+                    body.id(), application, facilityOwnerId(application), facilityOwnershipType(application), 1, 0,
                     equipment.operatorProfession(), false, 0.0, equipment);
             if (recipe.farming().permits(previewState, preview)) low = candidateUnits;
             else high = candidateUnits - 1;

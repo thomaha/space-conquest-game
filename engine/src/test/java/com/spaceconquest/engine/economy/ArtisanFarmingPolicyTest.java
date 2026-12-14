@@ -1,6 +1,7 @@
 package com.spaceconquest.engine.economy;
 
 import org.junit.jupiter.api.Test;
+import java.util.List;
 import java.util.Map;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -28,6 +29,74 @@ class ArtisanFarmingPolicyTest {
         assertTrue(farmers > 0 && farmers < 100);
         assertEquals(0, policy.farmersForNextDay(0, 100, 0, 0, labour));
         assertEquals(100, policy.farmersRepresentedByLand(policy.desiredLandHectares(100)));
+    }
+
+    @Test
+    void pastureAndForestryDoNotConsumeArtisanCroplandCapacity() {
+        var cropRecipe = com.spaceconquest.engine.industry.IndustryRecipeCatalog.find(
+                policy.farmingApplicationId());
+        var pastureRecipe = com.spaceconquest.engine.industry.IndustryRecipeCatalog.find(
+                "managed_pasture_forage");
+        var forestryRecipe = com.spaceconquest.engine.industry.IndustryRecipeCatalog.find("managed_forestry");
+
+        assertTrue(cropRecipe != null && cropRecipe.farming() != null);
+        assertTrue(pastureRecipe != null && pastureRecipe.farming() != null);
+        assertTrue(forestryRecipe != null && forestryRecipe.farming() != null);
+        assertTrue(!cropRecipe.farming().sharesLandUseWith(pastureRecipe.farming()));
+        assertTrue(!cropRecipe.farming().sharesLandUseWith(forestryRecipe.farming()));
+    }
+
+    @Test
+    void undevelopedArtisanalFarmsCanUseUnreservedSuitableLandAndTheirMarginalAllowance() {
+        var state = new com.spaceconquest.engine.SpaceConquestEngine(
+                com.spaceconquest.engine.GameStartScenario.PRE_SPACE_FLIGHT, 10, 20261213L).getGameState();
+        String home = state.solarSystems().getFirst().planets().stream()
+                .filter(planet -> !planet.populations().isEmpty()).findFirst().orElseThrow().id();
+        var undeveloped = state.toBuilder().industrialFacilities(List.of()).householdAccounts(List.of()).build();
+        double suitableLand = policy.suitableLandHectares(undeveloped, home);
+        double marginalAllowance = policy.marginalLandHectares(undeveloped, home)
+                * policy.maximumMarginalLandShare();
+        assertTrue(policy.marginalLandHectares(undeveloped, home) > suitableLand);
+        assertEquals(suitableLand + marginalAllowance, policy.artisanLandCapacity(undeveloped, home), 1e-6);
+    }
+
+    @Test
+    void industrialFarmReservationsReduceArtisanAccessToSuitableLandWithoutOverlappingIt() {
+        var state = new com.spaceconquest.engine.SpaceConquestEngine(
+                com.spaceconquest.engine.GameStartScenario.PRE_SPACE_FLIGHT, 10, 20261213L).getGameState();
+        String home = state.solarSystems().getFirst().planets().stream()
+                .filter(planet -> !planet.populations().isEmpty()).findFirst().orElseThrow().id();
+        var undeveloped = state.toBuilder().industrialFacilities(List.of()).householdAccounts(List.of()).build();
+        var developed = state.toBuilder().householdAccounts(List.of()).build();
+
+        assertTrue(policy.industrialLandHectares(developed, home) > 0);
+        assertTrue(policy.artisanLandCapacity(developed, home) < policy.artisanLandCapacity(undeveloped, home));
+        assertEquals(Math.max(0, policy.suitableLandHectares(developed, home)
+                        - policy.industrialLandHectares(developed, home))
+                        + policy.marginalLandHectares(developed, home) * policy.maximumMarginalLandShare(),
+                policy.artisanLandCapacity(developed, home), 1e-6);
+    }
+
+    @Test
+    void industrialExpansionScalesExistingArtisanLandClaimsToTheRemainingAllowance() {
+        var state = new com.spaceconquest.engine.SpaceConquestEngine(
+                com.spaceconquest.engine.GameStartScenario.PRE_SPACE_FLIGHT, 10, 20261213L).getGameState();
+        String home = state.solarSystems().getFirst().planets().stream()
+                .filter(planet -> !planet.populations().isEmpty()).findFirst().orElseThrow().id();
+        double allowance = policy.artisanLandAllowanceHectares(state, home);
+        double existingClaim = allowance + 100;
+        var household = new com.spaceconquest.engine.economy.HouseholdAccount(home, "sol", "owner",
+                "human", "artisan", 1, 0, 0, 0, 0, 0, Map.of(), 1, 1, 0, 0,
+                com.spaceconquest.engine.economy.HouseholdWellbeing.healthy(),
+                com.spaceconquest.engine.economy.HouseholdEmployment.none())
+                .withArtisanInventory(new com.spaceconquest.engine.economy.HouseholdArtisanInventory(
+                        Map.of(), existingClaim));
+        var occupied = state.toBuilder().householdAccounts(List.of(household)).build();
+
+        double retainedFraction = policy.retainedLandClaimFraction(occupied, home);
+
+        assertTrue(retainedFraction < 1);
+        assertEquals(allowance, existingClaim * retainedFraction, 1e-6);
     }
 
     @Test
@@ -138,7 +207,7 @@ class ArtisanFarmingPolicyTest {
                 "second_food_residue", 0.9, 0.1, 4, 0.5, 365));
         var policyWithFish = new ArtisanFarmingPolicy(policy.farmingApplicationId(), policy.farmerProfessionId(),
                 policy.cropMaterialId(), routes, policy.landHectaresPerArtisanWorker(), policy.farmerWorkerShare(),
-                policy.maximumSuitableLandShare(), policy.annualCropYieldKgPerHectare(),
+                policy.maximumMarginalLandShare(), policy.annualCropYieldKgPerHectare(),
                 policy.harvestStartDay(), policy.harvestSeasonDays());
 
         var result = policyWithFish.processFood(20, Map.of("food_matrix", 1.0, "second_food_output", 5.0),
@@ -160,7 +229,7 @@ class ArtisanFarmingPolicyTest {
         var policyWithSharedInput = new ArtisanFarmingPolicy(policy.farmingApplicationId(),
                 policy.farmerProfessionId(), policy.cropMaterialId(), routes,
                 policy.landHectaresPerArtisanWorker(), policy.farmerWorkerShare(),
-                policy.maximumSuitableLandShare(), policy.annualCropYieldKgPerHectare(),
+                policy.maximumMarginalLandShare(), policy.annualCropYieldKgPerHectare(),
                 policy.harvestStartDay(), policy.harvestSeasonDays());
 
         var result = policyWithSharedInput.processFood(Map.of("food_matrix", 1L, "second_food_output", 1L),

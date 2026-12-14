@@ -48,6 +48,7 @@ public class HouseholdEconomyProcessor {
     private static final double PENSION_CREDITS_PER_RETIREE = 0.05;
     private static final String SECONDARY_GOOD = "consumer_goods";
     private static final String LUXURY_GOOD = "luxury_goods";
+    private static final LabourForceParticipationPolicy LABOUR_FORCE_POLICY = LabourForceParticipationPolicy.load();
     private static final HealthWorkforcePolicy HEALTH_WORKFORCE = HealthWorkforcePolicy.load();
     private static final ArtisanFishingPolicy ARTISAN_FISHING_POLICY = ArtisanFishingPolicy.load();
     private static final ArtisanForestryPolicy ARTISAN_FORESTRY_POLICY = ArtisanForestryPolicy.load();
@@ -384,7 +385,9 @@ public class HouseholdEconomyProcessor {
         var householdNeedsPolicy = HouseholdNeedsPolicy.load();
         var artisanGoodsPolicy = ArtisanConsumerGoodsPolicy.load();
         var artisanFarmingPolicy = ArtisanFarmingPolicy.load();
-        double artisanLandRemaining = artisanFarmingPolicy.artisanLandCapacity(state, bodyId);
+        var artisanLandAccess = artisanFarmingPolicy.landAccess(state, bodyId);
+        double artisanLandRemaining = artisanLandAccess.unclaimedLandHectares();
+        double artisanLandRetention = artisanLandAccess.retainedClaimFraction();
         var orderedGroups = new ArrayList<>(groups.values());
         orderedGroups.sort(java.util.Comparator.comparing(cohorts -> bodyId + "/" + cohorts.getFirst().raceId()
                 + "/" + cohorts.getFirst().professionId()));
@@ -410,7 +413,7 @@ public class HouseholdEconomyProcessor {
                     ? HouseholdFoodPantry.empty()
                     : artisanCustody.sourceFoodByHousehold().getOrDefault(key,
                             priorHousehold.foodPantry());
-            double artisanLand = previousArtisanInventory.farmlandHectares();
+            double artisanLand = previousArtisanInventory.farmlandHectares() * artisanLandRetention;
             long previousArtisanWorkers = priorHousehold == null ? 0
                     : priorHousehold.employment().artisanWorkers();
             Map<String, Long> priorActivityWorkers = priorHousehold == null
@@ -438,7 +441,7 @@ public class HouseholdEconomyProcessor {
                         .getOrDefault(first.raceId(), HouseholdArtisanInventory.empty());
                 transferred.stockKg().forEach((material, amount) ->
                         artisanInputStock.merge(material, amount, Double::sum));
-                artisanLand += transferred.farmlandHectares();
+                artisanLand += transferred.farmlandHectares() * artisanLandRetention;
                 artisanCustody.artisanFoodByRace().getOrDefault(first.raceId(), HouseholdFoodPantry.empty())
                         .stockKg().forEach((material, amount) -> foodStock.merge(material, amount, Double::sum));
             } else {
@@ -448,7 +451,7 @@ public class HouseholdEconomyProcessor {
                                 HouseholdArtisanInventory.empty());
                 returnedInputs.stockKg().forEach((material, amount) ->
                         artisanInputStock.merge(material, amount, Double::sum));
-                artisanLand += returnedInputs.farmlandHectares();
+                artisanLand += returnedInputs.farmlandHectares() * artisanLandRetention;
                 artisanCustody.transferredFoodByRaceProfession()
                         .getOrDefault(raceProfessionKey, HouseholdFoodPantry.empty())
                         .stockKg().forEach((material, amount) -> foodStock.merge(material, amount, Double::sum));
@@ -481,7 +484,8 @@ public class HouseholdEconomyProcessor {
             double welfareSupportFraction = priorHousehold == null || priorHousehold.welfareClaimCredits() <= 0
                     ? 0.0 : Math.clamp(priorHousehold.welfareIncomeCredits()
                     / priorHousehold.welfareClaimCredits(), 0.0, 1.0);
-            long artisanAvailableWorkers = Math.max(0, working - publicHired - industryHire.workers() - serviceHired);
+            long formalWorkers = publicHired + industryHire.workers() + serviceHired;
+            long artisanAvailableWorkers = LABOUR_FORCE_POLICY.availableArtisanWorkers(working, formalWorkers);
             ArtisanHire artisanHire = payArtisanWorkers(state, bodyId, empire.id(), first.professionId(), key,
                     artisanAvailableWorkers,
                     priorHousehold == null ? 0 : priorHousehold.employment().artisanWorkers(),
@@ -489,13 +493,17 @@ public class HouseholdEconomyProcessor {
                     facilities, industryJobs, corporations, empires, industryAccounts,
                     outputCompensationByFacility, artisanPayments, paidWorkersByFacility);
             long independentWorkersAvailable = Math.max(0, artisanAvailableWorkers - artisanHire.workers());
-            if (!"artisan".equals(first.professionId()) && previousArtisanWorkers > 0) {
-                long transitioned = distribution.artisanEntrantsByProfession().getOrDefault(
-                        first.raceId() + "/" + first.professionId(), 0L);
-                independentWorkersAvailable = Math.min(independentWorkersAvailable,
-                        Math.max(0L, previousArtisanWorkers - transitioned));
-            }
-            long nonFacilityArtisans = Math.min(previousArtisanWorkers, independentWorkersAvailable);
+            long transitionedArtisans = "artisan".equals(first.professionId()) ? 0
+                    : distribution.artisanEntrantsByProfession().getOrDefault(
+                            first.raceId() + "/" + first.professionId(), 0L);
+            long priorLocalArtisans = Math.max(0, previousArtisanWorkers - transitionedArtisans);
+            long artisanHelperWorkerDays = independentWorkersAvailable > 0 || priorLocalArtisans > 0
+                    ? LABOUR_FORCE_POLICY.artisanHelperWorkerDays(working, retired, formalWorkers) : 0;
+            long helperConsumerGoodsWorkerDays = artisanGoodsPolicy.helperConsumerGoodsWorkerDays(
+                    artisanHelperWorkerDays);
+            long generalArtisanHelperWorkerDays = artisanHelperWorkerDays - helperConsumerGoodsWorkerDays;
+            long artisanProductionWorkersAvailable = independentWorkersAvailable + artisanHelperWorkerDays;
+            long artisanGeneralWorkersAvailable = independentWorkersAvailable + generalArtisanHelperWorkerDays;
             List<com.spaceconquest.engine.ecology.WildResourceStock> currentWildStocks =
                     List.copyOf(bodyWildStocks.values());
             Set<String> fishingResourceIds = ARTISAN_FISHING_POLICY.harvestResourceIds();
@@ -510,18 +518,18 @@ public class HouseholdEconomyProcessor {
                     && ARTISAN_HUNTING_POLICY.biomassResourceId().equals(stock.resourceId())
                     && stock.biomassKg() > 0);
             Map<String, Double> miningShortfall = localMiningShortfall(bodyId, hubs);
-            ARTISAN_MINING_POLICY.prospectMinorOccurrences(bodyId, independentWorkersAvailable,
+            ARTISAN_MINING_POLICY.prospectMinorOccurrences(bodyId, artisanProductionWorkersAvailable,
                     geologicalDeposits, miningShortfall, artisanInputStock, artisanGoodsPolicy)
                     .forEach(deposit -> geologicalDeposits.put(deposit.id(), deposit));
             boolean miningOpportunity = ARTISAN_MINING_POLICY.hasViableOpportunityInCurrentReviewPeriod(bodyId,
-                    independentWorkersAvailable, turn, ARTISAN_WORKFORCE_POLICY, geologicalDeposits,
+                    artisanProductionWorkersAvailable, turn, ARTISAN_WORKFORCE_POLICY, geologicalDeposits,
                     miningShortfall, artisanInputStock, artisanGoodsPolicy, previousArtisanWorkers);
             long miningCapacityToday = ARTISAN_MINING_POLICY.viableWorkers(bodyId,
-                    independentWorkersAvailable, turn, geologicalDeposits, miningShortfall,
+                    artisanProductionWorkersAvailable, turn, geologicalDeposits, miningShortfall,
                     artisanInputStock, artisanGoodsPolicy, previousArtisanWorkers);
             Map<String, Double> foodNeedsForProcessingCapacity = calculateArtisanFoodNeeds(
                     headcount, races.get(first.raceId()), atmosphere, provisions != null, artisanFarmingPolicy);
-            boolean farmOpportunity = independentWorkersAvailable > 0
+            boolean farmOpportunity = artisanProductionWorkersAvailable > 0
                     && (artisanLand > 0 || artisanLandRemaining > 0);
             boolean fishingOpportunity = currentWildStocks.stream().anyMatch(stock -> bodyId.equals(stock.bodyId())
                     && fishingResourceIds.contains(stock.resourceId())
@@ -539,29 +547,37 @@ public class HouseholdEconomyProcessor {
             Map<String, Double> processingCapacityInputs = new HashMap<>(artisanInputStock);
             if (farmOpportunity) processingCapacityInputs.merge(artisanFarmingPolicy.cropMaterialId(),
                     artisanFarmingPolicy.harvestKg(turn, artisanLand + artisanLandRemaining), Double::sum);
-            artisanFarmingPolicy.viableProcessingWorkers(independentWorkersAvailable,
+            artisanFarmingPolicy.viableProcessingWorkers(artisanProductionWorkersAvailable,
                     foodNeedsForProcessingCapacity, processingCapacityInputs, foodStock,
-                    artisanGoodsPolicy, independentWorkersAvailable).forEach((food, capacity) ->
+                    artisanGoodsPolicy, artisanProductionWorkersAvailable).forEach((food, capacity) ->
                     activityCapacities.put("food_processing:" + food, capacity));
-            var craftCapacity = artisanGoodsPolicy.plan(independentWorkersAvailable, artisanInputStock);
-            long consumerGoodsCapacity = Math.min(independentWorkersAvailable, (long) Math.ceil(
+            var craftCapacity = artisanGoodsPolicy.plan(artisanProductionWorkersAvailable, artisanInputStock);
+            long consumerGoodsCapacity = Math.min(artisanProductionWorkersAvailable, (long) Math.ceil(
                     craftCapacity.formalWorkerDays() + craftCapacity.fallbackWorkerDays()));
             activityCapacities.put("consumer_goods", consumerGoodsCapacity);
             activityCapacities.put("forestry", ARTISAN_FORESTRY_POLICY.viableWorkers(bodyId,
-                    independentWorkersAvailable, currentWildStocks, turn));
+                    artisanProductionWorkersAvailable, currentWildStocks, turn));
             activityCapacities.put("hunting", ARTISAN_HUNTING_POLICY.viableWorkers(bodyId,
-                    independentWorkersAvailable, currentWildStocks, turn));
+                    artisanProductionWorkersAvailable, currentWildStocks, turn));
             activityCapacities.put("mining", miningCapacityToday);
             activityCapacities.put("fishing", ARTISAN_FISHING_POLICY.viableArtisanCapacity(bodyId,
-                    independentWorkersAvailable, currentWildStocks, turn));
+                    artisanProductionWorkersAvailable, currentWildStocks, turn));
             Map<String, Long> activityWorkers = workdayPlan.workersByActivity(
-                    independentWorkersAvailable, activityCapacities);
+                    artisanGeneralWorkersAvailable, activityCapacities);
+            long allocatedConsumerGoodsWorkers = activityWorkers.getOrDefault("consumer_goods", 0L);
+            long spareConsumerGoodsCapacity = Math.max(0,
+                    activityCapacities.getOrDefault("consumer_goods", 0L) - allocatedConsumerGoodsWorkers);
+            long helperConsumerGoodsCapacity = Math.min(helperConsumerGoodsWorkerDays,
+                    spareConsumerGoodsCapacity);
+            if (helperConsumerGoodsCapacity > 0)
+                activityWorkers = new HashMap<>(activityWorkers);
+            if (helperConsumerGoodsCapacity > 0)
+                activityWorkers.merge("consumer_goods", helperConsumerGoodsCapacity, Long::sum);
             long farmWorkerBudget = activityWorkers.getOrDefault("farming", 0L);
             long forestryWorkerBudget = activityWorkers.getOrDefault("forestry", 0L);
             long huntingWorkerBudget = activityWorkers.getOrDefault("hunting", 0L);
             long miningWorkerBudget = activityWorkers.getOrDefault("mining", 0L);
             long fishingWorkerBudget = activityWorkers.getOrDefault("fishing", 0L);
-            nonFacilityArtisans = activityWorkers.values().stream().mapToLong(Long::longValue).sum();
             long miningCapacity = ARTISAN_MINING_POLICY.viableWorkers(bodyId, miningWorkerBudget,
                     turn, geologicalDeposits, miningShortfall, artisanInputStock,
                     artisanGoodsPolicy, previousArtisanWorkers);
@@ -594,7 +610,6 @@ public class HouseholdEconomyProcessor {
                 double updatedLand = Math.min(landAvailableToGroup, desiredLand);
                 artisanLandRemaining = Math.max(0, artisanLandRemaining + artisanLand - updatedLand);
                 artisanLand = updatedLand;
-                nonFacilityArtisans = Math.max(nonFacilityArtisans, farmWorkers);
                 artisanInputStock.merge(artisanFarmingPolicy.cropMaterialId(),
                         artisanFarmingPolicy.harvestKg(turn, artisanLand), Double::sum);
             }
@@ -628,20 +643,17 @@ public class HouseholdEconomyProcessor {
                     consumerGoodsBudget, consumerGoodsBudget, welfareSupportFraction,
                     key + "/consumer_goods", turn);
             Map<String, Double> foodProcessingInputs = artisanFarmingPolicy.availableForFoodProcessing(
-                    artisanInputStock, artisanGoodsPolicy, independentWorkersAvailable);
+                    artisanInputStock, artisanGoodsPolicy, artisanProductionWorkersAvailable);
             var artisanFood = artisanFarmingPolicy.processFood(foodProcessingWorkersByFood,
                     artisanFoodNeeds, foodProcessingInputs, foodStock);
             artisanFood.consumedInputsKg().forEach((material, amount) -> artisanInputStock.computeIfPresent(
                     material, (id, available) -> Math.max(0, available - amount)));
             artisanFood.residueOutputKg().forEach((material, amount) -> artisanInputStock.merge(material, amount, Double::sum));
             artisanFood.foodOutputKg().forEach((material, amount) -> foodStock.merge(material, amount, Double::sum));
-            Map<String, Long> artisanActivityWorkers = new HashMap<>();
-            artisanFood.workersByFood().forEach((food, workers) ->
-                    artisanActivityWorkers.put("food_processing:" + food, workers));
             long foodProcessingWorkers = artisanFood.workersByFood().values().stream()
                     .mapToLong(Long::longValue).sum();
             ArtisanMiningSale mining = settleArtisanMining(state, turn, key, bodyId, miningWorkers,
-                    independentWorkersAvailable, artisanInputStock, geologicalDeposits, artisanGoodsPolicy,
+                    artisanProductionWorkersAvailable, artisanInputStock, geologicalDeposits, artisanGoodsPolicy,
                     hubs, marketAccounts, saleJournal);
             miningWorkers = mining.workers();
             ArtisanCraftingResult crafting = craftConsumerGoods(state, turn, key, bodyId,
@@ -650,24 +662,30 @@ public class HouseholdEconomyProcessor {
                     artisanInputStock, sale.goods(), hubs, marketAccounts, saleJournal);
             artisanInputStock.clear();
             artisanInputStock.putAll(crafting.remainingInputs().stockKg());
-            nonFacilityArtisans = farmWorkers + miningWorkers + fisheryWorkers + forestryWorkers
-                    + huntingWorkers + foodProcessingWorkers + crafting.workers();
-            double artisanEffectiveWorkerDays = artisanHire.workers() + farmWorkers + miningWorkers
+            var productionActivityWorkers = new HashMap<String, Long>();
+            productionActivityWorkers.put("farming", farmWorkers);
+            productionActivityWorkers.put("mining", miningWorkers);
+            productionActivityWorkers.put("fishing", fisheryWorkers);
+            productionActivityWorkers.put("forestry", forestryWorkers);
+            productionActivityWorkers.put("hunting", huntingWorkers);
+            productionActivityWorkers.put("consumer_goods", crafting.workers());
+            artisanFood.workersByFood().forEach((food, workers) ->
+                    productionActivityWorkers.put("food_processing:" + food, workers));
+            Map<String, Long> artisanActivityWorkers = new HashMap<>(ArtisanWorkdayAllocation.limitToWorkers(
+                    productionActivityWorkers, independentWorkersAvailable));
+            long nonFacilityArtisans = artisanActivityWorkers.values().stream().mapToLong(Long::longValue).sum();
+            double artisanProductionWorkerDays = farmWorkers + miningWorkers
                     + fisheryWorkers + forestryWorkers + huntingWorkers + artisanFood.workerDays()
                     + crafting.workerDays();
-            artisanActivityWorkers.put("farming", farmWorkers);
-            artisanActivityWorkers.put("mining", miningWorkers);
-            artisanActivityWorkers.put("fishing", fisheryWorkers);
-            artisanActivityWorkers.put("forestry", forestryWorkers);
-            artisanActivityWorkers.put("hunting", huntingWorkers);
-            artisanActivityWorkers.put("consumer_goods", crafting.workers());
+            double artisanEffectiveWorkerDays = artisanHire.workers() + Math.min(nonFacilityArtisans,
+                    artisanProductionWorkerDays);
             ArtisanFarmSale farmSale = sellArtisanFarmSurplus(state, turn, key, bodyId,
-                    independentWorkersAvailable, artisanFarmingPolicy, artisanGoodsPolicy,
+                    artisanProductionWorkersAvailable, artisanFarmingPolicy, artisanGoodsPolicy,
                     artisanInputStock, hubs, marketAccounts, saleJournal);
             artisanInputStock.clear();
             artisanInputStock.putAll(farmSale.remainingInputs());
             ArtisanForestSale forestry = settleArtisanForestry(state, turn, key, bodyId, forestryWorkers,
-                    independentWorkersAvailable, artisanInputStock, bodyWildStocks, wildStocks,
+                    artisanProductionWorkersAvailable, artisanInputStock, bodyWildStocks, wildStocks,
                     artisanGoodsPolicy, hubs, marketAccounts, saleJournal);
             long huntingDays = huntingWorkers;
             long fishingDays = fisheryWorkers;
@@ -677,13 +695,12 @@ public class HouseholdEconomyProcessor {
                     saleJournal, foodPolicy);
             ArtisanHuntingSale hunting = settleArtisanHunting(state, turn, key, bodyId, huntingDays,
                     animalFoodNeed, foodStock, artisanInputStock, bodyWildStocks, wildStocks, hubs,
-                    marketAccounts, saleJournal, foodPolicy, artisanGoodsPolicy, independentWorkersAvailable);
+                    marketAccounts, saleJournal, foodPolicy, artisanGoodsPolicy, artisanProductionWorkersAvailable);
             if (nonFacilityArtisans > 0 || crafting.workers() > 0 || foodProcessingWorkers > 0
                     || farmSale.salesCredits() > 0 || forestry.salesCredits() > 0
                     || fishing.salesCredits() > 0 || hunting.salesCredits() > 0
                     || mining.salesCredits() > 0) artisanHire = new ArtisanHire(
-                    artisanHire.workers() + Math.max(nonFacilityArtisans,
-                            Math.max(foodProcessingWorkers, crafting.workers())),
+                    artisanHire.workers() + nonFacilityArtisans,
                     artisanHire.outputIncomeCredits() + crafting.salesCredits() + farmSale.salesCredits()
                             + forestry.salesCredits() + fishing.salesCredits() + hunting.salesCredits()
                             + mining.salesCredits(),
@@ -749,9 +766,11 @@ public class HouseholdEconomyProcessor {
             var water = buyWater(state, turn, bodyId, previous.get(key), requirements, wallet, hubs, marketAccounts,
                     provisions == null ? HouseholdWaterPolicy.load().wastewaterFraction()
                             : HouseholdWaterPolicy.load().orbitalWastewaterFraction(), key, saleJournal);
+            double preferredFoodSavingsFloor = SAVINGS_SPENDING_POLICY.protectedCredits(
+                    openingSavings, currentCashFlow, wallet.spent, wallet.credits);
             FoodPurchase preferredFood = purchasePreferredFood(bodyId, householdStratum, headcount,
                     foodEligible && water.fulfillment() >= 1 - 1e-9, requirements, unmetBasic,
-                    provisions, wallet, electricityNeed * tariff, welfare,
+                    provisions, wallet, electricityNeed * tariff, welfare, preferredFoodSavingsFloor,
                     hubs, marketAccounts, key, purchases, foodPolicy,
                     foodStock);
             if (foodEligible) {
@@ -1392,7 +1411,7 @@ public class HouseholdEconomyProcessor {
 
     private FoodPurchase purchasePreferredFood(String body, String stratum, long people, boolean eligible,
             Map<String, Double> requirements, Map<String, Double> unmet, Map<String, Double> provisions, Wallet wallet,
-            double protectedElectricityCredits, double protectedWelfareCredits,
+            double protectedElectricityCredits, double protectedWelfareCredits, double protectedSavingsCredits,
             Map<String, CommercialHub> hubs,
             Map<String, MarketAccount> markets, String walletId, MarketPurchaseQueue purchases,
             HouseholdNeedsPolicy policy, Map<String, Double> retainedFood) {
@@ -1405,27 +1424,29 @@ public class HouseholdEconomyProcessor {
         double retainedAnimalSource = withdraw(retainedFood, policy.animalSourceFood().materialId(), animalSource);
         if (!unmet.isEmpty()) return new FoodPurchase(basic, exclusive, 0, 0,
                 animalSource, retainedAnimalSource);
+        double protectedPreferenceCredits = protectedElectricityCredits + protectedWelfareCredits
+                + protectedSavingsCredits;
         double basicBought = 0, exclusiveBought = 0;
         boolean exclusiveFirst = preference.exclusiveFoodShare() > preference.basicFoodShare();
         if (exclusiveFirst) {
             exclusiveBought = buyPreferredTier(body, policy.luxuryFood().materialId(), exclusive,
-                    people, requirements, provisions, retainedFood, basicBought, exclusiveBought, 0, wallet, protectedElectricityCredits,
-                            protectedWelfareCredits, hubs, markets, walletId, purchases, policy);
+                    people, requirements, provisions, retainedFood, basicBought, exclusiveBought, 0, wallet,
+                    protectedPreferenceCredits, hubs, markets, walletId, purchases, policy);
             basicBought = buyPreferredTier(body, policy.basicFood().materialId(), basic,
-                    people, requirements, provisions, retainedFood, basicBought, exclusiveBought, 0, wallet, protectedElectricityCredits,
-                            protectedWelfareCredits, hubs, markets, walletId, purchases, policy);
+                    people, requirements, provisions, retainedFood, basicBought, exclusiveBought, 0, wallet,
+                    protectedPreferenceCredits, hubs, markets, walletId, purchases, policy);
         } else {
             basicBought = buyPreferredTier(body, policy.basicFood().materialId(), basic,
-                    people, requirements, provisions, retainedFood, basicBought, exclusiveBought, 0, wallet, protectedElectricityCredits,
-                    protectedWelfareCredits, hubs, markets, walletId, purchases, policy);
+                    people, requirements, provisions, retainedFood, basicBought, exclusiveBought, 0, wallet,
+                    protectedPreferenceCredits, hubs, markets, walletId, purchases, policy);
             exclusiveBought = buyPreferredTier(body, policy.luxuryFood().materialId(), exclusive,
-                    people, requirements, provisions, retainedFood, basicBought, exclusiveBought, 0, wallet, protectedElectricityCredits,
-                    protectedWelfareCredits, hubs, markets, walletId, purchases, policy);
+                    people, requirements, provisions, retainedFood, basicBought, exclusiveBought, 0, wallet,
+                    protectedPreferenceCredits, hubs, markets, walletId, purchases, policy);
         }
         double animalBought = retainedAnimalSource + buyPreferredTier(body, policy.animalSourceFood().materialId(),
                 animalSource - retainedAnimalSource,
-                people, requirements, provisions, retainedFood, basicBought, exclusiveBought, 0, wallet, protectedElectricityCredits,
-                protectedWelfareCredits, hubs, markets, walletId, purchases, policy);
+                people, requirements, provisions, retainedFood, basicBought, exclusiveBought, 0, wallet,
+                protectedPreferenceCredits, hubs, markets, walletId, purchases, policy);
         return new FoodPurchase(basic, exclusive, basicBought, exclusiveBought, animalSource, animalBought);
     }
 
@@ -1433,7 +1454,7 @@ public class HouseholdEconomyProcessor {
             Map<String, Double> physiology, Map<String, Double> provisions,
             Map<String, Double> retainedFood,
             double basicBought, double exclusiveBought, double animalBought, Wallet wallet,
-            double protectedElectricityCredits, double protectedWelfareCredits,
+            double protectedCredits,
             Map<String, CommercialHub> hubs,
             Map<String, MarketAccount> markets, String walletId, MarketPurchaseQueue purchases,
             HouseholdNeedsPolicy policy) {
@@ -1444,7 +1465,7 @@ public class HouseholdEconomyProcessor {
         double suppliedFromProvisions = withdraw(provisions, material, requested - suppliedFromPantry);
         return suppliedFromPantry + suppliedFromProvisions + buy(walletId, body, material,
                 requested - suppliedFromPantry - suppliedFromProvisions, wallet,
-                protectedElectricityCredits + protectedWelfareCredits + reserve,
+                protectedCredits + reserve,
                 hubs, markets, purchases);
     }
 

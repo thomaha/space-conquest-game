@@ -2,6 +2,7 @@ package com.spaceconquest.engine.economy;
 
 import com.spaceconquest.engine.*;
 import com.spaceconquest.engine.industry.*;
+import com.spaceconquest.engine.market.MarketProcessor;
 import java.nio.file.*;
 import java.time.LocalDate;
 import java.util.*;
@@ -14,7 +15,7 @@ import static org.junit.jupiter.api.Assertions.*;
 /** A bounded opening observation of the Contemporary start, without replenishment or extra knowledge. */
 class OpeningDemandAuditTest {
     private static final int DAYS = Integer.getInteger("openingDemandAudit.days", 40);
-    private static final long WORLD_SEED = 42L;
+    private static final long WORLD_SEED = Long.getLong("openingDemandAudit.seed", 42L);
 
     @Test void reportsFiscalSensitivityToIncomeTaxSlider() throws Exception {
         var initial = new GalaxyGenerator(WORLD_SEED).generateGameState(2, 0, GameStartScenario.PRE_SPACE_FLIGHT);
@@ -23,7 +24,7 @@ class OpeningDemandAuditTest {
         for (double rate : List.of(0.20, 0.30, 0.40, 0.50)) {
             var economies = initial.systemEconomies().stream()
                     .map(value -> value.withPersonalTaxRates(rate, rate, rate)).toList();
-            var engine = new SpaceConquestEngine(42);
+            var engine = new SpaceConquestEngine(WORLD_SEED);
             engine.applyGameState(initial.withSystemEconomies(economies));
             engine.stepTurn();
             var state = engine.getGameState();
@@ -66,7 +67,7 @@ class OpeningDemandAuditTest {
         assertEquals(openingMarketAccount.unsettledSalesCredits(),
                 openingMarketAccount.targetOperatingCapitalCredits(), 0.01,
                 "Opening industry capital assigned to the hub must be retained as its operating target");
-        var engine = new SpaceConquestEngine(42); engine.applyGameState(initial);
+        var engine = new SpaceConquestEngine(WORLD_SEED); engine.applyGameState(initial);
         var openingConsumerFactory = initial.industrialFacilities().stream().filter(f -> body.equals(f.planetId())
                 && f.applicationId().equals("consumer_goods_mfg")).findFirst().orElse(null);
         var openingConsumerAccount = openingConsumerFactory == null ? IndustryAccount.empty("consumer_goods_mfg")
@@ -79,7 +80,8 @@ class OpeningDemandAuditTest {
                 .append(DAYS).append(" ordinary daily ticks with ")
                 .append(zeroPersonalTax ? "personal income tax disabled for cash-flow isolation" : "scenario-default progressive personal taxes (10% / 20% / 30%)")
                 .append("; no test-injected research, factories, material, cash or supply orders. Automatic investment remains active. ")
-                .append("World and combat use seed 42. These are observations from one reproducible generated opening, not an equilibrium claim.\n\n")
+                .append("World and combat use seed ").append(WORLD_SEED)
+                .append(". These are observations from one reproducible generated opening, not an equilibrium claim.\n\n")
                 .append("Population: ").append(home.populations().stream().mapToLong(Population::totalCount).sum())
                 .append(". Body: `").append(body).append("`. Opening facilities: ")
                 .append(initial.industrialFacilities().stream().filter(f -> body.equals(f.planetId())).count()).append(".\n\n")
@@ -96,6 +98,10 @@ class OpeningDemandAuditTest {
                 .append("Actual power-grid readings from the selected homeworld.\n\n")
                 .append("| Day | Generation kW | Demand kW | Tariff credits/kWh | Household electricity credits | Plant receipts credits | Net kW | Stored kWh | Brownout |\n")
                 .append("| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |\n");
+        var foodPriceReport = new StringBuilder("\n## Food price formation by day\n\n")
+                .append("End-of-day market stock and order demand alongside the posted price. Stock days are inventory divided by order demand and do not imply all stock is available to households.\n\n")
+                .append("| Day | Commodity | Market stock kg | Order demand kg/day | Stock days | Reference price | Posted price | Price/reference |\n")
+                .append("| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |\n");
         var cashReport = new StringBuilder("\n## Cash location checkpoints\n\n")
                 .append("Cash balances are stocks, not daily flows. Market account cash is the hub's available trading balance; municipal and demand-backed market debt are liabilities.\n\n")
                 .append("| Day | Households | Market account cash | Market working target | Market owner | Industry operating cash | Municipal reserves | Service sector | Corporations | Empire treasuries | Business reserves | Market debt | Municipal debt |\n")
@@ -105,9 +111,9 @@ class OpeningDemandAuditTest {
                 .append("| Day | Resident need | Baseline need | Total need | Delivered | Coverage | Paid service workers | Household receipts | Public receipts | Factory receipts | Payroll | Input costs | Provider cash |\n")
                 .append("| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n");
         var strata = new StringBuilder("\n## Daily household results by stratum\n\n")
-                .append("Coverage and ownership are weighted by residents. Minimum subsistence and exposure counters identify shortages hidden by aggregate averages. Net wages are after tax; artisans are self-employed and their cash income comes from realized sales. The unassigned count is working-age population with no public, industry, service or artisan job; it is not an ILO unemployment count because labor-force participation is not modeled. Unpaid family work is not represented as a separate job type. Service coverage excludes passenger transport because the service-need benchmark excludes it too.\n\n")
-                .append("| Day | Stratum | Residents | Working age | Public workers | Industry workers | Service workers | Artisan workers | Assigned workers | No recorded job (working age) | Unemployment pressure | Minimum subsistence | Food met | Water met | Finer food met | Exclusive food met | Ordinary ownership | Luxury ownership | Savings | Net wages | Artisan income | Welfare | Market spending | Household services | Transport | Electricity | Total spending | Service need | Service paid | Service paid / need | Maximum food shortage days | Maximum water shortage days | Deaths |\n")
-                .append("| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n");
+                .append("Coverage and ownership are weighted by residents. Minimum subsistence and exposure counters identify shortages hidden by aggregate averages. Net wages are after tax; artisans are self-employed and their cash income comes from realized sales. ‘No recorded job’ includes both estimated unemployed workers and people outside the labor force. Unpaid domestic work and other inactive statuses are estimates from the global participation reference, not separately simulated activities. Service coverage excludes passenger transport because the service-need benchmark excludes it too.\n\n")
+                .append("| Day | Stratum | Residents | Working age | Public workers | Industry workers | Service workers | Artisan workers | Assigned workers | No recorded job | Est. unemployed | Outside labor force | Est. unpaid domestic | Other outside labor force | Unemployment pressure | Minimum subsistence | Food met | Water met | Finer food met | Exclusive food met | Ordinary ownership | Luxury ownership | Savings | Net wages | Artisan income | Welfare | Market spending | Household services | Transport | Electricity | Total spending | Service need | Service paid | Service paid / need | Maximum food shortage days | Maximum water shortage days | Deaths |\n")
+                .append("| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n");
         var incomeStrata = new StringBuilder("\n## Household income classification observations\n\n")
                 .append("The run rate extrapolates observed disposable income to 30 days; sample days show how much history supports it. Stratum changes only after a complete monthly window.\n\n")
                 .append("| Day | Stratum | Residents in stratum | Residents with income samples | Weighted 30-day income run rate, credits per resident | Weighted observed sample days |\n")
@@ -120,6 +126,7 @@ class OpeningDemandAuditTest {
         try {
             for (int day = 1; day <= DAYS; day++) {
                 engine.stepTurn(); var state = engine.getGameState(); checkState(state);
+                if (day <= 8) assertEarlyNaphthaPriceStable(state, body);
                 assertHubSurplusWasSettled(state, body);
                 if (List.of(1, 10, 20, 30, 35, 40).contains(day))
                     printAnimalSupplyCheckpoint(state, body, day);
@@ -128,6 +135,7 @@ class OpeningDemandAuditTest {
                     System.out.printf(Locale.ROOT, "Market credit day %d: %s%n", day,
                             marketCreditFlows(state, body));
                 appendPowerObservation(powerReport, day, state, body);
+                appendFoodPriceObservation(foodPriceReport, day, state, body);
                 if (List.of(1, 30, 40, 60, 100, 365, DAYS).contains(day)) {
                     appendCashObservation(cashReport, day, state, body);
                 }
@@ -238,6 +246,7 @@ class OpeningDemandAuditTest {
         report.append(CashAccumulationAudit.render(initial, closing, body));
         report.append(SystemFinanceAudit.render(closing));
         report.append(powerReport);
+        report.append(foodPriceReport);
         report.append(cashReport);
         appendLargestCashHolders(report, closing, body);
         report.append(EmpireTreasuryFlowAudit.render(closing));
@@ -292,8 +301,6 @@ class OpeningDemandAuditTest {
         for (String stratum : List.of("basic", "comfortable", "affluent")) {
             var groups = accounts.stream().filter(a -> a.incomeStratum().equals(stratum)).toList();
             long workingAge = groups.stream().mapToLong(account -> account.employment().workingAge()).sum();
-            double unemploymentPressure = workingAge == 0 ? 0.0 : groups.stream().mapToDouble(account ->
-                    account.employment().unemploymentPressure() * account.employment().workingAge()).sum() / workingAge;
             double householdShare = groups.stream().mapToDouble(account -> serviceShareBySystem
                     .getOrDefault(account.systemId() + "/" + account.empireId(),
                             servicePolicy.householdServiceRequirementShare())).average()
@@ -308,6 +315,16 @@ class OpeningDemandAuditTest {
             long employedWorkers = groups.stream().mapToLong(account -> account.employment().publicWorkers()
                     + account.employment().industryWorkers() + account.employment().serviceWorkers()
                     + account.employment().artisanWorkers()).sum();
+            long noRecordedJob = Math.max(0, workingAge - employedWorkers);
+            long estimatedUnemployed = groups.stream().mapToLong(a -> a.employment().unemployedWorkers()).sum();
+            long outsideLaborForce = groups.stream().mapToLong(a -> a.employment().outsideLaborForceWorkers()).sum();
+            long unpaidDomestic = groups.stream().mapToLong(a -> a.employment().unpaidDomesticWorkers()).sum();
+            long otherOutsideLaborForce = groups.stream()
+                    .mapToLong(a -> a.employment().otherOutsideLaborForceWorkers()).sum();
+            long activeLaborForce = groups.stream().mapToLong(a -> a.employment().activeLaborForceWorkers()).sum();
+            double unemploymentPressure = activeLaborForce == 0 ? 0.0 : groups.stream().mapToDouble(account ->
+                    account.employment().unemploymentPressure() * account.employment().activeLaborForceWorkers())
+                    .sum() / activeLaborForce;
             boolean stratumTransitionBoundary = turn % HouseholdIncomeStratumPolicy.load().incomeWindowDays() == 0;
             var servicePaymentOverages = groups.stream().filter(account -> {
                 double accountNeed = serviceCategories.residentRequirementCredits(servicePaymentResidents(account), stratum)
@@ -328,14 +345,14 @@ class OpeningDemandAuditTest {
                             + servicePaid + " need=" + serviceNeed + " householdShare=" + householdShare
                             + " overages=" + servicePaymentOverages);
             report.append(String.format(Locale.ROOT,
-                    "| %d | %s | %d | %d | %d | %d | %d | %d | %d | %d | %.4f | %.6f | %.6f | %.6f | %.6f | %.6f | %.6f | %.6f | %.2f | %.2f | %.2f | %.2f | %.2f | %.2f | %.2f | %.2f | %.2f | %.2f | %.2f | %.4f | %d | %d | %d |%n",
+                    "| %d | %s | %d | %d | %d | %d | %d | %d | %d | %d | %d | %d | %d | %d | %.4f | %.6f | %.6f | %.6f | %.6f | %.6f | %.6f | %.6f | %.2f | %.2f | %.2f | %.2f | %.2f | %.2f | %.2f | %.2f | %.2f | %.2f | %.2f | %.4f | %d | %d | %d |%n",
                     day, stratum, groups.stream().mapToLong(HouseholdAccount::headcount).sum(),
                     workingAge,
                     groups.stream().mapToLong(a -> a.employment().publicWorkers()).sum(),
                     groups.stream().mapToLong(a -> a.employment().industryWorkers()).sum(),
                     groups.stream().mapToLong(a -> a.employment().serviceWorkers()).sum(),
                     artisanWorkers, employedWorkers,
-                    groups.stream().mapToLong(a -> a.employment().unemployedWorkers()).sum(),
+                    noRecordedJob, estimatedUnemployed, outsideLaborForce, unpaidDomestic, otherOutsideLaborForce,
                     unemploymentPressure,
                     groups.stream().mapToDouble(a -> a.wellbeing().subsistence().coverage()).min().orElse(1),
                     weighted(groups, a -> a.wellbeing().subsistence().foodCoverage()),
@@ -504,6 +521,13 @@ class OpeningDemandAuditTest {
                                 + posting.debitCredits() + "/+" + posting.creditCredits()).toList())
                 .reduce((left, right) -> left + "; " + right).orElse("no owner/facility postings");
         return String.format(Locale.ROOT, "cash=%.2f; %s", cash, postings);
+    }
+
+    private void assertEarlyNaphthaPriceStable(GameState state, String body) {
+        var order = hub(state, body).activeOrders().get("petrochemical_naphtha");
+        if (order == null) return;
+        assertTrue(order.pricePerKg() < MarketProcessor.basePricePerKg("petrochemical_naphtha") * 1000,
+                "A tiny residual naphtha order must not price a full facility's fixed costs per kilogram");
     }
 
     private void assertHubSurplusWasSettled(GameState state, String body) {
@@ -870,7 +894,9 @@ class OpeningDemandAuditTest {
         appendMaintenanceSupplierInputs(report, state, body);
         report.append("\nFinite closing offers (not guaranteed sales):\n\n");
         com.spaceconquest.engine.market.FacilitySupplyPricing.offers(state, hub(state, body), forecast.tariffs().getOrDefault(body, .02), forecast.productionEnergyKwh())
-                .stream().filter(o -> List.of("purified_water", "consumer_goods", "refined_aluminum", "alumina", "carbon_anodes", "cryolite",
+                .stream().filter(o -> List.of("purified_water", "consumer_goods", "harvested_crops",
+                        "food_matrix", "fine_food", "exclusive_food",
+                        "animal_source_food", "refined_aluminum", "alumina", "carbon_anodes", "cryolite",
                         "refined_copper", "copper_concentrate", "blister_copper", "copper_ore", "caustic_soda",
                         "hydrogen_fluoride", "fluorite", "oxygen_gas", "hydrogen_gas", "copper_process_water").contains(o.materialId()))
                 .forEach(o -> report.append(String.format(Locale.ROOT, "- %s from `%s`: %.2f kg/day at %.4f credits/kg; operating cost %.2f and daily capital reserve %.2f.%n",
@@ -1013,6 +1039,21 @@ class OpeningDemandAuditTest {
                         .planForFacility(state, facility, inputs).recipe().inputsKg(),
                 decision == null ? "none" : decision.constraints(),
                 decision == null ? "none" : decision.reason());
+    }
+
+    private void appendFoodPriceObservation(StringBuilder report, int day, GameState state, String body) {
+        var market = state.commercialHubs().stream().filter(hub -> body.equals(hub.entityId())).findFirst().orElse(null);
+        if (market == null) return;
+        for (String material : List.of("harvested_crops", "food_matrix", "fine_food", "exclusive_food", "animal_source_food")) {
+            var order = market.activeOrders().get(material);
+            if (order == null) continue;
+            double demand = order.demandKg();
+            double reference = MarketProcessor.basePricePerKg(material);
+            report.append(String.format(Locale.ROOT,
+                    "| %d | %s | %.0f | %.0f | %.3f | %.4f | %.4f | %.3f |%n",
+                    day, material, order.supplyKg(), demand, demand <= 0 ? 0 : order.supplyKg() / demand,
+                    reference, order.pricePerKg(), reference <= 0 ? 0 : order.pricePerKg() / reference));
+        }
     }
 
     private void assertPrimarySupplyReady(GameState state, String body) {

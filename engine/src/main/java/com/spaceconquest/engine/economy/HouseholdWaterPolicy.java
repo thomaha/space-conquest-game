@@ -5,7 +5,10 @@ import com.spaceconquest.engine.Race;
 import java.io.*;
 import java.util.*;
 
-/** Domestic water coefficients are game policy, independent of industrial process bills. */
+/** Domestic water coefficients are game policy, independent of industrial process bills.
+ * Surface organic demand represents the per-capita municipal water allocation; orbital demand
+ * represents potable water in a closed habitat and is configured separately.
+ */
 public record HouseholdWaterPolicy(String potableMaterialId, String wastewaterMaterialId,
         Map<String, Double> nutrientKgPerPersonDay, Map<String, Double> raceKgPerPersonDay,
         double wastewaterFraction, double orbitalWastewaterFraction, double orbitalWaterKgPerPersonDay,

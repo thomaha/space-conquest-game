@@ -2,7 +2,6 @@ package com.spaceconquest.engine.economy;
 
 import com.spaceconquest.engine.*;
 import com.spaceconquest.engine.scenario.StartingHouseholdEndowment;
-import com.spaceconquest.engine.market.MarketDemandProcessor;
 import java.nio.file.Path;
 import java.util.*;
 import org.junit.jupiter.api.Test;
@@ -21,40 +20,37 @@ class HouseholdNeedsTest {
             assertEquals(1_826.25 * use, p.serviceLifeDays("consumer_goods", profession));
             assertEquals(reference.consumerKg() * 730, owned.assets().massKg("consumer_goods"), 1e-8);
             double dailyWear = reference.consumerKg() * 730 / (1_826.25 * use);
-            assertEquals(dailyWear, worn.retiredKg().get("consumer_goods"), 1e-8);
-            assertEquals(dailyWear, p.purchases(profession, 1000, worn).consumerKg(), 1e-8);
-            assertEquals(reference.consumerKg() * 730 / (365 * use),
+            assertEquals(Math.round(dailyWear), worn.retiredKg().get("consumer_goods"), 1e-8);
+            assertEquals(Math.round(dailyWear), p.purchases(profession, 1000, worn).consumerKg(), 1e-8);
+            assertEquals(Math.round(reference.consumerKg() * 730 / (365 * use)),
                     p.purchases(profession, 1000, HouseholdDurables.empty()).consumerKg(), 1e-8);
             assertSame(worn, worn.retire(1, "scientist"), "Changing stratum cannot replay retirement");
         }
     }
 
-    @Test void finerAndExclusiveFoodArePaidComfortGroupsWithoutStarvationOrWelfareEntitlement() throws Exception {
-        var state = world("scientist", 1000, 1000, 0, 0, false);
+    @Test void finerAndExclusiveFoodArePaidComfortGroupsWithoutStarvation() throws Exception {
+        var state = world("scientist", 1000, 172_000, 0, 0, false);
         var result = new HouseholdEconomyProcessor().process(state, DataModelLoader.loadRaces());
         var a = result.householdAccounts().getFirst();
         assertEquals(1, a.wellbeing().subsistence().coverage());
         assertEquals(Set.of("food_matrix", "purified_water"), a.wellbeing().subsistence().requiredKg().keySet());
         assertTrue(a.wellbeing().subsistence().unmetKg().isEmpty());
         assertEquals(0, a.secondaryNeedsMetFraction()); assertEquals(0, a.luxuryNeedsMetFraction());
-        assertEquals(0, a.welfareIncomeCredits());
-        var forecast = new MarketDemandProcessor().refresh(state, DataModelLoader.loadRaces()).getFirst();
+        assertTrue(a.welfareIncomeCredits() > 0,
+                "An unemployed household may receive welfare for essential needs");
         var human = DataModelLoader.loadRaces().stream().filter(r -> r.id().equals("human")).findFirst().orElseThrow();
         var humanNutrients = new PopulationProcessor().calculateDailyNutrientRequirements(1000, human);
-        assertEquals(180.0, HouseholdNeedsPolicy.load().foodKg(false, "scientist", 1000, humanNutrients), 1e-9);
-        assertTrue(forecast.activeOrders().get("fine_food").demandKg() >= 180.0,
-                "The market may adjust the requested basket for price response");
-        assertEquals(1_620.0, HouseholdNeedsPolicy.load().foodKg(true, "scientist", 1000, humanNutrients), 1e-9);
-        assertTrue(forecast.activeOrders().get("exclusive_food").demandKg() >= 1_620.0,
-                "The market may adjust the requested basket for price response");
+        assertEquals(90.0, HouseholdNeedsPolicy.load().foodKg(false, "scientist", 1000, humanNutrients), 1e-9);
         var foodPolicy = HouseholdNeedsPolicy.load();
         double basicKcal = foodPolicy.foodKg(false, "scientist", 1, humanNutrients)
                 * foodPolicy.basicFood().kilocaloriesPerKg();
         double exclusiveKcal = foodPolicy.foodKg(true, "scientist", 1, humanNutrients)
                 * foodPolicy.luxuryFood().kilocaloriesPerKg();
-        assertEquals(360, basicKcal, 1e-9);
-        assertEquals(3_240, exclusiveKcal, 1e-9);
-        assertEquals(3_600, basicKcal + exclusiveKcal, 1e-9);
+        double animalSourceKcal = foodPolicy.animalSourceKg("scientist", 1, humanNutrients)
+                * foodPolicy.animalSourceFood().kilocaloriesPerKg();
+        assertEquals(180, basicKcal, 1e-9);
+        assertEquals(1_620, exclusiveKcal, 1e-9);
+        assertEquals(3_600, basicKcal + exclusiveKcal + animalSourceKcal, 1e-9);
         var settled = a.withElectricitySettlement(0, 0);
         assertEquals(0, settled.wellbeing().annualShortfallDays(), 1e-9,
                 "Missing quality foods must not create health mortality stress");
@@ -62,6 +58,22 @@ class HouseholdNeedsTest {
         var synthetic = DataModelLoader.loadRaces().stream().filter(r -> r.id().equals("synthetic_machine")).findFirst().orElseThrow();
         var nutrients = new PopulationProcessor().calculateDailyNutrientRequirements(1000, synthetic);
         assertEquals(0, HouseholdNeedsPolicy.load().foodKg(false, "scientist", 1000, nutrients));
+    }
+
+    @Test void savingsCanSecureSubsistenceButDoNotFundThePreferredFoodPackage() throws Exception {
+        var state = world("scientist", 1000, 172_000, 1000, 1000, false);
+        var household = state.householdAccounts().getFirst().withSavingsCredits(1_000_000);
+        state = state.withHouseholdAccounts(List.of(household));
+
+        var result = new HouseholdEconomyProcessor().process(state, DataModelLoader.loadRaces());
+        var settled = result.householdAccounts().getFirst();
+
+        assertEquals(1, settled.wellbeing().subsistence().coverage(),
+                "Savings remain available for the minimum calories needed to survive");
+        assertTrue(settled.wellbeing().foodPreferenceHappinessModifier() < 0,
+                "Fine and exclusive food purchases must stay within the daily savings allowance");
+        assertTrue(settled.savingsCredits() < household.savingsCredits(),
+                "The household may spend savings on subsistence even when preferred food is unaffordable");
     }
 
     @Test void subsistenceShortagesReserveMoneyBeforeAnyComfortPurchases() throws Exception {

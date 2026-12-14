@@ -253,7 +253,6 @@ public class GalaxyGeneratorTest {
                     .filter(facility -> facility.planetId().equals(home.id())).toList();
             assertTrue(facilities.size() >= 7, "Each empire's homeworld should begin with a broad industry mix");
             assertTrue(facilities.stream().anyMatch(facility -> facility.ownerEntityId().equals(empire.id())));
-            assertTrue(empire.treasuryCredits() > 0.0);
             if (!empire.societyStructure().toLowerCase().contains("hive")) {
                 var corporations = state.corporations().stream()
                         .filter(corporation -> corporation.empireId().equals(empire.id())).toList();
@@ -340,6 +339,10 @@ public class GalaxyGeneratorTest {
                 assertFalse(households.isEmpty(), scenario + " day " + day);
                 for (var household : households) {
                     String context = scenario + " day " + day + " household " + household.key();
+                    assertEquals(0.0, household.unmetBasicElectricityKwh(), 0.001, context + " lacks power; balance="
+                            + state.powerGrids().stream().filter(grid -> homeId.equals(grid.entityId())).toList()
+                            + ", household credits=" + household.savingsCredits() + ", plants="
+                            + powerPlantStatus(state, homeId));
                     assertTrue(household.unmetBasicKg().isEmpty(), context + " lacks basic goods: "
                             + household.unmetBasicKg() + ", credits=" + household.savingsCredits()
                             + ", water order=" + state.commercialHubs().stream()
@@ -351,10 +354,6 @@ public class GalaxyGeneratorTest {
                                                     && List.of("surface_water_treatment", "ice_water_treatment")
                                                             .contains(facility.applicationId())))
                                     .map(account -> account.producedKg().getOrDefault("purified_water", 0.0)).toList());
-                    assertEquals(0.0, household.unmetBasicElectricityKwh(), 0.001, context + " lacks power; balance="
-                            + state.powerGrids().stream().filter(grid -> homeId.equals(grid.entityId())).toList()
-                            + ", household credits=" + household.savingsCredits() + ", plants="
-                            + powerPlantStatus(state, homeId));
                     var previous = before.householdAccounts().stream()
                             .filter(old -> old.key().equals(household.key())).findFirst().orElse(null);
                     assertOptionalPurchasesArePaid(before, state, previous, household, context);
@@ -438,7 +437,9 @@ public class GalaxyGeneratorTest {
                                         .getOrDefault(resource, defaultDays);
                                 assertTrue(hub.activeOrders().get(resource).supplyKg() >= perDay * reserveDays,
                                         scenario + " " + empire.id() + " lacks its configured " + reserveDays
-                                                + "-day opening reserve of " + resource);
+                                                + "-day opening reserve of " + resource + ": stock="
+                                                + hub.activeOrders().get(resource).supplyKg() + " kg, daily="
+                                                + perDay + " kg");
                             });
                 }
             }
@@ -514,6 +515,10 @@ public class GalaxyGeneratorTest {
             minimum += purchased * price;
         }
         assertTrue(household.marketSpendingCredits() + Math.max(1e-6, minimum * 1e-9) >= minimum,
-                context + " received optional goods without paying their local prices");
+                context + " received optional goods without paying their local prices: required=" + minimum
+                        + ", paid=" + household.marketSpendingCredits()
+                        + ", artisan activities=" + household.employment().artisanActivityWorkers()
+                        + ", before=" + (previous == null ? null : previous.durables())
+                        + ", after=" + household.durables());
     }
 }

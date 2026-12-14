@@ -32,35 +32,48 @@ public final class PublicOperatingCapital {
             Funding funding = funding(state, facility, policy, required);
             if (funding == null) continue;
             accounts.removeIf(a -> a.facilityId().equals(facility.id()));
-            accounts.add(old.withOperatingCash(old.operatingCashCredits() + funding.amount()));
-            state = funding.localSheet() == null
-                    ? BusinessCash.change(state, facility.ownerEntityId(), -funding.amount())
-                    : state.withPlanetaryBalanceSheets(replaceSheet(state.planetaryBalanceSheets(), funding.localSheet()));
+            accounts.add(old.withOperatingCash(old.operatingCashCredits() + funding.total()));
+            if (funding.localSheet() != null)
+                state = state.withPlanetaryBalanceSheets(replaceSheet(state.planetaryBalanceSheets(), funding.localSheet()));
+            if (funding.empireAmount() > 0)
+                state = BusinessCash.change(state, facility.ownerEntityId(), -funding.empireAmount());
             state = state.withIndustryAccounts(accounts);
-            var ledger = state.financialDebtLedger().recordCashTransfer(funding.sourceType(), funding.sourceId(),
-                    funding.sourceAccount(), "INDUSTRY_ACCOUNT", facility.id(), "OPERATING_CASH", funding.amount(),
-                    state.turn(), "PUBLIC_FACILITY_WORKING_CAPITAL", facility.id() + ":" + state.turn());
+            var ledger = state.financialDebtLedger();
+            if (funding.localAmount() > 0)
+                ledger = ledger.recordCashTransfer("MUNICIPAL_BALANCE_SHEET", facility.planetId(), "LOCAL_RESERVES",
+                        "INDUSTRY_ACCOUNT", facility.id(), "OPERATING_CASH", funding.localAmount(), state.turn(),
+                        "PUBLIC_FACILITY_WORKING_CAPITAL", facility.id() + ":" + state.turn() + ":local");
+            if (funding.empireAmount() > 0)
+                ledger = ledger.recordCashTransfer("EMPIRE", facility.ownerEntityId(), "CASH", "INDUSTRY_ACCOUNT",
+                        facility.id(), "OPERATING_CASH", funding.empireAmount(), state.turn(),
+                        "PUBLIC_FACILITY_WORKING_CAPITAL", facility.id() + ":" + state.turn() + ":empire");
             state = state.toBuilder().financialDebtLedger(ledger).build();
         }
         return state;
     }
 
-    private record Funding(double amount, String sourceType, String sourceId, String sourceAccount,
-                           PlanetaryBalanceSheet localSheet) {}
+    private record Funding(double localAmount, double empireAmount, PlanetaryBalanceSheet localSheet) {
+        double total() { return localAmount + empireAmount; }
+    }
 
     private static Funding funding(GameState state, IndustrialFacility facility,
                                    OperatingReservePolicy policy, double required) {
         if (required <= 0.0) return null;
         PlanetaryBalanceSheet local = state.planetaryBalanceSheets().stream()
                 .filter(sheet -> sheet.planetId().equals(facility.planetId())).findFirst().orElse(null);
-        if (local != null && local.uncollectedLocalCredits() - local.outstandingDebtCredits() >= required)
-            return new Funding(required, "MUNICIPAL_BALANCE_SHEET", local.planetId(),
-                    "LOCAL_RESERVES", local.withUncollectedLocalCredits(local.uncollectedLocalCredits() - required));
+        double localAvailable = local == null ? 0 : Math.max(0,
+                local.uncollectedLocalCredits() - local.outstandingDebtCredits());
+        double fromLocal = Math.min(required, localAvailable);
+        double remaining = required - fromLocal;
         Empire owner = state.empires().stream().filter(empire -> empire.id().equals(facility.ownerEntityId()))
                 .findFirst().orElse(null);
-        if (owner != null && owner.treasuryCredits() - required >= policy.treasuryReserveCredits())
-            return new Funding(required, "EMPIRE", facility.ownerEntityId(), "CASH", null);
-        return null;
+        double empireAvailable = owner == null ? 0 : Math.max(0,
+                owner.treasuryCredits() - policy.treasuryReserveCredits());
+        double fromEmpire = Math.min(remaining, empireAvailable);
+        if (fromLocal + fromEmpire <= 0) return null;
+        PlanetaryBalanceSheet updatedLocal = fromLocal <= 0 ? null
+                : local.withUncollectedLocalCredits(local.uncollectedLocalCredits() - fromLocal);
+        return new Funding(fromLocal, fromEmpire, updatedLocal);
     }
 
     private static List<PlanetaryBalanceSheet> replaceSheet(List<PlanetaryBalanceSheet> sheets,

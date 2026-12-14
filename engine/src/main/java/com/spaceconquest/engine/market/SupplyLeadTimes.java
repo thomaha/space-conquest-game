@@ -30,14 +30,14 @@ public final class SupplyLeadTimes {
                 var recipe = IndustryRecipeCatalog.forFacility(state, facility);
                 if (recipe == null) continue;
                 double upstream = recipe.inputsKg().keySet().stream().mapToDouble(id -> previous.getOrDefault(id, 0.0)).max().orElse(0);
-                double own = recipe.farming() == null ? recipe.work() == null ? 1 : Math.max(1, recipe.work().minimumProcessingDays())
-                        : recipe.farming().growingDays();
-                if (recipe.farming() != null) {
-                    var account = accountsByFacility.get(facility.id());
-                    var growth = account == null ? FarmingState.empty() : account.farmingState();
-                    if (growth.cultivatedBatches() > 0) own = Math.max(1, own - (state.turn() - growth.startedTurn() + 1));
-                }
-                double lead = Math.min(360, own + upstream);
+                var account = accountsByFacility.get(facility.id());
+                var growth = account == null ? FarmingState.empty() : account.farmingState();
+                double own = recipe.farming() == null ? recipe.work() == null ? 1
+                        : Math.max(1, recipe.work().minimumProcessingDays())
+                        : growth.nextHarvestLeadDays(state.turn(), recipe.farming().growingDays());
+                double upstreamLead = recipe.farming() != null && !growth.scheduledHarvestBatches().isEmpty()
+                        ? 0 : upstream;
+                double lead = Math.min(360, own + upstreamLead);
                 recipe.outputsKg().keySet().forEach(id -> next.merge(id, lead, Math::min));
             }
             if (next.equals(times)) break;

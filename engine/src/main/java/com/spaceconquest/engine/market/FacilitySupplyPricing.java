@@ -95,12 +95,20 @@ public final class FacilitySupplyPricing {
         boolean typed = ProductionWork.definition(facility.applicationId()) != null;
         double rated = ratedBatches(state, facility, facilityPlan, recipe, typed);
         if (rated <= 0) return List.of();
+        double installedRated = ratedBatches(state, assigned, initialPlan, recipe, typed);
         double energyPerBatch = typed ? ProductionWork.definition(facilityPlan).energyKwhPerBatch()
                 : PowerProcessor.requestedIndustryKw(facility, facility.allocatedWorkers()) * 24 / rated;
         double batches = capacityBatches(state, facility, recipe, hub, requestedMaterial, energyBudgets,
                 energyPerBatch, rated);
+        var marketStock = MaterialGradePolicy.marketStock(state, facility, hub);
+        var heldStock = localSupply.account() == null ? Map.<String, Double>of()
+                : localSupply.account().inputStockKg();
+        boolean hive = IndustrialFacility.HIVE_GRID.equals(facility.ownershipType());
+        var availableInputs = MaterialGradePolicy.includeHeldStock(marketStock, heldStock,
+                (id, quantity) -> MarketTariffPolicy.quote(state, hub, facility.ownerEntityId(),
+                        MarketProcessor.basePricePerKg(id), hive).totalPricePerKg());
         var inputs = MaterialGradePolicy.planMarketInputs(recipe.inputsKg(), batches,
-                MaterialGradePolicy.marketStock(state, facility, hub), MaterialGradePolicy.catalog());
+                availableInputs, MaterialGradePolicy.catalog());
         batches = Math.min(batches, inputs.batches());
         if (batches <= 0) return List.of();
         double materials = inputs.costCredits() / inputs.batches();
@@ -111,12 +119,21 @@ public final class FacilitySupplyPricing {
         double funds = cashByFacility.getOrDefault(facility.id(), 0.0);
         if (variable > 0) batches = Math.min(batches, Math.max(0, funds - payroll - maintenance) / variable);
         if (batches <= rated * 1e-9 || funds < payroll + maintenance) return List.of();
-        double capital = capital(state, hub, facility) / SupplyPricingPolicy.current().capitalRecoveryDays();
+        double fixedCostShare = fixedCostShare(batches, installedRated);
+        double allocatedMaintenance = maintenance * fixedCostShare;
+        double capital = capital(state, hub, facility) / SupplyPricingPolicy.current().capitalRecoveryDays()
+                * fixedCostShare;
         var offers = new ArrayList<SupplyOffer>();
-        addOffers(state, hub, facility, recipe, batches, payroll + maintenance + batches * variable,
+        addOffers(state, hub, facility, recipe, batches, payroll + allocatedMaintenance + batches * variable,
                 capital, offers, requestedMaterial, localSupply,
                 taxRatesByOwner.getOrDefault(facility.ownerEntityId(), 0.0));
         return offers;
+    }
+
+    static double fixedCostShare(double quotedBatches, double installedRatedBatches) {
+        if (!Double.isFinite(quotedBatches) || !Double.isFinite(installedRatedBatches)
+                || quotedBatches <= 0 || installedRatedBatches <= 0) return 0;
+        return Math.clamp(quotedBatches / installedRatedBatches, 0, 1);
     }
 
     private static double ratedBatches(GameState state, IndustrialFacility facility,
@@ -161,11 +178,10 @@ public final class FacilitySupplyPricing {
         double weight = quantities.entrySet().stream()
                 .mapToDouble(output -> output.getValue() * MarketProcessor.basePricePerKg(output.getKey())).sum();
         if (weight <= 0) return;
-        double delay = recipe.farming() == null ? recipe.work() == null ? 1 : Math.max(1, recipe.work().minimumProcessingDays()) : recipe.farming().growingDays();
-        if (recipe.farming() != null) {
-            var growth = local.account() == null ? FarmingState.empty() : local.account().farmingState();
-            if (growth.cultivatedBatches() > 0) delay = Math.max(1, delay - (state.turn() - growth.startedTurn() + 1));
-        }
+        var growth = local.account() == null ? FarmingState.empty() : local.account().farmingState();
+        double delay = recipe.farming() == null ? recipe.work() == null ? 1
+                : Math.max(1, recipe.work().minimumProcessingDays())
+                : growth.nextHarvestLeadDays(state.turn(), recipe.farming().growingDays());
         // Allocate the complete bill once across demanded primary products. Unsold byproducts earn no forecast credit.
         for (var output : quantities.entrySet()) {
             double quantity = output.getValue();
