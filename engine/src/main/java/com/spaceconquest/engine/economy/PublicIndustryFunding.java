@@ -43,8 +43,10 @@ public final class PublicIndustryFunding {
                     state, hub, facility.ownerEntityId(), order.pricePerKg(), hive).totalPricePerKg();
         }).sum() * batches;
         double power = account.powerCostsCredits();
+        double services = FactoryServicePurchasePolicy.baselineCostCredits(ServiceCategoryPolicy.load(),
+                facility.applicationId(), facility.allocatedWorkers());
         double daily = inputs + power + facility.allocatedWorkers() * Profession.getBaseWageForProfession(facility.workerProfessionId())
-                + OperatingReservePolicy.maintenance(facility);
+                + services + OperatingReservePolicy.maintenance(facility);
         return Math.max(0, Math.min(policy.maximumCashCredits(), daily * policy.targetDays()) - account.operatingCashCredits());
     }
 }

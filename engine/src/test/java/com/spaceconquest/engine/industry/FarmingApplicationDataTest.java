@@ -113,8 +113,8 @@ class FarmingApplicationDataTest {
                 IndustrialFacility.PUBLIC_STATE, 1, 0, "farmer", false, 0, automatic), automatic);
         var fullService = com.spaceconquest.engine.economy.ServiceSectorAccount.empty("earth")
                 .settleAgainstCategories(0, 0, 0, 0, 0, 0, 100, 100, 100, 1,
-                        Map.of("operational", 50.0, "professional", 50.0),
-                        Map.of("operational", 50.0, "professional", 50.0));
+                        Map.of("basic", 80.0, "skilled", 10.0, "professional", 10.0),
+                        Map.of("basic", 80.0, "skilled", 10.0, "professional", 10.0));
         var state = GameState.builder().solarSystems(DataModelLoader.loadSolarSystems()).empires(List.of(owner))
                 .businessLedger(com.spaceconquest.engine.economy.BusinessLedger.empty()
                         .withServiceSectorAccount("earth", fullService))

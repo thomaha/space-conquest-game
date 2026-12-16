@@ -35,7 +35,12 @@ public class IndustryMarketProcessor {
             return new LaunchSettlement(fees + other.fees(), powerCosts + other.powerCosts());
         }
     }
-    private record MaintenanceSettlement(double costCredits, double coverageFraction) { }
+    private record MaintenanceSettlement(double costCredits, double coverageFraction,
+                                        Map<String, Double> recoveredKg) {
+        private MaintenanceSettlement {
+            recoveredKg = recoveredKg == null ? Map.of() : Map.copyOf(recoveredKg);
+        }
+    }
     private record MaintenanceMaterialPlan(Map<String, Double> purchasesKg,
                                           Map<String, Double> coverageByMaterial) { }
     private record HouseholdFoodReserve(double dailyNeedKg, double storedKg) { }
@@ -343,7 +348,8 @@ public class IndustryMarketProcessor {
         double maintainedCapacity = previous == null ? 1.0 : previous.assetConditionFraction();
         var refinery = previous == null ? RefineryState.empty() : previous.refineryState();
         var farming = previous == null ? FarmingState.empty() : previous.farmingState();
-        var refining = RefineryProcess.plan(ledger.state.withCommercialHubs(List.copyOf(ledger.hubs.values())), facility, refinery);
+        var refining = RefineryProcess.plan(ledger.state.withCommercialHubs(List.copyOf(ledger.hubs.values())),
+                facility, refinery, inputStock, inputOreInventory);
         IndustryRecipeCatalog.Recipe recipe = refining == null ? DevelopedFactory.recipe(facility) : refining.recipe();
         if (recipe != null && recipe.farming() != null && recipe.farming().establishmentDays() > 0)
             farming = farming.beginEstablishment(recipe.applicationId(), ledger.state.turn());
@@ -368,10 +374,9 @@ public class IndustryMarketProcessor {
                 && FacilityManufacturingCapacity.canOperate(ledger.state, facility)
                 && AssayProcess.accepts(recipe, hub)
                 && ProcessInput.assaysSupported(recipe, facility.planetId(), ledger.depositIndex)) {
-            double batches = Math.min(poweredWorkers, facility.allocatedWorkers())
-                    * facility.getEffectiveThroughputMultiplier()
-                    * ApplicationProduction.modifiersForFacility(ledger.state, facility).effectMultiplier()
-                    * recipe.technologyMultiplier(ledger.state, facility.ownerEntityId()) / recipe.workersPerBatch();
+            int workingOperators = Math.min(poweredWorkers, facility.allocatedWorkers());
+            double batches = workBased ? 0 : ProductionWork.legacyBatchesPerDay(
+                    ledger.state, facility, recipe, workingOperators);
             ProductionWork.EnergyBudget budget = null;
             if (workBased) {
                 // Compatibility processor entry points supply settled powered operators but no grid budget.
@@ -383,10 +388,6 @@ public class IndustryMarketProcessor {
                         : workEnergy.getOrDefault(facility.id(), new ProductionWork.EnergyBudget(0, 0));
                 batches = Math.min(quote.batchesPerDay(), budget.availableKwh()
                         / workDefinition.energyKwhPerBatch());
-            } else {
-                batches *= com.spaceconquest.engine.economy.ServiceSectorPolicy.load()
-                        .efficiencyMultiplier(ledger.state.businessLedger()
-                                .serviceCoverageRatio(facility.planetId(), recipe.applicationId()));
             }
             batches *= maintainedCapacity;
             if (refining != null) batches = Math.min(batches, refining.maximumBatches());
@@ -422,8 +423,9 @@ public class IndustryMarketProcessor {
             farming = farming.harvested(ledger.state.turn(), recipe.farming());
         }
         Map<String, Double> retained = retainHouseholdOutputs(workDefinition, facility, produced, stock, ledger);
-        double sales = sellStock(facility, hub, recipe, stock, sold, captured, ledger);
         MaintenanceSettlement materialMaintenance = buyMaintenanceMaterials(facility, hub, ledger);
+        addMaintenanceRecovery(facility, materialMaintenance.recoveredKg(), stock, ledger);
+        double sales = sellStock(facility, hub, recipe, stock, sold, captured, ledger);
         double requiredFixedMaintenance = OperatingReservePolicy.maintenance(facility);
         double fixedMaintenance = Math.min(requiredFixedMaintenance,
                 ledger.ownerBalance(facility));
@@ -611,12 +613,12 @@ public class IndustryMarketProcessor {
 
     private MaintenanceSettlement buyMaintenanceMaterials(IndustrialFacility facility, CommercialHub hub, Ledger ledger) {
         var needs = FacilityMaintenancePolicy.dailyMaterialRequirements(ledger.state, facility);
-        if (needs.isEmpty()) return new MaintenanceSettlement(0, 1);
-        if (hub == null) return new MaintenanceSettlement(0, 0);
+        if (needs.isEmpty()) return new MaintenanceSettlement(0, 1, Map.of());
+        if (hub == null) return new MaintenanceSettlement(0, 0, Map.of());
         CommercialHub currentHub = ledger.hubs.get(hub.id());
         var plan = planMaintenanceMaterials(needs, facility, currentHub, ledger.state);
         if (plan.purchasesKg().isEmpty()) return new MaintenanceSettlement(0,
-                maintenanceMaterialFraction(plan.coverageByMaterial()));
+                maintenanceMaterialFraction(plan.coverageByMaterial()), Map.of());
         double buyerCost = buyerCostCredits(plan.purchasesKg(), facility, currentHub, ledger);
         double cash = IndustrialFacility.HIVE_GRID.equals(facility.ownershipType())
                 ? Double.MAX_VALUE : Math.max(0, ledger.ownerBalance(facility));
@@ -624,7 +626,24 @@ public class IndustryMarketProcessor {
         double cost = settleMaterialPurchases(scalePurchases(plan.purchasesKg(), cashFraction),
                 facility, hub, ledger, "maintenance");
         double materialFraction = maintenanceMaterialFraction(plan.coverageByMaterial());
-        return new MaintenanceSettlement(cost, Math.clamp(materialFraction * cashFraction, 0, 1));
+        var installation = DevelopedFactory.installation(facility);
+        var recovered = FacilityMaintenanceRecovery.recoveredKg(installation, needs,
+                plan.coverageByMaterial(), cashFraction);
+        return new MaintenanceSettlement(cost, Math.clamp(materialFraction * cashFraction, 0, 1), recovered);
+    }
+
+    private void addMaintenanceRecovery(IndustrialFacility facility, Map<String, Double> recoveredKg,
+                                       Map<String, Double> stock, Ledger ledger) {
+        if (recoveredKg.isEmpty()) return;
+        var lots = new ArrayList<OreLot>();
+        recoveredKg.forEach((material, kg) -> {
+            if (kg < 1) return;
+            stock.merge(material, kg, Double::sum);
+            lots.add(new OreLot(material, "maintenance-recovery:" + facility.id(), kg,
+                    OreAssay.standard(material)));
+        });
+        if (!lots.isEmpty()) ledger.ore.put(facility.id(),
+                ledger.ore.getOrDefault(facility.id(), OreInventory.empty()).plus(new OreInventory(lots)));
     }
 
     private MaintenanceMaterialPlan planMaintenanceMaterials(Map<String, Double> needs,

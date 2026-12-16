@@ -1,12 +1,19 @@
 package com.spaceconquest.engine.industry;
 
 import com.spaceconquest.engine.*;
+import com.spaceconquest.engine.economy.FactoryServicePurchasePolicy;
+import com.spaceconquest.engine.economy.ServiceCategoryPolicy;
 import com.spaceconquest.engine.market.*;
 import java.util.*;
 
 /** A uniform local tariff covering each participating supplier's share of expected funded sales. */
 public final class GridSupplyPricing {
-    public record Forecast(Map<String, Double> tariffs, Map<String, Double> productionEnergyKwh) {}
+    public record Forecast(Map<String, Double> tariffs, Map<String, Double> productionEnergyKwh,
+                           Map<String, Double> priceSignalEnergyKwh) {
+        public Forecast(Map<String, Double> tariffs, Map<String, Double> productionEnergyKwh) {
+            this(tariffs, productionEnergyKwh, productionEnergyKwh);
+        }
+    }
     private GridSupplyPricing() {}
     public static double price(GameState state, String body) {
         var local = state.toBuilder().industrialFacilities(state.industrialFacilities().stream().filter(f -> f.planetId().equals(body)).toList())
@@ -63,7 +70,52 @@ public final class GridSupplyPricing {
                 energy.put(f.id(), PowerProcessor.requestedIndustryKw(f, balance.poweredWorkers().getOrDefault(f.id(), 0)) * 24));
         MarketPerformanceDiagnostics.finish("grid_energy_budget", state.industrialFacilities().size(), energyTimingStart);
         var tariffs = tariffs(state, power.accounts(), balance);
-        return new Forecast(tariffs, Map.copyOf(energy));
+        var priceSignalEnergy = priceSignalEnergyKwh(state, balance, energy);
+        return new Forecast(tariffs, Map.copyOf(energy), priceSignalEnergy);
+    }
+
+    private static Map<String, Double> priceSignalEnergyKwh(GameState state, PowerProcessor.DayResult balance,
+                                                              Map<String, Double> fundedEnergy) {
+        var availableSurplus = new HashMap<String, Double>();
+        balance.grids().forEach(grid -> availableSurplus.put(grid.entityId(),
+                Math.max(0, grid.netBalanceKw()) * 24));
+        state.powerGrids().forEach(grid -> availableSurplus.merge(grid.entityId(),
+                Math.max(0, grid.netBalanceKw()) * 24, Math::max));
+        var extraDemand = new HashMap<String, Double>();
+        var demandByFacility = new HashMap<String, Double>();
+        var facilitiesById = new HashMap<String, IndustrialFacility>();
+        for (var facility : state.industrialFacilities()) {
+            facilitiesById.putIfAbsent(facility.id(), facility);
+            if (facility.tier() <= 0 || facility.isUndergoingExpansion()) continue;
+            double rated = ratedProductionEnergyKwh(state, facility);
+            double extra = Math.max(0, rated - fundedEnergy.getOrDefault(facility.id(), 0.0));
+            if (extra <= 0) continue;
+            demandByFacility.put(facility.id(), extra);
+            extraDemand.merge(facility.planetId(), extra, Double::sum);
+        }
+        var result = new HashMap<String, Double>(fundedEnergy);
+        for (var entry : demandByFacility.entrySet()) {
+            var facility = facilitiesById.get(entry.getKey());
+            if (facility == null) continue;
+            double totalExtra = extraDemand.getOrDefault(facility.planetId(), 0.0);
+            double surplus = availableSurplus.getOrDefault(facility.planetId(), 0.0);
+            double allocated = totalExtra <= 0 ? 0 : Math.min(1, surplus / totalExtra) * entry.getValue();
+            result.merge(facility.id(), allocated, Double::sum);
+        }
+        return Map.copyOf(result);
+    }
+
+    private static double ratedProductionEnergyKwh(GameState state, IndustrialFacility facility) {
+        if (ProductionWork.definition(facility.applicationId()) != null) {
+            var recipe = DevelopedFactory.recipe(facility);
+            var definition = ProductionWork.definition(state, facility);
+            if (recipe != null && definition != null)
+                return ProductionWork.nominalBatches(state, facility, recipe) * definition.energyKwhPerBatch();
+            return ProductionWork.nominalKw(facility, facility.allocatedWorkers()) * 24;
+        }
+        double efficiency = com.spaceconquest.engine.economy.ServiceSectorPolicy.load().efficiencyMultiplier(
+                state.businessLedger().serviceCoverageRatio(facility.planetId(), facility.applicationId()));
+        return PowerProcessor.requestedIndustryKw(facility, facility.allocatedWorkers()) * 24 * efficiency;
     }
     public static Map<String, Double> tariffs(GameState state, List<IndustryAccount> generators, PowerProcessor.DayResult balance) {
         long timingStart = MarketPerformanceDiagnostics.start();
@@ -115,7 +167,10 @@ public final class GridSupplyPricing {
             double maintenance = FacilitySupplyPricing.declaredMaintenance(facility)
                     + FacilityMaintenancePolicy.dailyMaterialCostCredits(state, facility,
                     hubsByBody.get(facility.planetId()));
-            double costs = account.inputCostsCredits() + account.wageCostsCredits() + maintenance;
+            double factoryServices = FactoryServicePurchasePolicy.baselineCostCredits(
+                    ServiceCategoryPolicy.load(), facility.applicationId(), account.paidWorkers());
+            double costs = account.inputCostsCredits() + account.wageCostsCredits() + maintenance
+                    + factoryServices;
             double reserve = FacilitySupplyPricing.capital(state, facility)
                     / SupplyPricingPolicy.current().capitalRecoveryDays();
             costsByOwner.merge(facility.ownerEntityId(), costs, Double::sum);

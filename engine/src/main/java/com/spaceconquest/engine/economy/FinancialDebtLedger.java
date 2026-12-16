@@ -122,6 +122,27 @@ public record FinancialDebtLedger(List<DebtInstrument> instruments, List<Financi
                 FinancialPosting.credit("EMPIRE", empireId, "EXPLORATION_REWARD_REVENUE", amount)));
     }
 
+    /** Records bank-created deposit interest without imposing a deposit-backed loan limit. */
+    public FinancialDebtLedger recordHouseholdDepositInterest(String bodyId, double amount, long turn) {
+        if (blank(bodyId) || !positiveFinite(amount)) return this;
+        return append("HOUSEHOLD_DEPOSIT_INTEREST", bodyId, turn, List.of(
+                FinancialPosting.debit("BANKING_SYSTEM", "POOLED_BANK", "DEPOSIT_INTEREST_EXPENSE", amount),
+                FinancialPosting.credit("BANKING_SYSTEM", "POOLED_BANK", "DEPOSIT_LIABILITY", amount),
+                FinancialPosting.debit("HOUSEHOLD_COHORT", bodyId, "DEPOSIT_ASSET", amount),
+                FinancialPosting.credit("HOUSEHOLD_COHORT", bodyId, "DEPOSIT_INTEREST_INCOME", amount)));
+    }
+
+    /** Records a cash dividend paid from corporate retained earnings to a household cohort. */
+    public FinancialDebtLedger recordHouseholdDividendPayment(String corporationId, String householdKey,
+            double amount, long turn) {
+        if (blank(corporationId) || blank(householdKey) || !positiveFinite(amount)) return this;
+        return append("HOUSEHOLD_DIVIDEND", corporationId + ":" + householdKey, turn, List.of(
+                FinancialPosting.debit("CORPORATION", corporationId, "RETAINED_EARNINGS", amount),
+                FinancialPosting.credit("CORPORATION", corporationId, "CASH", amount),
+                FinancialPosting.debit("HOUSEHOLD_COHORT", householdKey, "CASH", amount),
+                FinancialPosting.credit("HOUSEHOLD_COHORT", householdKey, "DIVIDEND_INCOME", amount)));
+    }
+
     public FinancialDebtLedger recordReplacementReserveFunding(String ownerId, String sourceType,
             String sourceId, String sourceAccountClass, double amount, long turn) {
         if (!positiveFinite(amount)) return this;
@@ -275,6 +296,11 @@ public record FinancialDebtLedger(List<DebtInstrument> instruments, List<Financi
         if (!roundingBalanced(inflow, outflow))
             throw new IllegalStateException("Household savings reassignment must conserve local cash: inflow="
                     + inflow + ", outflow=" + outflow + ", difference=" + (inflow - outflow));
+        double rounding = inflow - outflow;
+        if (rounding > 0.0) postings.add(FinancialPosting.credit("SYSTEM", "HOUSEHOLD_SAVINGS_ROUNDING",
+                "ROUNDING_EQUITY", rounding));
+        else if (rounding < 0.0) postings.add(FinancialPosting.debit("SYSTEM", "HOUSEHOLD_SAVINGS_ROUNDING",
+                "ROUNDING_EQUITY", -rounding));
         return append("HOUSEHOLD_SAVINGS_REASSIGNMENT", bodyId, turn, postings);
     }
 

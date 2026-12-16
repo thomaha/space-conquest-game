@@ -193,10 +193,22 @@ public final class ProductionWork {
         return new WorkPlan(blocked(definition, reason), recipe, refining, definition);
     }
 
-    private static double serviceEfficiencyMultiplier(GameState state, IndustrialFacility facility,
+    public static double serviceEfficiencyMultiplier(GameState state, IndustrialFacility facility,
                                                       String applicationId) {
         return com.spaceconquest.engine.economy.ServiceSectorPolicy.load().efficiencyMultiplier(
                 state.businessLedger().serviceCoverageRatio(facility.planetId(), applicationId));
+    }
+
+    /** Shared capacity estimate for legacy recipes, including the same service modifier used at settlement. */
+    public static double legacyBatchesPerDay(GameState state, IndustrialFacility facility,
+                                             IndustryRecipeCatalog.Recipe recipe, int workers) {
+        if (state == null || facility == null || recipe == null || workers <= 0
+                || recipe.workersPerBatch() <= 0) return 0;
+        return workers * facility.getEffectiveThroughputMultiplier()
+                * ApplicationProduction.modifiersForFacility(state, facility).effectMultiplier()
+                * recipe.technologyMultiplier(state, facility.ownerEntityId())
+                * serviceEfficiencyMultiplier(state, facility, recipe.applicationId())
+                / recipe.workersPerBatch();
     }
     /** Rated baseline load for catalogs and opening assets without a world snapshot. */
     public static double nominalKw(IndustrialFacility facility, int operators) {

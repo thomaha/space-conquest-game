@@ -47,6 +47,11 @@ public final class MarketStockpilePolicy {
         return CONFIG.refillDays();
     }
 
+    /** Prices use one shared availability horizon; replenishment has its own shared reserve horizon. */
+    public static double priceTargetDays() {
+        return CONFIG.priceTargetDays();
+    }
+
     public static double initialHubAccountCredits() {
         return CONFIG.initialHubAccountCredits();
     }

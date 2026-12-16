@@ -1,30 +1,44 @@
 {
   "categories": {
-    "operational": {
+    "basic": {
       "workerProfessionId": "service_worker",
-      "referenceDailyWageCredits": 35.0,
+      "referenceDailyWageCredits": 14.0,
       "unitsPerWorkerDay": 1.05,
       "householdUnitsPerResidentDay": {
         "basic": 0.14,
-        "comfortable": 0.12,
-        "affluent": 0.10
+        "comfortable": 0.10,
+        "affluent": 0.06
       },
-      "factoryUnitsPerWorkerDay": 0.04,
+      "factoryUnitsPerWorkerDay": 0.035,
       "publicUnitsPerWorkerDay": 0.04,
       "consumerGoodsOperatingCostShare": 0.05,
-      "factoryEfficiencyWeight": 0.5
+      "factoryEfficiencyWeight": 0.55
+    },
+    "skilled": {
+      "workerProfessionId": "skilled_service_worker",
+      "referenceDailyWageCredits": 35.0,
+      "unitsPerWorkerDay": 1.05,
+      "householdUnitsPerResidentDay": {
+        "basic": 0.03,
+        "comfortable": 0.05,
+        "affluent": 0.06
+      },
+      "factoryUnitsPerWorkerDay": 0.01,
+      "publicUnitsPerWorkerDay": 0.005,
+      "consumerGoodsOperatingCostShare": 0.05,
+      "factoryEfficiencyWeight": 0.25
     },
     "professional": {
       "workerProfessionId": "professional_service_worker",
       "referenceDailyWageCredits": 70.0,
       "unitsPerWorkerDay": 1.05,
       "householdUnitsPerResidentDay": {
-        "basic": 0.04,
-        "comfortable": 0.06,
-        "affluent": 0.08
+        "basic": 0.01,
+        "comfortable": 0.03,
+        "affluent": 0.06
       },
-      "factoryUnitsPerWorkerDay": 0.01,
-      "publicUnitsPerWorkerDay": 0.01,
+      "factoryUnitsPerWorkerDay": 0.005,
+      "publicUnitsPerWorkerDay": 0.005,
       "consumerGoodsOperatingCostShare": 0.05,
       "factoryEfficiencyWeight": 0.5
     }
@@ -32,22 +46,26 @@
   "factoryApplications": {
     "food_processing": {
       "unitsPerWorkerDay": {
-        "operational": 0.04,
+        "basic": 0.034,
+        "skilled": 0.006,
         "professional": 0.0025
       },
       "efficiencyWeights": {
-        "operational": 0.8,
-        "professional": 0.2
+        "basic": 0.8,
+        "skilled": 0.1,
+        "professional": 0.1
       }
     },
     "electronics": {
       "unitsPerWorkerDay": {
-        "operational": 0.04,
-        "professional": 0.025
+        "basic": 0.03,
+        "skilled": 0.015,
+        "professional": 0.02
       },
       "efficiencyWeights": {
-        "operational": 0.35,
-        "professional": 0.65
+        "basic": 0.35,
+        "skilled": 0.25,
+        "professional": 0.4
       }
     }
   }

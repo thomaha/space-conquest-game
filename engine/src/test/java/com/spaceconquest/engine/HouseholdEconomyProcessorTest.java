@@ -267,7 +267,8 @@ class HouseholdEconomyProcessorTest {
                         && posting.accountClass().equals("CASH"))
                 .mapToDouble(posting -> posting.debitCredits()).sum(), 0.001);
         var serviceAccount = result.businessLedger().serviceSectorAccount("earth");
-        assertTrue(serviceAccount.categoryResults().containsKey("operational"));
+        assertTrue(serviceAccount.categoryResults().containsKey("basic"));
+        assertTrue(serviceAccount.categoryResults().containsKey("skilled"));
         assertTrue(serviceAccount.categoryResults().containsKey("professional"));
         assertEquals(serviceAccount.requiredServiceUnits(), serviceAccount.categoryResults().values().stream()
                 .mapToDouble(com.spaceconquest.engine.economy.ServiceCategoryResult::requiredUnits).sum(), 0.001);

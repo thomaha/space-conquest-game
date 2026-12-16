@@ -26,12 +26,19 @@ class EmploymentSectorCheckpointAuditTest {
         SpaceConquestEngine engine = new SpaceConquestEngine(GameStartScenario.PRE_SPACE_FLIGHT, 10, 20261213L);
         String home = engine.getGameState().solarSystems().getFirst().planets().stream()
                 .filter(planet -> !planet.populations().isEmpty()).findFirst().orElseThrow().id();
-        for (int day = 1; day <= 20; day++) engine.stepTurn();
+        printSupplierCashTrace(0, engine.getGameState(), home);
+        for (int day = 1; day <= 20; day++) {
+            engine.stepTurn();
+            printSupplierCashTrace(day, engine.getGameState(), home);
+            if (CHECKPOINTS.contains(day)) printSteelScrapFlowAudit(day, engine.getGameState(), home);
+            if (day == 4) printSupplierPriceSignal(day, engine.getGameState(), home, "sbr_polymerization");
+        }
         GameState state = engine.getGameState();
         printArtisanActivities(20, state, home);
         var facilities = state.industrialFacilities().stream().filter(facility -> home.equals(facility.planetId())
                 && Set.of("industrial_soil_cultivation", "managed_pasture_forage", "livestock_food_production",
-                "food_processing", "fine_food_preparation", "consumer_goods_mfg").contains(facility.applicationId())).toList();
+                "food_processing", "fine_food_preparation", "exclusive_food_preparation", "consumer_goods_mfg", "consumer_goods_refurbishment",
+                "consumer_goods_scrap_sorting").contains(facility.applicationId())).toList();
         for (var facility : facilities) {
             var hub = com.spaceconquest.engine.industry.FacilityMarketAccess.hub(state, facility);
             var account = state.industryAccounts().stream().filter(value -> facility.id().equals(value.facilityId()))
@@ -76,9 +83,20 @@ class EmploymentSectorCheckpointAuditTest {
                         .filter(account -> hub.id().equals(account.hubId())).mapToDouble(a -> a.unsettledSalesCredits()).sum())
                 .toList();
         System.out.println("Local market topology day 20: " + byBody);
+        printFacilityAudit(20, state, home);
+        printPowerAudit(20, state, home);
+        printFactoryOrderDiagnostics(20, state, home);
+        printMaterialVsSalesUnitCosts(state, home);
+        printRecoveryQuoteDiagnostics(state, home);
+        printFundedSupplierPriceProbe(state, home);
+        printPublicFundingProbe(state, home, "limestone_quarrying");
+        printPublicFundingProbe(state, home, "sbr_polymerization");
+        printPublicFundingProbe(state, home, "spodumene_acid_leaching");
+        printPublicFundingProbe(state, home, "nickel_sulfate_refining");
+        printPublicFundingProbe(state, home, "polypropylene_polymerization");
         var forecast = com.spaceconquest.engine.industry.GridSupplyPricing.forecast(state);
         for (var facility : facilities.stream().filter(value -> Set.of("fine_food_preparation",
-                "livestock_food_production").contains(value.applicationId())).toList()) {
+                "exclusive_food_preparation", "livestock_food_production").contains(value.applicationId())).toList()) {
             var hub = com.spaceconquest.engine.industry.FacilityMarketAccess.hub(state, facility);
             var account = state.industryAccounts().stream().filter(value -> facility.id().equals(value.facilityId()))
                     .findFirst().orElse(IndustryAccount.empty(facility.id()));
@@ -87,8 +105,12 @@ class EmploymentSectorCheckpointAuditTest {
             var offers = hub == null ? java.util.List.<com.spaceconquest.engine.market.SupplyOffer>of()
                     : com.spaceconquest.engine.market.FacilitySupplyPricing.offers(state, hub,
                     forecast.tariffs().getOrDefault(hub.entityId(), .02), forecast.productionEnergyKwh(), facility.id());
-            var order = hub == null ? null : hub.activeOrders().get(
-                    facility.applicationId().equals("fine_food_preparation") ? "fine_food" : "animal_source_food");
+            String outputMaterial = switch (facility.applicationId()) {
+                case "fine_food_preparation" -> "fine_food";
+                case "exclusive_food_preparation" -> "exclusive_food";
+                default -> "animal_source_food";
+            };
+            var order = hub == null ? null : hub.activeOrders().get(outputMaterial);
             var readiness = com.spaceconquest.engine.industry.FacilityOperatingReadiness.inspect(
                     state, facility.ownerEntityId(), facility.id());
             System.out.println("Food line financial day 20 " + facility.applicationId()
@@ -97,11 +119,129 @@ class EmploymentSectorCheckpointAuditTest {
                     + Math.round(account.inputCostsCredits()) + ",wages:" + Math.round(account.wageCostsCredits())
                     + ",power:" + Math.round(account.powerCostsCredits())
                     + " marketPrice=" + Math.round(order == null ? 0 : order.pricePerKg() * 100) / 100.0
+                    + " marketStock/demand=" + Math.round(order == null ? 0 : order.supplyKg()) + "/"
+                    + Math.round(order == null ? 0 : order.demandKg())
+                    + " produced/sold=" + account.producedKg().getOrDefault(outputMaterial, 0.0) + "/"
+                    + account.soldKg().getOrDefault(outputMaterial, 0.0)
                     + " decision=" + state.businessLedger().operatingDecisions().get(facility.id())
                     + " readiness=" + readiness + " municipalCash/debt="
                     + Math.round(municipal == null ? 0 : municipal.uncollectedLocalCredits()) + "/"
                     + Math.round(municipal == null ? 0 : municipal.outstandingDebtCredits())
                     + " offers=" + offers);
+        }
+    }
+
+    private void printSteelScrapFlowAudit(int day, GameState state, String home) {
+        var households = state.householdAccounts().stream().filter(account -> home.equals(account.bodyId())).toList();
+        double retiredGoodsKg = households.stream().mapToDouble(account -> account.durables().retiredKg()
+                .entrySet().stream().filter(entry -> entry.getKey().contains("goods")
+                        || entry.getKey().contains("vehicle")).mapToDouble(Map.Entry::getValue).sum()).sum();
+        double householdScrapBufferKg = households.stream().mapToDouble(account ->
+                account.durables().collected().massKg("steel_scrap")).sum();
+        double publicRecoveredScrapKg = state.planetaryBalanceSheets().stream()
+                .filter(sheet -> home.equals(sheet.planetId()))
+                .mapToDouble(sheet -> sheet.municipalMaterials().recoveredKg().getOrDefault("steel_scrap", 0.0)).sum();
+        var accounts = state.industryAccounts().stream().collect(java.util.stream.Collectors.toMap(
+                IndustryAccount::facilityId, account -> account, (left, right) -> left));
+        var scrapProducers = new java.util.TreeMap<String, Double>();
+        double bofCrudeKg = 0, eafCrudeKg = 0;
+        double installedSteelReplacementKg = 0, coveredSteelScrapRecoveryKg = 0;
+        for (var facility : state.industrialFacilities()) {
+            if (!home.equals(facility.planetId())) continue;
+            var account = accounts.get(facility.id());
+            if (account == null) continue;
+            var maintenance = com.spaceconquest.engine.industry.FacilityMaintenancePolicy
+                    .dailyMaterialRequirements(state, facility);
+            double steelReplacementKg = maintenance.getOrDefault("steel", 0.0);
+            installedSteelReplacementKg += steelReplacementKg;
+            var installation = com.spaceconquest.engine.industry.DevelopedFactory.installation(facility);
+            if (installation != null) coveredSteelScrapRecoveryKg += steelReplacementKg
+                    * installation.constructionRecoveryOutputsKgPerInputKg().getOrDefault("steel", Map.of())
+                    .getOrDefault("steel_scrap", 0.0) * account.maintenanceCoverageFraction();
+            double scrapKg = account.producedKg().getOrDefault("steel_scrap", 0.0);
+            if (scrapKg > 0) scrapProducers.merge(facility.applicationId(), scrapKg, Double::sum);
+            double crudeKg = account.producedKg().getOrDefault("crude_steel", 0.0);
+            if (facility.applicationId().equals("alloy_steel")) bofCrudeKg += crudeKg;
+            if (facility.applicationId().equals("electric_arc_steelmaking")) eafCrudeKg += crudeKg;
+        }
+        var scrapMarket = state.commercialHubs().stream().filter(hub -> home.equals(hub.entityId()))
+                .map(hub -> hub.id() + ":" + Math.round(hub.activeOrders().getOrDefault("steel_scrap",
+                        new com.spaceconquest.engine.MarketOrder("steel_scrap", 0, 0, 0, 0)).supplyKg())
+                        + "/" + Math.round(hub.activeOrders().getOrDefault("steel_scrap",
+                        new com.spaceconquest.engine.MarketOrder("steel_scrap", 0, 0, 0, 0)).demandKg()))
+                .toList();
+        System.out.println("Steel scrap flow day " + day + " retiredGoodsKg=" + Math.round(retiredGoodsKg)
+                + " householdScrapBufferKg=" + Math.round(householdScrapBufferKg)
+                + " publicRecoveredScrapKg=" + Math.round(publicRecoveredScrapKg)
+                + " scrapProducedByLine=" + scrapProducers + " industrialSteelReplacement/recoverableKg="
+                + Math.round(installedSteelReplacementKg) + "/" + Math.round(coveredSteelScrapRecoveryKg)
+                + " crudeSteel(Bof/Eaf)="
+                + Math.round(bofCrudeKg) + "/" + Math.round(eafCrudeKg) + " market(supply/demand)=" + scrapMarket);
+    }
+
+    private void printSupplierCashTrace(int day, GameState state, String home) {
+        var selected = Set.of("sbr_polymerization", "spodumene_acid_leaching", "nickel_sulfate_refining",
+                "polypropylene_polymerization", "petrochemical_steam_cracking");
+        for (var facility : state.industrialFacilities().stream().filter(value -> home.equals(value.planetId())
+                && selected.contains(value.applicationId())).toList()) {
+            var account = state.industryAccounts().stream().filter(value -> facility.id().equals(value.facilityId()))
+                    .findFirst().orElse(IndustryAccount.empty(facility.id()));
+            var decision = state.businessLedger().operatingDecisions().get(facility.id());
+            var hubId = state.facilityMarketHubIds().get(facility.id());
+            var hub = state.commercialHubs().stream().filter(value -> value.id().equals(hubId)).findFirst().orElse(null);
+            var recipe = IndustryRecipeCatalog.planForFacility(state, facility, account.inputStockKg()).recipe();
+            var quoteMaterials = new java.util.TreeSet<String>();
+            if (recipe != null) {
+                quoteMaterials.addAll(recipe.inputsKg().keySet());
+                quoteMaterials.addAll(recipe.outputsKg().keySet());
+            }
+            String spot = quoteMaterials.stream().map(id -> {
+                var order = hub == null ? null : hub.activeOrders().get(id);
+                return id + "=" + (order == null ? "none" : String.format(java.util.Locale.ROOT,
+                        "%.2f:%.0f/%.0f", order.pricePerKg(), order.supplyKg(), order.demandKg()));
+            }).toList().toString();
+            System.out.printf("Supplier cash trace day %d %s owner=%s/%s cash=%.0f sales=%.0f sold=%s inputs=%.0f inputStock=%s produced=%s wages=%.0f power=%.0f maintenance=%.0f result=%.0f workers=%d/%d spot=%s decision=%s%n",
+                    day, facility.applicationId(), facility.ownershipType(), facility.ownerEntityId(),
+                    account.operatingCashCredits(), account.salesCredits(), account.soldKg(),
+                    account.inputCostsCredits(), account.inputStockKg(), account.producedKg(),
+                    account.wageCostsCredits(), account.powerCostsCredits(), account.maintenanceCostsCredits(),
+                    account.realizedResultCredits(), account.paidWorkers(), facility.allocatedWorkers(),
+                    spot, decision == null ? "none" : decision.reason());
+            if (facility.applicationId().equals("polypropylene_polymerization")) {
+                var forecast = com.spaceconquest.engine.industry.GridSupplyPricing.forecast(state);
+                var output = hub == null ? null : hub.activeOrders().get("polypropylene");
+                var quote = ProductionWork.quote(state, facility, facility.allocatedWorkers());
+                var feasible = com.spaceconquest.engine.industry.FactoryStaffing.forAvailableWork(state, facility,
+                        forecast.productionEnergyKwh().getOrDefault(facility.id(), 0.0));
+                double replenishmentBatches = hub == null || recipe == null ? 0
+                        : com.spaceconquest.engine.industry.FactoryStaffing.replenishmentBatches(
+                        state, facility, recipe, hub);
+                var propylene = hub == null ? null : hub.activeOrders().get("propylene");
+                var grid = state.powerGrids().stream().filter(value -> home.equals(value.entityId())
+                        || value.entityId().equals(facility.planetId())).findFirst().orElse(null);
+                System.out.printf("PP capacity trace day %d: marketOutput=%.0f/%.0f target=%.0f inputBuffer=%.0f marketInput=%.0f "
+                                + "batches requested=%.2f feasibleWorkers=%d/%d energy=%.0f/%.0f replenishmentBatches=%.2f "
+                                + "grid=%s constraints=%s%n",
+                        day, output == null ? 0 : output.supplyKg(), output == null ? 0 : output.demandKg(),
+                        hub == null || output == null ? 0
+                                : com.spaceconquest.engine.industry.FactoryStaffing.replenishmentTargetKg(hub, recipe, "polypropylene"),
+                        account.inputStockKg().getOrDefault("propylene", 0.0),
+                        propylene == null ? 0 : propylene.supplyKg(), quote.batchesPerDay(),
+                        feasible.allocatedWorkers(), facility.allocatedWorkers(),
+                        forecast.productionEnergyKwh().getOrDefault(facility.id(), 0.0), quote.energyKwh(),
+                        replenishmentBatches,
+                        grid == null ? "none" : Math.round(grid.totalGenerationKw()) + "/"
+                                + Math.round(grid.totalDemandKw()) + "/" + Math.round(grid.netBalanceKw())
+                                + "/brownout=" + grid.isDeficitBrownoutActive(),
+                        com.spaceconquest.engine.economy.ProductionConstraints.inspect(state, facility, forecast));
+                var refinery = com.spaceconquest.engine.industry.RefineryProcess.plan(
+                        state, facility, account.refineryState());
+                System.out.printf("PP residue trace day %d: stored=%.0f/%.0f kg lots=%d maxBatches=%.6f blocker=%s receipt=%s%n",
+                        day, account.refineryState().storedKg(), recipe.refineryProcess().storageCapacityKg(facility),
+                        account.refineryState().tailings().size(), refinery == null ? 0 : refinery.maximumBatches(),
+                        refinery == null ? "no refinery plan" : refinery.blocker(),
+                        account.refineryState().latestReceipt());
+            }
         }
     }
 
@@ -225,12 +365,38 @@ class EmploymentSectorCheckpointAuditTest {
 
     private void printService(int day, GameState state, String home) {
         var service = state.businessLedger().serviceSectorAccount(home);
+        var categoryCoverage = new java.util.TreeMap<String, String>();
+        service.categoryResults().forEach((category, result) -> categoryCoverage.put(category,
+                String.format(java.util.Locale.ROOT, "%.0f/%.0f (%.0f%%)", result.deliveredUnits(),
+                        result.requiredUnits(), result.coverageRatio() * 100)));
+        double receipts = service.householdReceiptsCredits() + service.publicReceiptsCredits()
+                + service.factoryReceiptsCredits();
+        double costs = service.payrollCredits() + service.consumerGoodsInputCredits()
+                + service.transportFuelInputCredits();
+        double categorizedHousehold = service.categoryReceipts().values().stream()
+                .mapToDouble(com.spaceconquest.engine.economy.ServiceCategoryReceipt::householdCredits).sum();
+        double categorizedPublic = service.categoryReceipts().values().stream()
+                .mapToDouble(com.spaceconquest.engine.economy.ServiceCategoryReceipt::publicCredits).sum();
+        double categorizedFactory = service.categoryReceipts().values().stream()
+                .mapToDouble(com.spaceconquest.engine.economy.ServiceCategoryReceipt::factoryCredits).sum();
+        double deliveredValue = service.categoryResults().entrySet().stream().mapToDouble(entry -> {
+            var category = com.spaceconquest.engine.economy.ServiceCategoryPolicy.load()
+                    .categories().get(entry.getKey());
+            return category == null ? 0 : entry.getValue().deliveredUnits() * category.dailyUnitCostCredits();
+        }).sum();
         System.out.printf("Service day %d: workers %d, required %.0f, baseline %.0f, delivered %.0f, "
-                        + "cash %.0f (transport reserved %.0f), receipts household/public/factory %.0f/%.0f/%.0f, payroll %.0f, "
+                        + "categories %s, cash %.0f (transport reserved %.0f), "
+                        + "receipts household/public/factory %.0f/%.0f/%.0f, costs payroll/consumer-goods/fuel "
+                        + "%.0f/%.0f/%.0f, direct net excluding transport %.0f, "
+                        + "cumulative transport receipts private/public %.0f/%.0f, categorized receipts H/P/F %.0f/%.0f/%.0f, "
+                        + "delivered service value %.0f, "
                         + "settled turn %d, service-unit coverage %.0f%%, satisfaction coverage %.0f%%%n",
                 day, service.paidWorkers(), service.requiredServiceUnits(), service.baselineServiceUnits(),
-                service.deliveredServiceUnits(), service.cashCredits(), service.transportReserveCredits(), service.householdReceiptsCredits(),
+                service.deliveredServiceUnits(), categoryCoverage, service.cashCredits(), service.transportReserveCredits(), service.householdReceiptsCredits(),
                 service.publicReceiptsCredits(), service.factoryReceiptsCredits(), service.payrollCredits(),
+                service.consumerGoodsInputCredits(), service.transportFuelInputCredits(), receipts - costs,
+                service.privateTransportReceiptsCredits(), service.publicTransportReceiptsCredits(),
+                categorizedHousehold, categorizedPublic, categorizedFactory, deliveredValue,
                 service.lastSettledTurn(), 100 * service.coverageRatio(),
                 100 * state.businessLedger().serviceCoverageRatio(home));
     }
@@ -394,6 +560,8 @@ class EmploymentSectorCheckpointAuditTest {
         Map<String, Long> reasons = new java.util.TreeMap<>();
         Map<String, Long> constraints = new java.util.TreeMap<>();
         List<String> facilityBlockers = new java.util.ArrayList<>();
+        List<String> activeMaterialShortfallFacilities = new java.util.ArrayList<>();
+        List<String> inactiveMaterialGapFacilities = new java.util.ArrayList<>();
         Map<String, long[]> staffingByApplication = new java.util.TreeMap<>();
         Map<String, Long> zeroWorkerFacilitiesByApplication = new java.util.TreeMap<>();
         long primaryWorkers = 0, secondaryWorkers = 0, primaryProducing = 0, secondaryProducing = 0;
@@ -445,6 +613,16 @@ class EmploymentSectorCheckpointAuditTest {
                             1L, Long::sum);
                     limiting.add(constraint.kind() + "=" + Math.round(constraint.available())
                             + "/" + Math.round(constraint.required()));
+                    if (constraint.kind().equals("Material")) {
+                        var gap = facility.applicationId() + " workers="
+                                + account.paidWorkers() + "/" + assigned + " input=" + constraint.resource()
+                                + " available=" + Math.round(constraint.available())
+                                + " required=" + Math.round(constraint.required())
+                                + " decision=" + decision.reason();
+                        if (account.paidWorkers() > 0 && decision.operate())
+                            activeMaterialShortfallFacilities.add(gap);
+                        else inactiveMaterialGapFacilities.add(gap);
+                    }
                 }
             }
             if (assigned >= 1_000_000 && (!decision.operate() || !limiting.isEmpty()))
@@ -473,6 +651,8 @@ class EmploymentSectorCheckpointAuditTest {
                         + ",idle=" + (entry.getValue()[0] - entry.getValue()[1])).toList());
         System.out.println("Facility idle reasons day " + day + ": " + reasons);
         System.out.println("Facility measured shortfalls day " + day + ": " + constraints);
+        System.out.println("Active material constraints day " + day + ": " + activeMaterialShortfallFacilities);
+        System.out.println("Material gaps on idle or unfunded lines day " + day + ": " + inactiveMaterialGapFacilities);
         System.out.println("Facility blockers day " + day + " (capacity >=1M workers): " + facilityBlockers);
     }
 
@@ -537,8 +717,18 @@ class EmploymentSectorCheckpointAuditTest {
     private void printFactoryOrderDiagnostics(int day, GameState state, String home) {
         var forecast = com.spaceconquest.engine.industry.GridSupplyPricing.forecast(state);
         var applications = Set.of("consumer_goods_mfg", "industrial_soil_cultivation", "managed_pasture_forage",
-                "livestock_food_production", "food_processing", "fine_food_preparation", "machine_tool_manufacturing",
-                "managed_forestry", "sawmilling", "cellulose_pulp_preparation", "wood_chip_preparation");
+                "livestock_food_production", "food_processing", "fine_food_preparation", "exclusive_food_preparation",
+                "machine_tool_manufacturing",
+                "managed_forestry", "sawmilling", "cellulose_pulp_preparation", "wood_chip_preparation",
+                "mining_outpost", "thermal_coal_mining", "metallurgical_coal_mining", "coke_production",
+                "pyro_iron_smelting", "pig_iron_refining", "steel_casting_rolling", "alloy_steel",
+                "electric_arc_steelmaking", "coal_direct_reduced_iron", "limestone_quarrying",
+                "machinery_manufacturing", "consumer_goods_refurbishment", "consumer_goods_scrap_sorting",
+                "aluminum_scrap_refining", "industrial_rubber_compounding", "sbr_polymerization",
+                "lithium_refining", "spodumene_acid_leaching", "nickel_refining",
+                "nickel_sulfate_refining", "nickel_hpal_leaching", "nickel_limonite_mining",
+                "silver_parkes_recovery", "silver_refining", "copper_refining",
+                "polypropylene_polymerization");
         var hubs = state.commercialHubs().stream().filter(hub -> home.equals(hub.entityId()))
                 .collect(java.util.stream.Collectors.toMap(com.spaceconquest.engine.CommercialHub::id, hub -> hub));
         var accounts = state.industryAccounts().stream()
@@ -562,9 +752,19 @@ class EmploymentSectorCheckpointAuditTest {
                                         + ",target=" + Math.round(target) + ",need=" + Math.round(replenishment) + "]";
                             }).toList().toString();
                     String inputs = recipe == null ? "none" : trackedRecipeInputs(recipe).stream()
-                            .map(id -> id + "=" + Math.round(account.inputStockKg().getOrDefault(id, 0.0)))
+                            .map(id -> {
+                                var order = hub == null ? null : hub.activeOrders().get(id);
+                                return id + "=" + Math.round(account.inputStockKg().getOrDefault(id, 0.0))
+                                        + "/" + Math.round(order == null ? 0 : order.supplyKg());
+                            }).toList().toString();
+                    String constraints = ProductionConstraints.inspect(state, facility, forecast).stream()
+                            .map(item -> item.kind() + ":" + item.resource() + "="
+                                    + Math.round(item.available()) + "/" + Math.round(item.required()))
                             .toList().toString();
-                    if (Set.of("fine_food_preparation", "livestock_food_production").contains(facility.applicationId())) {
+                    var operatingReadiness = com.spaceconquest.engine.industry.FacilityOperatingReadiness.inspect(
+                            state, facility.ownerEntityId(), facility.id());
+                    if (Set.of("fine_food_preparation", "exclusive_food_preparation",
+                            "livestock_food_production").contains(facility.applicationId())) {
                         var plan = IndustryRecipeCatalog.planForFacility(state, facility, account.inputStockKg());
                         var quote = ProductionWork.quote(state, facility, facility.allocatedWorkers(), plan);
                         var feasible = com.spaceconquest.engine.industry.FactoryStaffing.forAvailableWork(state, facility,
@@ -591,11 +791,249 @@ class EmploymentSectorCheckpointAuditTest {
                                 + Math.round(account.powerCostsCredits()) + " offers=" + offers);
                     }
                     return facility.applicationId() + " workers=" + account.paidWorkers() + "/" + facility.allocatedWorkers()
-                            + " cash=" + Math.round(account.operatingCashCredits()) + " inputs=" + inputs + " output=" + output
+                            + " owner=" + facility.ownershipType() + "/" + facility.ownerEntityId()
+                            + " cash=" + Math.round(account.operatingCashCredits()) + "/"
+                            + Math.round(com.spaceconquest.engine.market.FacilitySupplyPricing.cash(state, facility))
+                            + " flows=sales:" + Math.round(account.salesCredits()) + ",inputs:"
+                            + Math.round(account.inputCostsCredits()) + ",wages:"
+                            + Math.round(account.wageCostsCredits()) + ",power:"
+                            + Math.round(account.powerCostsCredits()) + ",maintenance:"
+                            + Math.round(account.maintenanceCostsCredits())
+                            + " inputs=" + inputs + " constraints=" + constraints + " readiness=" + operatingReadiness
+                            + " output=" + output
                             + " decision=" + (decision == null ? "none" : decision.reason() + " "
                             + Math.round(decision.expectedReceipts()) + "/" + Math.round(decision.requiredReceipts()));
                 }).toList();
         System.out.println("Factory order diagnostics day " + day + ": " + rows);
+    }
+
+    private void printPublicFundingProbe(GameState state, String home, String applicationId) {
+        var facility = state.industrialFacilities().stream().filter(item -> home.equals(item.planetId())
+                && applicationId.equals(item.applicationId())).findFirst().orElse(null);
+        if (facility == null) return;
+        var beforeAccount = state.industryAccounts().stream().filter(item -> item.facilityId().equals(facility.id()))
+                .findFirst().orElse(IndustryAccount.empty(facility.id()));
+        var refilled = com.spaceconquest.engine.economy.PublicOperatingCapital.prepare(state);
+        var afterAccount = refilled.industryAccounts().stream().filter(item -> item.facilityId().equals(facility.id()))
+                .findFirst().orElse(IndustryAccount.empty(facility.id()));
+        var beforeLocal = state.planetaryBalanceSheets().stream().filter(item -> home.equals(item.planetId()))
+                .findFirst().orElse(null);
+        var afterLocal = refilled.planetaryBalanceSheets().stream().filter(item -> home.equals(item.planetId()))
+                .findFirst().orElse(null);
+        var fundedFacilities = refilled.industryAccounts().stream()
+                .map(account -> Map.entry(account.facilityId(), account.operatingCashCredits()
+                        - state.industryAccounts().stream().filter(before -> before.facilityId().equals(account.facilityId()))
+                        .mapToDouble(IndustryAccount::operatingCashCredits).findFirst().orElse(0)))
+                .filter(entry -> entry.getValue() > 0)
+                .sorted(Map.Entry.<String, Double>comparingByValue().reversed()).toList();
+        System.out.println("Public funding probe " + applicationId + " facilityCash="
+                + Math.round(beforeAccount.operatingCashCredits()) + "->"
+                + Math.round(afterAccount.operatingCashCredits()) + " localCash="
+                + Math.round(beforeLocal == null ? 0 : beforeLocal.uncollectedLocalCredits()) + "->"
+                + Math.round(afterLocal == null ? 0 : afterLocal.uncollectedLocalCredits())
+                + " fundedFacilityCount=" + fundedFacilities.size() + " largestTransfers="
+                + fundedFacilities.stream().limit(8).toList() + " limestoneTransfer="
+                + fundedFacilities.stream().filter(entry -> entry.getKey().contains(applicationId)).toList());
+    }
+
+    private void printMaterialVsSalesUnitCosts(GameState state, String home) {
+        var accounts = state.industryAccounts().stream().collect(java.util.stream.Collectors.toMap(
+                IndustryAccount::facilityId, account -> account));
+        var forecast = com.spaceconquest.engine.industry.GridSupplyPricing.forecast(state);
+        var serviceCategories = com.spaceconquest.engine.economy.ServiceCategoryPolicy.load();
+        var rows = new java.util.ArrayList<String>();
+        var auditedApplications = Set.of("fine_food_preparation", "exclusive_food_preparation",
+                "consumer_goods_mfg", "livestock_food_production", "consumer_goods_refurbishment",
+                "consumer_goods_scrap_sorting", "industrial_soil_cultivation", "managed_pasture_forage",
+                "managed_forestry", "polypropylene_polymerization", "machinery_manufacturing",
+                "industrial_rubber_compounding", "aluminum_scrap_refining", "electric_arc_steelmaking",
+                "nickel_refining", "lithium_refining", "cobalt_mhp_separation",
+                "molybdenum_refining", "molybdic_oxide_purification", "solar_panel_manufacturing",
+                "silver_parkes_recovery", "titanium_chloride_distillation");
+        for (var facility : state.industrialFacilities().stream()
+                .filter(item -> home.equals(item.planetId())).toList()) {
+            var decision = state.businessLedger().operatingDecisions().get(facility.id());
+            boolean materialLimited = decision != null && decision.constraints().stream().anyMatch(constraint ->
+                    "Material".equals(constraint.kind())
+                            && constraint.required() > constraint.available() + .001);
+            if (!materialLimited && !auditedApplications.contains(facility.applicationId())) continue;
+            var hub = com.spaceconquest.engine.industry.FacilityMarketAccess.hub(state, facility);
+            var account = accounts.getOrDefault(facility.id(), IndustryAccount.empty(facility.id()));
+            var plan = IndustryRecipeCatalog.planForFacility(state, facility, account.inputStockKg());
+            var recipe = plan.recipe();
+            if (hub == null || recipe == null) continue;
+            var costs = projectedUnitCosts(state, facility, hub, recipe, plan, serviceCategories,
+                    forecast.tariffs().getOrDefault(home, .02));
+            if (costs.outputKgPerBatch() <= 0 || costs.batchesPerDay() <= 0) continue;
+            double serviceFactor = com.spaceconquest.engine.economy.ServiceSectorPolicy.load()
+                    .efficiencyMultiplier(state.businessLedger().serviceCoverageRatio(
+                            facility.planetId(), facility.applicationId()));
+            String materialBill = recipe.inputsKg().entrySet().stream().map(input -> {
+                var order = hub.activeOrders().get(input.getKey());
+                double listed = order == null ? com.spaceconquest.engine.market.MarketProcessor
+                        .basePricePerKg(input.getKey()) : order.pricePerKg();
+                double quoted = com.spaceconquest.engine.market.MarketTariffPolicy.quote(state, hub,
+                        facility.ownerEntityId(), listed,
+                        IndustrialFacility.HIVE_GRID.equals(facility.ownershipType())).totalPricePerKg();
+                return input.getKey() + "=" + input.getValue() + "kg@"
+                        + String.format(java.util.Locale.ROOT, "%.2f", quoted);
+            }).toList().toString();
+            String route = recipe.inputOptions().stream()
+                    .filter(option -> option.materialsKg().equals(recipe.inputsKg()))
+                    .map(com.spaceconquest.engine.industry.MaterialBillOption::id)
+                    .findFirst().orElse("base");
+            rows.add(facility.applicationId() + " input=" + moneyPerKg(costs.inputPerKg())
+                    + ", labor=" + moneyPerKg(costs.laborPerKg())
+                    + ", service=" + moneyPerKg(costs.servicePerKg())
+                    + ", power=" + moneyPerKg(costs.powerPerKg())
+                    + ", maintenance=" + moneyPerKg(costs.maintenancePerKg())
+                    + ", capitalRecovery=" + moneyPerKg(costs.capitalPerKg())
+                    + ", fullCost=" + moneyPerKg(costs.totalCostPerKg())
+                    + ", wholesaleSale=" + moneyPerKg(costs.wholesaleSalePerKg())
+                    + ", serviceFactor=" + String.format(java.util.Locale.ROOT, "%.3f", serviceFactor)
+                    + ", route=" + route + ", materialBill=" + materialBill
+                    + ", effectiveBatches/day=" + String.format(java.util.Locale.ROOT, "%.2f", costs.batchesPerDay()));
+        }
+        rows.sort(String::compareTo);
+        System.out.println("Full production cost vs wholesale sale per kg day " + state.turn() + ": " + rows);
+    }
+
+    private record UnitCosts(double inputPerKg, double laborPerKg, double servicePerKg, double powerPerKg,
+                             double maintenancePerKg, double capitalPerKg, double totalCostPerKg,
+                             double wholesaleSalePerKg, double outputKgPerBatch, double batchesPerDay) {}
+
+    private void printRecoveryQuoteDiagnostics(GameState state, String home) {
+        var forecast = com.spaceconquest.engine.industry.GridSupplyPricing.forecast(state);
+        for (String applicationId : List.of("consumer_goods_refurbishment", "consumer_goods_scrap_sorting")) {
+            var facility = state.industrialFacilities().stream().filter(item -> home.equals(item.planetId())
+                    && applicationId.equals(item.applicationId())).findFirst().orElse(null);
+            if (facility == null) continue;
+            var hub = com.spaceconquest.engine.industry.FacilityMarketAccess.hub(state, facility);
+            if (hub == null) continue;
+            double energy = forecast.productionEnergyKwh().getOrDefault(facility.id(), 0.0);
+            var staffed = com.spaceconquest.engine.industry.FactoryStaffing.forAvailableWork(state, facility, energy);
+            var account = state.industryAccounts().stream().filter(item -> facility.id().equals(item.facilityId()))
+                    .findFirst().orElse(IndustryAccount.empty(facility.id()));
+            var plan = IndustryRecipeCatalog.planForFacility(state, staffed, account.inputStockKg());
+            var recipe = plan.recipe();
+            var quotes = com.spaceconquest.engine.market.FacilitySupplyPricing.offers(state, hub,
+                    forecast.tariffs().getOrDefault(home, .02), forecast.productionEnergyKwh(), facility.id());
+            var decision = state.businessLedger().operatingDecisions().get(facility.id());
+            var inputs = recipe == null ? Map.<String, String>of() : recipe.requiredInputsKg().entrySet().stream()
+                    .collect(java.util.stream.Collectors.toMap(Map.Entry::getKey, entry -> {
+                        var stock = com.spaceconquest.engine.industry.MaterialGradePolicy.marketStock(state, facility, hub)
+                                .get(entry.getKey());
+                        return Math.round(stock == null ? 0 : stock.availableKg()) + "/"
+                                + Math.round(entry.getValue());
+                    }));
+            double buyerCredit = com.spaceconquest.engine.market.MarketCreditPolicy.availableDemandBasketCredit(hub,
+                    state.marketAccounts().stream().filter(item -> hub.id().equals(item.hubId())).findFirst().orElse(null));
+            System.out.println("Recovery quote day 20 " + applicationId + " assigned/attainableWorkers="
+                    + facility.allocatedWorkers() + "/" + staffed.allocatedWorkers() + " quote="
+                    + (recipe == null ? "none" : ProductionWork.quote(state, staffed, staffed.allocatedWorkers(), plan))
+                    + " inputs=" + inputs + " buyerCredit=" + Math.round(buyerCredit) + " offers=" + quotes
+                    + " decision=" + decision);
+        }
+    }
+
+    private UnitCosts projectedUnitCosts(GameState state, IndustrialFacility facility,
+                                         com.spaceconquest.engine.CommercialHub hub,
+                                         IndustryRecipeCatalog.Recipe recipe,
+                                         IndustryRecipeCatalog.FacilityPlan plan,
+                                         com.spaceconquest.engine.economy.ServiceCategoryPolicy services,
+                                         double electricityPrice) {
+        double inputPerBatch = recipe.inputsKg().entrySet().stream().mapToDouble(input -> {
+            var order = hub.activeOrders().get(input.getKey());
+            double listed = order == null
+                    ? com.spaceconquest.engine.market.MarketProcessor.basePricePerKg(input.getKey())
+                    : order.pricePerKg();
+            return input.getValue() * com.spaceconquest.engine.market.MarketTariffPolicy.quote(state,
+                    hub, facility.ownerEntityId(), listed,
+                    IndustrialFacility.HIVE_GRID.equals(facility.ownershipType())).totalPricePerKg();
+        }).sum();
+        double outputPerBatch = 0;
+        double revenuePerBatch = 0;
+        for (String material : recipe.primaryOutputMaterials()) {
+            var order = hub.activeOrders().get(material);
+            if (order == null || order.demandKg() <= 0) continue;
+            double quantity = recipe.outputsKg().getOrDefault(material, 0.0);
+            outputPerBatch += quantity;
+            revenuePerBatch += quantity * order.pricePerKg()
+                    * com.spaceconquest.engine.industry.IndustryMarketProcessor.WHOLESALE_SHARE;
+        }
+        boolean typed = ProductionWork.definition(facility.applicationId()) != null;
+        double batches = typed ? ProductionWork.quote(state, facility, facility.allocatedWorkers(), plan).batchesPerDay()
+                : ProductionWork.legacyBatchesPerDay(state, facility, recipe, facility.allocatedWorkers());
+        if (outputPerBatch <= 0 || batches <= 0) return new UnitCosts(0, 0, 0, 0, 0, 0, 0, 0, outputPerBatch, batches);
+        double outputPerDay = outputPerBatch * batches;
+        double inputPerKg = inputPerBatch / outputPerBatch;
+        double laborPerKg = facility.allocatedWorkers()
+                * com.spaceconquest.engine.Profession.getBaseWageForProfession(facility.workerProfessionId()) / outputPerDay;
+        double servicePerKg = com.spaceconquest.engine.economy.FactoryServicePurchasePolicy.baselineCostCredits(
+                services, facility.applicationId(), facility.allocatedWorkers()) / outputPerDay;
+        var work = ProductionWork.definition(facility.applicationId());
+        double powerPerKg = work == null ? 0 : work.energyKwhPerBatch() * electricityPrice / outputPerBatch;
+        double maintenancePerDay = com.spaceconquest.engine.market.FacilitySupplyPricing.declaredMaintenance(facility)
+                + com.spaceconquest.engine.industry.FacilityMaintenancePolicy.dailyMaterialCostCredits(state, facility, hub);
+        double maintenancePerKg = maintenancePerDay / outputPerDay;
+        double capitalPerDay = com.spaceconquest.engine.market.FacilitySupplyPricing.capital(state, hub, facility)
+                / com.spaceconquest.engine.market.SupplyPricingPolicy.current().capitalRecoveryDays();
+        double capitalPerKg = capitalPerDay / outputPerDay;
+        double total = inputPerKg + laborPerKg + servicePerKg + powerPerKg + maintenancePerKg + capitalPerKg;
+        return new UnitCosts(inputPerKg, laborPerKg, servicePerKg, powerPerKg, maintenancePerKg,
+                capitalPerKg, total, revenuePerBatch / outputPerBatch, outputPerBatch, batches);
+    }
+
+    private String moneyPerKg(double value) {
+        return String.format(java.util.Locale.ROOT, "%.2fcr/kg", value);
+    }
+
+    private void printFundedSupplierPriceProbe(GameState state, String home) {
+        var fundedAccounts = state.industryAccounts().stream().map(account -> {
+            boolean selected = state.industrialFacilities().stream().anyMatch(facility ->
+                    facility.id().equals(account.facilityId()) && home.equals(facility.planetId())
+                            && Set.of("sbr_polymerization", "nickel_sulfate_refining")
+                            .contains(facility.applicationId()));
+            return selected ? account.withOperatingCash(1.0e15) : account;
+        }).toList();
+        var fundedState = state.toBuilder().industryAccounts(fundedAccounts).build();
+        var forecast = com.spaceconquest.engine.industry.GridSupplyPricing.forecast(state);
+        for (var facility : state.industrialFacilities().stream().filter(item -> home.equals(item.planetId())
+                && Set.of("sbr_polymerization", "nickel_sulfate_refining").contains(item.applicationId())).toList()) {
+            var hub = com.spaceconquest.engine.industry.FacilityMarketAccess.hub(state, facility);
+            var plan = IndustryRecipeCatalog.planForFacility(state, facility);
+            if (hub == null || plan.recipe() == null) continue;
+            var output = plan.recipe().primaryOutputMaterials().stream().findFirst().orElse(null);
+            if (output == null) continue;
+            var energy = new java.util.HashMap<>(forecast.productionEnergyKwh());
+            energy.put(facility.id(), 1.0e15);
+            var quotes = com.spaceconquest.engine.market.FacilitySupplyPricing.offers(fundedState, hub,
+                    forecast.tariffs().getOrDefault(home, .02), energy, facility.id(), output);
+            var order = hub.activeOrders().get(output);
+            System.out.println("Funded supplier quote probe day " + state.turn() + " " + facility.applicationId()
+                    + " material=" + output + " currentMarket=" + (order == null ? 0 : order.pricePerKg())
+                    + " fundedOffers=" + quotes.stream().map(quote -> String.format(java.util.Locale.ROOT,
+                    "%.2fcr/kg costs=%.0f", quote.retailPricePerKg(), quote.operatingCosts())).toList());
+        }
+    }
+
+    private void printSupplierPriceSignal(int day, GameState state, String home, String applicationId) {
+        var facility = state.industrialFacilities().stream().filter(item -> home.equals(item.planetId())
+                && applicationId.equals(item.applicationId())).findFirst().orElse(null);
+        if (facility == null) return;
+        var hub = com.spaceconquest.engine.industry.FacilityMarketAccess.hub(state, facility);
+        if (hub == null) return;
+        String output = IndustryRecipeCatalog.find(applicationId).primaryOutputMaterials().stream()
+                .findFirst().orElse(null);
+        if (output == null) return;
+        var order = hub.activeOrders().get(output);
+        var repricedHub = com.spaceconquest.engine.market.SupplyMarketPricing.refresh(state).stream()
+                .filter(candidate -> candidate.id().equals(hub.id())).findFirst().orElse(hub);
+        var repricedOrder = repricedHub.activeOrders().get(output);
+        System.out.println("Supplier price signal day " + day + " " + applicationId + " material=" + output
+                + " market=" + (order == null ? 0 : order.pricePerKg()) + " cash="
+                + Math.round(com.spaceconquest.engine.market.FacilitySupplyPricing.cash(state, facility))
+                + " repriced=" + (repricedOrder == null ? 0 : repricedOrder.pricePerKg()));
     }
 
     private Set<String> trackedRecipeInputs(IndustryRecipeCatalog.Recipe recipe) {

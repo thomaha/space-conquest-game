@@ -3,5 +3,5 @@
   "dailyIndustrializationFraction": 0.01,
   "dailyActivityEntryFraction": 0.01,
   "dailyActivityExitFraction": 0.05,
-  "fullWelfareSupportParticipationReduction": 0.5
+  "fullWelfareSupportParticipationReduction": 0.15
 }

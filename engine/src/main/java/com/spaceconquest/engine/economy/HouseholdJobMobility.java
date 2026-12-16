@@ -49,6 +49,16 @@ public final class HouseholdJobMobility {
             List<Population> populations, Map<String, HouseholdAccount> previous,
             Map<String, Long> publicJobs, List<IndustrialFacility> facilities,
             SystemEconomy economy, double educationService, long turn) {
+        return distributeWithTransitions(bodyId, systemId, populations, previous, publicJobs,
+                facilities, null, economy, educationService, turn);
+    }
+
+    /** Uses current funded payroll demand so idle installed capacity does not reserve workers. */
+    public Distribution distributeWithTransitions(String bodyId, String systemId,
+            List<Population> populations, Map<String, HouseholdAccount> previous,
+            Map<String, Long> publicJobs, List<IndustrialFacility> facilities,
+            Map<String, Integer> activeIndustryJobs, SystemEconomy economy,
+            double educationService, long turn) {
         Map<String, HouseholdSkills> initial = new HashMap<>();
         var cohorts = populationCohorts(bodyId, systemId, populations, previous).stream()
                 .map(cohort -> cohort.skills() == null ? cohort.withSkills(initial.computeIfAbsent(
@@ -57,7 +67,8 @@ public final class HouseholdJobMobility {
         Map<String, Long> jobs = new HashMap<>(publicJobs);
         long artisanTarget = artisanProfessionTarget(bodyId, previous);
         if (artisanTarget > 0) jobs.merge(ARTISAN_PROFESSION, artisanTarget, Long::sum);
-        Retraining result = retrain(bodyId, cohorts, jobs, facilities, educationService, turn);
+        Retraining result = retrain(bodyId, cohorts, jobs, facilities, activeIndustryJobs,
+                educationService, turn);
         return new Distribution(result.cohorts(), result.artisanEntrantsByProfession(),
                 result.artisanExitsByProfession());
     }
@@ -120,12 +131,15 @@ public final class HouseholdJobMobility {
 
     private Retraining retrain(String bodyId, List<CitizenCohort> cohorts,
                                        Map<String, Long> publicJobs,
-                                       List<IndustrialFacility> facilities, double educationService, long turn) {
+                                       List<IndustrialFacility> facilities,
+                                       Map<String, Integer> activeIndustryJobs,
+                                       double educationService, long turn) {
         Map<String, Long> jobs = new HashMap<>(publicJobs);
         for (IndustrialFacility facility : facilities) {
             if (bodyId.equals(facility.planetId()) && facility.tier() > 0) {
-                jobs.merge(facility.workerProfessionId(),
-                        (long) Math.max(0, facility.allocatedWorkers()), Long::sum);
+                int positions = activeIndustryJobs == null ? facility.allocatedWorkers()
+                        : activeIndustryJobs.getOrDefault(facility.id(), 0);
+                jobs.merge(facility.workerProfessionId(), (long) Math.max(0, positions), Long::sum);
             }
         }
         Map<String, Long> workers = new HashMap<>();

@@ -16,6 +16,27 @@ class PolymerRubberIndustryTest {
             "polyethylene_recycling", "polypropylene_recycling", "rubber_granulation", "hydrocarbons_mining");
     private static final Set<String> RECYCLERS = Set.of("polyethylene_recycling", "polypropylene_recycling", "rubber_granulation");
 
+    @Test void polypropylenePlannerUsesBufferedFeedstockBeforeFallingBackToSmallTailings() throws Exception {
+        var state = world("polypropylene_polymerization");
+        var facility = state.industrialFacilities().getFirst();
+        var tailings = RefineryProcess.plan(state, facility, RefineryState.empty()).complete(1, state.turn());
+        var hub = state.commercialHubs().getFirst();
+        var orders = new TreeMap<>(hub.activeOrders());
+        orders.put("propylene", orders.get("propylene").withSupply(0));
+        var bufferedHub = hub.withInventory(state.turn(), orders.values().stream()
+                .mapToDouble(com.spaceconquest.engine.MarketOrder::supplyKg).sum(), orders);
+        var account = IndustryAccount.empty(facility.id()).withOperatingCash(1e12)
+                .withInputStockKg(Map.of("propylene", 102000.0)).withRefineryState(tailings);
+        var bufferedState = state.toBuilder().commercialHubs(List.of(bufferedHub))
+                .industryAccounts(List.of(account)).build();
+
+        var plan = IndustryRecipeCatalog.planForFacility(bufferedState, facility, account.inputStockKg());
+
+        assertEquals(102000, plan.recipe().inputsKg().get("propylene"), 1e-8);
+        assertEquals(100000, plan.recipe().outputsKg().get("polypropylene"), 1e-8);
+        assertTrue(plan.refining().maximumBatches() >= 1, "buffered feedstock should support a full batch");
+    }
+
     @Test void polymerRubberRoutesConserveElementsDistinguishGradesAndRequireActualInputs() throws Exception {
         DevelopmentCatalogValidation.validate(DataModelLoader.loadTechnologies(), DataModelLoader.loadMaterials());
         for (String app : APPS) {

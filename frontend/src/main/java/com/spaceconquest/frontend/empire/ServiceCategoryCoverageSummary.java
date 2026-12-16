@@ -7,11 +7,12 @@ import java.util.Collection;
 import java.util.HashMap;
 
 /** Immutable system-view projection of saved service need and delivery by category. */
-public record ServiceCategoryCoverageSummary(ServiceCategoryResult operational,
+public record ServiceCategoryCoverageSummary(ServiceCategoryResult basic,
+                                             ServiceCategoryResult skilled,
                                              ServiceCategoryResult professional,
                                              boolean available) {
     public ServiceCategoryCoverageSummary {
-        if (operational == null || professional == null)
+        if (basic == null || skilled == null || professional == null)
             throw new IllegalArgumentException("Service category coverage is required");
     }
 
@@ -27,8 +28,8 @@ public record ServiceCategoryCoverageSummary(ServiceCategoryResult operational,
                 values[2] += result.deliveredUnits();
             });
         }
-        return new ServiceCategoryCoverageSummary(result(totals, "operational"),
-                result(totals, "professional"), available);
+        return new ServiceCategoryCoverageSummary(result(totals, "basic"),
+                result(totals, "skilled"), result(totals, "professional"), available);
     }
 
     private static ServiceCategoryResult result(java.util.Map<String, double[]> totals, String category) {

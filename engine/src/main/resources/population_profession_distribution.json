@@ -6,8 +6,9 @@
     "medical_worker": 0.06,
     "bureaucrat": 0.04,
     "police": 0.02,
-    "service_worker": 0.03,
-    "professional_service_worker": 0.01
+    "service_worker": 0.025,
+    "skilled_service_worker": 0.01,
+    "professional_service_worker": 0.005
   },
   "AGRICULTURE": {
     "farmer": 0.60,
@@ -16,8 +17,9 @@
     "medical_worker": 0.06,
     "bureaucrat": 0.04,
     "police": 0.02,
-    "service_worker": 0.03,
-    "professional_service_worker": 0.01
+    "service_worker": 0.025,
+    "skilled_service_worker": 0.01,
+    "professional_service_worker": 0.005
   },
   "INDUSTRIAL": {
     "industrial_worker": 0.46,
@@ -26,8 +28,9 @@
     "bureaucrat": 0.08,
     "medical_worker": 0.06,
     "police": 0.04,
-    "service_worker": 0.03,
-    "professional_service_worker": 0.01
+    "service_worker": 0.025,
+    "skilled_service_worker": 0.01,
+    "professional_service_worker": 0.005
   },
   "RESEARCH": {
     "scientist": 0.41,
@@ -36,8 +39,9 @@
     "bureaucrat": 0.08,
     "medical_worker": 0.05,
     "police": 0.02,
-    "service_worker": 0.03,
-    "professional_service_worker": 0.01
+    "service_worker": 0.025,
+    "skilled_service_worker": 0.01,
+    "professional_service_worker": 0.005
   },
   "MILITARY_OUTPOST": {
     "soldier": 0.56,
@@ -46,8 +50,9 @@
     "medical_worker": 0.08,
     "bureaucrat": 0.04,
     "police": 0.03,
-    "service_worker": 0.03,
-    "professional_service_worker": 0.01
+    "service_worker": 0.025,
+    "skilled_service_worker": 0.01,
+    "professional_service_worker": 0.005
   },
   "BALANCED": {
     "miner": 0.0135,
@@ -62,6 +67,7 @@
     "scientist": 0.015,
     "soldier": 0.007,
     "service_worker": 0.24,
-    "professional_service_worker": 0.1028
+    "skilled_service_worker": 0.06,
+    "professional_service_worker": 0.0428
   }
 }

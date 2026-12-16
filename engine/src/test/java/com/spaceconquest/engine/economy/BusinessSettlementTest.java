@@ -184,6 +184,25 @@ class BusinessSettlementTest {
                 .mapToDouble(posting -> posting.debitCredits()).sum(), 1e-9);
     }
 
+    @Test void maintenanceMaterialPurchasesAreNotCreditedAgainAsServiceReceipts() throws Exception {
+        var state = transaction(10000);
+        var industry = IndustryAccount.empty("producer").withMaintenanceCost(500);
+        state = state.withIndustryAccounts(List.of(industry));
+        String bodyId = state.solarSystems().getFirst().planets().getFirst().id();
+        double openingProviderCash = state.businessLedger().serviceSectorAccount(bodyId).cashCredits();
+        double openingOwnerCash = state.corporations().getFirst().liquidCapitalReserves();
+
+        var result = BusinessServices.settle(state);
+        var provider = result.state().businessLedger().serviceSectorAccount(bodyId);
+
+        assertEquals(80, provider.cashCredits() - openingProviderCash, 1e-9,
+                "only the separately billed maintenance service should reach the provider");
+        assertEquals(openingOwnerCash - 80, result.state().corporations().getFirst().liquidCapitalReserves(), 1e-9,
+                "the provider receipt must have a matching owner debit");
+        assertEquals(580, result.state().industryAccounts().getFirst().maintenanceCostsCredits(), 1e-9,
+                "material replacement costs stay recorded as factory expenses");
+    }
+
     @Test void shipsAtAPlanetaryProviderPayOperatingCostsLocally() throws Exception {
         var initial = BusinessTestWorld.create("industrial_soil_cultivation");
         var design = new ShipDesign("cargo-design", "Cargo ship", "owner", ShipRole.CARGO_TRANSPORT,

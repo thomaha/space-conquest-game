@@ -102,7 +102,8 @@ class SaveFormatTest {
                 .settleAgainstRequirement(100, 20, 5, 2, 90, 4, 10, 8, 7, 1)
                 .beginReceiptTurn(2)
                 .receivePayments(100, 20, 5, java.util.Map.of(
-                        "operational", new com.spaceconquest.engine.economy.ServiceCategoryReceipt(80, 15, 4),
+                        "basic", new com.spaceconquest.engine.economy.ServiceCategoryReceipt(80, 15, 4),
+                        "skilled", new com.spaceconquest.engine.economy.ServiceCategoryReceipt(0, 0, 0),
                         "professional", new com.spaceconquest.engine.economy.ServiceCategoryReceipt(20, 5, 1)), 2);
         var ledger = com.spaceconquest.engine.economy.BusinessLedger.empty()
                 .withServiceSectorAccount("earth", service);

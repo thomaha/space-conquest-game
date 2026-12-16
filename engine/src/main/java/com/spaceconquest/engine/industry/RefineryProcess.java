@@ -224,25 +224,48 @@ public record RefineryProcess(List<String> feedstocks, String defaultFeedstock, 
         }
     }
     public static Plan plan(GameState state, IndustrialFacility facility, RefineryState inventory) {
+        var account = accountIndex(state.industryAccounts()).get(facility.id());
+        return plan(state, facility, inventory,
+                account == null ? Map.of() : account.inputStockKg(),
+                account == null ? OreInventory.empty() : account.inputOreInventory());
+    }
+
+    public static Plan plan(GameState state, IndustrialFacility facility, RefineryState inventory,
+                            Map<String, Double> stockedInputsKg, OreInventory stockedInputAssays) {
         var template = DevelopedFactory.recipe(facility);
         if (template == null || template.refineryProcess() == null) return null;
         var process = template.refineryProcess();
         var hub = FacilityMarketAccess.hub(state, facility);
         var profile = process.profile(state, facility.ownerEntityId());
-        var stock = hub == null ? Map.<String, MaterialGradePolicy.MarketStock>of()
-                : MaterialGradePolicy.marketStock(hub);
+        var stock = availableStock(hub, stockedInputsKg);
         var catalog = MaterialGradePolicy.catalog();
-        var preferred = planSource(state, template, profile, hub, facility, inventory);
+        var preferred = planSource(state, template, profile, hub, facility, inventory,
+                stockedInputsKg, stockedInputAssays);
         if (usable(preferred, hub, stock, catalog)) return preferred;
         for (var material : process.feedstocks()) {
-            var candidate = planSource(state, template, profile, hub, facility, inventory.select(material, null));
+            var candidate = planSource(state, template, profile, hub, facility, inventory.select(material, null),
+                    stockedInputsKg, stockedInputAssays);
             if (usable(candidate, hub, stock, catalog)) return candidate;
         }
         for (var lot : inventory.tailings()) {
-            var candidate = planSource(state, template, profile, hub, facility, inventory.select(null, lot.id()));
+            var candidate = planSource(state, template, profile, hub, facility, inventory.select(null, lot.id()),
+                    stockedInputsKg, stockedInputAssays);
             if (usable(candidate, hub, stock, catalog)) return candidate;
         }
         return preferred;
+    }
+
+    private static Map<String, MaterialGradePolicy.MarketStock> availableStock(CommercialHub hub,
+                                                                                Map<String, Double> stockedInputsKg) {
+        var stock = new HashMap<String, MaterialGradePolicy.MarketStock>(hub == null
+                ? Map.of() : MaterialGradePolicy.marketStock(hub));
+        if (stockedInputsKg != null) stockedInputsKg.forEach((id, kg) -> {
+            if (kg == null || kg <= 0) return;
+            var market = stock.get(id);
+            stock.put(id, new MaterialGradePolicy.MarketStock(kg + (market == null ? 0 : market.availableKg()),
+                    market == null ? 0 : market.pricePerKg()));
+        });
+        return Map.copyOf(stock);
     }
     private static boolean usable(Plan plan, CommercialHub hub,
                                   Map<String, MaterialGradePolicy.MarketStock> stock,
@@ -255,7 +278,8 @@ public record RefineryProcess(List<String> feedstocks, String defaultFeedstock, 
     }
     private static Plan planSource(GameState state, IndustryRecipeCatalog.Recipe template, Profile profile,
                                    CommercialHub hub, IndustrialFacility facility,
-                                   RefineryState inventory) {
+                                   RefineryState inventory, Map<String, Double> stockedInputsKg,
+                                   OreInventory stockedInputAssays) {
         var process = template.refineryProcess();
         var ambient = ambientInputs(template);
         var inputs = marketReagents(profile.reagentsKg(), ambient); var elements = new TreeMap<String, Double>();
@@ -268,13 +292,11 @@ public record RefineryProcess(List<String> feedstocks, String defaultFeedstock, 
             else { elements.putAll(source.scale(process.feedstockKgPerBatch() / source.massKg()).elementsKg()); maximum = source.massKg() / process.feedstockKgPerBatch(); }
         } else if (!process.feedstocks().contains(material)) { blocker = "Unsupported feedstock"; maximum = 0; }
         else { inputs.merge(material, process.feedstockKgPerBatch(), Double::sum); }
-        OreAssay familyFeedAssay = source == null && hub != null && hub.activeOrders().containsKey(material)
-                ? hub.activeOrders().get(material).oreInventory().assay(material, hub.activeOrders().get(material).supplyKg())
-                : source == null ? OreAssay.standard(material) : null;
+        OreAssay familyFeedAssay = source == null
+                ? inputAssay(material, stockedInputsKg, stockedInputAssays, hub) : null;
         for (var input : inputs.entrySet()) {
-            var order = hub == null ? null : hub.activeOrders().get(input.getKey());
-            var amounts = order == null || order.supplyKg() <= 0 ? elemental(input.getKey(), input.getValue())
-                    : order.oreInventory().assay(input.getKey(), order.supplyKg()).elementsKg(input.getValue());
+            var amounts = inputAssay(input.getKey(), stockedInputsKg, stockedInputAssays, hub)
+                    .elementsKg(input.getValue());
             amounts.forEach((e, kg) -> elements.merge(e, kg, Double::sum));
         }
         if (!addAmbientInputs(state, facility, ambient, elements)) {
@@ -324,6 +346,17 @@ public record RefineryProcess(List<String> feedstocks, String defaultFeedstock, 
                 profile.work(), template.factory(), plannedInputSources(inputs, ambient));
         return new Plan(recipe, profile, inventory, intake, residue, maximum, blocker,
                 outputAssays(process, profile, familyFeedAssay, outputs, template.applicationId()));
+    }
+
+    private static OreAssay inputAssay(String material, Map<String, Double> stockedInputsKg,
+                                       OreInventory stockedInputAssays, CommercialHub hub) {
+        double bufferedKg = stockedInputsKg == null ? 0 : Math.max(0, stockedInputsKg.getOrDefault(material, 0.0));
+        var order = hub == null ? null : hub.activeOrders().get(material);
+        double marketKg = order == null ? 0 : Math.max(0, order.supplyKg());
+        if (bufferedKg <= 0 && marketKg <= 0) return OreAssay.standard(material);
+        if (bufferedKg > 0) return stockedInputAssays == null
+                ? OreAssay.standard(material) : stockedInputAssays.assay(material, bufferedKg);
+        return order.oreInventory().assay(material, marketKg);
     }
 
     private static List<ProcessInput> ambientInputs(IndustryRecipeCatalog.Recipe template) {

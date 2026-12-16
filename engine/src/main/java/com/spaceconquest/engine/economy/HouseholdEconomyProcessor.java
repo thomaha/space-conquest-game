@@ -57,6 +57,7 @@ public class HouseholdEconomyProcessor {
     private static final ArtisanWorkforcePolicy ARTISAN_WORKFORCE_POLICY = ArtisanWorkforcePolicy.load();
     private static final ArtisanFoodReservePolicy ARTISAN_FOOD_RESERVE_POLICY = ArtisanFoodReservePolicy.load();
     private static final HouseholdSavingsSpendingPolicy SAVINGS_SPENDING_POLICY = HouseholdSavingsSpendingPolicy.load();
+    private static final HouseholdDepositPolicy DEPOSIT_POLICY = HouseholdDepositPolicy.current();
     private final PopulationProcessor populationProcessor = new PopulationProcessor();
     private final HouseholdJobMobility jobMobility = new HouseholdJobMobility();
 
@@ -91,6 +92,8 @@ public class HouseholdEconomyProcessor {
                                       MarketPurchaseQueue sharedPurchases, Map<String, Double> energyPrices,
                                       Map<String, ArtisanHouseholdIncome> selfEmploymentIncomeByHousehold) {
         selfEmploymentIncomeByHousehold = new HashMap<>(validSelfEmploymentIncome(selfEmploymentIncomeByHousehold));
+        CorporateDividendSettlement.Result dividendSettlement = CorporateDividendSettlement.settle(state);
+        Map<String, Double> dividendsByHouseholdStratum = dividendSettlement.dailyIncomePerResidentByBodyRaceStratum();
         var payrollFacilities = new ArrayList<IndustrialFacility>();
         state.surveyTeams().stream().filter(t -> t.fleetId().isBlank()).filter(t -> com.spaceconquest.engine.industry.SurveyOperations.controls(state, t.empireId(), t.bodyId()))
                 .map(com.spaceconquest.engine.industry.SurveyTeam::payrollJob).forEach(payrollFacilities::add);
@@ -114,7 +117,7 @@ public class HouseholdEconomyProcessor {
         Map<String, com.spaceconquest.engine.industry.GeologicalDeposit> geologicalDeposits = new LinkedHashMap<>();
         for (var deposit : state.geologicalDeposits()) geologicalDeposits.put(deposit.id(), deposit);
         Map<String, Corporation> corporations = new LinkedHashMap<>();
-        for (Corporation corporation : state.corporations()) corporations.put(corporation.id(), corporation);
+        for (Corporation corporation : dividendSettlement.corporations()) corporations.put(corporation.id(), corporation);
         Map<String, Empire> empires = new LinkedHashMap<>();
         for (Empire empire : state.empires()) empires.put(empire.id(), empire);
         Map<String, IndustryAccount> industryAccounts = new LinkedHashMap<>();
@@ -142,7 +145,7 @@ public class HouseholdEconomyProcessor {
         Map<String, Double> grossWagesByBody = new HashMap<>();
         Map<String, Double> publicWagesByBody = new HashMap<>();
         Map<String, Double> serviceWagesByBody = new HashMap<>();
-        HouseholdSaleJournal saleJournal = new HouseholdSaleJournal(state.financialDebtLedger(), state.turn());
+        HouseholdSaleJournal saleJournal = new HouseholdSaleJournal(dividendSettlement.financialDebtLedger(), state.turn());
         Map<String, Double> infrastructureWagesBySystem = new HashMap<>();
         Map<String, Double> welfareByBody = new HashMap<>();
         List<HouseholdAccount> accounts = new ArrayList<>();
@@ -174,7 +177,7 @@ public class HouseholdEconomyProcessor {
                         infrastructureWagesBySystem,
                         welfareByBody, accounts, energyPrices, purchases, null, null, saleJournal, serviceAccounts,
                         selfEmploymentIncomeByHousehold, outputCompensationByFacility, artisanPayments,
-                        retainedFoodByHousehold, wildStocks, geologicalDeposits);
+                        retainedFoodByHousehold, wildStocks, geologicalDeposits, dividendsByHouseholdStratum);
                 for (Moon moon : planet.moons()) {
                     processBody(state, moon.id(), true, moon.atmosphere(), system.id(), empire, moon.populations(),
                             residentialHousingCoverage(state, moon.id(), moon.atmosphere(), moon.populations(), raceById), economy, educationServices,
@@ -185,7 +188,7 @@ public class HouseholdEconomyProcessor {
                             infrastructureWagesBySystem,
                             welfareByBody, accounts, energyPrices, purchases, null, null, saleJournal, serviceAccounts,
                             selfEmploymentIncomeByHousehold, outputCompensationByFacility, artisanPayments,
-                            retainedFoodByHousehold, wildStocks, geologicalDeposits);
+                            retainedFoodByHousehold, wildStocks, geologicalDeposits, dividendsByHouseholdStratum);
                 }
             }
             for (var station : state.orbitalStations()) {
@@ -204,7 +207,8 @@ public class HouseholdEconomyProcessor {
                         wagesByFacility, payrollSourcesByFacility, hubs, marketAccounts, taxByBody, grossWagesByBody,
                         publicWagesByBody, serviceWagesByBody, infrastructureWagesBySystem, welfareByBody, accounts, energyPrices, purchases, provisions,
                         stationAtmosphere, saleJournal, serviceAccounts, selfEmploymentIncomeByHousehold,
-                        outputCompensationByFacility, artisanPayments, retainedFoodByHousehold, wildStocks, geologicalDeposits);
+                        outputCompensationByFacility, artisanPayments, retainedFoodByHousehold, wildStocks,
+                        geologicalDeposits, dividendsByHouseholdStratum);
             }
             for (var belt : system.asteroidBelts()) {
                 if (belt.populations().isEmpty()) continue;
@@ -214,7 +218,8 @@ public class HouseholdEconomyProcessor {
                         wagesByFacility, payrollSourcesByFacility, hubs, marketAccounts, taxByBody, grossWagesByBody,
                         publicWagesByBody, serviceWagesByBody, infrastructureWagesBySystem, welfareByBody, accounts, energyPrices, purchases,
                         null, null, saleJournal, serviceAccounts, selfEmploymentIncomeByHousehold,
-                        outputCompensationByFacility, artisanPayments, retainedFoodByHousehold, wildStocks, geologicalDeposits);
+                        outputCompensationByFacility, artisanPayments, retainedFoodByHousehold, wildStocks,
+                        geologicalDeposits, dividendsByHouseholdStratum);
             }
         }
         retainEstates(state, accounts, previous, hubs, marketAccounts, saleJournal);
@@ -341,7 +346,8 @@ public class HouseholdEconomyProcessor {
                              List<ArtisanPayment> artisanPayments,
                              Map<String, Map<String, Double>> retainedFoodByHousehold,
                              Map<String, com.spaceconquest.engine.ecology.WildResourceStock> wildStocks,
-                             Map<String, com.spaceconquest.engine.industry.GeologicalDeposit> geologicalDeposits) {
+                             Map<String, com.spaceconquest.engine.industry.GeologicalDeposit> geologicalDeposits,
+                             Map<String, Double> dividendsByHouseholdStratum) {
         long turn = state.turn();
         Map<String, com.spaceconquest.engine.ecology.WildResourceStock> bodyWildStocks = new HashMap<>();
         wildStocks.values().stream().filter(stock -> bodyId.equals(stock.bodyId()))
@@ -357,14 +363,14 @@ public class HouseholdEconomyProcessor {
         ArtisanLabourPolicy artisanPolicy = ArtisanLabourPolicy.load();
         Map<String, Double> priorCategoryDemand = totalCategoryDemand(priorServiceDemand);
         Map<String, Long> desiredServiceWorkers = serviceCategories.fundedWorkers(
-                priorCategoryDemand, serviceCashRemaining);
+                priorCategoryDemand, servicePolicy.dailyOperatingBudgetFromCash(serviceCashRemaining));
         Map<String, Long> servicePositionsRemaining = new HashMap<>(desiredServiceWorkers);
         Map<String, Long> trainingJobs = new HashMap<>(publicTrainingDemand);
         serviceCategories.categories().forEach((category, definition) ->
                 trainingJobs.put(definition.workerProfessionId(), desiredServiceWorkers.getOrDefault(category, 0L)));
         Map<String, List<CitizenCohort>> groups = new TreeMap<>();
         var distribution = jobMobility.distributeWithTransitions(bodyId, systemId, populations,
-                previous, trainingJobs, facilities, economy,
+                previous, trainingJobs, facilities, industryJobs, economy,
                 educationServices.coverage(empire.id(), systemId, bodyId), turn);
         var artisanCustody = HouseholdArtisanCustody.allocate(bodyId, previous,
                 distribution.artisanEntrantsByProfession(), distribution.artisanExitsByProfession());
@@ -718,20 +724,26 @@ public class HouseholdEconomyProcessor {
             ArtisanHouseholdIncome artisanIncome = selfEmploymentIncomeByHousehold.getOrDefault(key,
                     ArtisanHouseholdIncome.none());
             double selfEmploymentIncome = artisanIncome.cashEarningsCredits();
-            double income = wageIncome + selfEmploymentIncome;
+            double openingSavings = Math.max(0.0, savings.getOrDefault(key, 0.0));
+            double depositInterest = DEPOSIT_POLICY.dailyInterestCredits(openingSavings);
+            double dividendIncome = dividendsByHouseholdStratum.getOrDefault(
+                    CorporateDividendSettlement.householdStratumKey(bodyId, first.raceId(), householdStratum), 0.0)
+                    * headcount;
+            saleJournal.recordDepositInterest(bodyId, depositInterest);
+            double income = wageIncome + selfEmploymentIncome + depositInterest + dividendIncome;
             double welfareScale = economy == null ? 1.0 : economy.welfareAllocation();
             double fullPension = retired * PENSION_CREDITS_PER_RETIREE;
-            double taxableIncome = wageIncome + artisanIncome.taxableEarningsCredits();
+            double taxableIncome = wageIncome + artisanIncome.taxableEarningsCredits()
+                    + depositInterest + dividendIncome;
             HouseholdIncomeStatus incomeStatus = priorHousehold == null
                     ? HouseholdIncomeStatus.starting(first.professionId()) : priorHousehold.incomeStatus();
             double tax = economy == null ? taxableIncome * 0.10
                     : PersonalIncomeTax.dailyTax(incomeStatus.projectedMonthlyTaxableIncomeCredits(turn,
-                    Math.max(0, wageIncome) / Math.max(1, headcount),
+                    Math.max(0, wageIncome + depositInterest + dividendIncome) / Math.max(1, headcount),
                     Math.max(0, artisanIncome.taxableEarningsCredits()) / Math.max(1, headcount)),
                     headcount, economy);
             var housingNeed = housingCoverage.getOrDefault(first.raceId(), ResidentialHousingCoverage.Coverage.untracked());
             double electricityNeed = PowerBillingProcessor.householdDemandKwh(empire, headcount);
-            double openingSavings = Math.max(0.0, savings.getOrDefault(key, 0.0));
             double currentCashFlow = income - tax + sale.credits();
             Wallet wallet = new Wallet(openingSavings + currentCashFlow);
             // Missing stock remains a physical shortage, not a cash benefit for other goods.
@@ -851,9 +863,11 @@ public class HouseholdEconomyProcessor {
                     passengerTransportPayment, selfEmploymentIncome, new HouseholdFoodPantry(foodStock))
                     .withArtisanInventory(new HouseholdArtisanInventory(artisanInputStock, artisanLand))
                     .withIncomeStatus(incomeStatus)
-                    .recordIncome(turn, Math.max(0.0, wageIncome + welfare + selfEmploymentIncome - tax)
+                    .recordIncome(turn, Math.max(0.0, wageIncome + welfare + selfEmploymentIncome
+                                    + depositInterest + dividendIncome - tax)
                                     / Math.max(1, headcount),
-                            Math.max(0, artisanIncome.taxableEarningsCredits()) / Math.max(1, headcount)));
+                            Math.max(0, artisanIncome.taxableEarningsCredits()) / Math.max(1, headcount),
+                            dividendIncome));
             taxes.merge(bodyId, tax, Double::sum);
             grossWages.merge(bodyId, wageIncome, Double::sum);
             publicWages.merge(bodyId, publicPay, Double::sum);
@@ -946,11 +960,9 @@ public class HouseholdEconomyProcessor {
                                                 ServiceSectorPolicy policy) {
         var categoryPolicy = ServiceCategoryPolicy.load();
         var baseline = new HashMap<String, Double>();
-        baseline.put("operational", 0.0);
-        baseline.put("professional", 0.0);
+        ServiceCategoryPolicy.load().categories().keySet().forEach(category -> baseline.put(category, 0.0));
         var surplus = new HashMap<String, Double>();
-        surplus.put("operational", 0.0);
-        surplus.put("professional", 0.0);
+        ServiceCategoryPolicy.load().categories().keySet().forEach(category -> surplus.put(category, 0.0));
         var householdPolicy = HouseholdDemandPolicy.load();
         long residentsCounted = 0;
         for (HouseholdAccount account : accounts) {
@@ -1017,7 +1029,7 @@ public class HouseholdEconomyProcessor {
                                          HouseholdSaleJournal saleJournal,
                                          Map<String, ServiceSectorAccount> serviceAccounts,
                                          ServiceSectorPolicy policy) {
-        var opening = state.businessLedger().serviceSectorAccount(bodyId);
+        var opening = state.businessLedger().serviceSectorAccount(bodyId).beginReceiptTurn(state.turn());
         if (state.turn() <= opening.lastSettledTurn()) return;
         ServiceDemand demand = requiredServiceDemand(state, populations, bodyId, facilities,
                 industryAccounts, paidWorkersByFacility, accounts, policy);
@@ -1887,6 +1899,7 @@ public class HouseholdEconomyProcessor {
     private static final class HouseholdSaleJournal {
         private com.spaceconquest.engine.economy.FinancialDebtLedger ledger;
         private final long turn;
+        private final Map<String, Double> depositInterestByBody = new TreeMap<>();
 
         private HouseholdSaleJournal(com.spaceconquest.engine.economy.FinancialDebtLedger opening, long turn) {
             ledger = opening;
@@ -1909,12 +1922,21 @@ public class HouseholdEconomyProcessor {
                     amount, turn, "SERVICE_OPERATING_INPUT_PURCHASE", materialId);
         }
 
+        private void recordDepositInterest(String bodyId, double amount) {
+            if (amount > 0.0) depositInterestByBody.merge(bodyId, amount, Double::sum);
+        }
+
         private void recordSavingsReassignment(String bodyId, Map<String, HouseholdAccount> opening,
                                                Map<String, Double> allocated) {
             ledger = ledger.recordHouseholdSavingsReassignment(bodyId, opening, allocated, turn);
         }
 
-        private com.spaceconquest.engine.economy.FinancialDebtLedger ledger() { return ledger; }
+        private com.spaceconquest.engine.economy.FinancialDebtLedger ledger() {
+            depositInterestByBody.forEach((bodyId, amount) ->
+                    ledger = ledger.recordHouseholdDepositInterest(bodyId, amount, turn));
+            depositInterestByBody.clear();
+            return ledger;
+        }
     }
 
     public record TurnResult(List<HouseholdAccount> householdAccounts,

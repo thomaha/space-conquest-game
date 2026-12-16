@@ -95,13 +95,16 @@
     "machinery": 11.5,
     "silicon": 10.0,
     "consumer_goods": 12.0,
+    "discarded_consumer_goods": 0.01,
+    "consumer_goods_refurbishment_residue": 0.01,
+    "consumer_goods_dismantling_residue": 0.01,
     "luxury_goods": 24.0,
     "copper_process_water": 0.01,
     "copper_ore": 0.05,
     "household_wastewater": 0.0,
     "contained_domestic_effluent": 0.0,
     "fine_food": 8.0,
-    "exclusive_food": 24.0,
+    "exclusive_food": 36.0,
     "metalworking_tools_l0": 12,
     "metalworking_tools_l1": 18,
     "metalworking_tools_l2": 18.9,
@@ -113,5 +116,11 @@
     "metalworking_tools_l8": 25.3278076078125,
     "metalworking_tools_l9": 26.5941979882031,
     "metalworking_tools_l10": 27.9239078876133
+  },
+  "maximumMarketPricesPerKg": {
+    "steel_scrap": 0.70,
+    "aluminum_scrap": 2.35,
+    "copper_scrap": 8.80,
+    "glass_cullet": 1.0
   }
 }

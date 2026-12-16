@@ -223,6 +223,7 @@ public class GalaxyGenerator {
         initial = new OpeningMarketSeeder().align(initial, races);
         initial = com.spaceconquest.engine.scenario.OpeningIndustrySeeder.apply(initial, activeScenario);
         initial = new com.spaceconquest.engine.scenario.OpeningFarmSeeder().seed(initial);
+        initial = new OpeningMarketSeeder().alignStocks(initial, races);
         if (activeScenario != GameStartScenario.PRE_SPACE_FLIGHT) {
             CorporateInvestmentProcessor investments = new CorporateInvestmentProcessor();
             for (Corporation corporation : allCorporations) {

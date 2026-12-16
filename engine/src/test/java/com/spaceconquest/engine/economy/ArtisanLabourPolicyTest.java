@@ -14,7 +14,7 @@ class ArtisanLabourPolicyTest {
         assertEquals(0.01, policy.dailyIndustrializationFraction(), 1e-9);
         assertEquals(0.01, policy.dailyActivityEntryFraction(), 1e-9);
         assertEquals(0.05, policy.dailyActivityExitFraction(), 1e-9);
-        assertEquals(0.5, policy.fullWelfareSupportParticipationReduction(), 1e-9);
+        assertEquals(0.15, policy.fullWelfareSupportParticipationReduction(), 1e-9);
     }
 
     @Test
@@ -30,6 +30,8 @@ class ArtisanLabourPolicyTest {
 
         assertEquals(1_000, policy.workersForNextDay(0, 1_000, 1_000, 0,
                 "mature-opening", 1));
+        assertEquals(850, policy.workersForNextDay(0, 1_000, 1_000, 1,
+                "mature-welfare-opening", 1));
         assertEquals(10, policy.workersForNextDay(0, 1_000, 1_000, 0,
                 "new-campaign-opportunity", 2));
     }
@@ -38,14 +40,16 @@ class ArtisanLabourPolicyTest {
     void fullWelfareSupportReducesTheArtisanParticipationTarget() {
         var policy = policy();
 
-        assertEquals(5, policy.workersForNextDay(0, 1_000, 1_000, 1));
+        long participating = policy.workersForNextDay(0, 1_000, 1_000, 1);
+        assertTrue(participating >= 8 && participating <= 9);
     }
 
     @Test
     void existingParticipantsExitGraduallyAsWelfareSupportRises() {
         var policy = policy();
 
-        assertEquals(975, policy.workersForNextDay(1_000, 1_000, 1_000, 1));
+        long remaining = policy.workersForNextDay(1_000, 1_000, 1_000, 1);
+        assertTrue(remaining >= 992 && remaining <= 993);
     }
 
     @Test
@@ -67,6 +71,6 @@ class ArtisanLabourPolicyTest {
     }
 
     private ArtisanLabourPolicy policy() {
-        return new ArtisanLabourPolicy(0.05, 0.01, 0.01, 0.05, 0.5);
+        return new ArtisanLabourPolicy(0.05, 0.01, 0.01, 0.05, 0.15);
     }
 }

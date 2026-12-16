@@ -56,8 +56,8 @@ class MarketDemandProcessorTest {
     void settledServiceCategoryNeedsFeedLocalInputDemand() throws IOException {
         var initial = state(1_000L);
         long turn = initial.turn();
-        var required = Map.of("operational", 1_000.0, "professional", 1_000.0);
-        var delivered = Map.of("operational", 0.0, "professional", 0.0);
+        var required = Map.of("basic", 1_000.0, "skilled", 500.0, "professional", 500.0);
+        var delivered = Map.of("basic", 0.0, "skilled", 0.0, "professional", 0.0);
         var account = com.spaceconquest.engine.economy.ServiceSectorAccount.empty("earth")
                 .settleAgainstCategories(0, 0, 0, 0, 0, 0, 2_000, 2_000, 0, turn, required, delivered);
         initial = initial.toBuilder().businessLedger(initial.businessLedger()

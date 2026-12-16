@@ -74,6 +74,11 @@ public class MarketProcessor {
         return CommodityReferencePrices.forMaterial(resourceId);
     }
 
+    /** Applies a material-specific market ceiling, such as scrap's recoverable pure-material value. */
+    public static double applyMarketPriceCeiling(String resourceId, double pricePerKg) {
+        return Math.min(pricePerKg, CommodityReferencePrices.maximumMarketPricePerKg(resourceId));
+    }
+
     /**
      * Calculates the Shortcoming Score (S_m) for a resource.
      * Formula: S_m = ((Local Demand - Local Supply) / (Local Supply + epsilon)) * Market Price Modifier
@@ -323,6 +328,7 @@ public class MarketProcessor {
             double grade = OrePricing.stockFactor(order, hub);
             double targetPrice = grade == 0 ? 0 : calculateSpotPrice(basePrice * grade, order.supplyKg(), order.demandKg());
             double spotPrice = SupplyPricingPolicy.current().adjustMarketPrice(order.pricePerKg(), targetPrice);
+            spotPrice = applyMarketPriceCeiling(resourceId, spotPrice);
             double priceModifier = basePrice == 0 ? 0 : spotPrice / basePrice;
             double shortcoming = calculateShortcomingScore(order.supplyKg(), order.demandKg(), priceModifier);
 

@@ -439,9 +439,12 @@ public class SystemEconomyWorkbenchCard {
         if (categoryCoverage.available()) {
             section.getChildren().add(summaryLine(LocalizationCatalog.format(
                     "ui.economy.workbench.service_summary.category_coverage",
-                    formatServiceUnits(categoryCoverage.operational().deliveredUnits()),
-                    formatServiceUnits(categoryCoverage.operational().requiredUnits()),
-                    categoryCoverageLabel(categoryCoverage.operational()),
+                    formatServiceUnits(categoryCoverage.basic().deliveredUnits()),
+                    formatServiceUnits(categoryCoverage.basic().requiredUnits()),
+                    categoryCoverageLabel(categoryCoverage.basic()),
+                    formatServiceUnits(categoryCoverage.skilled().deliveredUnits()),
+                    formatServiceUnits(categoryCoverage.skilled().requiredUnits()),
+                    categoryCoverageLabel(categoryCoverage.skilled()),
                     formatServiceUnits(categoryCoverage.professional().deliveredUnits()),
                     formatServiceUnits(categoryCoverage.professional().requiredUnits()),
                     categoryCoverageLabel(categoryCoverage.professional()))));
@@ -487,12 +490,15 @@ public class SystemEconomyWorkbenchCard {
                 formatFuelMass(transportElectricityDeliveredKwh), transportElectricityCoverage)));
         var categoryReceipts = ServiceReceiptCategorySummary.from(accounts);
         if (categoryReceipts.available()) {
-            var operational = categoryReceipts.operational();
+            var basic = categoryReceipts.basic();
+            var skilled = categoryReceipts.skilled();
             var professional = categoryReceipts.professional();
             section.getChildren().add(summaryLine(LocalizationCatalog.format(
                     "ui.economy.workbench.service_summary.receipts_by_category",
-                    formatCredits(operational.householdCredits()), formatCredits(operational.publicCredits()),
-                    formatCredits(operational.factoryCredits()), formatCredits(professional.householdCredits()),
+                    formatCredits(basic.householdCredits()), formatCredits(basic.publicCredits()),
+                    formatCredits(basic.factoryCredits()), formatCredits(skilled.householdCredits()),
+                    formatCredits(skilled.publicCredits()), formatCredits(skilled.factoryCredits()),
+                    formatCredits(professional.householdCredits()),
                     formatCredits(professional.publicCredits()), formatCredits(professional.factoryCredits()))));
         } else {
             section.getChildren().add(summaryLine(

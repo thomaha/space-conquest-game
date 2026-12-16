@@ -45,13 +45,24 @@
   },
   {
     "id": "service_worker",
-    "name": "Service worker",
-    "description": "Provides cleaning, routine transport and logistics, guards, retail, hospitality and other operational services.",
+    "name": "Basic service worker",
+    "description": "Provides cleaning, local transport, delivery, retail, hospitality, routine logistics and basic security.",
     "type": "service_worker",
-    "minimumIntelligence": 3,
+    "minimumIntelligence": 2,
     "minimumStrength": 2,
-    "complexity": 3,
+    "complexity": 2,
     "retirementLifespanPercentage": 0.72,
+    "baseWageCreditsPerTurn": 14.0
+  },
+  {
+    "id": "skilled_service_worker",
+    "name": "Skilled service worker",
+    "description": "Provides vehicle and equipment repair, dispatch, communications support, IT operations and skilled logistics.",
+    "type": "skilled_service_worker",
+    "minimumIntelligence": 4,
+    "minimumStrength": 2,
+    "complexity": 4,
+    "retirementLifespanPercentage": 0.76,
     "baseWageCreditsPerTurn": 35.0
   },
   {
@@ -173,6 +184,6 @@
     "minimumStrength": 1,
     "complexity": 1,
     "retirementLifespanPercentage": 0.70,
-    "baseWageCreditsPerTurn": 10.0
+    "baseWageCreditsPerTurn": 0.0
   }
 ]

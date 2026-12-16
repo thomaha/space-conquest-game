@@ -53,19 +53,20 @@ class ServiceSectorAccountTest {
     }
 
     @Test
-    void categorizedSettlementPersistsSeparateOperationalAndProfessionalResults() {
+    void categorizedSettlementPersistsSeparateServiceTierResults() {
         var account = ServiceSectorAccount.empty("body").settleAgainstCategories(
                 100, 0, 0, 0, 0, 0, 100, 100, 50, 1,
-                java.util.Map.of("operational", 80.0, "professional", 20.0),
-                java.util.Map.of("operational", 45.0, "professional", 5.0));
+                java.util.Map.of("basic", 80.0, "skilled", 10.0, "professional", 10.0),
+                java.util.Map.of("basic", 45.0, "skilled", 0.0, "professional", 5.0));
 
-        assertEquals(45.0 / 80.0, account.categoryCoverageRatio("operational"), 1e-9);
-        assertEquals(0.25, account.categoryCoverageRatio("professional"), 1e-9);
+        assertEquals(45.0 / 80.0, account.categoryCoverageRatio("basic"), 1e-9);
+        assertEquals(0.0, account.categoryCoverageRatio("skilled"), 1e-9);
+        assertEquals(0.5, account.categoryCoverageRatio("professional"), 1e-9);
         assertEquals(100, account.categoryResults().values().stream()
                 .mapToDouble(ServiceCategoryResult::requiredUnits).sum(), 1e-9);
         assertEquals(50, account.categoryResults().values().stream()
                 .mapToDouble(ServiceCategoryResult::deliveredUnits).sum(), 1e-9);
-        assertEquals(0.4930555556, ServiceCategoryPolicy.load().householdCoverage("basic",
+        assertEquals(0.4652777778, ServiceCategoryPolicy.load().householdCoverage("basic",
                 account.categoryResults(), 0.0), 1e-9);
     }
 
@@ -104,12 +105,16 @@ class ServiceSectorAccountTest {
     void receiptWindowResetsEvenWhenNoPayerPays() {
         var account = ServiceSectorAccount.empty("body")
                 .receivePayments(100, 20, 10, 1)
+                .withPrivateTransportReceipt(7)
+                .withPublicTransportReceipt(9)
                 .beginReceiptTurn(2);
 
         assertEquals(130, account.cashCredits(), 1e-9);
         assertEquals(0, account.householdReceiptsCredits(), 1e-9);
         assertEquals(0, account.publicReceiptsCredits(), 1e-9);
         assertEquals(0, account.factoryReceiptsCredits(), 1e-9);
+        assertEquals(0, account.privateTransportReceiptsCredits(), 1e-9);
+        assertEquals(0, account.publicTransportReceiptsCredits(), 1e-9);
 
         var laterReceipt = account.receivePayments(5, 0, 0, 2);
         assertEquals(5, laterReceipt.householdReceiptsCredits(), 1e-9);
@@ -120,16 +125,18 @@ class ServiceSectorAccountTest {
     void categorizedReceiptsRetainPayerAndServiceCategory() {
         var account = ServiceSectorAccount.empty("body").beginReceiptTurn(1)
                 .receivePayments(80, 0, 0, java.util.Map.of(
-                        "operational", new ServiceCategoryReceipt(60, 0, 0),
+                        "basic", new ServiceCategoryReceipt(60, 0, 0),
+                        "skilled", new ServiceCategoryReceipt(0, 0, 0),
                         "professional", new ServiceCategoryReceipt(20, 0, 0)), 1)
                 .receivePayments(0, 30, 0, java.util.Map.of(
-                        "operational", new ServiceCategoryReceipt(0, 10, 0),
+                        "basic", new ServiceCategoryReceipt(0, 10, 0),
+                        "skilled", new ServiceCategoryReceipt(0, 0, 0),
                         "professional", new ServiceCategoryReceipt(0, 20, 0)), 1);
 
         assertEquals(80, account.householdReceiptsCredits(), 1e-9);
         assertEquals(30, account.publicReceiptsCredits(), 1e-9);
-        assertEquals(70, account.categoryReceipts().get("operational").householdCredits()
-                + account.categoryReceipts().get("operational").publicCredits(), 1e-9);
+        assertEquals(70, account.categoryReceipts().get("basic").householdCredits()
+                + account.categoryReceipts().get("basic").publicCredits(), 1e-9);
         assertEquals(40, account.categoryReceipts().get("professional").householdCredits()
                 + account.categoryReceipts().get("professional").publicCredits(), 1e-9);
     }

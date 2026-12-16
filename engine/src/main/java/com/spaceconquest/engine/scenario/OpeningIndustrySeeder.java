@@ -1,8 +1,11 @@
 package com.spaceconquest.engine.scenario;
 
 import com.spaceconquest.engine.*;
+import com.spaceconquest.engine.economy.FactoryServicePurchasePolicy;
 import com.spaceconquest.engine.economy.MarketAccount;
+import com.spaceconquest.engine.economy.ServiceCategoryPolicy;
 import com.spaceconquest.engine.industry.*;
+import com.spaceconquest.engine.market.FacilitySupplyPricing;
 import com.spaceconquest.engine.market.MarketProcessor;
 import com.spaceconquest.engine.technology.DevelopmentKnowledge;
 import java.util.*;
@@ -176,19 +179,17 @@ public final class OpeningIndustrySeeder {
             } else if (generation.powerPlant().fuelMaterialId() != null)
                 daily += generation.powerPlant().fuelKgPerTierDay() * plan.units.get(facility.applicationId())
                         * MarketProcessor.basePricePerKg(generation.powerPlant().fuelMaterialId());
+            daily += recurringFactoryServiceCost(facility);
+            daily += recurringMaintenanceCost(state, facility, hubId);
             var policy = OperatingReservePolicy.forFacilityApplication(facility.applicationId());
             double days = policy != null && (policy.infrastructureFundingShare() > 0 || policy.automaticFunding())
                     ? Math.max(plan.definition.operatingReserveDays(), policy.targetDays()) : plan.definition.operatingReserveDays();
             Map<String, Double> inputs = initialInputs.getOrDefault(facility.id(), Map.of());
             double bufferedInputCost = openingInputCost(state, hubId, facility.id(), inputs);
-            double dailyInputCost = generation.recipe() == null ? 0.0
-                    : generation.recipe().inputsKg().entrySet().stream()
-                    .mapToDouble(input -> input.getValue() * plan.plannedBatchesPerDay.getOrDefault(
-                            facility.applicationId(), plan.baseBatches(facility.applicationId())
-                                    * plan.units.get(facility.applicationId()))
-                            * MarketProcessor.basePricePerKg(input.getKey())).sum();
-            double nonInputOperatingReserve = Math.max(0.0, daily - dailyInputCost) * days;
-            requested.put(facility.id(), Math.max(daily * days, bufferedInputCost + nonInputOperatingReserve));
+            // The initial stock buffer is inventory, not spendable working capital.
+            // Keep the full operating runway in cash as well so replenishment purchases
+            // do not consume the only payroll and power reserve immediately after start.
+            requested.put(facility.id(), bufferedInputCost + daily * days);
         }
         double market = plan.dailyInputs.entrySet().stream().mapToDouble(e -> e.getValue() * MarketProcessor.basePricePerKg(e.getKey()))
                 .sum() * plan.definition.operatingReserveDays();
@@ -254,6 +255,18 @@ public final class OpeningIndustrySeeder {
                 .corporations(state.corporations().stream().map(corporation -> corporations.get(corporation.id())).toList())
                 .empires(state.empires().stream().map(e -> e.id().equals(owner.id()) ? funded : e).toList())
                 .financialDebtLedger(financialLedger).build();
+    }
+
+    private static double recurringFactoryServiceCost(IndustrialFacility facility) {
+        return FactoryServicePurchasePolicy.baselineCostCredits(ServiceCategoryPolicy.load(),
+                facility.applicationId(), facility.allocatedWorkers());
+    }
+
+    private static double recurringMaintenanceCost(GameState state, IndustrialFacility facility, String hubId) {
+        var hub = state.commercialHubs().stream().filter(value -> value.id().equals(hubId))
+                .findFirst().orElse(null);
+        return FacilitySupplyPricing.declaredMaintenance(facility)
+                + FacilityMaintenancePolicy.dailyMaterialCostCredits(state, facility, hub);
     }
 
     private static Corporation withCash(Corporation corporation, double cash) {

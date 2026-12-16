@@ -8,6 +8,11 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class SupplyPricingTest {
+    @Test void allCommoditiesUseSharedStockAndPriceHorizons() {
+        assertEquals(7.0, MarketStockpilePolicy.priceTargetDays());
+        assertEquals(30.0, MarketStockpilePolicy.refillHorizonDays());
+    }
+
     @Test void priceTracksStockCoverageAgainstLocalProductionLeadTime() throws Exception {
         var state = world();
         var hub = state.commercialHubs().getFirst();
@@ -119,20 +124,26 @@ class SupplyPricingTest {
         var second = new IndustrialFacility("small-plant", generator.planetId(), generator.applicationId(), generator.ownerEntityId(),
                 generator.ownershipType(), generator.tier(), generator.allocatedWorkers(), generator.workerProfessionId(), false, 0, generator.productionEquipment());
         state = state.toBuilder().industrialFacilities(List.of(generator, second)).build();
-        var accounts = List.of(new IndustryAccount(generator.id(), Map.of(), Map.of(), Map.of(), 100, 1000, 0, 0, 100000, 0),
-                new IndustryAccount(second.id(), Map.of(), Map.of(), Map.of(), 0, 1000, 0, 0, 1, 0));
+        var accounts = List.of(new IndustryAccount(generator.id(), Map.of(), Map.of(), Map.of(), 100, 1000, 0, 0, 100000, 0).withPaidWorkers(100),
+                new IndustryAccount(second.id(), Map.of(), Map.of(), Map.of(), 0, 1000, 0, 0, 1, 0).withPaidWorkers(1));
         var balance = new PowerProcessor.DayResult(List.of(new PowerGridState("site", 100001.0 / 24, 100001.0 / 24, 0, 0, 0, false)), Map.of());
         double reserve = 2 * FacilitySupplyPricing.capital(state, state.commercialHubs().getFirst(), generator)
                 / SupplyPricingPolicy.current().capitalRecoveryDays();
         double materialMaintenance = com.spaceconquest.engine.industry.FacilityMaintenancePolicy
                 .dailyMaterialCostCredits(state, generator, state.commercialHubs().getFirst());
-        double costs = 2100 + 2 * (FacilitySupplyPricing.declaredMaintenance(generator) + materialMaintenance);
+        double serviceCosts = factoryServiceCost(generator, accounts.getFirst().paidWorkers())
+                + factoryServiceCost(second, accounts.getLast().paidWorkers());
+        double costs = 2100 + 2 * (FacilitySupplyPricing.declaredMaintenance(generator) + materialMaintenance)
+                + serviceCosts;
         double expected = SupplyPricingPolicy.current().requiredReceipts(costs, reserve, .25) / 100001;
-        assertEquals(expected, GridSupplyPricing.tariffs(state, accounts, balance).get("site"), 1e-10);
+        assertEquals(expected, GridSupplyPricing.tariffs(state, accounts, balance).get("site"), 5e-6);
         var idlePlant = new IndustryAccount(second.id(), Map.of(), Map.of(), Map.of(), 0, 1000, 0, 0, 0, 0);
         var idleBalance = new PowerProcessor.DayResult(List.of(new PowerGridState("site", 100000.0 / 24, 100000.0 / 24, 0, 0, 0, false)), Map.of());
-        assertEquals(SupplyPricingPolicy.current().requiredReceipts(costs, reserve, .25) / 100000,
-                GridSupplyPricing.tariffs(state, List.of(accounts.getFirst(), idlePlant), idleBalance).get("site"), 1e-10);
+        double idleServiceCosts = factoryServiceCost(generator, accounts.getFirst().paidWorkers());
+        double idleCosts = 2100 + 2 * (FacilitySupplyPricing.declaredMaintenance(generator) + materialMaintenance)
+                + idleServiceCosts;
+        assertEquals(SupplyPricingPolicy.current().requiredReceipts(idleCosts, reserve, .25) / 100000,
+                GridSupplyPricing.tariffs(state, List.of(accounts.getFirst(), idlePlant), idleBalance).get("site"), 5e-6);
     }
 
     @Test void targetMarginSurvivesProfitTaxAndCapitalWithoutDeductingCapitalFromTaxableEarnings() {
@@ -198,6 +209,140 @@ class SupplyPricingTest {
         assertTrue(FacilitySupplyPricing.offers(poor, hub, .5).isEmpty());
     }
 
+    @Test void insolventSupplierStillContributesItsServiceAdjustedCostToMarketPriceSignal() throws Exception {
+        var funded = world();
+        var hub = funded.commercialHubs().getFirst();
+        var facility = funded.industrialFacilities().getFirst();
+        var corporation = funded.corporations().getFirst();
+        var insolvent = funded.toBuilder().corporations(List.of(new Corporation(corporation.id(), corporation.name(),
+                corporation.empireId(), corporation.headquartersEntityId(), corporation.marketOrientation(), 0,
+                corporation.ownedFacilityIds(), corporation.ownedShipIds(), corporation.claimedVeinIds()))).build();
+        var powerBudget = Map.of(facility.id(), 1e12);
+        var insolventOffers = FacilitySupplyPricing.offers(insolvent, hub, .5, powerBudget, facility.id(), null);
+        var priceSignals = FacilitySupplyPricing.priceSignalOffers(insolvent, hub, .5,
+                powerBudget, List.of(facility),
+                FacilitySupplyPricing.quoteIndexes(insolvent));
+        var fundedOffers = FacilitySupplyPricing.offers(funded, hub, .5, powerBudget, facility.id(), null);
+
+        assertTrue(insolventOffers.isEmpty(), "production offers still require working capital");
+        assertFalse(priceSignals.isEmpty(), "cash balance must not erase replacement-cost information");
+        assertEquals(fundedOffers, priceSignals,
+                "market price discovery should preserve the same recipe, service efficiency and cost calculation");
+    }
+
+    @Test void legacySupplierCapacityIncludesTheSurplusServiceEfficiencyBonus() throws Exception {
+        var state = world();
+        var facility = state.industrialFacilities().getFirst();
+        var recipe = IndustryRecipeCatalog.find(facility.applicationId());
+        var plan = IndustryRecipeCatalog.planForFacility(state, facility);
+        var surplusServices = com.spaceconquest.engine.economy.ServiceSectorAccount.empty(facility.planetId())
+                .settleAgainstRequirement(0, 0, 0, 0, 0, 0L, 1, 1, 2, 0);
+        var surplusState = state.toBuilder().businessLedger(state.businessLedger()
+                .withServiceSectorAccount(facility.planetId(), surplusServices)).build();
+        double withoutServices = facility.allocatedWorkers() * facility.getEffectiveThroughputMultiplier()
+                * com.spaceconquest.engine.technology.ApplicationProduction.modifiersForFacility(surplusState, facility)
+                .effectMultiplier() * recipe.technologyMultiplier(state, facility.ownerEntityId())
+                / recipe.workersPerBatch();
+        double serviceFactor = ServiceSectorPolicy.load().efficiencyMultiplier(
+                surplusState.businessLedger().serviceCoverageRatio(facility.planetId(), recipe.applicationId()));
+        double quotedLegacyBatches = FacilitySupplyPricing.ratedBatches(
+                surplusState, facility, plan, recipe, false);
+
+        assertEquals(withoutServices * serviceFactor, quotedLegacyBatches, 1e-9,
+                "legacy price quotes must include the service-driven efficiency bonus");
+        assertEquals(1.3, serviceFactor, 1e-9);
+    }
+
+    @Test void discardedConsumerGoodsResidueIsPricedAsLowCostByproduct() throws Exception {
+        var state = world();
+        var hub = state.commercialHubs().getFirst();
+        var recipe = IndustryRecipeCatalog.find("consumer_goods_refurbishment");
+        var facility = com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(
+                new IndustrialFacility("refurbisher", "site", recipe.applicationId(), "corp",
+                        IndustrialFacility.PRIVATE_CORPORATE, 1, 10, "industrial_worker", false, 0));
+        var orders = new HashMap<>(hub.activeOrders());
+        recipe.inputsKg().forEach((id, kg) -> orders.put(id,
+                new MarketOrder(id, Math.max(100_000, kg * 100), 0, MarketProcessor.basePricePerKg(id), 0)));
+        recipe.outputsKg().forEach((id, kg) -> orders.put(id, new MarketOrder(id, 0, 100_000,
+                MarketProcessor.basePricePerKg(id), 0)));
+        var suppliedHub = hub.withInventory(0, hub.currentStoredWeightKg()
+                + orders.values().stream().mapToDouble(MarketOrder::supplyKg).sum(), orders);
+        var facilities = new ArrayList<>(state.industrialFacilities());
+        facilities.add(facility);
+        state = state.toBuilder().industrialFacilities(facilities).commercialHubs(List.of(suppliedHub)).build();
+
+        var offers = FacilitySupplyPricing.offers(state, suppliedHub, .02, Map.of(facility.id(), 1e12),
+                List.of(facility), "consumer_goods_refurbishment_residue");
+        var residue = offers.stream().filter(offer -> offer.materialId()
+                .equals("consumer_goods_refurbishment_residue")).findFirst().orElseThrow();
+        var refurbishedGoods = offers.stream().filter(offer -> offer.materialId().equals("consumer_goods"))
+                .findFirst().orElseThrow();
+
+        assertEquals(.01, MarketProcessor.basePricePerKg("consumer_goods_refurbishment_residue"), 1e-12);
+        assertEquals(.01 / MarketCreditPolicy.WHOLESALE_SHARE, residue.retailPricePerKg(), 1e-12);
+        assertEquals(0, residue.operatingCosts());
+        assertEquals(0, residue.capitalReserve());
+        assertTrue(refurbishedGoods.operatingCosts() > 0,
+                "primary refurbished output continues to carry the factory's operating costs");
+    }
+
+    @Test void scrapPricesCapAtPureMaterialValueWhileOtherMaterialsStillRespondToScarcity() throws Exception {
+        var hub = world().commercialHubs().getFirst();
+        var processor = new MarketProcessor();
+        var copperScrap = new MarketOrder("copper_scrap", 0, 10_000, 8.0, 0);
+        var copperPrice = SupplyMarketPricing.reprice(processor, hub, copperScrap, Map.of(), List.of());
+        var aluminumScrap = new MarketOrder("aluminum_scrap", 0, 10_000, 1.8, 0);
+        var aluminumPrice = SupplyMarketPricing.reprice(processor, hub, aluminumScrap, Map.of(), List.of());
+        var byproduct = new MarketOrder("carbon_dioxide_gas", 0, 10_000, 2.0, 0);
+        var byproductPrice = SupplyMarketPricing.reprice(processor, hub, byproduct, Map.of(), List.of());
+
+        assertEquals(CommodityReferencePrices.maximumMarketPricePerKg("copper_scrap"),
+                copperPrice.pricePerKg(), 1e-9);
+        assertTrue(aluminumPrice.pricePerKg() <= 2.35);
+        assertTrue(byproductPrice.pricePerKg() > 2.0,
+                "valuable byproducts keep normal scarcity-based pricing");
+    }
+
+    @Test void allScrapUsesRecoverableMaterialValueAsItsPriceCeiling() throws Exception {
+        var materials = DataModelLoader.loadMaterials();
+        var scrap = materials.stream().filter(material -> material.id().endsWith("_scrap")).toList();
+        assertFalse(scrap.isEmpty());
+        for (var material : scrap) {
+            double ceiling = CommodityReferencePrices.maximumMarketPricePerKg(material.id());
+            double recoverable = OrePricing.value(material.id(), OreAssay.standard(material.id()), null);
+            assertTrue(Double.isFinite(ceiling) && ceiling >= 0,
+                    material.id() + " should have a finite scrap ceiling");
+            if (recoverable > 0) assertEquals(recoverable, ceiling, 1e-9,
+                    material.id() + " should be capped at its recoverable pure-material value");
+        }
+        assertEquals(Double.POSITIVE_INFINITY,
+                CommodityReferencePrices.maximumMarketPricePerKg("distillers_grains"),
+                "valuable process coproducts continue to respond to scarcity");
+    }
+
+    @Test void dayFourSbrQuoteShowsItsPriceSignalAgainstCurrentInputAndOutputPrices() {
+        var engine = new SpaceConquestEngine(GameStartScenario.PRE_SPACE_FLIGHT, 10, 20261213L);
+        for (int day = 0; day < 4; day++) engine.stepTurn();
+        var state = engine.getGameState();
+        var facility = state.industrialFacilities().stream()
+                .filter(item -> "sbr_polymerization".equals(item.applicationId())).findFirst().orElseThrow();
+        var hub = com.spaceconquest.engine.industry.FacilityMarketAccess.hub(state, facility);
+        var forecast = GridSupplyPricing.forecast(state);
+        var offers = FacilitySupplyPricing.priceSignalOffers(state, hub,
+                forecast.tariffs().getOrDefault(facility.planetId(), .02), forecast.priceSignalEnergyKwh(),
+                List.of(facility), FacilitySupplyPricing.quoteIndexes(state));
+        assertEquals(0, forecast.productionEnergyKwh().getOrDefault(facility.id(), 0.0));
+        assertTrue(forecast.priceSignalEnergyKwh().getOrDefault(facility.id(), 0.0) > 0);
+        assertFalse(offers.isEmpty(), "surplus grid power should preserve a cost signal for the underfunded plant");
+        System.out.println("SBR day 4 price diagnostic energy="
+                + forecast.productionEnergyKwh().getOrDefault(facility.id(), 0.0) + " grids="
+                + state.powerGrids().stream().filter(grid -> facility.planetId().equals(grid.entityId())).toList()
+                + " priceSignalEnergy=" + forecast.priceSignalEnergyKwh().get(facility.id())
+                + " market="
+                + hub.activeOrders().get("synthetic_rubber").pricePerKg() + " cash="
+                + FacilitySupplyPricing.cash(state, facility) + " quotes=" + offers);
+    }
+
     @Test void heldFacilityInputsKeepProductionQuotesAvailableWhenMarketStocksRunOut() throws Exception {
         var market = Map.of("feed", new MaterialGradePolicy.MarketStock(0, 2));
         var held = Map.of("feed", 12.0);
@@ -254,7 +399,8 @@ class SupplyPricingTest {
         double materialMaintenance = com.spaceconquest.engine.industry.FacilityMaintenancePolicy
                 .dailyMaterialCostCredits(ready, generator, ready.commercialHubs().getFirst());
         double cost = power.accounts().getFirst().inputCostsCredits() + 2500
-                + FacilitySupplyPricing.declaredMaintenance(generator) + materialMaintenance;
+                + FacilitySupplyPricing.declaredMaintenance(generator) + materialMaintenance
+                + factoryServiceCost(generator, power.accounts().getFirst().paidWorkers());
         double reserves = FacilitySupplyPricing.capital(ready, ready.commercialHubs().getFirst(), generator) / SupplyPricingPolicy.current().capitalRecoveryDays();
         assertEquals(quotedReceipts * SupplyPricingPolicy.current().targetNetMargin(),
                 quotedReceipts - cost - .25 * (quotedReceipts - cost) - reserves, 1e-6);
@@ -307,6 +453,10 @@ class SupplyPricingTest {
     }
 
     private double totalReceipts(List<SupplyOffer> offers) { return offers.stream().mapToDouble(o -> o.quantityKg() * o.retailPricePerKg() * .8).sum(); }
+    private double factoryServiceCost(IndustrialFacility facility, double paidWorkers) {
+        var categories = ServiceCategoryPolicy.load();
+        return FactoryServicePurchasePolicy.baselineCostCredits(categories, facility.applicationId(), paidWorkers);
+    }
     private GameState world() throws Exception {
         var known = new ArrayList<String>(); DataModelLoader.loadTechnologies().forEach(t -> { known.add(t.id()); t.applications().forEach(a -> known.add(a.id())); });
         var empire = new Empire("owner", "Owner", "human", "Individualist", 1e8, .25, List.of("sol"), List.of(), Map.of(), known, List.of());

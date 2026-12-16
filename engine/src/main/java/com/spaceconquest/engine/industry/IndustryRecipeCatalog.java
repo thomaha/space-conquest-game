@@ -252,16 +252,31 @@ public final class IndustryRecipeCatalog {
 
     public static FacilityPlan planForFacility(com.spaceconquest.engine.GameState state,
                                                IndustrialFacility facility) {
-        return planForFacility(state, facility, Map.of());
+        var account = state.industryAccounts().stream()
+                .filter(value -> value.facilityId().equals(facility.id())).findFirst().orElse(null);
+        return planForFacility(state, facility,
+                account == null ? Map.of() : account.inputStockKg(),
+                account == null ? OreInventory.empty() : account.inputOreInventory());
     }
 
     public static FacilityPlan planForFacility(com.spaceconquest.engine.GameState state,
                                                IndustrialFacility facility,
                                                Map<String, Double> stockedInputsKg) {
+        var account = state.industryAccounts().stream()
+                .filter(value -> value.facilityId().equals(facility.id())).findFirst().orElse(null);
+        return planForFacility(state, facility, stockedInputsKg,
+                account == null ? OreInventory.empty() : account.inputOreInventory());
+    }
+
+    private static FacilityPlan planForFacility(com.spaceconquest.engine.GameState state,
+                                                IndustrialFacility facility,
+                                                Map<String, Double> stockedInputsKg,
+                                                OreInventory stockedInputAssays) {
         var recipe = DevelopedFactory.recipe(facility);
         RefineryProcess.Plan refining = null;
         if (recipe != null && recipe.refineryProcess() != null) {
-            refining = RefineryProcess.plan(state, facility, RefineryProcess.inventory(state, facility.id()));
+            refining = RefineryProcess.plan(state, facility, RefineryProcess.inventory(state, facility.id()),
+                    stockedInputsKg, stockedInputAssays);
             if (refining != null) recipe = refining.recipe();
         }
         var hub = FacilityMarketAccess.hub(state, facility);

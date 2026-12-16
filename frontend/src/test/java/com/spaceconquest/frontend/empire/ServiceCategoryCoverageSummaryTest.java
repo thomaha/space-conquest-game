@@ -13,18 +13,21 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ServiceCategoryCoverageSummaryTest {
     @Test
     void aggregatesRequiredAndDeliveredUnitsSeparatelyByCategory() {
-        var first = account("earth", 60, 30, 40, 15);
-        var second = account("mars", 20, 10, 10, 0);
+        var first = account("earth", 30, 15, 20, 10, 10, 5);
+        var second = account("mars", 10, 5, 10, 5, 0, 0);
 
         var summary = ServiceCategoryCoverageSummary.from(List.of(first, second));
 
         assertTrue(summary.available());
-        assertEquals(40, summary.operational().deliveredUnits(), 1e-9);
-        assertEquals(80, summary.operational().requiredUnits(), 1e-9);
-        assertEquals(0.5, summary.operational().coverageRatio(), 1e-9);
-        assertEquals(15, summary.professional().deliveredUnits(), 1e-9);
-        assertEquals(50, summary.professional().requiredUnits(), 1e-9);
-        assertEquals(0.3, summary.professional().coverageRatio(), 1e-9);
+        assertEquals(20, summary.basic().deliveredUnits(), 1e-9);
+        assertEquals(40, summary.basic().requiredUnits(), 1e-9);
+        assertEquals(0.5, summary.basic().coverageRatio(), 1e-9);
+        assertEquals(15, summary.skilled().deliveredUnits(), 1e-9);
+        assertEquals(30, summary.skilled().requiredUnits(), 1e-9);
+        assertEquals(0.5, summary.skilled().coverageRatio(), 1e-9);
+        assertEquals(5, summary.professional().deliveredUnits(), 1e-9);
+        assertEquals(10, summary.professional().requiredUnits(), 1e-9);
+        assertEquals(0.5, summary.professional().coverageRatio(), 1e-9);
     }
 
     @Test
@@ -37,33 +40,35 @@ class ServiceCategoryCoverageSummaryTest {
     void displaysHouseholdAndFactorySurplusCoverageAboveBaseline() {
         var account = ServiceSectorAccount.empty("earth").settleAgainstCategories(
                 0, 0, 0, 0, 0, 0, 20, 10, 20, 1,
-                Map.of("operational", 20.0), Map.of("operational", 10.0),
-                Map.of("operational", 20.0));
+                Map.of("basic", 20.0), Map.of("basic", 10.0),
+                Map.of("basic", 20.0));
 
         var summary = ServiceCategoryCoverageSummary.from(List.of(account));
 
-        assertEquals(2.0, summary.operational().deliveryRatio(), 1e-9);
-        assertEquals("200.0%", SystemEconomyWorkbenchCard.categoryCoverageLabel(summary.operational()));
+        assertEquals(2.0, summary.basic().deliveryRatio(), 1e-9);
+        assertEquals("200.0%", SystemEconomyWorkbenchCard.categoryCoverageLabel(summary.basic()));
     }
 
     @Test
     void zeroDemandCategoryIsNeutralRatherThanAReportedFullDelivery() {
-        var summary = ServiceCategoryCoverageSummary.from(List.of(account("earth", 10, 10, 0, 0)));
+        var summary = ServiceCategoryCoverageSummary.from(List.of(account("earth", 10, 10, 0, 0, 0, 0)));
 
         assertTrue(summary.available());
-        assertEquals(0, summary.professional().requiredUnits(), 1e-9);
-        assertEquals(1.0, summary.professional().coverageRatio(), 1e-9);
+        assertEquals(0, summary.skilled().requiredUnits(), 1e-9);
+        assertEquals(1.0, summary.skilled().coverageRatio(), 1e-9);
         assertEquals("no requirement", SystemEconomyWorkbenchCard.categoryCoverageLabel(
-                summary.professional()));
+                summary.skilled()));
     }
 
-    private ServiceSectorAccount account(String bodyId, double operationalRequired,
-            double operationalDelivered, double professionalRequired, double professionalDelivered) {
-        double required = operationalRequired + professionalRequired;
-        double delivered = operationalDelivered + professionalDelivered;
+    private ServiceSectorAccount account(String bodyId, double basicRequired, double basicDelivered,
+            double skilledRequired, double skilledDelivered, double professionalRequired,
+            double professionalDelivered) {
+        double required = basicRequired + skilledRequired + professionalRequired;
+        double delivered = basicDelivered + skilledDelivered + professionalDelivered;
         return ServiceSectorAccount.empty(bodyId).settleAgainstCategories(0, 0, 0, 0, 0, 0,
                 required, required, delivered, 1,
-                Map.of("operational", operationalRequired, "professional", professionalRequired),
-                Map.of("operational", operationalDelivered, "professional", professionalDelivered));
+                Map.of("basic", basicRequired, "skilled", skilledRequired, "professional", professionalRequired),
+                Map.of("basic", basicDelivered, "skilled", skilledDelivered,
+                        "professional", professionalDelivered));
     }
 }

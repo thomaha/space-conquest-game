@@ -12,6 +12,19 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class PublicOperatingCapitalTest {
     @TempDir Path directory;
+    @Test void tenDayOperatingReserveIncludesFactoryServiceInvoice() throws Exception {
+        var state = world(1);
+        var facility = state.industrialFacilities().getFirst();
+        var quote = FacilityOperatingReadiness.inspect(state, "owner", facility.id());
+        double serviceCost = FactoryServicePurchasePolicy.baselineCostCredits(ServiceCategoryPolicy.load(),
+                facility.applicationId(), quote.potentialWorkers());
+
+        assertTrue(quote.potentialWorkers() > 0);
+        assertTrue(quote.dailyCostCredits() >= serviceCost);
+        assertTrue(quote.targetCashCredits() >= serviceCost * 10 - 1,
+                "the operating reserve must cover ten days of baseline factory services");
+    }
+
     @Test void followOrdersPolicyFundsPublicWorkEvenWithoutApplicationOptIn() throws Exception {
         var state = world(1);
         var facility = state.industrialFacilities().getFirst();
@@ -65,6 +78,38 @@ class PublicOperatingCapitalTest {
         assertEquals("MUNICIPAL_BALANCE_SHEET", posting.accountType());
         assertEquals("earth", posting.accountId());
         assertSame(funded, PublicOperatingCapital.prepare(funded));
+    }
+
+    @Test void limitedLocalReservesAreSharedAcrossEligibleFacilities() throws Exception {
+        var state = world(1);
+        var first = state.industrialFacilities().getFirst();
+        var second = ScenarioFactoryAssets.commission(new IndustrialFacility("factory-second", first.planetId(),
+                first.applicationId(), first.ownerEntityId(), first.ownershipType(), first.tier(),
+                first.allocatedWorkers(), first.workerProfessionId(), false, 0, first.productionEquipment()));
+        var owner = state.empires().getFirst();
+        var noEmpireCash = new Empire(owner.id(), owner.name(), owner.raceId(), owner.societyStructure(), 0,
+                owner.corporateTaxRate(), owner.controlledSystemIds(), owner.ministries(),
+                owner.systemGovernorAssignments(), owner.unlockedTechIds(), owner.activeShipDesignIds(),
+                owner.corporateInterestExpenseDeductibility());
+        var facilities = List.of(first, second);
+        var accounts = List.of(IndustryAccount.empty(first.id()), IndustryAccount.empty(second.id()));
+        var limited = state.toBuilder().empires(List.of(noEmpireCash)).industrialFacilities(facilities)
+                .industryAccounts(accounts).build();
+        var firstQuote = FacilityOperatingReadiness.inspect(limited, owner.id(), first.id());
+        var secondQuote = FacilityOperatingReadiness.inspect(limited, owner.id(), second.id());
+        assertEquals(firstQuote.targetCashCredits(), secondQuote.targetCashCredits(), 1e-7);
+        var local = PlanetaryBalanceSheet.createEmpty("earth", "sol", "owner")
+                .withUncollectedLocalCredits(firstQuote.targetCashCredits());
+
+        var funded = PublicOperatingCapital.prepare(limited.toBuilder().planetaryBalanceSheets(List.of(local)).build());
+
+        assertEquals(firstQuote.targetCashCredits() / 2, funded.industryAccounts().stream()
+                .filter(account -> account.facilityId().equals(first.id())).findFirst().orElseThrow()
+                .operatingCashCredits(), 1e-7);
+        assertEquals(secondQuote.targetCashCredits() / 2, funded.industryAccounts().stream()
+                .filter(account -> account.facilityId().equals(second.id())).findFirst().orElseThrow()
+                .operatingCashCredits(), 1e-7);
+        assertEquals(0, funded.planetaryBalanceSheets().getFirst().uncollectedLocalCredits(), 1e-7);
     }
 
     @Test void partialLocalAndEmpireReservesStillFundPublicWork() throws Exception {

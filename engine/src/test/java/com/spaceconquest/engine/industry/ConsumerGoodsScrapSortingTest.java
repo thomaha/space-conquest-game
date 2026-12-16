@@ -7,15 +7,22 @@ import java.util.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ConsumerGoodsScrapSortingTest {
-    @Test void contemporaryScrapSortingSeparatesMetalsAndConservesReferenceGoodsAssay() throws Exception {
+    @Test void contemporaryScrapSortingUsesDiscardedGoodsAndConservesReferenceAssay() throws Exception {
         var recipe = IndustryRecipeCatalog.find("consumer_goods_scrap_sorting");
         assertNotNull(recipe);
-        assertTrue(recipe.inputsKg().containsKey("consumer_goods_refurbishment_residue"));
+        assertTrue(recipe.inputsKg().containsKey("discarded_consumer_goods"));
+        assertEquals(0.01, com.spaceconquest.engine.market.MarketProcessor.basePricePerKg("discarded_consumer_goods"), 1e-9);
+        assertTrue(com.spaceconquest.engine.market.MarketProcessor.basePricePerKg("steel_scrap")
+                <= com.spaceconquest.engine.market.MarketProcessor.basePricePerKg("steel"));
+        assertTrue(com.spaceconquest.engine.market.MarketProcessor.basePricePerKg("aluminum_scrap")
+                <= com.spaceconquest.engine.market.MarketProcessor.basePricePerKg("refined_aluminum"));
+        assertTrue(com.spaceconquest.engine.market.MarketProcessor.basePricePerKg("copper_scrap")
+                <= com.spaceconquest.engine.market.MarketProcessor.basePricePerKg("refined_copper"));
         assertEquals(Set.of("steel_scrap", "aluminum_scrap", "copper_scrap", "glass_cullet",
                         "consumer_goods_dismantling_residue"),
                 recipe.outputsKg().keySet());
 
-        var outputs = recipe.assayProcess().outputs(recipe, OreAssay.standard("consumer_goods_refurbishment_residue"));
+        var outputs = recipe.assayProcess().outputs(recipe, OreAssay.standard("discarded_consumer_goods"));
         assertEquals(245, outputs.get("steel_scrap").get("Fe"), 1e-7);
         assertEquals(5, outputs.get("steel_scrap").get("C"), 1e-7);
         assertEquals(80, outputs.get("aluminum_scrap").get("Al"), 1e-7);

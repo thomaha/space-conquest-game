@@ -1,6 +1,8 @@
 package com.spaceconquest.engine.industry;
 
 import com.spaceconquest.engine.*;
+import com.spaceconquest.engine.economy.FactoryServicePurchasePolicy;
+import com.spaceconquest.engine.economy.ServiceCategoryPolicy;
 import com.spaceconquest.engine.market.MarketStockpilePolicy;
 import com.spaceconquest.engine.technology.ApplicationProduction;
 import java.util.*;
@@ -67,7 +69,10 @@ public record FacilityOperatingReadiness(String facilityId, Status status, int p
                 policy.maximumCashCredits() * reserveUnits) : generation(state, empire, facility, plant, hub, workers);
         if (operation.blocker() != null) return blocked(facilityId, operation.blocker());
         double units = plant == null ? 1 : GenerationCapacity.capacityUnits(facility);
-        double daily = operation.cost() + workers * Profession.getBaseWageForProfession(facility.workerProfessionId())
+        double factoryServices = FactoryServicePurchasePolicy.baselineCostCredits(ServiceCategoryPolicy.load(),
+                facility.applicationId(), workers);
+        double daily = operation.cost() + factoryServices
+                + workers * Profession.getBaseWageForProfession(facility.workerProfessionId())
                 + policy.maintenanceCreditsPerTier() * facility.tier() * units;
         double target = Math.min(policy.maximumCashCredits() * reserveUnits, daily * policy.targetDays());
         if (!Double.isFinite(daily) || daily <= 0 || plant != null && target < daily)
@@ -100,9 +105,7 @@ public record FacilityOperatingReadiness(String facilityId, Status status, int p
                                      double workingCash) {
         if (!AssayProcess.accepts(recipe, hub)) return new Operation(Status.NO_INPUTS, 0);
         if (!ProcessInput.environmentAvailable(state, facility.planetId(), recipe.inputSources())) return new Operation(Status.NO_ENVIRONMENT, 0);
-        double legacyBatches = workers * facility.getEffectiveThroughputMultiplier()
-                * ApplicationProduction.modifiersForOwner(state, empire.id(), facility.applicationId()).effectMultiplier()
-                * recipe.technologyMultiplier(empire) / recipe.workersPerBatch();
+        double legacyBatches = ProductionWork.legacyBatchesPerDay(state, facility, recipe, workers);
         var work = ProductionWork.definition(facility.applicationId()) == null ? null
                 : ProductionWork.quote(state, facility, workers, facilityPlan);
         if (work != null && !work.blocker().isEmpty()) return new Operation(Status.NO_CAPACITY, 0);

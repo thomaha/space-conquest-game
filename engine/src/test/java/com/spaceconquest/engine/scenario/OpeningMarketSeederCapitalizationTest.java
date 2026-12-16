@@ -2,7 +2,9 @@ package com.spaceconquest.engine.scenario;
 
 import com.spaceconquest.engine.CommercialHub;
 import com.spaceconquest.engine.Empire;
+import com.spaceconquest.engine.GameStartScenario;
 import com.spaceconquest.engine.GameState;
+import com.spaceconquest.engine.SpaceConquestEngine;
 import com.spaceconquest.engine.market.MarketStockpilePolicy;
 import com.spaceconquest.engine.macrostructure.OrbitalStation;
 import org.junit.jupiter.api.Test;
@@ -11,6 +13,8 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class OpeningMarketSeederCapitalizationTest {
     @Test
@@ -32,6 +36,67 @@ class OpeningMarketSeederCapitalizationTest {
 
         assertEquals(25, opened.marketAccounts().getFirst().unsettledSalesCredits(), 1e-9);
         assertEquals(0, opened.empires().getFirst().treasuryCredits(), 1e-9);
+    }
+
+    @Test
+    void openingFinishedGoodsMarketsStartAtTheirNormalBufferWithoutRefillDemand() {
+        var engine = new SpaceConquestEngine(GameStartScenario.PRE_SPACE_FLIGHT, 10, 20261213L);
+        var state = engine.getGameState();
+        var home = state.solarSystems().getFirst().planets().stream()
+                .filter(planet -> !planet.populations().isEmpty()).findFirst().orElseThrow();
+        var hub = state.commercialHubs().stream().filter(value -> home.id().equals(value.entityId()))
+                .findFirst().orElseThrow();
+
+        for (String material : List.of("consumer_goods", "fine_food", "exclusive_food")) {
+            var order = hub.activeOrders().get(material);
+            assertNotNull(order, material);
+            assertTrue(order.supplyKg() + 10 >= order.demandKg()
+                    * MarketStockpilePolicy.refillHorizonDays(), material + " should start buffered: supply="
+                    + order.supplyKg() + ", demand=" + order.demandKg() + ", target="
+                    + MarketStockpilePolicy.targetStockKg(order));
+            assertEquals(0, order.shortcomingScore(), 1e-9, material + " should not inherit a startup shortage");
+        }
+    }
+
+    @Test
+    void openingPropyleneMarketHasReserveForThePolypropyleneSupplyChain() {
+        var engine = new SpaceConquestEngine(GameStartScenario.PRE_SPACE_FLIGHT, 10, 20261213L);
+        var state = engine.getGameState();
+        var home = state.solarSystems().getFirst().planets().stream()
+                .filter(planet -> !planet.populations().isEmpty()).findFirst().orElseThrow();
+        var hub = state.commercialHubs().stream().filter(value -> home.id().equals(value.entityId()))
+                .findFirst().orElseThrow();
+        var propylene = hub.activeOrders().get("propylene");
+
+        assertNotNull(propylene, "propylene must have a local market order at game start");
+        assertTrue(propylene.supplyKg() >= propylene.demandKg()
+                        * StartingEconomySetup.load().liveChainReserveDays(),
+                "propylene should start with the configured live-chain reserve: stock="
+                        + propylene.supplyKg() + ", daily use=" + propylene.demandKg());
+        assertEquals(0, propylene.shortcomingScore(), 1e-9,
+                "propylene should not inherit an opening market shortage");
+    }
+
+    @Test
+    void steamCrackerHasCashToKeepProducingPropyleneDuringStartup() {
+        var engine = new SpaceConquestEngine(GameStartScenario.PRE_SPACE_FLIGHT, 10, 20261213L);
+        var initial = engine.getGameState();
+        var home = initial.solarSystems().getFirst().planets().stream()
+                .filter(planet -> !planet.populations().isEmpty()).findFirst().orElseThrow();
+        var cracker = initial.industrialFacilities().stream().filter(facility -> home.id().equals(facility.planetId())
+                && facility.applicationId().equals("petrochemical_steam_cracking")).findFirst().orElseThrow();
+
+        for (int day = 1; day <= 3; day++) {
+            engine.stepTurn();
+            var state = engine.getGameState();
+            var account = state.industryAccounts().stream()
+                    .filter(value -> cracker.id().equals(value.facilityId())).findFirst().orElseThrow();
+
+            assertEquals(cracker.allocatedWorkers(), account.paidWorkers(),
+                    "the cracker should retain its workforce through startup day " + day);
+            assertTrue(account.producedKg().getOrDefault("propylene", 0.0) > 0,
+                    "the cracker should produce propylene on startup day " + day);
+        }
     }
 
     private GameState state(double treasury) {

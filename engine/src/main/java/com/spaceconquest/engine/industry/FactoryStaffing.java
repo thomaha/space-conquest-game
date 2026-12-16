@@ -202,7 +202,8 @@ public final class FactoryStaffing {
                 + cultivatedOutputKg(account, recipe, materialId);
     }
 
-    static double demandResponsiveOutputKg(double demandKgPerDay, double targetStockKg, double marketStockKg) {
+    static double demandResponsiveOutputKg(double demandKgPerDay, double targetStockKg,
+                                           double marketStockKg) {
         double demand = Double.isFinite(demandKgPerDay) ? Math.max(0, demandKgPerDay) : 0;
         if (!Double.isFinite(targetStockKg) || targetStockKg <= 0) return demand;
         double stock = Math.max(0, marketStockKg);

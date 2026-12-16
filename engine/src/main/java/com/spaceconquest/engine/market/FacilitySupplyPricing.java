@@ -1,12 +1,15 @@
 package com.spaceconquest.engine.market;
 
 import com.spaceconquest.engine.*;
+import com.spaceconquest.engine.economy.FactoryServicePurchasePolicy;
+import com.spaceconquest.engine.economy.ServiceCategoryPolicy;
 import com.spaceconquest.engine.industry.*;
 import com.spaceconquest.engine.technology.ApplicationProduction;
 import java.util.*;
 
 /** Prices actual installed application-defined capacity without selling imaginary coproducts. */
 public final class FacilitySupplyPricing {
+    private enum QuotePurpose { EXECUTABLE, PRICE_SIGNAL }
     private record LocalSupply(Map<String, Double> committedDemandKgPerDay,
                                Map<String, Double> contractedKgByMaterial,
                                IndustryAccount account) {}
@@ -62,6 +65,23 @@ public final class FacilitySupplyPricing {
     static List<SupplyOffer> offers(GameState state, CommercialHub hub, double electricityPrice,
                                     Map<String, Double> energyBudgets, List<IndustrialFacility> hubFacilities,
                                     String requestedMaterial, QuoteIndexes indexes) {
+        return quote(state, hub, electricityPrice, energyBudgets, hubFacilities, requestedMaterial,
+                indexes, QuotePurpose.EXECUTABLE);
+    }
+
+    /** Cost-based capacity signal for market pricing; unlike executable offers this ignores working cash. */
+    static List<SupplyOffer> priceSignalOffers(GameState state, CommercialHub hub, double electricityPrice,
+                                                Map<String, Double> energyBudgets,
+                                                List<IndustrialFacility> hubFacilities,
+                                                QuoteIndexes indexes) {
+        return quote(state, hub, electricityPrice, energyBudgets, hubFacilities, null,
+                indexes, QuotePurpose.PRICE_SIGNAL);
+    }
+
+    private static List<SupplyOffer> quote(GameState state, CommercialHub hub, double electricityPrice,
+                                           Map<String, Double> energyBudgets,
+                                           List<IndustrialFacility> hubFacilities, String requestedMaterial,
+                                           QuoteIndexes indexes, QuotePurpose purpose) {
         var assignedFacilities = hubFacilities.stream().filter(f -> f.tier() > 0 && !f.isUndergoingExpansion()
                 && !IndustrialFacility.HIVE_GRID.equals(f.ownershipType())).toList();
         long timingStart = MarketPerformanceDiagnostics.start();
@@ -70,7 +90,7 @@ public final class FacilitySupplyPricing {
                     ? assignedFacilities.parallelStream() : assignedFacilities.stream();
             return work.flatMap(facility -> quoteFacility(state, hub, electricityPrice, energyBudgets,
                     facility, requestedMaterial, indexes.empireByOwnerId(), indexes.empiresById(),
-                    indexes.taxRatesByOwner(), indexes.cashByFacility()).stream()).toList();
+                    indexes.taxRatesByOwner(), indexes.cashByFacility(), purpose).stream()).toList();
         });
         MarketPerformanceDiagnostics.finish("facility_supply_quotes", assignedFacilities.size(), timingStart);
         return offers;
@@ -81,7 +101,8 @@ public final class FacilitySupplyPricing {
                                                    String requestedMaterial, Map<String, String> empireByOwnerId,
                                                    Map<String, Empire> empiresById,
                                                    Map<String, Double> taxRatesByOwner,
-                                                   Map<String, Double> cashByFacility) {
+                                                   Map<String, Double> cashByFacility,
+                                                   QuotePurpose purpose) {
         var localSupply = localSupply(state, hub, assigned);
         var initialPlan = IndustryRecipeCatalog.planForFacility(state, assigned);
         var facility = FactoryStaffing.forAvailableWork(state, assigned,
@@ -113,19 +134,27 @@ public final class FacilitySupplyPricing {
         if (batches <= 0) return List.of();
         double materials = inputs.costCredits() / inputs.batches();
         double payroll = facility.allocatedWorkers() * Profession.getBaseWageForProfession(facility.workerProfessionId());
+        double factoryServices = FactoryServicePurchasePolicy.baselineCostCredits(ServiceCategoryPolicy.load(),
+                facility.applicationId(), facility.allocatedWorkers());
         double maintenance = declaredMaintenance(facility)
                 + FacilityMaintenancePolicy.dailyMaterialCostCredits(state, facility, hub);
+        double fixedOperating = payroll + factoryServices + maintenance;
         double variable = materials + energyPerBatch * electricityPrice;
         double funds = cashByFacility.getOrDefault(facility.id(), 0.0);
-        if (variable > 0) batches = Math.min(batches, Math.max(0, funds - payroll - maintenance) / variable);
-        if (batches <= rated * 1e-9 || funds < payroll + maintenance) return List.of();
+        if (purpose == QuotePurpose.EXECUTABLE) {
+            if (variable > 0) batches = Math.min(batches, Math.max(0, funds - fixedOperating) / variable);
+            if (batches <= rated * 1e-9 || funds < fixedOperating) return List.of();
+        } else if (batches <= rated * 1e-9) {
+            return List.of();
+        }
         double fixedCostShare = fixedCostShare(batches, installedRated);
         double allocatedMaintenance = maintenance * fixedCostShare;
         double capital = capital(state, hub, facility) / SupplyPricingPolicy.current().capitalRecoveryDays()
                 * fixedCostShare;
         var offers = new ArrayList<SupplyOffer>();
-        addOffers(state, hub, facility, recipe, batches, payroll + allocatedMaintenance + batches * variable,
-                capital, offers, requestedMaterial, localSupply,
+        addOffers(state, hub, facility, recipe, batches,
+                payroll + factoryServices + allocatedMaintenance + batches * variable, capital, offers,
+                requestedMaterial, localSupply,
                 taxRatesByOwner.getOrDefault(facility.ownerEntityId(), 0.0));
         return offers;
     }
@@ -136,13 +165,11 @@ public final class FacilitySupplyPricing {
         return Math.clamp(quotedBatches / installedRatedBatches, 0, 1);
     }
 
-    private static double ratedBatches(GameState state, IndustrialFacility facility,
-                                       IndustryRecipeCatalog.FacilityPlan facilityPlan,
-                                       IndustryRecipeCatalog.Recipe recipe, boolean typed) {
+    static double ratedBatches(GameState state, IndustrialFacility facility,
+                               IndustryRecipeCatalog.FacilityPlan facilityPlan,
+                               IndustryRecipeCatalog.Recipe recipe, boolean typed) {
         if (typed) return ProductionWork.quote(state, facility, facility.allocatedWorkers(), facilityPlan).batchesPerDay();
-        return facility.allocatedWorkers() * facility.getEffectiveThroughputMultiplier()
-                * ApplicationProduction.modifiersForOwner(state, facility.ownerEntityId(), facility.applicationId()).effectMultiplier()
-                * recipe.technologyMultiplier(state, facility.ownerEntityId()) / recipe.workersPerBatch();
+        return ProductionWork.legacyBatchesPerDay(state, facility, recipe, facility.allocatedWorkers());
     }
 
     private static double capacityBatches(GameState state, IndustrialFacility facility,
@@ -175,17 +202,26 @@ public final class FacilitySupplyPricing {
             double quantity = Math.min(output.getValue() * batches, replenishment);
             if (quantity > 0) quantities.put(material, quantity);
         }
-        double weight = quantities.entrySet().stream()
+        Set<String> byproducts = recipe.infrastructure() == null ? Set.of()
+                : Set.copyOf(recipe.infrastructure().byproductMaterialIds());
+        double primaryWeight = quantities.entrySet().stream()
+                .filter(output -> !byproducts.contains(output.getKey()))
                 .mapToDouble(output -> output.getValue() * MarketProcessor.basePricePerKg(output.getKey())).sum();
-        if (weight <= 0) return;
         var growth = local.account() == null ? FarmingState.empty() : local.account().farmingState();
         double delay = recipe.farming() == null ? recipe.work() == null ? 1
                 : Math.max(1, recipe.work().minimumProcessingDays())
                 : growth.nextHarvestLeadDays(state.turn(), recipe.farming().growingDays());
-        // Allocate the complete bill once across demanded primary products. Unsold byproducts earn no forecast credit.
+        // Byproducts carry their own reference value but do not inherit the producer's primary process costs.
         for (var output : quantities.entrySet()) {
             double quantity = output.getValue();
-            double allocation = quantity * MarketProcessor.basePricePerKg(output.getKey()) / weight;
+            if (byproducts.contains(output.getKey())) {
+                double value = MarketProcessor.basePricePerKg(output.getKey());
+                if (value > 0) offers.add(new SupplyOffer(facility.id(), output.getKey(), quantity,
+                        value / IndustryMarketProcessor.WHOLESALE_SHARE, delay, 0, 0, 0));
+                continue;
+            }
+            if (primaryWeight <= 0) continue;
+            double allocation = quantity * MarketProcessor.basePricePerKg(output.getKey()) / primaryWeight;
             double price = receipts * allocation / quantity / IndustryMarketProcessor.WHOLESALE_SHARE;
             if (Double.isFinite(price) && price > 0) offers.add(new SupplyOffer(facility.id(), output.getKey(), quantity, price, delay, costs * allocation, capital * allocation, tax));
         }

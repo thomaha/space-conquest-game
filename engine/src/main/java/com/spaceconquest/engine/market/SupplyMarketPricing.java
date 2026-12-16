@@ -56,8 +56,8 @@ public final class SupplyMarketPricing {
         var leadTimes = SupplyLeadTimes.local(state, hub, hubFacilities, accountsByFacility);
         double energy = tariffs.getOrDefault(hub.entityId(), 0.0);
         long offersTimingStart = MarketPerformanceDiagnostics.start();
-        var offers = new ArrayList<>(FacilitySupplyPricing.offers(state, hub, energy,
-                forecast.productionEnergyKwh(), hubFacilities, null, quoteIndexes));
+        var offers = new ArrayList<>(FacilitySupplyPricing.priceSignalOffers(state, hub, energy,
+                forecast.priceSignalEnergyKwh(), hubFacilities, quoteIndexes));
         MarketPerformanceDiagnostics.finish("hub_facility_offers", hubFacilities.size(), offersTimingStart);
         var rankedOrders = hub.activeOrders().values().stream().sorted(Comparator.comparingDouble(MarketOrder::shortcomingScore)
                 .reversed().thenComparing(MarketOrder::resourceId)).toList();
@@ -157,7 +157,8 @@ public final class SupplyMarketPricing {
     static MarketOrder reprice(MarketProcessor base, CommercialHub hub, MarketOrder order,
                                        Map<String, Double> leadTimes, List<SupplyOffer> offers) {
         double leadDays = offers.stream().mapToDouble(SupplyOffer::deliveryDays).max().orElse(0);
-        double buffer = MarketStockpilePolicy.targetStockKg(order, MarketStockpilePolicy.refillHorizonDays()
+        double priceTargetDays = MarketStockpilePolicy.priceTargetDays();
+        double buffer = MarketStockpilePolicy.targetStockKg(order, priceTargetDays
                 + Math.max(leadDays, leadTimes.getOrDefault(order.resourceId(), 0.0)));
         double wanted = Math.max(0, buffer - order.supplyKg());
         double price = base.calculateSpotPrice(MarketProcessor.basePricePerKg(order.resourceId()),
@@ -171,6 +172,7 @@ public final class SupplyMarketPricing {
         price *= OrePricing.stockFactor(order, hub);
         price = SupplyPricingPolicy.current().adjustMarketPrice(order.pricePerKg(), price);
         price = Math.max(price, supplierFloor);
+        price = MarketProcessor.applyMarketPriceCeiling(order.resourceId(), price);
         double reference = MarketProcessor.basePricePerKg(order.resourceId());
         double modifier = reference == 0 ? 0 : price / reference;
         return new MarketOrder(order.resourceId(), order.supplyKg(), order.demandKg(), price,

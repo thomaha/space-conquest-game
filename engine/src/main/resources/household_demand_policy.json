@@ -23,6 +23,7 @@
                              "miner":  "basic",
                              "farmer":  "basic",
                              "service_worker":  "basic",
+                             "skilled_service_worker":  "comfortable",
                              "professional_service_worker":  "affluent",
                              "technician":  "comfortable",
                              "police":  "comfortable",

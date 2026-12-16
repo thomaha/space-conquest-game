@@ -9,6 +9,13 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class HouseholdGoodsRecipeTest {
+    @Test void consumerGoodsManufacturingUsesBalancedElectricityPerBatch() {
+        var recipe = IndustryRecipeCatalog.find("consumer_goods_mfg");
+
+        assertEquals(6000, recipe.work().energyKwhPerBatch(), 1e-9);
+        assertEquals(250, recipe.powerDrawKw(), 1e-9);
+    }
+
     @Test void refurbishmentResidueProducesPaidLocalScrapThroughTheSortingFacility() throws Exception {
         String app = "consumer_goods_scrap_sorting";
         var initial = world(app);

@@ -327,7 +327,8 @@ public class MarketDemandProcessor {
             if ("purified_water".equals(resource)
                     && MarketStoragePolicy.surfaceWaterOnDemand(state, hub.entityId())) return;
             double requested = com.spaceconquest.engine.logistics.HubReplenishment.requestedKg(state, hub, resource, null);
-            if (requested > 0) demand.merge(resource, requested / MarketStockpilePolicy.refillHorizonDays(), Double::sum);
+            if (requested > 0) demand.merge(resource,
+                    requested / MarketStockpilePolicy.refillHorizonDays(), Double::sum);
         });
     }
 
@@ -373,13 +374,12 @@ public class MarketDemandProcessor {
                 || !FacilityManufacturingCapacity.canOperate(state, facility))
             return new FacilityMarketDemand(Map.copyOf(demand), Set.of());
         int requestedWorkers = facility.allocatedWorkers();
-        double batches = Math.max(0, requestedWorkers)
-                * facility.getEffectiveThroughputMultiplier()
-                * ApplicationProduction.modifiersForFacility(state, facility).effectMultiplier()
-                * recipe.technologyMultiplier(state, facility.ownerEntityId()) / recipe.workersPerBatch();
+        double batches;
         if (com.spaceconquest.engine.industry.ProductionWork.definition(facility.applicationId()) != null)
             batches = com.spaceconquest.engine.industry.ProductionWork.quote(state, facility,
                     requestedWorkers, facilityPlan).batchesPerDay();
+        else batches = com.spaceconquest.engine.industry.ProductionWork.legacyBatchesPerDay(
+                state, facility, recipe, requestedWorkers);
         double requestedBatches = Math.min(batches,
                 com.spaceconquest.engine.industry.FactoryOutputStorage.maximumBatches(state, facility, recipe));
         final double demandBackedBatches = Math.min(requestedBatches,

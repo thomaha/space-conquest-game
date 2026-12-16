@@ -58,15 +58,19 @@ class IndustryRecipeCatalogTest {
     }
 
     @Test
-    void consumerGoodsAndRareEarthProductionUseTheirDeclaredBills() {
+    void consumerGoodsAndRareEarthBlendingUseTheirDeclaredBills() {
         IndustryRecipeCatalog.Recipe consumer = IndustryRecipeCatalog.find("consumer_goods_mfg");
         IndustryRecipeCatalog.Recipe refinery = IndustryRecipeCatalog.find("rare_earth_refining");
         IndustryRecipeCatalog.Recipe mine = IndustryRecipeCatalog.find("rare_earth_fluorides_mining");
         assertFalse(consumer.inputsKg().containsKey("refined_rare_earths"));
         assertTrue(consumer.inputsKg().containsKey("bio_polymers"));
+        var paperRoute = consumer.inputOptions().stream()
+                .filter(option -> option.id().equals("paper_fiber_goods")).findFirst().orElseThrow();
+        assertEquals(Map.of("cellulose_pulp", 900.0, "bio_polymers", 100.0), paperRoute.materialsKg());
+        assertEquals(46.0, paperRoute.outputAssays().get("consumer_goods").get("C"), 1e-9);
         assertEquals(80000.0, refinery.outputsKg().get("refined_rare_earths"));
-        assertTrue(refinery.inputsKg().containsKey("rare_earth_fluorides"));
-        assertEquals(100000.0, refinery.inputsKg().get("rare_earth_fluorides"));
+        assertEquals(Map.of("refined_lanthanum", 30000.0, "refined_cerium", 30000.0,
+                "refined_neodymium", 20000.0), refinery.inputsKg());
         assertEquals(25.0, mine.outputsKg().get("rare_earth_fluorides"));
         assertTrue(mine.extractsDeposit());
     }

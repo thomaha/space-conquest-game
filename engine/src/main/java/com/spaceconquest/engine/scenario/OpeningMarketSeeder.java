@@ -18,6 +18,10 @@ import java.util.Set;
 /** Sizes generated homeworld reserves against actual operating recipes. */
 public final class OpeningMarketSeeder {
     public GameState align(GameState state, List<Race> races) {
+        return capitalizeMarketAccounts(alignStocks(state, races));
+    }
+
+    public GameState alignStocks(GameState state, List<Race> races) {
         Set<String> producingBodies = state.industrialFacilities().stream()
                 .filter(facility -> { var recipe = com.spaceconquest.engine.industry.IndustryRecipeCatalog.find(facility.applicationId());
                     return recipe != null && recipe.farming() != null; })
@@ -25,10 +29,14 @@ public final class OpeningMarketSeeder {
         List<CommercialHub> hubs = new MarketDemandProcessor().refresh(state, races).stream()
                 .map(hub -> producingBodies.contains(hub.entityId()) ? alignHome(state, hub) : hub)
                 .toList();
-        GameState funded = state.withCommercialHubs(hubs);
+        return state.withCommercialHubs(hubs);
+    }
+
+    private GameState capitalizeMarketAccounts(GameState funded) {
+        List<CommercialHub> hubs = funded.commercialHubs();
         List<MarketAccount> accounts = new java.util.ArrayList<>();
-        List<com.spaceconquest.engine.Empire> empires = new java.util.ArrayList<>(state.empires());
-        List<com.spaceconquest.engine.Corporation> corporations = new java.util.ArrayList<>(state.corporations());
+        List<com.spaceconquest.engine.Empire> empires = new java.util.ArrayList<>(funded.empires());
+        List<com.spaceconquest.engine.Corporation> corporations = new java.util.ArrayList<>(funded.corporations());
         var financialLedger = funded.financialDebtLedger();
         double requested = MarketStockpilePolicy.initialHubAccountCredits();
         for (CommercialHub hub : hubs) {
@@ -62,7 +70,7 @@ public final class OpeningMarketSeeder {
             if (owner != null && fundedCredits > 0.0)
                 financialLedger = financialLedger.recordCashTransfer(
                         owner.corporation() ? "CORPORATION" : "EMPIRE", owner.entityId(),
-                        "MARKET_HUB", hub.id(), fundedCredits, state.turn(),
+                        "MARKET_HUB", hub.id(), fundedCredits, funded.turn(),
                         "OPENING_MARKET_CAPITAL", hub.id());
         }
         return funded.withEmpires(empires).withCorporations(corporations).withMarketAccounts(accounts)
@@ -75,16 +83,47 @@ public final class OpeningMarketSeeder {
         for (var entry : hub.activeOrders().entrySet()) {
             if (!setup.liveChainMaterials().contains(entry.getKey())) continue;
             MarketOrder old = entry.getValue();
-            int days = setup.materialReserveDays().getOrDefault(entry.getKey(), setup.liveChainReserveDays());
-            orders.put(entry.getKey(), new MarketOrder(entry.getKey(),
-                    Math.max(0.0, old.demandKg() * days), old.demandKg(),
-                    MarketProcessor.basePricePerKg(entry.getKey()), old.shortcomingScore(), old == null ? null : old.withSupply(Math.max(0.0, old.demandKg() * days)).oreInventory()));
+            orders.put(entry.getKey(), stableOpeningOrder(state, hub, entry.getKey(), old, setup));
         }
         double stored = orders.values().stream().mapToDouble(MarketOrder::supplyKg).sum();
         return new CommercialHub(hub.id(), hub.entityId(), hub.transactionTariffRate(),
                 Math.max(hub.storageCapacityKg(), stored * 1.5), stored,
                 hub.logisticsRangeUnits(), Map.copyOf(orders), hub.stockTargets(), hub.stockHistory(),
                 hub.reservedTradeFuel(), hub.transactionProfitMarginRate());
+    }
+
+    private MarketOrder stableOpeningOrder(GameState state, CommercialHub hub, String materialId,
+                                           MarketOrder order, StartingEconomySetup setup) {
+        double targetStock = MarketStockpilePolicy.targetStockKg(order);
+        boolean replenishedAtOpening = !"purified_water".equals(materialId)
+                || !com.spaceconquest.engine.market.MarketStoragePolicy
+                .surfaceWaterOnDemand(state, hub.entityId());
+        double dailyUse = replenishedAtOpening ? demandWithoutOpeningRefill(order, targetStock)
+                : order.demandKg();
+        double openingStock = openingStock(materialId, order, targetStock, dailyUse, setup);
+        MarketOrder stocked = order.withSupply(openingStock);
+        return new MarketOrder(materialId, openingStock, dailyUse,
+                MarketProcessor.basePricePerKg(materialId), 0, stocked.oreInventory());
+    }
+
+    private double openingStock(String materialId, MarketOrder order, double targetStock,
+                                double dailyUse, StartingEconomySetup setup) {
+        Integer reserveDays = setup.materialReserveDays().get(materialId);
+        if (reserveDays != null)
+            return Math.max(order.supplyKg(), minimumReserve(dailyUse, reserveDays));
+        double settledTarget = Math.max(MarketStockpilePolicy.baseTargetKg(materialId),
+                dailyUse * MarketStockpilePolicy.refillHorizonDays());
+        return Math.max(order.supplyKg(), Math.max(targetStock, settledTarget));
+    }
+
+    private double demandWithoutOpeningRefill(MarketOrder order, double targetStockKg) {
+        double refill = Math.max(0, targetStockKg - order.supplyKg())
+                / MarketStockpilePolicy.refillHorizonDays();
+        return Math.max(0, order.demandKg() - refill);
+    }
+
+    private double minimumReserve(double dailyDemandKg, int days) {
+        return Math.max(0, dailyDemandKg * days);
     }
 
 }

@@ -63,7 +63,7 @@ public record ServiceSectorAccount(String bodyId, double cashCredits,
                 || !matchesAccountingTotal(categoryDelivered, deliveredServiceUnits)))
             throw new IllegalArgumentException("Service category totals do not match aggregate settlement");
         if (categoryReceipts.entrySet().stream().anyMatch(entry -> entry.getValue() == null
-                || !java.util.Set.of("operational", "professional").contains(entry.getKey())))
+                || !java.util.Set.of("basic", "skilled", "professional").contains(entry.getKey())))
             throw new IllegalArgumentException("Unknown service receipt category");
     }
 

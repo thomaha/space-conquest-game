@@ -10,12 +10,14 @@ public record MarketStockpileConfiguration(double defaultTargetStockKg, double r
                                             double defaultTransactionProfitMarginRate,
                                             double minimumTransactionProfitMarginRate,
                                             double maximumTransactionProfitMarginRate,
-                                            Map<String, Double> targetStockKgByMaterial) {
+                                            Map<String, Double> targetStockKgByMaterial,
+                                            double priceTargetDays) {
     public MarketStockpileConfiguration {
         defaultTargetStockKg = PhysicalUnitRounding.kilograms(defaultTargetStockKg);
         targetStockKgByMaterial = PhysicalUnitRounding.kilograms(targetStockKgByMaterial);
         if (!Double.isFinite(defaultTargetStockKg) || defaultTargetStockKg <= 0
                 || !Double.isFinite(refillDays) || refillDays <= 0
+                || !Double.isFinite(priceTargetDays) || priceTargetDays <= 0
                 || !Double.isFinite(initialHubAccountCredits) || initialHubAccountCredits < 0
                 || !Double.isFinite(minimumTransactionProfitMarginRate)
                 || !Double.isFinite(defaultTransactionProfitMarginRate)

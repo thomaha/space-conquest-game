@@ -2,6 +2,7 @@ package com.spaceconquest.engine.economy;
 
 import com.spaceconquest.engine.Population;
 import com.spaceconquest.engine.demographics.CitizenCohort;
+import com.spaceconquest.engine.industry.IndustrialFacility;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -42,6 +43,24 @@ class HouseholdJobMobilityTest {
             engineer = account("engineer", retrained);
         }
         assertEquals(10, retrained, "Gradual training should eventually fill the funded vacancies");
+    }
+
+    @Test
+    void idleInstalledCapacityDoesNotKeepUnemployedWorkersFromRetrainingIntoActiveJobs() {
+        var mobility = new HouseholdJobMobility();
+        var workers = account("industrial_worker", 100_000);
+        var population = List.of(new Population("human", Map.of(30, 100_000L)));
+        var idleFactory = new IndustrialFacility("idle-factory", "earth", "machinery_manufacturing",
+                "emp", IndustrialFacility.PUBLIC_STATE, 1, 100_000, "industrial_worker", false, 0);
+        var activeJobs = Map.of(idleFactory.id(), 0);
+
+        var distribution = mobility.distributeWithTransitions("earth", "sol", population,
+                Map.of(workers.key(), workers), Map.of("engineer", 10_000L), List.of(idleFactory),
+                activeJobs, null, 1, 1);
+
+        assertTrue(cohortCount(distribution.cohorts(), "engineer", 18) > 0,
+                "Idle installed capacity must not count as jobs when workers are being assigned to current vacancies");
+        assertEquals(100_000L, distribution.cohorts().stream().mapToLong(CitizenCohort::headcount).sum());
     }
 
     @Test

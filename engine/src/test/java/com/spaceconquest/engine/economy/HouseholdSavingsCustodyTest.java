@@ -68,6 +68,23 @@ class HouseholdSavingsCustodyTest {
     }
 
     @Test
+    void smallSavingsAllocationRemainderIsExplicitlyJournaledAsRounding() {
+        HouseholdAccount farmers = household("farmer", 100, 1_000);
+        HouseholdAccount technicians = household("technician", 100, 2_000);
+        Map<String, HouseholdAccount> previous = Map.of(farmers.key(), farmers, technicians.key(), technicians);
+        Map<String, Double> allocated = Map.of(farmers.key(), 1_000.0004, technicians.key(), 1_999.9999);
+
+        var ledger = FinancialDebtLedger.empty()
+                .recordHouseholdSavingsReassignment("earth", previous, allocated, 1);
+        var batch = ledger.journal().getFirst();
+
+        assertEquals(batch.postings().stream().mapToDouble(FinancialPosting::debitCredits).sum(),
+                batch.postings().stream().mapToDouble(FinancialPosting::creditCredits).sum(), 1e-9);
+        assertEquals(1, batch.postings().stream()
+                .filter(posting -> posting.accountClass().equals("ROUNDING_EQUITY")).count());
+    }
+
+    @Test
     void veryLargeFractionalReassignmentsReconcileFloatingPointUlp() {
         HouseholdAccount farmers = household("farmer", 1_000_000_000L, 987_654_321_012.0);
         HouseholdAccount technicians = household("technician", 800_000_000L, 765_432_109_876.0);

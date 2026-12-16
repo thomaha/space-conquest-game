@@ -271,7 +271,7 @@
         "researchPoints": 500,
         "refinementResearchPoints": 500,
         "name": "Consumer goods scrap sorting",
-        "description": "Separates metal and glass scrap from refurbishment residue while retaining unmatched materials as dismantling residue.",
+        "description": "Separates metal and glass scrap directly from discarded consumer goods while retaining unmatched materials as dismantling residue.",
         "requiredTechnologies": [
           "industrial_production",
           "electricity",
@@ -282,7 +282,7 @@
         ],
         "costToBuildPerUnit": 80,
         "requiredMaterials": [
-          "consumer_goods_refurbishment_residue"
+          "discarded_consumer_goods"
         ],
         "complexity": 3,
         "productionRecipe": {
@@ -313,8 +313,8 @@
               "CONSUMER"
             ]
           },
-          "workersPerBatch": 10,
-          "powerDrawKw": 208.33333333333334,
+          "workersPerBatch": 5,
+          "powerDrawKw": 41.666666666666664,
           "outputsKg": {
             "steel_scrap": 250,
             "aluminum_scrap": 80,
@@ -323,7 +323,7 @@
             "consumer_goods_dismantling_residue": 518.993
           },
           "work": {
-            "energyKwhPerBatch": 5000,
+            "energyKwhPerBatch": 1000,
             "processType": "PROCESSING",
             "applicationId": "consumer_goods_scrap_sorting",
             "workPerBatch": 1000,
@@ -334,7 +334,7 @@
               "workUnitsPerDay": 1000,
               "parallelLines": 1,
               "processType": "PROCESSING",
-              "referenceOperators": 10,
+              "referenceOperators": 5,
               "operatorProfession": "industrial_worker",
               "autonomousFraction": 0
             }
@@ -345,7 +345,7 @@
           "inputSources": [
             {
               "source": "MARKET",
-              "materialId": "consumer_goods_refurbishment_residue",
+              "materialId": "discarded_consumer_goods",
               "kgPerBatch": 1000
             }
           ],
@@ -353,10 +353,10 @@
             "supply_chain_automation": 0.1
           },
           "inputsKg": {
-            "consumer_goods_refurbishment_residue": 1000
+            "discarded_consumer_goods": 1000
           },
           "assayProcess": {
-            "feedstock": "consumer_goods_refurbishment_residue",
+            "feedstock": "discarded_consumer_goods",
             "residue": "consumer_goods_dismantling_residue",
             "outputFractions": {
               "steel_scrap": {
@@ -447,8 +447,8 @@
                     "CONSUMER"
                   ]
                 },
-                "workersPerBatch": 10,
-                "powerDrawKw": 208.33333333333334,
+                "workersPerBatch": 5,
+                "powerDrawKw": 41.666666666666664,
                 "outputsKg": {
                   "steel_scrap": 250,
                   "aluminum_scrap": 80,
@@ -457,7 +457,7 @@
                   "consumer_goods_dismantling_residue": 518.993
                 },
                 "work": {
-                  "energyKwhPerBatch": 5000,
+                  "energyKwhPerBatch": 1000,
                   "processType": "PROCESSING",
                   "applicationId": "consumer_goods_scrap_sorting",
                   "workPerBatch": 1000,
@@ -468,7 +468,7 @@
                     "workUnitsPerDay": 1000,
                     "parallelLines": 1,
                     "processType": "PROCESSING",
-                    "referenceOperators": 10,
+                    "referenceOperators": 5,
                     "operatorProfession": "industrial_worker",
                     "autonomousFraction": 0
                   }
@@ -479,7 +479,7 @@
                 "inputSources": [
                   {
                     "source": "MARKET",
-                    "materialId": "consumer_goods_refurbishment_residue",
+                    "materialId": "discarded_consumer_goods",
                     "kgPerBatch": 1000
                   }
                 ],
@@ -487,10 +487,10 @@
                   "supply_chain_automation": 0.1
                 },
                 "inputsKg": {
-                  "consumer_goods_refurbishment_residue": 1000
+                  "discarded_consumer_goods": 1000
                 },
                 "assayProcess": {
-                  "feedstock": "consumer_goods_refurbishment_residue",
+                  "feedstock": "discarded_consumer_goods",
                   "residue": "consumer_goods_dismantling_residue",
                   "outputFractions": {
                     "steel_scrap": {
@@ -63674,12 +63674,12 @@
             ]
           },
           "workersPerBatch": 10,
-          "powerDrawKw": 2500,
+          "powerDrawKw": 250,
           "outputsKg": {
             "consumer_goods": 1000
           },
           "work": {
-            "energyKwhPerBatch": 60000,
+            "energyKwhPerBatch": 6000,
             "processType": "PROCESSING",
             "applicationId": "consumer_goods_mfg",
             "workPerBatch": 1000,
@@ -63801,15 +63801,15 @@
             {
               "id": "paper_fiber_goods",
               "materialsKg": {
-                "cellulose_pulp": 450,
-                "bio_polymers": 550
+                "cellulose_pulp": 900,
+                "bio_polymers": 100
               },
               "outputAssays": {
                 "consumer_goods": {
-                  "C": 53,
-                  "H": 13.7777777778,
-                  "O": 30.4722222222,
-                  "N": 2.75
+                  "C": 46,
+                  "H": 7.55555555556,
+                  "O": 45.94444444444,
+                  "N": 0.5
                 }
               }
             }
@@ -63877,12 +63877,12 @@
                   ]
                 },
                 "workersPerBatch": 10,
-                "powerDrawKw": 2500,
+                "powerDrawKw": 250,
                 "outputsKg": {
                   "consumer_goods": 1000
                 },
                 "work": {
-                  "energyKwhPerBatch": 60000,
+                  "energyKwhPerBatch": 6000,
                   "processType": "PROCESSING",
                   "applicationId": "consumer_goods_mfg",
                   "workPerBatch": 1000,
@@ -64004,15 +64004,15 @@
                   {
                     "id": "paper_fiber_goods",
                     "materialsKg": {
-                      "cellulose_pulp": 450,
-                      "bio_polymers": 550
+                      "cellulose_pulp": 900,
+                      "bio_polymers": 100
                     },
                     "outputAssays": {
                       "consumer_goods": {
-                        "C": 53,
-                        "H": 13.7777777778,
-                        "O": 30.4722222222,
-                        "N": 2.75
+                        "C": 46,
+                        "H": 7.55555555556,
+                        "O": 45.94444444444,
+                        "N": 0.5
                       }
                     }
                   }

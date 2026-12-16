@@ -1,0 +1,9 @@
+{
+  "householdProfitShareFraction": 0.10,
+  "minimumOperatingReserveDays": 10.0,
+  "stratumOwnershipWeights": {
+    "basic": 0.05,
+    "comfortable": 0.30,
+    "affluent": 0.65
+  }
+}

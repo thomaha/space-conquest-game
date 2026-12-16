@@ -6,14 +6,22 @@ import java.util.List;
 /** Persisted 30-day income sample and the stratum selected at monthly boundaries. */
 public record HouseholdIncomeStatus(String stratumId, List<Double> recentDailyIncomePerResidentCredits,
                                     List<Double> recentDailyTaxableArtisanIncomePerResidentCredits,
-                                    long lastRecordedTurn) {
+                                    long lastRecordedTurn, double dividendIncomeCredits) {
+    public HouseholdIncomeStatus(String stratumId, List<Double> recentDailyIncomePerResidentCredits,
+                                 List<Double> recentDailyTaxableArtisanIncomePerResidentCredits,
+                                 long lastRecordedTurn) {
+        this(stratumId, recentDailyIncomePerResidentCredits,
+                recentDailyTaxableArtisanIncomePerResidentCredits, lastRecordedTurn, 0.0);
+    }
+
     public HouseholdIncomeStatus {
         stratumId = stratumId == null || stratumId.isBlank() ? "basic" : stratumId;
         recentDailyIncomePerResidentCredits = recentDailyIncomePerResidentCredits == null
                 ? List.of() : List.copyOf(recentDailyIncomePerResidentCredits);
         recentDailyTaxableArtisanIncomePerResidentCredits = recentDailyTaxableArtisanIncomePerResidentCredits == null
                 ? List.of() : List.copyOf(recentDailyTaxableArtisanIncomePerResidentCredits);
-        if (lastRecordedTurn < -1 || recentDailyIncomePerResidentCredits.stream()
+        if (lastRecordedTurn < -1 || !Double.isFinite(dividendIncomeCredits) || dividendIncomeCredits < 0
+                || recentDailyIncomePerResidentCredits.stream()
                 .anyMatch(value -> value == null || !Double.isFinite(value) || value < 0)
                 || recentDailyTaxableArtisanIncomePerResidentCredits.stream()
                 .anyMatch(value -> value == null || !Double.isFinite(value) || value < 0))
@@ -26,11 +34,11 @@ public record HouseholdIncomeStatus(String stratumId, List<Double> recentDailyIn
 
     public HouseholdIncomeStatus(String stratumId, List<Double> recentDailyIncomePerResidentCredits,
                                  long lastRecordedTurn) {
-        this(stratumId, recentDailyIncomePerResidentCredits, List.of(), lastRecordedTurn);
+        this(stratumId, recentDailyIncomePerResidentCredits, List.of(), lastRecordedTurn, 0.0);
     }
 
     public static HouseholdIncomeStatus starting(String professionId) {
-        return new HouseholdIncomeStatus(HouseholdDemandPolicy.load().stratum(professionId), List.of(), List.of(), -1);
+        return new HouseholdIncomeStatus(HouseholdDemandPolicy.load().stratum(professionId), List.of(), List.of(), -1, 0);
     }
 
     public int observedDays() { return recentDailyIncomePerResidentCredits.size(); }
@@ -70,10 +78,16 @@ public record HouseholdIncomeStatus(String stratumId, List<Double> recentDailyIn
 
     public HouseholdIncomeStatus record(long turn, double disposableIncomePerResidentCredits,
                                         double taxableArtisanIncomePerResidentCredits) {
+        return record(turn, disposableIncomePerResidentCredits, taxableArtisanIncomePerResidentCredits, 0.0);
+    }
+
+    public HouseholdIncomeStatus record(long turn, double disposableIncomePerResidentCredits,
+            double taxableArtisanIncomePerResidentCredits, double dailyDividendIncomeCredits) {
         if (turn <= lastRecordedTurn) return this;
         if (!Double.isFinite(disposableIncomePerResidentCredits) || disposableIncomePerResidentCredits < 0
                 || !Double.isFinite(taxableArtisanIncomePerResidentCredits)
-                || taxableArtisanIncomePerResidentCredits < 0)
+                || taxableArtisanIncomePerResidentCredits < 0
+                || !Double.isFinite(dailyDividendIncomeCredits) || dailyDividendIncomeCredits < 0)
             throw new IllegalArgumentException("Invalid household disposable income");
         var policy = HouseholdIncomeStratumPolicy.load();
         var observations = new ArrayList<>(recentDailyIncomePerResidentCredits);
@@ -92,7 +106,8 @@ public record HouseholdIncomeStatus(String stratumId, List<Double> recentDailyIn
             double thirtyDayEquivalent = observedIncome * 30.0 / policy.incomeWindowDays();
             updatedStratum = classify(thirtyDayEquivalent, policy);
         }
-        return new HouseholdIncomeStatus(updatedStratum, observations, taxableObservations, turn);
+        return new HouseholdIncomeStatus(updatedStratum, observations, taxableObservations, turn,
+                dailyDividendIncomeCredits);
     }
 
     private static void append(List<Double> observations, double value, int windowDays) {

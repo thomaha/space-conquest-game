@@ -7,11 +7,12 @@ import java.util.Collection;
 import java.util.HashMap;
 
 /** Immutable system-view projection of saved service receipts by category and payer. */
-public record ServiceReceiptCategorySummary(ServiceCategoryReceipt operational,
+public record ServiceReceiptCategorySummary(ServiceCategoryReceipt basic,
+                                            ServiceCategoryReceipt skilled,
                                             ServiceCategoryReceipt professional,
                                             boolean available) {
     public ServiceReceiptCategorySummary {
-        if (operational == null || professional == null)
+        if (basic == null || skilled == null || professional == null)
             throw new IllegalArgumentException("Service receipt totals are required");
     }
 
@@ -23,7 +24,8 @@ public record ServiceReceiptCategorySummary(ServiceCategoryReceipt operational,
             account.categoryReceipts().forEach((category, receipt) ->
                     totals.merge(category, receipt, ServiceCategoryReceipt::plus));
         }
-        return new ServiceReceiptCategorySummary(totals.getOrDefault("operational", zero()),
+        return new ServiceReceiptCategorySummary(totals.getOrDefault("basic", zero()),
+                totals.getOrDefault("skilled", zero()),
                 totals.getOrDefault("professional", zero()), available);
     }
 

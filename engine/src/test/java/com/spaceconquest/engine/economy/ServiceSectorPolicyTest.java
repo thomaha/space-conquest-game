@@ -13,7 +13,7 @@ class ServiceSectorPolicyTest {
     void serviceCostReferenceMustMatchTheProfessionPayrollRate() {
         var policy = ServiceSectorPolicy.load();
 
-        ServiceSectorPolicy.validateReferenceWage(policy, 35.0);
+        ServiceSectorPolicy.validateReferenceWage(policy, 14.0);
         assertThrows(IllegalStateException.class,
                 () -> ServiceSectorPolicy.validateReferenceWage(policy, 40.0));
     }
@@ -25,37 +25,49 @@ class ServiceSectorPolicyTest {
         assertEquals(0.18, policy.totalResidentUnits(1, "basic"), 1e-9);
         assertEquals(0.18, policy.totalResidentUnits(1, "comfortable"), 1e-9);
         assertEquals(0.18, policy.totalResidentUnits(1, "affluent"), 1e-9);
-        assertEquals(0.04, policy.operational().factoryUnitsPerWorkerDay(), 1e-9);
-        assertEquals(0.01, policy.professional().factoryUnitsPerWorkerDay(), 1e-9);
-        assertEquals(35.0, policy.operational().referenceDailyWageCredits(), 1e-9);
+        assertEquals(0.035, policy.basic().factoryUnitsPerWorkerDay(), 1e-9);
+        assertEquals(0.01, policy.skilled().factoryUnitsPerWorkerDay(), 1e-9);
+        assertEquals(0.005, policy.professional().factoryUnitsPerWorkerDay(), 1e-9);
+        assertEquals(14.0, policy.basic().referenceDailyWageCredits(), 1e-9);
+        assertEquals(35.0, policy.skilled().referenceDailyWageCredits(), 1e-9);
         assertEquals(70.0, policy.professional().referenceDailyWageCredits(), 1e-9);
-        assertTrue(policy.professional().dailyUnitCostCredits() > policy.operational().dailyUnitCostCredits());
+        assertTrue(policy.skilled().dailyUnitCostCredits() > policy.basic().dailyUnitCostCredits());
+        assertTrue(policy.professional().dailyUnitCostCredits() > policy.skilled().dailyUnitCostCredits());
         assertTrue(policy.residentRequirementCredits(1, "affluent")
                 > policy.residentRequirementCredits(1, "basic"));
     }
 
     @Test
     void operatingInputForecastUsesEachCategoryInputShare() {
-        var operational = new ServiceCategoryPolicy.Category("service_worker", 25, 1.05,
-                Map.of("basic", 0.14, "comfortable", 0.12, "affluent", 0.10),
-                0.04, 0.04, 0.10, 0.5);
-        var professional = new ServiceCategoryPolicy.Category("professional_service_worker", 50, 1.05,
-                Map.of("basic", 0.04, "comfortable", 0.06, "affluent", 0.08),
-                0.01, 0.01, 0.20, 0.5);
-        var policy = new ServiceCategoryPolicy(Map.of("operational", operational, "professional", professional));
-        var demand = Map.of("operational", 10.0, "professional", 5.0);
+        var basic = new ServiceCategoryPolicy.Category("service_worker", 14, 1.05,
+                Map.of("basic", 0.14, "comfortable", 0.10, "affluent", 0.06),
+                0.035, 0.04, 0.10, 0.5);
+        var skilled = new ServiceCategoryPolicy.Category("skilled_service_worker", 35, 1.05,
+                Map.of("basic", 0.03, "comfortable", 0.05, "affluent", 0.06),
+                0.01, 0.005, 0.10, 0.25);
+        var professional = new ServiceCategoryPolicy.Category("professional_service_worker", 70, 1.05,
+                Map.of("basic", 0.01, "comfortable", 0.03, "affluent", 0.06),
+                0.005, 0.005, 0.20, 0.25);
+        var policy = new ServiceCategoryPolicy(Map.of("basic", basic, "skilled", skilled,
+                "professional", professional));
+        var demand = Map.of("basic", 10.0, "skilled", 5.0, "professional", 5.0);
 
-        double expected = 10 * operational.dailyUnitCostCredits() * 0.10
+        double expected = 10 * basic.dailyUnitCostCredits() * 0.10
+                + 5 * skilled.dailyUnitCostCredits() * 0.10
                 + 5 * professional.dailyUnitCostCredits() * 0.20;
         assertEquals(expected, policy.operatingInputCostCredits(demand), 1e-9);
     }
 
-    @Test void aggregateServiceWorkerIsADataDefinedPaidProfession() throws Exception {
-        var worker = DataModelLoader.loadProfessions().stream()
-                .filter(profession -> profession.id().equals("service_worker"))
-                .findFirst().orElseThrow();
-        assertEquals(35.0, worker.baseWageCreditsPerTurn(), 1e-9);
-        assertEquals(35.0, ServiceSectorPolicy.load().referenceDailyServiceWorkerWageCredits(), 1e-9);
+    @Test void serviceTiersAreDataDefinedPaidProfessions() throws Exception {
+        var workers = DataModelLoader.loadProfessions().stream()
+                .filter(profession -> java.util.Set.of("service_worker", "skilled_service_worker",
+                        "professional_service_worker").contains(profession.id()))
+                .toList();
+        assertEquals(3, workers.size());
+        assertEquals(14.0, workers.stream().filter(worker -> worker.id().equals("service_worker"))
+                .findFirst().orElseThrow().baseWageCreditsPerTurn(), 1e-9);
+        assertEquals(14.0, ServiceSectorPolicy.load().referenceDailyServiceWorkerWageCredits(), 1e-9);
+        assertEquals("comfortable", HouseholdDemandPolicy.load().stratum("skilled_service_worker"));
     }
 
     @Test
@@ -65,29 +77,31 @@ class ServiceSectorPolicyTest {
         assertEquals(0.506, policy.globalServiceEmploymentReferenceFraction());
         assertEquals(0.86, policy.householdServiceRequirementShare());
         assertEquals(0.14, policy.publicServiceRequirementShare());
-        assertEquals(35.0, policy.referenceDailyServiceWorkerWageCredits());
+        assertEquals(14.0, policy.referenceDailyServiceWorkerWageCredits());
         assertEquals(0.025, policy.consumerGoodsOperatingCostShare());
         assertEquals("consumer_goods", policy.operatingInputMaterialId());
         assertEquals(0.18, policy.serviceRequirementUnitsPerResidentDay());
         assertEquals(1.05, policy.serviceUnitsPerWorkerDay());
         assertEquals(0.05, policy.factoryServiceUnitsPerWorkerDay());
         assertEquals(0.75, policy.unobservedServiceCoverage());
+        assertEquals(10.0, policy.operatingCashReserveDays());
+        assertEquals(100.0, policy.dailyOperatingBudgetFromCash(1_000.0));
         assertEquals(1_494_000_000.0, policy.dailyRequiredServiceUnits(8_300_000_000L), 0.001);
         assertEquals(1_050.0, policy.dailyServiceCapacityUnits(1_000));
         assertEquals(50.0, policy.dailyFactoryRequirementUnits(1_000));
-        assertEquals(1_709.4017094017, policy.dailyFactoryRequirementCredits(1_000), 1e-8);
+        assertEquals(683.7606837607, policy.dailyFactoryRequirementCredits(1_000), 1e-8);
         var residentFunding = policy.dailyFundingRequirement(8_300_000_000L);
-        assertEquals(43_926_153_846.15388, residentFunding.householdRequirementCredits(), 0.001);
-        assertEquals(7_150_769_230.76922, residentFunding.publicRequirementCredits(), 0.001);
+        assertEquals(17_570_461_538.461536, residentFunding.householdRequirementCredits(), 0.001);
+        assertEquals(2_860_307_692.3076925, residentFunding.publicRequirementCredits(), 0.001);
         var withFactoryDemand = policy.dailyFundingRequirementWithFactoryCredits(8_300_000_000L,
                 10_000_000_000.0);
-        assertEquals(43_926_153_846.15388, withFactoryDemand.householdRequirementCredits(), 0.001);
-        assertEquals(7_150_769_230.76922, withFactoryDemand.publicRequirementCredits(), 0.001);
+        assertEquals(17_570_461_538.461536, withFactoryDemand.householdRequirementCredits(), 0.001);
+        assertEquals(2_860_307_692.3076925, withFactoryDemand.publicRequirementCredits(), 0.001);
         assertEquals(10_000_000_000.0, withFactoryDemand.factoryRequirementCredits(), 0.001);
         var fromFactoryWorkforce = policy.dailyFundingRequirementForFactoryWorkforce(100, 1_000L);
-        assertEquals(529.2307692308, fromFactoryWorkforce.householdRequirementCredits(), 1e-9);
-        assertEquals(86.1538461538, fromFactoryWorkforce.publicRequirementCredits(), 1e-9);
-        assertEquals(1_709.4017094017, fromFactoryWorkforce.factoryRequirementCredits(), 1e-8);
+        assertEquals(211.6923076923, fromFactoryWorkforce.householdRequirementCredits(), 1e-9);
+        assertEquals(34.4615384615, fromFactoryWorkforce.publicRequirementCredits(), 1e-9);
+        assertEquals(683.7606837607, fromFactoryWorkforce.factoryRequirementCredits(), 1e-8);
         var funding = policy.allocateServiceRequirement(100_000.0);
         assertEquals(86_000.0, funding.householdRequirementCredits(), 0.001);
         assertEquals(14_000.0, funding.publicRequirementCredits(), 0.001);
@@ -111,11 +125,14 @@ class ServiceSectorPolicyTest {
     @Test
     void serviceCategoriesUseDistinctProfessionsAndHouseholdStrata() {
         var policy = ServiceCategoryPolicy.load();
-        assertEquals("service_worker", policy.operational().workerProfessionId());
+        assertEquals("service_worker", policy.basic().workerProfessionId());
+        assertEquals("skilled_service_worker", policy.skilled().workerProfessionId());
         assertEquals("professional_service_worker", policy.professional().workerProfessionId());
-        assertEquals(0.14, policy.operational().residentUnits(1, "basic"), 1e-9);
-        assertEquals(0.08, policy.professional().residentUnits(1, "affluent"), 1e-9);
-        assertEquals(35.0, policy.operational().referenceDailyWageCredits(), 1e-9);
+        assertEquals(0.14, policy.basic().residentUnits(1, "basic"), 1e-9);
+        assertEquals(0.05, policy.skilled().residentUnits(1, "comfortable"), 1e-9);
+        assertEquals(0.06, policy.professional().residentUnits(1, "affluent"), 1e-9);
+        assertEquals(14.0, policy.basic().referenceDailyWageCredits(), 1e-9);
+        assertEquals(35.0, policy.skilled().referenceDailyWageCredits(), 1e-9);
         assertEquals(70.0, policy.professional().referenceDailyWageCredits(), 1e-9);
         assertEquals(0.18, policy.totalResidentUnits(1, "basic"), 1e-9);
         assertEquals(0.18, policy.totalResidentUnits(1, "comfortable"), 1e-9);
@@ -126,28 +143,29 @@ class ServiceSectorPolicyTest {
     void factoryServiceDemandAndSensitivityCanVaryByApplication() {
         var policy = ServiceCategoryPolicy.load();
         assertEquals(0.25, policy.factoryDemand(100, "food_processing").get("professional"), 1e-9);
-        assertEquals(2.5, policy.factoryDemand(100, "electronics").get("professional"), 1e-9);
-        assertEquals(1.0, policy.factoryDemand(100, "unprofiled_process").get("professional"), 1e-9);
+        assertEquals(2.0, policy.factoryDemand(100, "electronics").get("professional"), 1e-9);
+        assertEquals(0.5, policy.factoryDemand(100, "unprofiled_process").get("professional"), 1e-9);
 
         var account = ServiceSectorAccount.empty("body").settleAgainstCategories(
                 100, 0, 0, 0, 0, 0, 20, 20, 10, 1,
-                java.util.Map.of("operational", 10.0, "professional", 10.0),
-                java.util.Map.of("operational", 10.0, "professional", 0.0));
-        assertEquals(0.8, policy.weightedFactoryCoverage(account, "food_processing"), 1e-9);
-        assertEquals(0.35, policy.weightedFactoryCoverage(account, "electronics"), 1e-9);
+                java.util.Map.of("basic", 10.0, "skilled", 0.0, "professional", 10.0),
+                java.util.Map.of("basic", 10.0, "skilled", 0.0, "professional", 0.0));
+        assertEquals(0.9, policy.weightedFactoryCoverage(account, "food_processing"), 1e-9);
+        assertEquals(0.60, policy.weightedFactoryCoverage(account, "electronics"), 1e-9);
     }
 
     @Test
     void purchasedServiceSurplusImprovesFactoryAndHouseholdSatisfaction() {
-        var required = Map.of("operational", 10.0, "professional", 10.0);
-        var baseline = Map.of("operational", 5.0, "professional", 5.0);
-        var delivered = Map.of("operational", 10.0, "professional", 5.0);
+        var required = Map.of("basic", 10.0, "skilled", 10.0, "professional", 10.0);
+        var baseline = Map.of("basic", 5.0, "skilled", 2.5, "professional", 2.5);
+        var delivered = Map.of("basic", 10.0, "skilled", 2.5, "professional", 2.5);
         var account = ServiceSectorAccount.empty("body").settleAgainstCategories(
-                100, 0, 0, 0, 0, 0, 20, 10, 15, 1, required, baseline, delivered);
+                100, 0, 0, 0, 0, 0, 30, 10, 15, 1, required, baseline, delivered);
         var policy = ServiceCategoryPolicy.load();
 
         assertEquals(1.5, account.coverageRatio(), 1e-9);
-        assertEquals(2.0, account.categoryCoverageRatio("operational"), 1e-9);
+        assertEquals(2.0, account.categoryCoverageRatio("basic"), 1e-9);
+        assertEquals(1.0, account.categoryCoverageRatio("skilled"), 1e-9);
         assertEquals(1.0, account.categoryCoverageRatio("professional"), 1e-9);
         assertEquals(1.8, policy.weightedFactoryCoverage(account, "food_processing"), 1e-9);
         assertEquals(1.35, policy.weightedFactoryCoverage(account, "electronics"), 1e-9);
@@ -231,16 +249,16 @@ class ServiceSectorPolicyTest {
         assertEquals(10, plan.requiredUnits(), 1e-9);
         assertEquals(9.875, plan.deliveredUnits(), 1e-9);
         assertEquals(9.875, plan.workerOutputUnits(), 1e-9);
-        assertEquals(337.6068376068, plan.receiptsCredits(), 1e-8);
-        assertEquals(8.4401709402, plan.consumerGoodsInputCredits(), 1e-8);
-        assertEquals(329.1666666666, plan.payrollCredits(), 1e-8);
+        assertEquals(135.0427350427, plan.receiptsCredits(), 1e-8);
+        assertEquals(3.3760683761, plan.consumerGoodsInputCredits(), 1e-8);
+        assertEquals(131.6666666667, plan.payrollCredits(), 1e-8);
         assertEquals(0.125, plan.unmetUnits(), 1e-9);
 
         var inputLimited = policy.planProduction(10, 8, 1_000, 0.5);
         assertEquals(8, inputLimited.deliveredUnits(), 1e-9);
 
         var moneyLimited = policy.planProduction(10, 10, 51.2820512821, 1.0);
-        assertEquals(1.5, moneyLimited.deliveredUnits(), 1e-9);
+        assertEquals(3.75, moneyLimited.deliveredUnits(), 1e-9);
         assertEquals(50, moneyLimited.payrollCredits(), 1e-8);
 
         var workerLimited = policy.planProduction(10, policy.dailyServiceCapacityUnits(2), 1_000, 1.0);
@@ -298,10 +316,10 @@ class ServiceSectorPolicyTest {
     void systemSpecificFundingShareOverridesTheScenarioDefault() {
         var funding = ServiceSectorPolicy.load().dailyResidentFundingRequirement(8_300_000_000L, 0.60);
 
-        assertEquals(51_076_923_076.9231,
+        assertEquals(20_430_769_230.7692,
                 funding.householdRequirementCredits() + funding.publicRequirementCredits(), 0.001);
-        assertEquals(30_646_153_846.1538, funding.householdRequirementCredits(), 0.001);
-        assertEquals(20_430_769_230.7692, funding.publicRequirementCredits(), 0.001);
+        assertEquals(12_258_461_538.4615, funding.householdRequirementCredits(), 0.001);
+        assertEquals(8_172_307_692.3077, funding.publicRequirementCredits(), 0.001);
     }
 
     @Test

@@ -204,6 +204,9 @@ public record HouseholdAccount(
 
     public String incomeStratum() { return incomeStatus.stratumId(); }
 
+    /** Total dividend cash credited to this cohort on its most recently recorded day. */
+    public double dividendIncomeCredits() { return incomeStatus.dividendIncomeCredits(); }
+
     public HouseholdAccount recordIncome(long turn, double disposableIncomePerResidentCredits) {
         return withIncomeStatus(incomeStatus.record(turn, disposableIncomePerResidentCredits));
     }
@@ -212,6 +215,12 @@ public record HouseholdAccount(
                                          double taxableIncomePerResidentCredits) {
         return withIncomeStatus(incomeStatus.record(turn, disposableIncomePerResidentCredits,
                 taxableIncomePerResidentCredits));
+    }
+
+    public HouseholdAccount recordIncome(long turn, double disposableIncomePerResidentCredits,
+            double taxableIncomePerResidentCredits, double dividendIncomeCredits) {
+        return withIncomeStatus(incomeStatus.record(turn, disposableIncomePerResidentCredits,
+                taxableIncomePerResidentCredits, dividendIncomeCredits));
     }
 
     public HouseholdAccount withIncomeStatus(HouseholdIncomeStatus value) {

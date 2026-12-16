@@ -15,8 +15,8 @@ public record ServiceCategoryPolicy(Map<String, Category> categories,
             unitsPerWorkerDay = unitsPerWorkerDay == null ? Map.of() : Map.copyOf(unitsPerWorkerDay);
             efficiencyWeights = efficiencyWeights == null ? Map.of() : Map.copyOf(efficiencyWeights);
             if (unitsPerWorkerDay.isEmpty() || efficiencyWeights.isEmpty()
-                    || !java.util.Set.of("operational", "professional").containsAll(unitsPerWorkerDay.keySet())
-                    || !java.util.Set.of("operational", "professional").containsAll(efficiencyWeights.keySet())
+                    || !java.util.Set.of("basic", "skilled", "professional").containsAll(unitsPerWorkerDay.keySet())
+                    || !java.util.Set.of("basic", "skilled", "professional").containsAll(efficiencyWeights.keySet())
                     || unitsPerWorkerDay.values().stream().anyMatch(value -> !nonnegative(value))
                     || efficiencyWeights.values().stream().anyMatch(value -> !fraction(value)))
                 throw new IllegalArgumentException("Invalid application service profile");
@@ -94,13 +94,14 @@ public record ServiceCategoryPolicy(Map<String, Category> categories,
     public ServiceCategoryPolicy {
         categories = categories == null ? Map.of() : Map.copyOf(categories);
         factoryApplications = factoryApplications == null ? Map.of() : Map.copyOf(factoryApplications);
-        if (!categories.keySet().equals(java.util.Set.of("operational", "professional")))
-            throw new IllegalArgumentException("Both operational and professional service categories are required");
+        if (!categories.keySet().equals(java.util.Set.of("basic", "skilled", "professional")))
+            throw new IllegalArgumentException("Basic, skilled and professional service categories are required");
     }
 
     public ServiceCategoryPolicy(Map<String, Category> categories) { this(categories, Map.of()); }
 
-    public Category operational() { return categories.get("operational"); }
+    public Category basic() { return categories.get("basic"); }
+    public Category skilled() { return categories.get("skilled"); }
     public Category professional() { return categories.get("professional"); }
     public String categoryForProfession(String professionId) {
         return categories.entrySet().stream()
@@ -109,13 +110,13 @@ public record ServiceCategoryPolicy(Map<String, Category> categories,
     }
 
     public double totalResidentUnits(long residents, String stratum) {
-        return operational().residentUnits(residents, stratum)
-                + professional().residentUnits(residents, stratum);
+        return categories.values().stream().mapToDouble(category -> category.residentUnits(residents, stratum)).sum();
     }
 
     public Map<String, Double> residentDemand(long residents, String stratum) {
-        return Map.of("operational", operational().residentUnits(residents, stratum),
-                "professional", professional().residentUnits(residents, stratum));
+        var demand = new java.util.HashMap<String, Double>();
+        categories.forEach((id, category) -> demand.put(id, category.residentUnits(residents, stratum)));
+        return Map.copyOf(demand);
     }
 
     public double householdCoverage(String stratum, Map<String, ServiceCategoryResult> results,
@@ -131,8 +132,9 @@ public record ServiceCategoryPolicy(Map<String, Category> categories,
     public Map<String, Double> factoryDemand(double workerDays) {
         if (!Double.isFinite(workerDays) || workerDays < 0)
             throw new IllegalArgumentException("Invalid factory service worker-days");
-        return Map.of("operational", workerDays * operational().factoryUnitsPerWorkerDay(),
-                "professional", workerDays * professional().factoryUnitsPerWorkerDay());
+        var demand = new java.util.HashMap<String, Double>();
+        categories.forEach((id, category) -> demand.put(id, workerDays * category.factoryUnitsPerWorkerDay()));
+        return Map.copyOf(demand);
     }
 
     public Map<String, Double> factoryDemand(double workerDays, String applicationId) {
@@ -161,11 +163,11 @@ public record ServiceCategoryPolicy(Map<String, Category> categories,
     public Map<String, Double> splitPublicDemand(double totalUnits) {
         if (!Double.isFinite(totalUnits) || totalUnits < 0)
             throw new IllegalArgumentException("Invalid public service demand");
-        double totalRate = operational().publicUnitsPerWorkerDay()
-                + professional().publicUnitsPerWorkerDay();
-        if (totalRate <= 0) return Map.of("operational", 0.0, "professional", 0.0);
-        return Map.of("operational", totalUnits * operational().publicUnitsPerWorkerDay() / totalRate,
-                "professional", totalUnits * professional().publicUnitsPerWorkerDay() / totalRate);
+        double totalRate = categories.values().stream().mapToDouble(Category::publicUnitsPerWorkerDay).sum();
+        var demand = new java.util.HashMap<String, Double>();
+        categories.forEach((id, category) -> demand.put(id, totalRate <= 0 ? 0.0
+                : totalUnits * category.publicUnitsPerWorkerDay() / totalRate));
+        return Map.copyOf(demand);
     }
 
     public Map<String, Long> fundedWorkers(Map<String, Double> requiredUnits, double availableCredits) {

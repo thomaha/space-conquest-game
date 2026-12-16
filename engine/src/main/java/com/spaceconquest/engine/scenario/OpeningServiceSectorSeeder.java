@@ -16,7 +16,8 @@ import java.util.Map;
 public final class OpeningServiceSectorSeeder {
     public GameState seed(GameState state) {
         var categories = ServiceCategoryPolicy.load();
-        double coverage = ServiceSectorPolicy.load().unobservedServiceCoverage();
+        var servicePolicy = ServiceSectorPolicy.load();
+        double coverage = servicePolicy.unobservedServiceCoverage();
         Map<String, Map<String, Double>> demand = residentDemand(state, categories);
         addFacilityDemand(state, categories, demand);
         var empires = new java.util.ArrayList<>(state.empires());
@@ -25,7 +26,8 @@ public final class OpeningServiceSectorSeeder {
         var finance = state.financialDebtLedger();
         for (var entry : demand.entrySet()) {
             String bodyId = entry.getKey();
-            double capital = openingCapital(categories, entry.getValue(), coverage);
+            double capital = openingCapital(categories, entry.getValue(), coverage,
+                    servicePolicy.operatingCashReserveDays());
             if (capital <= 0) continue;
             String empireId = state.householdAccounts().stream().filter(account -> bodyId.equals(account.bodyId()))
                     .map(account -> account.empireId()).findFirst().orElse(null);
@@ -75,7 +77,7 @@ public final class OpeningServiceSectorSeeder {
     }
 
     private double openingCapital(ServiceCategoryPolicy categories, Map<String, Double> demand,
-                                  double coverage) {
+                                  double coverage, double reserveDays) {
         double fullDailyCost = 0;
         for (var entry : categories.categories().entrySet()) {
             var definition = entry.getValue();
@@ -84,7 +86,7 @@ public final class OpeningServiceSectorSeeder {
             fullDailyCost += workers * definition.referenceDailyWageCredits()
                     + units * definition.dailyUnitCostCredits() * definition.consumerGoodsOperatingCostShare();
         }
-        return fullDailyCost * coverage;
+        return fullDailyCost * coverage * reserveDays;
     }
 
     private int indexOfEmpire(java.util.List<Empire> empires, String id) {

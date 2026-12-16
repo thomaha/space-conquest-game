@@ -34,15 +34,17 @@ public final class BusinessServices {
             if (IndustrialFacility.HIVE_GRID.equals(facility.ownershipType()) || facility.tier() <= 0) continue;
             var account = accounts.getOrDefault(facility.id(), IndustryAccount.empty(facility.id()));
             double alreadyPaid = account.maintenanceCostsCredits();
+            double prepaidServiceMaintenance = Math.min(alreadyPaid,
+                    OperatingReservePolicy.maintenance(facility));
             String bill = facilityBill(facility.ownerEntityId(), facility.id()); activeBills.add(bill);
             double invoice = due.getOrDefault(bill, 0.0)
-                    + Math.max(0, FacilitySupplyPricing.declaredMaintenance(facility) - alreadyPaid);
+                    + Math.max(0, FacilitySupplyPricing.declaredMaintenance(facility) - prepaidServiceMaintenance);
             boolean privateOwner = IndustrialFacility.PRIVATE_CORPORATE.equals(facility.ownershipType());
             double available = privateOwner ? EconomicOwnership.cash(state, facility.ownerEntityId()) : Math.max(0, account.operatingCashCredits());
             double payment = Math.min(available, invoice);
             if (privateOwner) state = BusinessCash.change(state, facility.ownerEntityId(), -payment);
             else account = account.withOperatingCash(account.operatingCashCredits() - payment);
-            double maintenancePayment = alreadyPaid + payment;
+            double maintenancePayment = prepaidServiceMaintenance + payment;
             if (maintenancePayment > 0) {
                 String payerType = privateOwner ? servicePayerType(state, facility.ownerEntityId()) : "INDUSTRY_ACCOUNT";
                 String payerId = privateOwner ? facility.ownerEntityId() : facility.id();
@@ -54,12 +56,12 @@ public final class BusinessServices {
             }
             double requiredMaintenance = FacilitySupplyPricing.declaredMaintenance(facility);
             double paidMaintenanceFraction = requiredMaintenance <= 1e-9 ? 1.0
-                    : Math.clamp((alreadyPaid + payment) / requiredMaintenance, 0, 1);
+                    : Math.clamp(maintenancePayment / requiredMaintenance, 0, 1);
             accounts.put(facility.id(), account.withMaintenanceCost(payment)
                     .withMaintenanceCoverage(Math.min(account.maintenanceCoverageFraction(), paidMaintenanceFraction)));
             due.put(bill, Math.max(0, invoice - payment));
             dueCreditors.put(bill, new BusinessCreditor("SERVICE_SECTOR", facility.planetId()));
-            paidByOwner.merge(facility.ownerEntityId(), alreadyPaid + payment, Double::sum);
+            paidByOwner.merge(facility.ownerEntityId(), maintenancePayment, Double::sum);
 
             String factoryBill = factoryServiceBill(facility.ownerEntityId(), facility.id());
             String factoryFreightBill = factoryTransportBill(facility.ownerEntityId(), facility.id());

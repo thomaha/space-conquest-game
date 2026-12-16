@@ -35,8 +35,10 @@ class IntegratedSteelRouteTest {
             for (int size = 1; size <= 10; size++) {
                 var quote = DevelopedFactory.quote(state, "owner", "earth", app, 1, size, null);
                 assertTrue(quote.valid(), quote.blocker());
-                assertEquals((long) Math.ceil(1000 * FactorySizing.multiplier(size)), quote.equipment().referenceCrew());
-                assertEquals(generation.size(1).equipment().getFirst().quantityKg() * FactorySizing.multiplier(size),
+                assertEquals((long) Math.ceil(generation.equipmentTemplate(app).referenceCrew()
+                        * FactorySizing.multiplier(size)), quote.equipment().referenceCrew(), app);
+                assertEquals(Math.round(generation.size(1).equipment().getFirst().quantityKg()
+                                * FactorySizing.multiplier(size)),
                         quote.equipment().installation().machinery().getFirst().kg(), 1e-4);
             }
             for (var input : recipe.inputSources()) if (input.source() == ProcessInput.Source.DEPOSIT) {
@@ -47,6 +49,19 @@ class IntegratedSteelRouteTest {
                 assertEquals(0, ProcessInput.maximumBatches(state, "earth", recipe.inputSources(), deposits.values()));
             }
         }
+        var oxygenFurnace = IndustryRecipeCatalog.find("alloy_steel").inputsKg();
+        var electricFurnace = IndustryRecipeCatalog.find("electric_arc_steelmaking").inputsKg();
+        var finishing = IndustryRecipeCatalog.find("steel_casting_rolling").inputsKg();
+        assertTrue(oxygenFurnace.getOrDefault("pig_iron", 0.0) > oxygenFurnace.getOrDefault("steel_scrap", 0.0));
+        assertTrue(electricFurnace.getOrDefault("direct_reduced_iron", 0.0) > 0);
+        assertTrue(electricFurnace.getOrDefault("steel_scrap", 0.0) > 0);
+        double freshIronCharge = oxygenFurnace.getOrDefault("pig_iron", 0.0)
+                + electricFurnace.getOrDefault("direct_reduced_iron", 0.0);
+        double recoveredScrapCharge = oxygenFurnace.getOrDefault("steel_scrap", 0.0)
+                + electricFurnace.getOrDefault("steel_scrap", 0.0);
+        assertTrue(freshIronCharge > recoveredScrapCharge, "Fresh iron remains the larger steelmaking feed");
+        assertTrue(finishing.containsKey("crude_steel"));
+        assertFalse(finishing.containsKey("steel_scrap"), "Finishing requires crude steel from both fresh and recycled feed routes");
         var stock = new HashMap<String, Double>();
         stock.put("metallurgical_coal", IndustryRecipeCatalog.find("metallurgical_coal_mining").outputsKg().get("metallurgical_coal"));
         stock.put("limestone", IndustryRecipeCatalog.find("limestone_quarrying").outputsKg().get("limestone"));

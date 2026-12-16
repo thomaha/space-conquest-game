@@ -4,6 +4,13 @@ package com.spaceconquest.engine.economy;
 public final class FactoryServicePurchasePolicy {
     private FactoryServicePurchasePolicy() {}
 
+    public static double baselineCostCredits(ServiceCategoryPolicy categories, String applicationId,
+                                             double paidWorkers) {
+        if (categories == null || !Double.isFinite(paidWorkers) || paidWorkers < 0)
+            throw new IllegalArgumentException("Invalid factory service cost inputs");
+        return categories.requirementCredits(categories.factoryDemand(paidWorkers, applicationId));
+    }
+
     public static double optionalUnits(ServiceSectorPolicy policy,
                                        BusinessOperatingPlan.Decision decision,
                                        int paidWorkers) {

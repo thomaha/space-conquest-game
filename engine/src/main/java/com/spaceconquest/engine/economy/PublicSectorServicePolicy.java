@@ -24,7 +24,7 @@ public record PublicSectorServicePolicy(Map<String, Map<String, Double>> service
         if (!sectorByProfession.keySet().equals(REQUIRED_PROFESSIONS))
             throw new IllegalArgumentException("Public professions must each have one service-sector mapping");
         if (serviceUnitsPerWorkerDayByCategory.values().stream().anyMatch(values ->
-                !values.keySet().equals(Set.of("operational", "professional"))
+                !values.keySet().equals(Set.of("basic", "skilled", "professional"))
                         || values.values().stream().anyMatch(value -> value == null
                         || !Double.isFinite(value) || value < 0))) {
             throw new IllegalArgumentException("Invalid public-sector service demand");
@@ -54,8 +54,7 @@ public record PublicSectorServicePolicy(Map<String, Map<String, Double>> service
     public Map<String, Double> receiptDemandByCategory(com.spaceconquest.engine.GameState state,
             String bodyId, java.util.List<HouseholdAccount> households) {
         var demand = new java.util.HashMap<String, Double>();
-        demand.put("operational", 0.0);
-        demand.put("professional", 0.0);
+        ServiceCategoryPolicy.load().categories().keySet().forEach(category -> demand.put(category, 0.0));
         var categories = ServiceCategoryPolicy.load();
         var householdPolicy = HouseholdDemandPolicy.load();
         for (HouseholdAccount household : households) {
