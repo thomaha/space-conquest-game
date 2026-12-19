@@ -167,11 +167,10 @@ public final class SupplyMarketPricing {
         if (wanted > buffer * 1e-9) {
             double requestedKg = Math.min(order.demandKg(), wanted);
             supplierFloor = replacementPriceSignal(price, offers, requestedKg);
-            price = Math.max(price, supplierFloor);
         }
         price *= OrePricing.stockFactor(order, hub);
-        price = SupplyPricingPolicy.current().adjustMarketPrice(order.pricePerKg(), price);
-        price = Math.max(price, supplierFloor);
+        double targetPrice = Math.max(price, supplierFloor);
+        price = SupplyPricingPolicy.current().adjustMarketPrice(order.pricePerKg(), targetPrice);
         price = MarketProcessor.applyMarketPriceCeiling(order.resourceId(), price);
         double reference = MarketProcessor.basePricePerKg(order.resourceId());
         double modifier = reference == 0 ? 0 : price / reference;

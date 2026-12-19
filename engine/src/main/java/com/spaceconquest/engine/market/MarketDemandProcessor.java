@@ -163,8 +163,7 @@ public class MarketDemandProcessor {
             var localFacilities = facilitiesByHub.getOrDefault(hub.id(), List.of());
             var facilityWork = localFacilities.size() >= 4
                     ? localFacilities.parallelStream() : localFacilities.stream();
-            var facilityDemands = facilityWork.map(facility ->
-                    facilityDemand(state, facility, hub)).toList();
+            var facilityDemands = facilityWork.map(facility -> facilityDemand(state, facility, hub)).toList();
             var locallyProducedMaterials = new java.util.HashSet<String>();
             for (FacilityMarketDemand facilityDemand : facilityDemands) {
                 facilityDemand.inputsKgPerDay().forEach((resource, kg) -> demand.merge(resource, kg, Double::sum));
@@ -298,10 +297,10 @@ public class MarketDemandProcessor {
     }
 
     private double settledServiceInputRequirement(GameState state, String bodyId, long residents) {
-        var account = state.businessLedger().serviceSectorAccount(bodyId);
-        if (account.lastSettledTurn() >= 0 && !account.categoryResults().isEmpty()) {
+        var deliveryRecord = state.businessLedger().serviceDeliveryRecord(bodyId);
+        if (deliveryRecord.lastSettledTurn() >= 0 && !deliveryRecord.categoryResults().isEmpty()) {
             var requiredByCategory = new HashMap<String, Double>();
-            account.categoryResults().forEach((category, result) ->
+            deliveryRecord.categoryResults().forEach((category, result) ->
                     requiredByCategory.put(category, result.requestedUnits()));
             return com.spaceconquest.engine.economy.ServiceCategoryPolicy.load()
                     .operatingInputCostCredits(requiredByCategory);

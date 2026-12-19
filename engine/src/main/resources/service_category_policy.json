@@ -30,7 +30,7 @@
     },
     "professional": {
       "workerProfessionId": "professional_service_worker",
-      "referenceDailyWageCredits": 70.0,
+      "referenceDailyWageCredits": 150.0,
       "unitsPerWorkerDay": 1.05,
       "householdUnitsPerResidentDay": {
         "basic": 0.01,

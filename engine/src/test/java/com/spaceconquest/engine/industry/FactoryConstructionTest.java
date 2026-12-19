@@ -161,6 +161,18 @@ class FactoryConstructionTest {
                 "the upgraded line's maintenance follows its own installed material and machinery bill");
     }
 
+    @Test void paidConstructionCrewPersistsForTheNextTickWithoutAnIndustryAccount() throws Exception {
+        var paid = payroll(world());
+        var team = paid.state().businessLedger().constructionTeams().values().iterator().next();
+        assertTrue(paid.payroll().paidWorkersByFacility().getOrDefault(team.id(), 0) > 0);
+        assertTrue(team.paidWorkers() > 0, "construction payroll must survive the household settlement handoff");
+
+        var next = new IndustryProcessor().processIndustrialProduction(paid.state().withTurn(1), Map.of());
+
+        assertTrue(next.expansionProjects().stream().mapToDouble(FacilityExpansionProject::accumulatedWorkHours)
+                .sum() > 0, "the previous day's paid crew should work without a factory-account payroll entry");
+    }
+
     @Test void corporateConstructionPaysItsOwnCrewAndExpansionDoesNotReuseProductionLabor() throws Exception {
         var state = world(); var first = state.industrialFacilities().getFirst();
         var currentGear = state.expansionProjects().getFirst().targetEquipment();

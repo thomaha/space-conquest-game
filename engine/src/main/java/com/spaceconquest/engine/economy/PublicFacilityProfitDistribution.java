@@ -19,6 +19,8 @@ public final class PublicFacilityProfitDistribution {
     private PublicFacilityProfitDistribution() {}
 
     public static Result settle(GameState state) {
+        var postedTariffs = com.spaceconquest.engine.industry.GridSupplyPricing.postedTariffs(state);
+        var readiness = com.spaceconquest.engine.industry.FacilityOperatingReadiness.snapshot(state);
         var facilities = state.industrialFacilities().stream()
                 .filter(facility -> IndustrialFacility.PUBLIC_STATE.equals(facility.ownershipType()))
                 .collect(java.util.stream.Collectors.toMap(IndustrialFacility::id, facility -> facility));
@@ -34,8 +36,11 @@ public final class PublicFacilityProfitDistribution {
         var taxOwners = new HashMap<>(state.businessLedger().publicProfitTaxOwnerByFacility());
         var taxBodies = new HashMap<>(state.businessLedger().publicProfitTaxBodyByFacility());
         var accounts = new ArrayList<IndustryAccount>();
+        var presentAccountFacilities = new java.util.HashSet<String>();
         var ledger = state.financialDebtLedger();
+        var remittanceTransfers = new ArrayList<FinancialDebtLedger.CashTransfer>();
         for (IndustryAccount account : state.industryAccounts()) {
+            presentAccountFacilities.add(account.facilityId());
             IndustrialFacility facility = facilities.get(account.facilityId());
             if (facility == null) {
                 accounts.add(account);
@@ -52,7 +57,8 @@ public final class PublicFacilityProfitDistribution {
                 accounts.add(account);
                 continue;
             }
-            double reserve = operatingReserve(state, facility, account);
+            double reserve = operatingReserve(state, readiness, facility, account,
+                    postedTariffs.getOrDefault(facility.planetId(), 0.0));
             double availableSurplus = Math.max(0.0, account.operatingCashCredits() - reserve);
             String systemId = com.spaceconquest.engine.industry.ConstructionMaterials
                     .systemForBody(state, facility.planetId());
@@ -78,21 +84,22 @@ public final class PublicFacilityProfitDistribution {
             if (ownerPayment > 0.0) {
                 if (hasMunicipalBalanceSheet(state, facility.planetId())) {
                     systemProceeds.merge(facility.planetId(), ownerPayment, Double::sum);
-                    ledger = ledger.recordCashTransfer("INDUSTRY_ACCOUNT", facility.id(), "OPERATING_CASH",
-                            "MUNICIPAL_BALANCE_SHEET", facility.planetId(), "CASH", ownerPayment,
-                            state.turn(), "PUBLIC_FACILITY_SYSTEM_SURPLUS", facility.id() + ":" + state.turn());
+                    remittanceTransfers.add(new FinancialDebtLedger.CashTransfer("INDUSTRY_ACCOUNT", facility.id(),
+                            "OPERATING_CASH", "MUNICIPAL_BALANCE_SHEET", facility.planetId(), "CASH",
+                            ownerPayment, state.turn(), "PUBLIC_FACILITY_SYSTEM_SURPLUS",
+                            facility.id() + ":" + state.turn()));
                 } else {
                     empires.put(owner.id(), withTreasury(owner, owner.treasuryCredits() + ownerPayment));
-                    ledger = ledger.recordCashTransfer("INDUSTRY_ACCOUNT", facility.id(), "OPERATING_CASH",
-                            "EMPIRE", owner.id(), "CASH", ownerPayment, state.turn(),
-                            "PUBLIC_FACILITY_PROFIT_REMITTANCE", facility.id() + ":" + state.turn());
+                    remittanceTransfers.add(new FinancialDebtLedger.CashTransfer("INDUSTRY_ACCOUNT", facility.id(),
+                            "OPERATING_CASH", "EMPIRE", owner.id(), "CASH", ownerPayment, state.turn(),
+                            "PUBLIC_FACILITY_PROFIT_REMITTANCE", facility.id() + ":" + state.turn()));
                 }
             }
         }
+        ledger = ledger.recordCashTransfers(remittanceTransfers);
         for (var entry : new HashMap<>(unpaidTax).entrySet()) {
             String facilityId = entry.getKey();
-            if (facilities.containsKey(facilityId)
-                    && state.industryAccounts().stream().anyMatch(account -> facilityId.equals(account.facilityId()))) continue;
+            if (facilities.containsKey(facilityId) && presentAccountFacilities.contains(facilityId)) continue;
             String ownerId = taxOwners.get(facilityId);
             String bodyId = taxBodies.get(facilityId);
             Empire owner = ownerId == null ? null : empires.get(ownerId);
@@ -127,13 +134,15 @@ public final class PublicFacilityProfitDistribution {
         }
     }
 
-    private static double operatingReserve(GameState state, IndustrialFacility facility, IndustryAccount account) {
+    private static double operatingReserve(GameState state,
+            com.spaceconquest.engine.industry.FacilityOperatingReadiness.Snapshot readiness,
+            IndustrialFacility facility, IndustryAccount account, double postedTariff) {
         OperatingReservePolicy policy = OperatingReservePolicy.forFacilityApplication(facility.applicationId());
         double observedCost = account.inputCostsCredits() + account.wageCostsCredits()
                 + account.tariffCredits() + account.powerCostsCredits() + account.maintenanceCostsCredits();
-        double forecastCost = com.spaceconquest.engine.industry.FacilityOperatingReadiness
-                .inspect(state, facility.ownerEntityId(), facility.id(), policy).dailyCostCredits();
-        double dailyCost = Math.max(observedCost, forecastCost);
+        double dailyCost = observedCost;
+        if (dailyCost <= 0.0) dailyCost = readiness.inspectWithElectricityTariff(facility.ownerEntityId(),
+                facility.id(), policy, postedTariff).dailyCostCredits();
         if (!Double.isFinite(dailyCost) || dailyCost <= 0.0) return account.operatingCashCredits();
         double capacity = OperatingReservePolicy.capacityUnits(facility);
         double dataCap = policy.maximumCashCredits() * capacity;

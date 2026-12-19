@@ -31871,25 +31871,100 @@
           "requiredTechnologies": [],
           "improvements": {},
           "inputsKg": {
-            "steel": 670,
-            "refined_aluminum": 100,
-            "refined_copper": 80,
-            "polypropylene": 80,
-            "industrial_rubber": 50,
-            "industrial_glass": 20
+            "steel": 880,
+            "refined_aluminum": 60,
+            "refined_copper": 20,
+            "polypropylene": 15,
+            "industrial_rubber": 20,
+            "industrial_glass": 5
           },
+          "defaultInputOptionId": "magnet_free",
+          "inputOptions": [
+            {
+              "id": "magnet_free",
+              "materialsKg": {
+                "steel": 880,
+                "refined_aluminum": 60,
+                "refined_copper": 20,
+                "polypropylene": 15,
+                "industrial_rubber": 20,
+                "industrial_glass": 5
+              }
+            },
+            {
+              "id": "ferrite_motor_drive",
+              "materialsKg": {
+                "steel": 874,
+                "refined_aluminum": 60,
+                "refined_copper": 20,
+                "polypropylene": 15,
+                "industrial_rubber": 20,
+                "industrial_glass": 5,
+                "ferrite_magnets": 6
+              },
+              "outputAssays": {
+                "machinery": {
+                  "Al": 9.94,
+                  "C": 12.512639487179486,
+                  "Ca": 0.142,
+                  "Cu": 7.952,
+                  "Fe": 65.62780591257561,
+                  "H": 1.4928205128205128,
+                  "Mg": 0.047712,
+                  "Na": 0.20649548387096772,
+                  "O": 1.117376352865684,
+                  "S": 0.0994,
+                  "Si": 0.667968,
+                  "Zn": 0.11964814814814814,
+                  "Ba": 0.0741341025402
+                }
+              }
+            },
+            {
+              "id": "ndfeb_motor_drive",
+              "materialsKg": {
+                "steel": 879,
+                "refined_aluminum": 60,
+                "refined_copper": 20,
+                "polypropylene": 15,
+                "industrial_rubber": 20,
+                "industrial_glass": 5,
+                "ndfeb_magnets": 1
+              },
+              "outputAssays": {
+                "machinery": {
+                  "Al": 9.99,
+                  "B": 0.001,
+                  "C": 12.575580329670329,
+                  "Ca": 0.14271428571428574,
+                  "Cu": 7.992,
+                  "Dy": 0.002,
+                  "Fe": 65.66234,
+                  "H": 1.5003296703296702,
+                  "Mg": 0.047952,
+                  "Na": 0.2075341935483871,
+                  "Nd": 0.025,
+                  "O": 0.958071520737327,
+                  "Pr": 0.004,
+                  "S": 0.0999,
+                  "Si": 0.671328,
+                  "Zn": 0.12025
+                }
+              }
+            }
+          ],
           "outputsKg": {
             "machinery": 1000
           },
         "workersPerBatch": 48,
           "minTier": 1,
-          "powerDrawKw": 2500,
+          "powerDrawKw": 417,
           "extractsDeposit": false,
           "work": {
             "applicationId": "machinery_manufacturing",
             "processType": "PROCESSING",
             "workPerBatch": 1000,
-            "energyKwhPerBatch": 50000,
+            "energyKwhPerBatch": 10000,
             "minimumProcessingDays": 1,
             "equipment": {
               "id": "machinery_assembly_line",
@@ -31929,32 +32004,32 @@
           },
           "inputSources": [
             {
-              "kgPerBatch": 670,
+              "kgPerBatch": 880,
               "source": "MARKET",
               "materialId": "steel"
             },
             {
-              "kgPerBatch": 100,
+              "kgPerBatch": 60,
               "source": "MARKET",
               "materialId": "refined_aluminum"
             },
             {
-              "kgPerBatch": 80,
+              "kgPerBatch": 20,
               "source": "MARKET",
               "materialId": "refined_copper"
             },
             {
-              "kgPerBatch": 80,
+              "kgPerBatch": 15,
               "source": "MARKET",
               "materialId": "polypropylene"
             },
             {
-              "kgPerBatch": 50,
+              "kgPerBatch": 20,
               "source": "MARKET",
               "materialId": "industrial_rubber"
             },
             {
-              "kgPerBatch": 20,
+              "kgPerBatch": 5,
               "source": "MARKET",
               "materialId": "industrial_glass"
             }
@@ -31998,25 +32073,100 @@
                 "requiredTechnologies": [],
                 "improvements": {},
                 "inputsKg": {
-                  "steel": 670,
-                  "refined_aluminum": 100,
-                  "refined_copper": 80,
-                  "polypropylene": 80,
-                  "industrial_rubber": 50,
-                  "industrial_glass": 20
+                  "steel": 880,
+                  "refined_aluminum": 60,
+                  "refined_copper": 20,
+                  "polypropylene": 15,
+                  "industrial_rubber": 20,
+                  "industrial_glass": 5
                 },
+                "defaultInputOptionId": "magnet_free",
+                "inputOptions": [
+                  {
+                    "id": "magnet_free",
+                    "materialsKg": {
+                      "steel": 880,
+                      "refined_aluminum": 60,
+                      "refined_copper": 20,
+                      "polypropylene": 15,
+                      "industrial_rubber": 20,
+                      "industrial_glass": 5
+                    }
+                  },
+                  {
+                    "id": "ferrite_motor_drive",
+                    "materialsKg": {
+                      "steel": 874,
+                      "refined_aluminum": 60,
+                      "refined_copper": 20,
+                      "polypropylene": 15,
+                      "industrial_rubber": 20,
+                      "industrial_glass": 5,
+                      "ferrite_magnets": 6
+                    },
+                    "outputAssays": {
+                      "machinery": {
+                        "Al": 9.94,
+                        "C": 12.512639487179486,
+                        "Ca": 0.142,
+                        "Cu": 7.952,
+                        "Fe": 65.62780591257561,
+                        "H": 1.4928205128205128,
+                        "Mg": 0.047712,
+                        "Na": 0.20649548387096772,
+                        "O": 1.117376352865684,
+                        "S": 0.0994,
+                        "Si": 0.667968,
+                        "Zn": 0.11964814814814814,
+                        "Ba": 0.0741341025402
+                      }
+                    }
+                  },
+                  {
+                    "id": "ndfeb_motor_drive",
+                    "materialsKg": {
+                      "steel": 879,
+                      "refined_aluminum": 60,
+                      "refined_copper": 20,
+                      "polypropylene": 15,
+                      "industrial_rubber": 20,
+                      "industrial_glass": 5,
+                      "ndfeb_magnets": 1
+                    },
+                    "outputAssays": {
+                      "machinery": {
+                        "Al": 9.99,
+                        "B": 0.001,
+                        "C": 12.575580329670329,
+                        "Ca": 0.14271428571428574,
+                        "Cu": 7.992,
+                        "Dy": 0.002,
+                        "Fe": 65.66234,
+                        "H": 1.5003296703296702,
+                        "Mg": 0.047952,
+                        "Na": 0.2075341935483871,
+                        "Nd": 0.025,
+                        "O": 0.958071520737327,
+                        "Pr": 0.004,
+                        "S": 0.0999,
+                        "Si": 0.671328,
+                        "Zn": 0.12025
+                      }
+                    }
+                  }
+                ],
                 "outputsKg": {
                   "machinery": 1000
                 },
                 "workersPerBatch": 48,
                 "minTier": 1,
-                "powerDrawKw": 2500,
+                "powerDrawKw": 417,
                 "extractsDeposit": false,
                 "work": {
                   "applicationId": "machinery_manufacturing",
                   "processType": "PROCESSING",
                   "workPerBatch": 1000,
-                  "energyKwhPerBatch": 50000,
+                  "energyKwhPerBatch": 10000,
                   "minimumProcessingDays": 1,
                   "equipment": {
                     "id": "machinery_assembly_line",
@@ -32056,34 +32206,34 @@
                 },
                 "inputSources": [
                   {
-                    "kgPerBatch": 670,
-                    "source": "MARKET",
-                    "materialId": "steel"
+                    "kgPerBatch": 880,
+              "source": "MARKET",
+              "materialId": "steel"
                   },
                   {
-                    "kgPerBatch": 100,
-                    "source": "MARKET",
-                    "materialId": "refined_aluminum"
-                  },
-                  {
-                    "kgPerBatch": 80,
-                    "source": "MARKET",
-                    "materialId": "refined_copper"
-                  },
-                  {
-                    "kgPerBatch": 80,
-                    "source": "MARKET",
-                    "materialId": "polypropylene"
-                  },
-                  {
-                    "kgPerBatch": 50,
-                    "source": "MARKET",
-                    "materialId": "industrial_rubber"
+                    "kgPerBatch": 60,
+              "source": "MARKET",
+              "materialId": "refined_aluminum"
                   },
                   {
                     "kgPerBatch": 20,
-                    "source": "MARKET",
-                    "materialId": "industrial_glass"
+              "source": "MARKET",
+              "materialId": "refined_copper"
+                  },
+                  {
+                    "kgPerBatch": 15,
+              "source": "MARKET",
+              "materialId": "polypropylene"
+                  },
+                  {
+                    "kgPerBatch": 20,
+              "source": "MARKET",
+              "materialId": "industrial_rubber"
+                  },
+                  {
+                    "kgPerBatch": 5,
+              "source": "MARKET",
+              "materialId": "industrial_glass"
                   }
                 ]
               },
@@ -32165,25 +32315,100 @@
                 "requiredTechnologies": [],
                 "improvements": {},
                 "inputsKg": {
-                  "steel": 670,
-                  "refined_aluminum": 100,
-                  "refined_copper": 80,
-                  "polypropylene": 80,
-                  "industrial_rubber": 50,
-                  "industrial_glass": 20
+                  "steel": 880,
+                  "refined_aluminum": 60,
+                  "refined_copper": 20,
+                  "polypropylene": 15,
+                  "industrial_rubber": 20,
+                  "industrial_glass": 5
                 },
+                "defaultInputOptionId": "magnet_free",
+                "inputOptions": [
+                  {
+                    "id": "magnet_free",
+                    "materialsKg": {
+                      "steel": 880,
+                      "refined_aluminum": 60,
+                      "refined_copper": 20,
+                      "polypropylene": 15,
+                      "industrial_rubber": 20,
+                      "industrial_glass": 5
+                    }
+                  },
+                  {
+                    "id": "ferrite_motor_drive",
+                    "materialsKg": {
+                      "steel": 874,
+                      "refined_aluminum": 60,
+                      "refined_copper": 20,
+                      "polypropylene": 15,
+                      "industrial_rubber": 20,
+                      "industrial_glass": 5,
+                      "ferrite_magnets": 6
+                    },
+                    "outputAssays": {
+                      "machinery_l2": {
+                        "Al": 9.94,
+                        "C": 12.512639487179486,
+                        "Ca": 0.142,
+                        "Cu": 7.952,
+                        "Fe": 65.62780591257561,
+                        "H": 1.4928205128205128,
+                        "Mg": 0.047712,
+                        "Na": 0.20649548387096772,
+                        "O": 1.117376352865684,
+                        "S": 0.0994,
+                        "Si": 0.667968,
+                        "Zn": 0.11964814814814814,
+                        "Ba": 0.0741341025402
+                      }
+                    }
+                  },
+                  {
+                    "id": "ndfeb_motor_drive",
+                    "materialsKg": {
+                      "steel": 879,
+                      "refined_aluminum": 60,
+                      "refined_copper": 20,
+                      "polypropylene": 15,
+                      "industrial_rubber": 20,
+                      "industrial_glass": 5,
+                      "ndfeb_magnets": 1
+                    },
+                    "outputAssays": {
+                      "machinery_l2": {
+                        "Al": 9.99,
+                        "B": 0.001,
+                        "C": 12.575580329670329,
+                        "Ca": 0.14271428571428574,
+                        "Cu": 7.992,
+                        "Dy": 0.002,
+                        "Fe": 65.66234,
+                        "H": 1.5003296703296702,
+                        "Mg": 0.047952,
+                        "Na": 0.2075341935483871,
+                        "Nd": 0.025,
+                        "O": 0.958071520737327,
+                        "Pr": 0.004,
+                        "S": 0.0999,
+                        "Si": 0.671328,
+                        "Zn": 0.12025
+                      }
+                    }
+                  }
+                ],
                 "outputsKg": {
                   "machinery_l2": 1000
                 },
                 "workersPerBatch": 1000,
                 "minTier": 1,
-                "powerDrawKw": 2500,
+                "powerDrawKw": 417,
                 "extractsDeposit": false,
                 "work": {
                   "applicationId": "machinery_manufacturing",
                   "processType": "PROCESSING",
                   "workPerBatch": 1000,
-                  "energyKwhPerBatch": 50000,
+                  "energyKwhPerBatch": 10000,
                   "minimumProcessingDays": 1,
                   "equipment": {
                     "id": "machinery_assembly_line",
@@ -32223,34 +32448,34 @@
                 },
                 "inputSources": [
                   {
-                    "kgPerBatch": 670,
-                    "source": "MARKET",
-                    "materialId": "steel"
+                    "kgPerBatch": 880,
+              "source": "MARKET",
+              "materialId": "steel"
                   },
                   {
-                    "kgPerBatch": 100,
-                    "source": "MARKET",
-                    "materialId": "refined_aluminum"
-                  },
-                  {
-                    "kgPerBatch": 80,
-                    "source": "MARKET",
-                    "materialId": "refined_copper"
-                  },
-                  {
-                    "kgPerBatch": 80,
-                    "source": "MARKET",
-                    "materialId": "polypropylene"
-                  },
-                  {
-                    "kgPerBatch": 50,
-                    "source": "MARKET",
-                    "materialId": "industrial_rubber"
+                    "kgPerBatch": 60,
+              "source": "MARKET",
+              "materialId": "refined_aluminum"
                   },
                   {
                     "kgPerBatch": 20,
-                    "source": "MARKET",
-                    "materialId": "industrial_glass"
+              "source": "MARKET",
+              "materialId": "refined_copper"
+                  },
+                  {
+                    "kgPerBatch": 15,
+              "source": "MARKET",
+              "materialId": "polypropylene"
+                  },
+                  {
+                    "kgPerBatch": 20,
+              "source": "MARKET",
+              "materialId": "industrial_rubber"
+                  },
+                  {
+                    "kgPerBatch": 5,
+              "source": "MARKET",
+              "materialId": "industrial_glass"
                   }
                 ]
               },
@@ -32332,25 +32557,100 @@
                 "requiredTechnologies": [],
                 "improvements": {},
                 "inputsKg": {
-                  "steel": 670,
-                  "refined_aluminum": 100,
-                  "refined_copper": 80,
-                  "polypropylene": 80,
-                  "industrial_rubber": 50,
-                  "industrial_glass": 20
+                  "steel": 880,
+                  "refined_aluminum": 60,
+                  "refined_copper": 20,
+                  "polypropylene": 15,
+                  "industrial_rubber": 20,
+                  "industrial_glass": 5
                 },
+                "defaultInputOptionId": "magnet_free",
+                "inputOptions": [
+                  {
+                    "id": "magnet_free",
+                    "materialsKg": {
+                      "steel": 880,
+                      "refined_aluminum": 60,
+                      "refined_copper": 20,
+                      "polypropylene": 15,
+                      "industrial_rubber": 20,
+                      "industrial_glass": 5
+                    }
+                  },
+                  {
+                    "id": "ferrite_motor_drive",
+                    "materialsKg": {
+                      "steel": 874,
+                      "refined_aluminum": 60,
+                      "refined_copper": 20,
+                      "polypropylene": 15,
+                      "industrial_rubber": 20,
+                      "industrial_glass": 5,
+                      "ferrite_magnets": 6
+                    },
+                    "outputAssays": {
+                      "machinery_l3": {
+                        "Al": 9.94,
+                        "C": 12.512639487179486,
+                        "Ca": 0.142,
+                        "Cu": 7.952,
+                        "Fe": 65.62780591257561,
+                        "H": 1.4928205128205128,
+                        "Mg": 0.047712,
+                        "Na": 0.20649548387096772,
+                        "O": 1.117376352865684,
+                        "S": 0.0994,
+                        "Si": 0.667968,
+                        "Zn": 0.11964814814814814,
+                        "Ba": 0.0741341025402
+                      }
+                    }
+                  },
+                  {
+                    "id": "ndfeb_motor_drive",
+                    "materialsKg": {
+                      "steel": 879,
+                      "refined_aluminum": 60,
+                      "refined_copper": 20,
+                      "polypropylene": 15,
+                      "industrial_rubber": 20,
+                      "industrial_glass": 5,
+                      "ndfeb_magnets": 1
+                    },
+                    "outputAssays": {
+                      "machinery_l3": {
+                        "Al": 9.99,
+                        "B": 0.001,
+                        "C": 12.575580329670329,
+                        "Ca": 0.14271428571428574,
+                        "Cu": 7.992,
+                        "Dy": 0.002,
+                        "Fe": 65.66234,
+                        "H": 1.5003296703296702,
+                        "Mg": 0.047952,
+                        "Na": 0.2075341935483871,
+                        "Nd": 0.025,
+                        "O": 0.958071520737327,
+                        "Pr": 0.004,
+                        "S": 0.0999,
+                        "Si": 0.671328,
+                        "Zn": 0.12025
+                      }
+                    }
+                  }
+                ],
                 "outputsKg": {
                   "machinery_l3": 1000
                 },
                 "workersPerBatch": 1000,
                 "minTier": 1,
-                "powerDrawKw": 2500,
+                "powerDrawKw": 417,
                 "extractsDeposit": false,
                 "work": {
                   "applicationId": "machinery_manufacturing",
                   "processType": "PROCESSING",
                   "workPerBatch": 1000,
-                  "energyKwhPerBatch": 50000,
+                  "energyKwhPerBatch": 10000,
                   "minimumProcessingDays": 1,
                   "equipment": {
                     "id": "machinery_assembly_line",
@@ -32390,34 +32690,34 @@
                 },
                 "inputSources": [
                   {
-                    "kgPerBatch": 670,
-                    "source": "MARKET",
-                    "materialId": "steel"
+                    "kgPerBatch": 880,
+              "source": "MARKET",
+              "materialId": "steel"
                   },
                   {
-                    "kgPerBatch": 100,
-                    "source": "MARKET",
-                    "materialId": "refined_aluminum"
-                  },
-                  {
-                    "kgPerBatch": 80,
-                    "source": "MARKET",
-                    "materialId": "refined_copper"
-                  },
-                  {
-                    "kgPerBatch": 80,
-                    "source": "MARKET",
-                    "materialId": "polypropylene"
-                  },
-                  {
-                    "kgPerBatch": 50,
-                    "source": "MARKET",
-                    "materialId": "industrial_rubber"
+                    "kgPerBatch": 60,
+              "source": "MARKET",
+              "materialId": "refined_aluminum"
                   },
                   {
                     "kgPerBatch": 20,
-                    "source": "MARKET",
-                    "materialId": "industrial_glass"
+              "source": "MARKET",
+              "materialId": "refined_copper"
+                  },
+                  {
+                    "kgPerBatch": 15,
+              "source": "MARKET",
+              "materialId": "polypropylene"
+                  },
+                  {
+                    "kgPerBatch": 20,
+              "source": "MARKET",
+              "materialId": "industrial_rubber"
+                  },
+                  {
+                    "kgPerBatch": 5,
+              "source": "MARKET",
+              "materialId": "industrial_glass"
                   }
                 ]
               },
@@ -32499,25 +32799,100 @@
                 "requiredTechnologies": [],
                 "improvements": {},
                 "inputsKg": {
-                  "steel": 670,
-                  "refined_aluminum": 100,
-                  "refined_copper": 80,
-                  "polypropylene": 80,
-                  "industrial_rubber": 50,
-                  "industrial_glass": 20
+                  "steel": 880,
+                  "refined_aluminum": 60,
+                  "refined_copper": 20,
+                  "polypropylene": 15,
+                  "industrial_rubber": 20,
+                  "industrial_glass": 5
                 },
+                "defaultInputOptionId": "magnet_free",
+                "inputOptions": [
+                  {
+                    "id": "magnet_free",
+                    "materialsKg": {
+                      "steel": 880,
+                      "refined_aluminum": 60,
+                      "refined_copper": 20,
+                      "polypropylene": 15,
+                      "industrial_rubber": 20,
+                      "industrial_glass": 5
+                    }
+                  },
+                  {
+                    "id": "ferrite_motor_drive",
+                    "materialsKg": {
+                      "steel": 874,
+                      "refined_aluminum": 60,
+                      "refined_copper": 20,
+                      "polypropylene": 15,
+                      "industrial_rubber": 20,
+                      "industrial_glass": 5,
+                      "ferrite_magnets": 6
+                    },
+                    "outputAssays": {
+                      "machinery_l4": {
+                        "Al": 9.94,
+                        "C": 12.512639487179486,
+                        "Ca": 0.142,
+                        "Cu": 7.952,
+                        "Fe": 65.62780591257561,
+                        "H": 1.4928205128205128,
+                        "Mg": 0.047712,
+                        "Na": 0.20649548387096772,
+                        "O": 1.117376352865684,
+                        "S": 0.0994,
+                        "Si": 0.667968,
+                        "Zn": 0.11964814814814814,
+                        "Ba": 0.0741341025402
+                      }
+                    }
+                  },
+                  {
+                    "id": "ndfeb_motor_drive",
+                    "materialsKg": {
+                      "steel": 879,
+                      "refined_aluminum": 60,
+                      "refined_copper": 20,
+                      "polypropylene": 15,
+                      "industrial_rubber": 20,
+                      "industrial_glass": 5,
+                      "ndfeb_magnets": 1
+                    },
+                    "outputAssays": {
+                      "machinery_l4": {
+                        "Al": 9.99,
+                        "B": 0.001,
+                        "C": 12.575580329670329,
+                        "Ca": 0.14271428571428574,
+                        "Cu": 7.992,
+                        "Dy": 0.002,
+                        "Fe": 65.66234,
+                        "H": 1.5003296703296702,
+                        "Mg": 0.047952,
+                        "Na": 0.2075341935483871,
+                        "Nd": 0.025,
+                        "O": 0.958071520737327,
+                        "Pr": 0.004,
+                        "S": 0.0999,
+                        "Si": 0.671328,
+                        "Zn": 0.12025
+                      }
+                    }
+                  }
+                ],
                 "outputsKg": {
                   "machinery_l4": 1000
                 },
                 "workersPerBatch": 1000,
                 "minTier": 1,
-                "powerDrawKw": 2500,
+                "powerDrawKw": 417,
                 "extractsDeposit": false,
                 "work": {
                   "applicationId": "machinery_manufacturing",
                   "processType": "PROCESSING",
                   "workPerBatch": 1000,
-                  "energyKwhPerBatch": 50000,
+                  "energyKwhPerBatch": 10000,
                   "minimumProcessingDays": 1,
                   "equipment": {
                     "id": "machinery_assembly_line",
@@ -32557,34 +32932,34 @@
                 },
                 "inputSources": [
                   {
-                    "kgPerBatch": 670,
-                    "source": "MARKET",
-                    "materialId": "steel"
+                    "kgPerBatch": 880,
+              "source": "MARKET",
+              "materialId": "steel"
                   },
                   {
-                    "kgPerBatch": 100,
-                    "source": "MARKET",
-                    "materialId": "refined_aluminum"
-                  },
-                  {
-                    "kgPerBatch": 80,
-                    "source": "MARKET",
-                    "materialId": "refined_copper"
-                  },
-                  {
-                    "kgPerBatch": 80,
-                    "source": "MARKET",
-                    "materialId": "polypropylene"
-                  },
-                  {
-                    "kgPerBatch": 50,
-                    "source": "MARKET",
-                    "materialId": "industrial_rubber"
+                    "kgPerBatch": 60,
+              "source": "MARKET",
+              "materialId": "refined_aluminum"
                   },
                   {
                     "kgPerBatch": 20,
-                    "source": "MARKET",
-                    "materialId": "industrial_glass"
+              "source": "MARKET",
+              "materialId": "refined_copper"
+                  },
+                  {
+                    "kgPerBatch": 15,
+              "source": "MARKET",
+              "materialId": "polypropylene"
+                  },
+                  {
+                    "kgPerBatch": 20,
+              "source": "MARKET",
+              "materialId": "industrial_rubber"
+                  },
+                  {
+                    "kgPerBatch": 5,
+              "source": "MARKET",
+              "materialId": "industrial_glass"
                   }
                 ]
               },
@@ -32666,25 +33041,100 @@
                 "requiredTechnologies": [],
                 "improvements": {},
                 "inputsKg": {
-                  "steel": 670,
-                  "refined_aluminum": 100,
-                  "refined_copper": 80,
-                  "polypropylene": 80,
-                  "industrial_rubber": 50,
-                  "industrial_glass": 20
+                  "steel": 880,
+                  "refined_aluminum": 60,
+                  "refined_copper": 20,
+                  "polypropylene": 15,
+                  "industrial_rubber": 20,
+                  "industrial_glass": 5
                 },
+                "defaultInputOptionId": "magnet_free",
+                "inputOptions": [
+                  {
+                    "id": "magnet_free",
+                    "materialsKg": {
+                      "steel": 880,
+                      "refined_aluminum": 60,
+                      "refined_copper": 20,
+                      "polypropylene": 15,
+                      "industrial_rubber": 20,
+                      "industrial_glass": 5
+                    }
+                  },
+                  {
+                    "id": "ferrite_motor_drive",
+                    "materialsKg": {
+                      "steel": 874,
+                      "refined_aluminum": 60,
+                      "refined_copper": 20,
+                      "polypropylene": 15,
+                      "industrial_rubber": 20,
+                      "industrial_glass": 5,
+                      "ferrite_magnets": 6
+                    },
+                    "outputAssays": {
+                      "machinery_l5": {
+                        "Al": 9.94,
+                        "C": 12.512639487179486,
+                        "Ca": 0.142,
+                        "Cu": 7.952,
+                        "Fe": 65.62780591257561,
+                        "H": 1.4928205128205128,
+                        "Mg": 0.047712,
+                        "Na": 0.20649548387096772,
+                        "O": 1.117376352865684,
+                        "S": 0.0994,
+                        "Si": 0.667968,
+                        "Zn": 0.11964814814814814,
+                        "Ba": 0.0741341025402
+                      }
+                    }
+                  },
+                  {
+                    "id": "ndfeb_motor_drive",
+                    "materialsKg": {
+                      "steel": 879,
+                      "refined_aluminum": 60,
+                      "refined_copper": 20,
+                      "polypropylene": 15,
+                      "industrial_rubber": 20,
+                      "industrial_glass": 5,
+                      "ndfeb_magnets": 1
+                    },
+                    "outputAssays": {
+                      "machinery_l5": {
+                        "Al": 9.99,
+                        "B": 0.001,
+                        "C": 12.575580329670329,
+                        "Ca": 0.14271428571428574,
+                        "Cu": 7.992,
+                        "Dy": 0.002,
+                        "Fe": 65.66234,
+                        "H": 1.5003296703296702,
+                        "Mg": 0.047952,
+                        "Na": 0.2075341935483871,
+                        "Nd": 0.025,
+                        "O": 0.958071520737327,
+                        "Pr": 0.004,
+                        "S": 0.0999,
+                        "Si": 0.671328,
+                        "Zn": 0.12025
+                      }
+                    }
+                  }
+                ],
                 "outputsKg": {
                   "machinery_l5": 1000
                 },
                 "workersPerBatch": 1000,
                 "minTier": 1,
-                "powerDrawKw": 2500,
+                "powerDrawKw": 417,
                 "extractsDeposit": false,
                 "work": {
                   "applicationId": "machinery_manufacturing",
                   "processType": "PROCESSING",
                   "workPerBatch": 1000,
-                  "energyKwhPerBatch": 50000,
+                  "energyKwhPerBatch": 10000,
                   "minimumProcessingDays": 1,
                   "equipment": {
                     "id": "machinery_assembly_line",
@@ -32724,34 +33174,34 @@
                 },
                 "inputSources": [
                   {
-                    "kgPerBatch": 670,
-                    "source": "MARKET",
-                    "materialId": "steel"
+                    "kgPerBatch": 880,
+              "source": "MARKET",
+              "materialId": "steel"
                   },
                   {
-                    "kgPerBatch": 100,
-                    "source": "MARKET",
-                    "materialId": "refined_aluminum"
-                  },
-                  {
-                    "kgPerBatch": 80,
-                    "source": "MARKET",
-                    "materialId": "refined_copper"
-                  },
-                  {
-                    "kgPerBatch": 80,
-                    "source": "MARKET",
-                    "materialId": "polypropylene"
-                  },
-                  {
-                    "kgPerBatch": 50,
-                    "source": "MARKET",
-                    "materialId": "industrial_rubber"
+                    "kgPerBatch": 60,
+              "source": "MARKET",
+              "materialId": "refined_aluminum"
                   },
                   {
                     "kgPerBatch": 20,
-                    "source": "MARKET",
-                    "materialId": "industrial_glass"
+              "source": "MARKET",
+              "materialId": "refined_copper"
+                  },
+                  {
+                    "kgPerBatch": 15,
+              "source": "MARKET",
+              "materialId": "polypropylene"
+                  },
+                  {
+                    "kgPerBatch": 20,
+              "source": "MARKET",
+              "materialId": "industrial_rubber"
+                  },
+                  {
+                    "kgPerBatch": 5,
+              "source": "MARKET",
+              "materialId": "industrial_glass"
                   }
                 ]
               },
@@ -32833,25 +33283,100 @@
                 "requiredTechnologies": [],
                 "improvements": {},
                 "inputsKg": {
-                  "steel": 670,
-                  "refined_aluminum": 100,
-                  "refined_copper": 80,
-                  "polypropylene": 80,
-                  "industrial_rubber": 50,
-                  "industrial_glass": 20
+                  "steel": 880,
+                  "refined_aluminum": 60,
+                  "refined_copper": 20,
+                  "polypropylene": 15,
+                  "industrial_rubber": 20,
+                  "industrial_glass": 5
                 },
+                "defaultInputOptionId": "magnet_free",
+                "inputOptions": [
+                  {
+                    "id": "magnet_free",
+                    "materialsKg": {
+                      "steel": 880,
+                      "refined_aluminum": 60,
+                      "refined_copper": 20,
+                      "polypropylene": 15,
+                      "industrial_rubber": 20,
+                      "industrial_glass": 5
+                    }
+                  },
+                  {
+                    "id": "ferrite_motor_drive",
+                    "materialsKg": {
+                      "steel": 874,
+                      "refined_aluminum": 60,
+                      "refined_copper": 20,
+                      "polypropylene": 15,
+                      "industrial_rubber": 20,
+                      "industrial_glass": 5,
+                      "ferrite_magnets": 6
+                    },
+                    "outputAssays": {
+                      "machinery_l6": {
+                        "Al": 9.94,
+                        "C": 12.512639487179486,
+                        "Ca": 0.142,
+                        "Cu": 7.952,
+                        "Fe": 65.62780591257561,
+                        "H": 1.4928205128205128,
+                        "Mg": 0.047712,
+                        "Na": 0.20649548387096772,
+                        "O": 1.117376352865684,
+                        "S": 0.0994,
+                        "Si": 0.667968,
+                        "Zn": 0.11964814814814814,
+                        "Ba": 0.0741341025402
+                      }
+                    }
+                  },
+                  {
+                    "id": "ndfeb_motor_drive",
+                    "materialsKg": {
+                      "steel": 879,
+                      "refined_aluminum": 60,
+                      "refined_copper": 20,
+                      "polypropylene": 15,
+                      "industrial_rubber": 20,
+                      "industrial_glass": 5,
+                      "ndfeb_magnets": 1
+                    },
+                    "outputAssays": {
+                      "machinery_l6": {
+                        "Al": 9.99,
+                        "B": 0.001,
+                        "C": 12.575580329670329,
+                        "Ca": 0.14271428571428574,
+                        "Cu": 7.992,
+                        "Dy": 0.002,
+                        "Fe": 65.66234,
+                        "H": 1.5003296703296702,
+                        "Mg": 0.047952,
+                        "Na": 0.2075341935483871,
+                        "Nd": 0.025,
+                        "O": 0.958071520737327,
+                        "Pr": 0.004,
+                        "S": 0.0999,
+                        "Si": 0.671328,
+                        "Zn": 0.12025
+                      }
+                    }
+                  }
+                ],
                 "outputsKg": {
                   "machinery_l6": 1000
                 },
                 "workersPerBatch": 1000,
                 "minTier": 1,
-                "powerDrawKw": 2500,
+                "powerDrawKw": 417,
                 "extractsDeposit": false,
                 "work": {
                   "applicationId": "machinery_manufacturing",
                   "processType": "PROCESSING",
                   "workPerBatch": 1000,
-                  "energyKwhPerBatch": 50000,
+                  "energyKwhPerBatch": 10000,
                   "minimumProcessingDays": 1,
                   "equipment": {
                     "id": "machinery_assembly_line",
@@ -32891,34 +33416,34 @@
                 },
                 "inputSources": [
                   {
-                    "kgPerBatch": 670,
-                    "source": "MARKET",
-                    "materialId": "steel"
+                    "kgPerBatch": 880,
+              "source": "MARKET",
+              "materialId": "steel"
                   },
                   {
-                    "kgPerBatch": 100,
-                    "source": "MARKET",
-                    "materialId": "refined_aluminum"
-                  },
-                  {
-                    "kgPerBatch": 80,
-                    "source": "MARKET",
-                    "materialId": "refined_copper"
-                  },
-                  {
-                    "kgPerBatch": 80,
-                    "source": "MARKET",
-                    "materialId": "polypropylene"
-                  },
-                  {
-                    "kgPerBatch": 50,
-                    "source": "MARKET",
-                    "materialId": "industrial_rubber"
+                    "kgPerBatch": 60,
+              "source": "MARKET",
+              "materialId": "refined_aluminum"
                   },
                   {
                     "kgPerBatch": 20,
-                    "source": "MARKET",
-                    "materialId": "industrial_glass"
+              "source": "MARKET",
+              "materialId": "refined_copper"
+                  },
+                  {
+                    "kgPerBatch": 15,
+              "source": "MARKET",
+              "materialId": "polypropylene"
+                  },
+                  {
+                    "kgPerBatch": 20,
+              "source": "MARKET",
+              "materialId": "industrial_rubber"
+                  },
+                  {
+                    "kgPerBatch": 5,
+              "source": "MARKET",
+              "materialId": "industrial_glass"
                   }
                 ]
               },
@@ -33000,25 +33525,100 @@
                 "requiredTechnologies": [],
                 "improvements": {},
                 "inputsKg": {
-                  "steel": 670,
-                  "refined_aluminum": 100,
-                  "refined_copper": 80,
-                  "polypropylene": 80,
-                  "industrial_rubber": 50,
-                  "industrial_glass": 20
+                  "steel": 880,
+                  "refined_aluminum": 60,
+                  "refined_copper": 20,
+                  "polypropylene": 15,
+                  "industrial_rubber": 20,
+                  "industrial_glass": 5
                 },
+                "defaultInputOptionId": "magnet_free",
+                "inputOptions": [
+                  {
+                    "id": "magnet_free",
+                    "materialsKg": {
+                      "steel": 880,
+                      "refined_aluminum": 60,
+                      "refined_copper": 20,
+                      "polypropylene": 15,
+                      "industrial_rubber": 20,
+                      "industrial_glass": 5
+                    }
+                  },
+                  {
+                    "id": "ferrite_motor_drive",
+                    "materialsKg": {
+                      "steel": 874,
+                      "refined_aluminum": 60,
+                      "refined_copper": 20,
+                      "polypropylene": 15,
+                      "industrial_rubber": 20,
+                      "industrial_glass": 5,
+                      "ferrite_magnets": 6
+                    },
+                    "outputAssays": {
+                      "machinery_l7": {
+                        "Al": 9.94,
+                        "C": 12.512639487179486,
+                        "Ca": 0.142,
+                        "Cu": 7.952,
+                        "Fe": 65.62780591257561,
+                        "H": 1.4928205128205128,
+                        "Mg": 0.047712,
+                        "Na": 0.20649548387096772,
+                        "O": 1.117376352865684,
+                        "S": 0.0994,
+                        "Si": 0.667968,
+                        "Zn": 0.11964814814814814,
+                        "Ba": 0.0741341025402
+                      }
+                    }
+                  },
+                  {
+                    "id": "ndfeb_motor_drive",
+                    "materialsKg": {
+                      "steel": 879,
+                      "refined_aluminum": 60,
+                      "refined_copper": 20,
+                      "polypropylene": 15,
+                      "industrial_rubber": 20,
+                      "industrial_glass": 5,
+                      "ndfeb_magnets": 1
+                    },
+                    "outputAssays": {
+                      "machinery_l7": {
+                        "Al": 9.99,
+                        "B": 0.001,
+                        "C": 12.575580329670329,
+                        "Ca": 0.14271428571428574,
+                        "Cu": 7.992,
+                        "Dy": 0.002,
+                        "Fe": 65.66234,
+                        "H": 1.5003296703296702,
+                        "Mg": 0.047952,
+                        "Na": 0.2075341935483871,
+                        "Nd": 0.025,
+                        "O": 0.958071520737327,
+                        "Pr": 0.004,
+                        "S": 0.0999,
+                        "Si": 0.671328,
+                        "Zn": 0.12025
+                      }
+                    }
+                  }
+                ],
                 "outputsKg": {
                   "machinery_l7": 1000
                 },
                 "workersPerBatch": 1000,
                 "minTier": 1,
-                "powerDrawKw": 2500,
+                "powerDrawKw": 417,
                 "extractsDeposit": false,
                 "work": {
                   "applicationId": "machinery_manufacturing",
                   "processType": "PROCESSING",
                   "workPerBatch": 1000,
-                  "energyKwhPerBatch": 50000,
+                  "energyKwhPerBatch": 10000,
                   "minimumProcessingDays": 1,
                   "equipment": {
                     "id": "machinery_assembly_line",
@@ -33058,34 +33658,34 @@
                 },
                 "inputSources": [
                   {
-                    "kgPerBatch": 670,
-                    "source": "MARKET",
-                    "materialId": "steel"
+                    "kgPerBatch": 880,
+              "source": "MARKET",
+              "materialId": "steel"
                   },
                   {
-                    "kgPerBatch": 100,
-                    "source": "MARKET",
-                    "materialId": "refined_aluminum"
-                  },
-                  {
-                    "kgPerBatch": 80,
-                    "source": "MARKET",
-                    "materialId": "refined_copper"
-                  },
-                  {
-                    "kgPerBatch": 80,
-                    "source": "MARKET",
-                    "materialId": "polypropylene"
-                  },
-                  {
-                    "kgPerBatch": 50,
-                    "source": "MARKET",
-                    "materialId": "industrial_rubber"
+                    "kgPerBatch": 60,
+              "source": "MARKET",
+              "materialId": "refined_aluminum"
                   },
                   {
                     "kgPerBatch": 20,
-                    "source": "MARKET",
-                    "materialId": "industrial_glass"
+              "source": "MARKET",
+              "materialId": "refined_copper"
+                  },
+                  {
+                    "kgPerBatch": 15,
+              "source": "MARKET",
+              "materialId": "polypropylene"
+                  },
+                  {
+                    "kgPerBatch": 20,
+              "source": "MARKET",
+              "materialId": "industrial_rubber"
+                  },
+                  {
+                    "kgPerBatch": 5,
+              "source": "MARKET",
+              "materialId": "industrial_glass"
                   }
                 ]
               },
@@ -33167,25 +33767,100 @@
                 "requiredTechnologies": [],
                 "improvements": {},
                 "inputsKg": {
-                  "steel": 670,
-                  "refined_aluminum": 100,
-                  "refined_copper": 80,
-                  "polypropylene": 80,
-                  "industrial_rubber": 50,
-                  "industrial_glass": 20
+                  "steel": 880,
+                  "refined_aluminum": 60,
+                  "refined_copper": 20,
+                  "polypropylene": 15,
+                  "industrial_rubber": 20,
+                  "industrial_glass": 5
                 },
+                "defaultInputOptionId": "magnet_free",
+                "inputOptions": [
+                  {
+                    "id": "magnet_free",
+                    "materialsKg": {
+                      "steel": 880,
+                      "refined_aluminum": 60,
+                      "refined_copper": 20,
+                      "polypropylene": 15,
+                      "industrial_rubber": 20,
+                      "industrial_glass": 5
+                    }
+                  },
+                  {
+                    "id": "ferrite_motor_drive",
+                    "materialsKg": {
+                      "steel": 874,
+                      "refined_aluminum": 60,
+                      "refined_copper": 20,
+                      "polypropylene": 15,
+                      "industrial_rubber": 20,
+                      "industrial_glass": 5,
+                      "ferrite_magnets": 6
+                    },
+                    "outputAssays": {
+                      "machinery_l8": {
+                        "Al": 9.94,
+                        "C": 12.512639487179486,
+                        "Ca": 0.142,
+                        "Cu": 7.952,
+                        "Fe": 65.62780591257561,
+                        "H": 1.4928205128205128,
+                        "Mg": 0.047712,
+                        "Na": 0.20649548387096772,
+                        "O": 1.117376352865684,
+                        "S": 0.0994,
+                        "Si": 0.667968,
+                        "Zn": 0.11964814814814814,
+                        "Ba": 0.0741341025402
+                      }
+                    }
+                  },
+                  {
+                    "id": "ndfeb_motor_drive",
+                    "materialsKg": {
+                      "steel": 879,
+                      "refined_aluminum": 60,
+                      "refined_copper": 20,
+                      "polypropylene": 15,
+                      "industrial_rubber": 20,
+                      "industrial_glass": 5,
+                      "ndfeb_magnets": 1
+                    },
+                    "outputAssays": {
+                      "machinery_l8": {
+                        "Al": 9.99,
+                        "B": 0.001,
+                        "C": 12.575580329670329,
+                        "Ca": 0.14271428571428574,
+                        "Cu": 7.992,
+                        "Dy": 0.002,
+                        "Fe": 65.66234,
+                        "H": 1.5003296703296702,
+                        "Mg": 0.047952,
+                        "Na": 0.2075341935483871,
+                        "Nd": 0.025,
+                        "O": 0.958071520737327,
+                        "Pr": 0.004,
+                        "S": 0.0999,
+                        "Si": 0.671328,
+                        "Zn": 0.12025
+                      }
+                    }
+                  }
+                ],
                 "outputsKg": {
                   "machinery_l8": 1000
                 },
                 "workersPerBatch": 1000,
                 "minTier": 1,
-                "powerDrawKw": 2500,
+                "powerDrawKw": 417,
                 "extractsDeposit": false,
                 "work": {
                   "applicationId": "machinery_manufacturing",
                   "processType": "PROCESSING",
                   "workPerBatch": 1000,
-                  "energyKwhPerBatch": 50000,
+                  "energyKwhPerBatch": 10000,
                   "minimumProcessingDays": 1,
                   "equipment": {
                     "id": "machinery_assembly_line",
@@ -33225,34 +33900,34 @@
                 },
                 "inputSources": [
                   {
-                    "kgPerBatch": 670,
-                    "source": "MARKET",
-                    "materialId": "steel"
+                    "kgPerBatch": 880,
+              "source": "MARKET",
+              "materialId": "steel"
                   },
                   {
-                    "kgPerBatch": 100,
-                    "source": "MARKET",
-                    "materialId": "refined_aluminum"
-                  },
-                  {
-                    "kgPerBatch": 80,
-                    "source": "MARKET",
-                    "materialId": "refined_copper"
-                  },
-                  {
-                    "kgPerBatch": 80,
-                    "source": "MARKET",
-                    "materialId": "polypropylene"
-                  },
-                  {
-                    "kgPerBatch": 50,
-                    "source": "MARKET",
-                    "materialId": "industrial_rubber"
+                    "kgPerBatch": 60,
+              "source": "MARKET",
+              "materialId": "refined_aluminum"
                   },
                   {
                     "kgPerBatch": 20,
-                    "source": "MARKET",
-                    "materialId": "industrial_glass"
+              "source": "MARKET",
+              "materialId": "refined_copper"
+                  },
+                  {
+                    "kgPerBatch": 15,
+              "source": "MARKET",
+              "materialId": "polypropylene"
+                  },
+                  {
+                    "kgPerBatch": 20,
+              "source": "MARKET",
+              "materialId": "industrial_rubber"
+                  },
+                  {
+                    "kgPerBatch": 5,
+              "source": "MARKET",
+              "materialId": "industrial_glass"
                   }
                 ]
               },
@@ -33334,25 +34009,100 @@
                 "requiredTechnologies": [],
                 "improvements": {},
                 "inputsKg": {
-                  "steel": 670,
-                  "refined_aluminum": 100,
-                  "refined_copper": 80,
-                  "polypropylene": 80,
-                  "industrial_rubber": 50,
-                  "industrial_glass": 20
+                  "steel": 880,
+                  "refined_aluminum": 60,
+                  "refined_copper": 20,
+                  "polypropylene": 15,
+                  "industrial_rubber": 20,
+                  "industrial_glass": 5
                 },
+                "defaultInputOptionId": "magnet_free",
+                "inputOptions": [
+                  {
+                    "id": "magnet_free",
+                    "materialsKg": {
+                      "steel": 880,
+                      "refined_aluminum": 60,
+                      "refined_copper": 20,
+                      "polypropylene": 15,
+                      "industrial_rubber": 20,
+                      "industrial_glass": 5
+                    }
+                  },
+                  {
+                    "id": "ferrite_motor_drive",
+                    "materialsKg": {
+                      "steel": 874,
+                      "refined_aluminum": 60,
+                      "refined_copper": 20,
+                      "polypropylene": 15,
+                      "industrial_rubber": 20,
+                      "industrial_glass": 5,
+                      "ferrite_magnets": 6
+                    },
+                    "outputAssays": {
+                      "machinery_l9": {
+                        "Al": 9.94,
+                        "C": 12.512639487179486,
+                        "Ca": 0.142,
+                        "Cu": 7.952,
+                        "Fe": 65.62780591257561,
+                        "H": 1.4928205128205128,
+                        "Mg": 0.047712,
+                        "Na": 0.20649548387096772,
+                        "O": 1.117376352865684,
+                        "S": 0.0994,
+                        "Si": 0.667968,
+                        "Zn": 0.11964814814814814,
+                        "Ba": 0.0741341025402
+                      }
+                    }
+                  },
+                  {
+                    "id": "ndfeb_motor_drive",
+                    "materialsKg": {
+                      "steel": 879,
+                      "refined_aluminum": 60,
+                      "refined_copper": 20,
+                      "polypropylene": 15,
+                      "industrial_rubber": 20,
+                      "industrial_glass": 5,
+                      "ndfeb_magnets": 1
+                    },
+                    "outputAssays": {
+                      "machinery_l9": {
+                        "Al": 9.99,
+                        "B": 0.001,
+                        "C": 12.575580329670329,
+                        "Ca": 0.14271428571428574,
+                        "Cu": 7.992,
+                        "Dy": 0.002,
+                        "Fe": 65.66234,
+                        "H": 1.5003296703296702,
+                        "Mg": 0.047952,
+                        "Na": 0.2075341935483871,
+                        "Nd": 0.025,
+                        "O": 0.958071520737327,
+                        "Pr": 0.004,
+                        "S": 0.0999,
+                        "Si": 0.671328,
+                        "Zn": 0.12025
+                      }
+                    }
+                  }
+                ],
                 "outputsKg": {
                   "machinery_l9": 1000
                 },
                 "workersPerBatch": 1000,
                 "minTier": 1,
-                "powerDrawKw": 2500,
+                "powerDrawKw": 417,
                 "extractsDeposit": false,
                 "work": {
                   "applicationId": "machinery_manufacturing",
                   "processType": "PROCESSING",
                   "workPerBatch": 1000,
-                  "energyKwhPerBatch": 50000,
+                  "energyKwhPerBatch": 10000,
                   "minimumProcessingDays": 1,
                   "equipment": {
                     "id": "machinery_assembly_line",
@@ -33392,34 +34142,34 @@
                 },
                 "inputSources": [
                   {
-                    "kgPerBatch": 670,
-                    "source": "MARKET",
-                    "materialId": "steel"
+                    "kgPerBatch": 880,
+              "source": "MARKET",
+              "materialId": "steel"
                   },
                   {
-                    "kgPerBatch": 100,
-                    "source": "MARKET",
-                    "materialId": "refined_aluminum"
-                  },
-                  {
-                    "kgPerBatch": 80,
-                    "source": "MARKET",
-                    "materialId": "refined_copper"
-                  },
-                  {
-                    "kgPerBatch": 80,
-                    "source": "MARKET",
-                    "materialId": "polypropylene"
-                  },
-                  {
-                    "kgPerBatch": 50,
-                    "source": "MARKET",
-                    "materialId": "industrial_rubber"
+                    "kgPerBatch": 60,
+              "source": "MARKET",
+              "materialId": "refined_aluminum"
                   },
                   {
                     "kgPerBatch": 20,
-                    "source": "MARKET",
-                    "materialId": "industrial_glass"
+              "source": "MARKET",
+              "materialId": "refined_copper"
+                  },
+                  {
+                    "kgPerBatch": 15,
+              "source": "MARKET",
+              "materialId": "polypropylene"
+                  },
+                  {
+                    "kgPerBatch": 20,
+              "source": "MARKET",
+              "materialId": "industrial_rubber"
+                  },
+                  {
+                    "kgPerBatch": 5,
+              "source": "MARKET",
+              "materialId": "industrial_glass"
                   }
                 ]
               },
@@ -33501,25 +34251,100 @@
                 "requiredTechnologies": [],
                 "improvements": {},
                 "inputsKg": {
-                  "steel": 670,
-                  "refined_aluminum": 100,
-                  "refined_copper": 80,
-                  "polypropylene": 80,
-                  "industrial_rubber": 50,
-                  "industrial_glass": 20
+                  "steel": 880,
+                  "refined_aluminum": 60,
+                  "refined_copper": 20,
+                  "polypropylene": 15,
+                  "industrial_rubber": 20,
+                  "industrial_glass": 5
                 },
+                "defaultInputOptionId": "magnet_free",
+                "inputOptions": [
+                  {
+                    "id": "magnet_free",
+                    "materialsKg": {
+                      "steel": 880,
+                      "refined_aluminum": 60,
+                      "refined_copper": 20,
+                      "polypropylene": 15,
+                      "industrial_rubber": 20,
+                      "industrial_glass": 5
+                    }
+                  },
+                  {
+                    "id": "ferrite_motor_drive",
+                    "materialsKg": {
+                      "steel": 874,
+                      "refined_aluminum": 60,
+                      "refined_copper": 20,
+                      "polypropylene": 15,
+                      "industrial_rubber": 20,
+                      "industrial_glass": 5,
+                      "ferrite_magnets": 6
+                    },
+                    "outputAssays": {
+                      "machinery_l10": {
+                        "Al": 9.94,
+                        "C": 12.512639487179486,
+                        "Ca": 0.142,
+                        "Cu": 7.952,
+                        "Fe": 65.62780591257561,
+                        "H": 1.4928205128205128,
+                        "Mg": 0.047712,
+                        "Na": 0.20649548387096772,
+                        "O": 1.117376352865684,
+                        "S": 0.0994,
+                        "Si": 0.667968,
+                        "Zn": 0.11964814814814814,
+                        "Ba": 0.0741341025402
+                      }
+                    }
+                  },
+                  {
+                    "id": "ndfeb_motor_drive",
+                    "materialsKg": {
+                      "steel": 879,
+                      "refined_aluminum": 60,
+                      "refined_copper": 20,
+                      "polypropylene": 15,
+                      "industrial_rubber": 20,
+                      "industrial_glass": 5,
+                      "ndfeb_magnets": 1
+                    },
+                    "outputAssays": {
+                      "machinery_l10": {
+                        "Al": 9.99,
+                        "B": 0.001,
+                        "C": 12.575580329670329,
+                        "Ca": 0.14271428571428574,
+                        "Cu": 7.992,
+                        "Dy": 0.002,
+                        "Fe": 65.66234,
+                        "H": 1.5003296703296702,
+                        "Mg": 0.047952,
+                        "Na": 0.2075341935483871,
+                        "Nd": 0.025,
+                        "O": 0.958071520737327,
+                        "Pr": 0.004,
+                        "S": 0.0999,
+                        "Si": 0.671328,
+                        "Zn": 0.12025
+                      }
+                    }
+                  }
+                ],
                 "outputsKg": {
                   "machinery_l10": 1000
                 },
                 "workersPerBatch": 1000,
                 "minTier": 1,
-                "powerDrawKw": 2500,
+                "powerDrawKw": 417,
                 "extractsDeposit": false,
                 "work": {
                   "applicationId": "machinery_manufacturing",
                   "processType": "PROCESSING",
                   "workPerBatch": 1000,
-                  "energyKwhPerBatch": 50000,
+                  "energyKwhPerBatch": 10000,
                   "minimumProcessingDays": 1,
                   "equipment": {
                     "id": "machinery_assembly_line",
@@ -33559,34 +34384,34 @@
                 },
                 "inputSources": [
                   {
-                    "kgPerBatch": 670,
-                    "source": "MARKET",
-                    "materialId": "steel"
+                    "kgPerBatch": 880,
+              "source": "MARKET",
+              "materialId": "steel"
                   },
                   {
-                    "kgPerBatch": 100,
-                    "source": "MARKET",
-                    "materialId": "refined_aluminum"
-                  },
-                  {
-                    "kgPerBatch": 80,
-                    "source": "MARKET",
-                    "materialId": "refined_copper"
-                  },
-                  {
-                    "kgPerBatch": 80,
-                    "source": "MARKET",
-                    "materialId": "polypropylene"
-                  },
-                  {
-                    "kgPerBatch": 50,
-                    "source": "MARKET",
-                    "materialId": "industrial_rubber"
+                    "kgPerBatch": 60,
+              "source": "MARKET",
+              "materialId": "refined_aluminum"
                   },
                   {
                     "kgPerBatch": 20,
-                    "source": "MARKET",
-                    "materialId": "industrial_glass"
+              "source": "MARKET",
+              "materialId": "refined_copper"
+                  },
+                  {
+                    "kgPerBatch": 15,
+              "source": "MARKET",
+              "materialId": "polypropylene"
+                  },
+                  {
+                    "kgPerBatch": 20,
+              "source": "MARKET",
+              "materialId": "industrial_rubber"
+                  },
+                  {
+                    "kgPerBatch": 5,
+              "source": "MARKET",
+              "materialId": "industrial_glass"
                   }
                 ]
               },
@@ -53282,17 +54107,17 @@
           },
           "inputsKg": {},
           "outputsKg": {
-            "water_ice": 1000
+            "water_ice": 1000000
           },
           "workersPerBatch": 7,
           "minTier": 1,
-          "powerDrawKw": 2.0833333333333335,
+          "powerDrawKw": 2083.3333333333335,
           "extractsDeposit": true,
           "work": {
             "applicationId": "water_ice_mining",
             "processType": "EXTRACTION",
             "workPerBatch": 1000,
-            "energyKwhPerBatch": 50,
+            "energyKwhPerBatch": 50000,
             "minimumProcessingDays": 0.1,
             "equipment": {
               "id": "water_ice_mining_line",
@@ -53333,7 +54158,12 @@
             {
               "source": "DEPOSIT",
               "materialId": "water_ice",
-              "kgPerBatch": 1000
+              "kgPerBatch": 1000000
+            },
+            {
+              "source": "NO_SURFACE_LIQUID_WATER",
+              "materialId": "water_ice",
+              "kgPerBatch": 0
             }
           ]
         },
@@ -53379,17 +54209,17 @@
                 },
                 "inputsKg": {},
                 "outputsKg": {
-                  "water_ice": 1000
+                  "water_ice": 1000000
                 },
                 "workersPerBatch": 7,
                 "minTier": 1,
-                "powerDrawKw": 2.0833333333333335,
+                "powerDrawKw": 2083.3333333333335,
                 "extractsDeposit": true,
                 "work": {
                   "applicationId": "water_ice_mining",
                   "processType": "EXTRACTION",
                   "workPerBatch": 1000,
-                  "energyKwhPerBatch": 50,
+                  "energyKwhPerBatch": 50000,
                   "minimumProcessingDays": 0.1,
                   "equipment": {
                     "id": "water_ice_mining_line",
@@ -53430,7 +54260,12 @@
                   {
                     "source": "DEPOSIT",
                     "materialId": "water_ice",
-                    "kgPerBatch": 1000
+                    "kgPerBatch": 1000000
+                  },
+                  {
+                    "source": "NO_SURFACE_LIQUID_WATER",
+                    "materialId": "water_ice",
+                    "kgPerBatch": 0
                   }
                 ]
               },
@@ -61108,6 +61943,13 @@
             "allowedAtmospheres": [
               "nitrogen_oxygen"
             ],
+          "yieldInputWeights": {
+            "urea_fertilizer": 1,
+            "ammonium_nitrate_fertilizer": 1,
+            "phosphates": 1,
+            "potash": 1
+          },
+          "minimumYieldWithoutInputs": 0.5,
             "infrastructure": {
               "constructionWorkPerTier": 500,
               "expansionWorkPerTier": 200,
@@ -61258,6 +62100,13 @@
                   "allowedAtmospheres": [
                     "nitrogen_oxygen"
                   ],
+                  "yieldInputWeights": {
+                    "urea_fertilizer": 1,
+                    "ammonium_nitrate_fertilizer": 1,
+                    "phosphates": 1,
+                    "potash": 1
+                  },
+                  "minimumYieldWithoutInputs": 0.5,
                   "infrastructure": {
                     "constructionWorkPerTier": 500,
                     "expansionWorkPerTier": 200,
@@ -61436,6 +62285,13 @@
             "allowedAtmospheres": [
               "nitrogen_oxygen"
             ],
+          "yieldInputWeights": {
+            "urea_fertilizer": 1,
+            "ammonium_nitrate_fertilizer": 1,
+            "phosphates": 1,
+            "potash": 1
+          },
+          "minimumYieldWithoutInputs": 0.5,
             "infrastructure": {
               "constructionWorkPerTier": 500,
               "expansionWorkPerTier": 200,
@@ -61574,6 +62430,13 @@
                   "allowedAtmospheres": [
                     "nitrogen_oxygen"
                   ],
+                  "yieldInputWeights": {
+                    "urea_fertilizer": 1,
+                    "ammonium_nitrate_fertilizer": 1,
+                    "phosphates": 1,
+                    "potash": 1
+                  },
+                  "minimumYieldWithoutInputs": 0.5,
                   "infrastructure": {
                     "constructionWorkPerTier": 500,
                     "expansionWorkPerTier": 200,
@@ -61755,6 +62618,13 @@
             "usableLandFraction": 1,
             "requiresLiquidWater": false,
             "allowedAtmospheres": [],
+          "yieldInputWeights": {
+            "urea_fertilizer": 1,
+            "ammonium_nitrate_fertilizer": 1,
+            "phosphates": 1,
+            "potash": 1
+          },
+          "minimumYieldWithoutInputs": 0.5,
             "infrastructure": {
               "constructionWorkPerTier": 4000,
               "expansionWorkPerTier": 1600,
@@ -61961,6 +62831,13 @@
                   "usableLandFraction": 1,
                   "requiresLiquidWater": false,
                   "allowedAtmospheres": [],
+                  "yieldInputWeights": {
+                    "urea_fertilizer": 1,
+                    "ammonium_nitrate_fertilizer": 1,
+                    "phosphates": 1,
+                    "potash": 1
+                  },
+                  "minimumYieldWithoutInputs": 0.5,
                   "infrastructure": {
                     "constructionWorkPerTier": 4000,
                     "expansionWorkPerTier": 1600,
@@ -62234,6 +63111,13 @@
             "usableLandFraction": 1,
             "requiresLiquidWater": false,
             "allowedAtmospheres": [],
+          "yieldInputWeights": {
+            "urea_fertilizer": 1,
+            "ammonium_nitrate_fertilizer": 1,
+            "phosphates": 1,
+            "potash": 1
+          },
+          "minimumYieldWithoutInputs": 0.5,
             "infrastructure": {
               "constructionWorkPerTier": 1000,
               "expansionWorkPerTier": 400,
@@ -62478,6 +63362,13 @@
                   "usableLandFraction": 1,
                   "requiresLiquidWater": false,
                   "allowedAtmospheres": [],
+                  "yieldInputWeights": {
+                    "urea_fertilizer": 1,
+                    "ammonium_nitrate_fertilizer": 1,
+                    "phosphates": 1,
+                    "potash": 1
+                  },
+                  "minimumYieldWithoutInputs": 0.5,
                   "infrastructure": {
                     "constructionWorkPerTier": 1000,
                     "expansionWorkPerTier": 400,
@@ -65221,17 +66112,17 @@
           },
           "inputsKg": {},
           "outputsKg": {
-            "purified_water": 1000
+            "purified_water": 1000000
           },
           "workersPerBatch": 1,
           "minTier": 1,
-          "powerDrawKw": 0.016666666666666666,
+          "powerDrawKw": 16.666666666666668,
           "extractsDeposit": false,
           "work": {
             "applicationId": "surface_water_treatment",
             "processType": "SURFACE_WATER_TREATMENT",
             "workPerBatch": 1000,
-            "energyKwhPerBatch": 0.4,
+            "energyKwhPerBatch": 400,
             "minimumProcessingDays": 0.1,
             "equipment": {
               "id": "surface_water_treatment_line",
@@ -65272,7 +66163,7 @@
             {
               "source": "SURFACE_LIQUID_WATER",
               "materialId": "purified_water",
-              "kgPerBatch": 1000
+              "kgPerBatch": 1000000
             }
           ]
         },
@@ -65317,17 +66208,17 @@
                 },
                 "inputsKg": {},
                 "outputsKg": {
-                  "purified_water": 1000
+                  "purified_water": 1000000
                 },
                 "workersPerBatch": 1,
                 "minTier": 1,
-                "powerDrawKw": 0.016666666666666666,
+                "powerDrawKw": 16.666666666666668,
                 "extractsDeposit": false,
                 "work": {
                   "applicationId": "surface_water_treatment",
                   "processType": "SURFACE_WATER_TREATMENT",
                   "workPerBatch": 1000,
-                  "energyKwhPerBatch": 0.4,
+                  "energyKwhPerBatch": 400,
                   "minimumProcessingDays": 0.1,
                   "equipment": {
                     "id": "surface_water_treatment_line",
@@ -65368,7 +66259,7 @@
                   {
                     "source": "SURFACE_LIQUID_WATER",
                     "materialId": "purified_water",
-                    "kgPerBatch": 1000
+                    "kgPerBatch": 1000000
                   }
                 ]
               },
@@ -65430,7 +66321,7 @@
         "researchPoints": 500,
         "refinementResearchPoints": 500,
         "name": "Ice water treatment",
-        "description": "Melts and purifies mined ice for settlement and industrial use.",
+        "description": "Melts and purifies mined ice for settlement and industrial use on bodies without surface liquid water.",
         "requiredTechnologies": [],
         "affectedFactors": [
           "water_production"
@@ -65448,21 +66339,21 @@
             "supply_chain_automation": 0.1
           },
           "inputsKg": {
-            "water_ice": 1000
+            "water_ice": 1000000
           },
           "outputsKg": {
-            "purified_water": 950,
-            "water_ice": 50
+            "purified_water": 950000,
+            "water_ice": 50000
           },
           "workersPerBatch": 10,
           "minTier": 1,
-          "powerDrawKw": 6.25,
+          "powerDrawKw": 6250,
           "extractsDeposit": false,
           "work": {
             "applicationId": "ice_water_treatment",
             "processType": "ICE_WATER_TREATMENT",
             "workPerBatch": 1000,
-            "energyKwhPerBatch": 150,
+            "energyKwhPerBatch": 150000,
             "minimumProcessingDays": 0.1,
             "equipment": {
               "id": "ice_water_treatment_line",
@@ -65505,7 +66396,12 @@
             {
               "source": "MARKET",
               "materialId": "water_ice",
-              "kgPerBatch": 1000
+              "kgPerBatch": 1000000
+            },
+            {
+              "source": "NO_SURFACE_LIQUID_WATER",
+              "materialId": "water_ice",
+              "kgPerBatch": 0
             }
           ]
         },
@@ -65549,21 +66445,21 @@
                   "supply_chain_automation": 0.1
                 },
                 "inputsKg": {
-                  "water_ice": 1000
+                  "water_ice": 1000000
                 },
                 "outputsKg": {
-                  "purified_water": 950,
-                  "water_ice": 50
+                  "purified_water": 950000,
+                  "water_ice": 50000
                 },
                 "workersPerBatch": 10,
                 "minTier": 1,
-                "powerDrawKw": 6.25,
+                "powerDrawKw": 6250,
                 "extractsDeposit": false,
                 "work": {
                   "applicationId": "ice_water_treatment",
                   "processType": "ICE_WATER_TREATMENT",
                   "workPerBatch": 1000,
-                  "energyKwhPerBatch": 150,
+                  "energyKwhPerBatch": 150000,
                   "minimumProcessingDays": 0.1,
                   "equipment": {
                     "id": "ice_water_treatment_line",
@@ -65606,7 +66502,12 @@
                   {
                     "source": "MARKET",
                     "materialId": "water_ice",
-                    "kgPerBatch": 1000
+                    "kgPerBatch": 1000000
+                  },
+                  {
+                    "source": "NO_SURFACE_LIQUID_WATER",
+                    "materialId": "water_ice",
+                    "kgPerBatch": 0
                   }
                 ]
               },
@@ -157261,17 +158162,17 @@
           "improvements": {},
           "inputsKg": {},
           "outputsKg": {
-            "purified_water": 20000000
+            "purified_water": 10000000
           },
           "workersPerBatch": 2,
           "minTier": 1,
-          "powerDrawKw": 333.3333333333333,
+          "powerDrawKw": 167,
           "extractsDeposit": false,
           "work": {
             "applicationId": "industrial_surface_water_treatment",
             "processType": "EXTRACTION",
             "workPerBatch": 1000,
-            "energyKwhPerBatch": 8000,
+            "energyKwhPerBatch": 4000,
             "minimumProcessingDays": 1,
             "equipment": {
               "id": "industrial_surface_water_treatment_line",
@@ -157373,17 +158274,17 @@
                 "improvements": {},
                 "inputsKg": {},
                 "outputsKg": {
-                  "purified_water": 20000000
+                  "purified_water": 10000000
                 },
                 "workersPerBatch": 2,
                 "minTier": 1,
-                "powerDrawKw": 333.3333333333333,
+                "powerDrawKw": 167,
                 "extractsDeposit": false,
                 "work": {
                   "applicationId": "industrial_surface_water_treatment",
                   "processType": "EXTRACTION",
                   "workPerBatch": 1000,
-                  "energyKwhPerBatch": 8000,
+                  "energyKwhPerBatch": 4000,
                   "minimumProcessingDays": 1,
                   "equipment": {
                     "id": "industrial_surface_water_treatment_line",
@@ -190136,6 +191037,13 @@
             "allowedAtmospheres": [
               "nitrogen_oxygen"
             ],
+            "yieldInputWeights": {
+              "urea_fertilizer": 1,
+              "ammonium_nitrate_fertilizer": 1,
+              "phosphates": 1,
+              "potash": 1
+            },
+            "minimumYieldWithoutInputs": 0.5,
             "infrastructure": {
               "constructionWorkPerTier": 500,
               "expansionWorkPerTier": 200,
@@ -190265,6 +191173,13 @@
                   "allowedAtmospheres": [
                     "nitrogen_oxygen"
                   ],
+                  "yieldInputWeights": {
+                    "urea_fertilizer": 1,
+                    "ammonium_nitrate_fertilizer": 1,
+                    "phosphates": 1,
+                    "potash": 1
+                  },
+                  "minimumYieldWithoutInputs": 0.5,
                   "infrastructure": {
                     "constructionWorkPerTier": 500,
                     "expansionWorkPerTier": 200,
@@ -191158,27 +192073,15 @@
               "researchPoints": 500,
               "researchRequirements": {
                 "industrial_production": 1,
-                "electricity": 1,
-                "neodymium_separation": 1,
-                "praseodymium_electrolysis": 1,
-                "dysprosium_calcium_reduction": 1,
-                "magnet_boron_reduction": 1
+                "electricity": 1
               },
               "constructionRequirements": {
                 "industrial_production": 1,
-                "electricity": 1,
-                "neodymium_separation": 1,
-                "praseodymium_electrolysis": 1,
-                "dysprosium_calcium_reduction": 1,
-                "magnet_boron_reduction": 1
+                "electricity": 1
               },
               "productRequirements": {
                 "industrial_production": 1,
-                "electricity": 1,
-                "neodymium_separation": 1,
-                "praseodymium_electrolysis": 1,
-                "dysprosium_calcium_reduction": 1,
-                "magnet_boron_reduction": 1
+                "electricity": 1
               },
               "sizes": {
                 "1": {
@@ -192369,18 +193272,18 @@
           },
           "workersPerBatch": 100,
           "minTier": 1,
-          "powerDrawKw": 4166.666666666667,
+          "powerDrawKw": 2.0833333333333335,
           "extractsDeposit": false,
           "work": {
             "applicationId": "ammonium_nitrate_fertilizer_production",
             "processType": "PROCESSING",
             "workPerBatch": 1000,
-            "energyKwhPerBatch": 100000,
-            "minimumProcessingDays": 1,
+            "energyKwhPerBatch": 50,
+            "minimumProcessingDays": 0,
             "equipment": {
               "id": "ammonium_nitrate_fertilizer_production_equipment",
               "processType": "PROCESSING",
-              "workUnitsPerDay": 1000,
+              "workUnitsPerDay": 100000,
               "referenceOperators": 100,
               "operatorProfession": "industrial_worker",
               "autonomousFraction": 0,
@@ -192394,10 +193297,10 @@
             "investmentCredits": 8000,
             "constructionWorkPerDay": 10000,
             "constructionMaterialsKg": {
-              "steel": 10000000,
-              "refined_aluminum": 200000,
-              "refined_copper": 100000,
-              "silicon": 5000
+              "steel": 10000,
+              "refined_aluminum": 200,
+              "refined_copper": 100,
+              "silicon": 5
             },
             "tierCapacityMultiplier": 1,
             "expansionCapacityFraction": 0.5,
@@ -192448,16 +193351,16 @@
               "sizes": {
                 "1": {
                   "materialsKg": {
-                    "steel": 10000000,
-                    "refined_aluminum": 200000,
-                    "refined_copper": 100000,
-                    "silicon": 5000
+                    "steel": 10000,
+                    "refined_aluminum": 200,
+                    "refined_copper": 100,
+                    "silicon": 5
                   },
                   "equipment": [
                     {
                       "type": "metalworking",
                       "minimumLevel": 0,
-                      "quantityKg": 5000000
+                      "quantityKg": 5000
                     }
                   ],
                   "constructionWork": 2000000,
@@ -192477,18 +193380,18 @@
                 },
                 "workersPerBatch": 100,
                 "minTier": 1,
-                "powerDrawKw": 4166.666666666667,
+                "powerDrawKw": 2.0833333333333335,
                 "extractsDeposit": false,
                 "work": {
                   "applicationId": "ammonium_nitrate_fertilizer_production",
                   "processType": "PROCESSING",
                   "workPerBatch": 1000,
-                  "energyKwhPerBatch": 100000,
-                  "minimumProcessingDays": 1,
+                  "energyKwhPerBatch": 50,
+                  "minimumProcessingDays": 0,
                   "equipment": {
                     "id": "ammonium_nitrate_fertilizer_production_equipment",
                     "processType": "PROCESSING",
-                    "workUnitsPerDay": 1000,
+                    "workUnitsPerDay": 100000,
                     "referenceOperators": 100,
                     "operatorProfession": "industrial_worker",
                     "autonomousFraction": 0,
@@ -192502,10 +193405,10 @@
                   "investmentCredits": 8000,
                   "constructionWorkPerDay": 10000,
                   "constructionMaterialsKg": {
-                    "steel": 10000000,
-                    "refined_aluminum": 200000,
-                    "refined_copper": 100000,
-                    "silicon": 5000
+                    "steel": 10000,
+                    "refined_aluminum": 200,
+                    "refined_copper": 100,
+                    "silicon": 5
                   },
                   "tierCapacityMultiplier": 1,
                   "expansionCapacityFraction": 0.5,
@@ -192619,18 +193522,18 @@
           },
           "workersPerBatch": 100,
           "minTier": 1,
-          "powerDrawKw": 4166.666666666667,
+          "powerDrawKw": 7.208333333333333,
           "extractsDeposit": false,
           "work": {
             "applicationId": "urea_fertilizer_production",
             "processType": "PROCESSING",
             "workPerBatch": 1000,
-            "energyKwhPerBatch": 100000,
-            "minimumProcessingDays": 1,
+            "energyKwhPerBatch": 173,
+            "minimumProcessingDays": 0,
             "equipment": {
               "id": "urea_fertilizer_production_equipment",
               "processType": "PROCESSING",
-              "workUnitsPerDay": 1000,
+              "workUnitsPerDay": 100000,
               "referenceOperators": 100,
               "operatorProfession": "industrial_worker",
               "autonomousFraction": 0,
@@ -192644,10 +193547,10 @@
             "investmentCredits": 8000,
             "constructionWorkPerDay": 10000,
             "constructionMaterialsKg": {
-              "steel": 10000000,
-              "refined_aluminum": 200000,
-              "refined_copper": 100000,
-              "silicon": 5000
+              "steel": 10000,
+              "refined_aluminum": 200,
+              "refined_copper": 100,
+              "silicon": 5
             },
             "tierCapacityMultiplier": 1,
             "expansionCapacityFraction": 0.5,
@@ -192700,16 +193603,16 @@
               "sizes": {
                 "1": {
                   "materialsKg": {
-                    "steel": 10000000,
-                    "refined_aluminum": 200000,
-                    "refined_copper": 100000,
-                    "silicon": 5000
+                    "steel": 10000,
+                    "refined_aluminum": 200,
+                    "refined_copper": 100,
+                    "silicon": 5
                   },
                   "equipment": [
                     {
                       "type": "metalworking",
                       "minimumLevel": 0,
-                      "quantityKg": 5000000
+                      "quantityKg": 5000
                     }
                   ],
                   "constructionWork": 2000000,
@@ -192730,18 +193633,18 @@
                 },
                 "workersPerBatch": 100,
                 "minTier": 1,
-                "powerDrawKw": 4166.666666666667,
+                "powerDrawKw": 7.208333333333333,
                 "extractsDeposit": false,
                 "work": {
                   "applicationId": "urea_fertilizer_production",
                   "processType": "PROCESSING",
                   "workPerBatch": 1000,
-                  "energyKwhPerBatch": 100000,
-                  "minimumProcessingDays": 1,
+                  "energyKwhPerBatch": 173,
+                  "minimumProcessingDays": 0,
                   "equipment": {
                     "id": "urea_fertilizer_production_equipment",
                     "processType": "PROCESSING",
-                    "workUnitsPerDay": 1000,
+                    "workUnitsPerDay": 100000,
                     "referenceOperators": 100,
                     "operatorProfession": "industrial_worker",
                     "autonomousFraction": 0,
@@ -192755,10 +193658,10 @@
                   "investmentCredits": 8000,
                   "constructionWorkPerDay": 10000,
                   "constructionMaterialsKg": {
-                    "steel": 10000000,
-                    "refined_aluminum": 200000,
-                    "refined_copper": 100000,
-                    "silicon": 5000
+                    "steel": 10000,
+                    "refined_aluminum": 200,
+                    "refined_copper": 100,
+                    "silicon": 5
                   },
                   "tierCapacityMultiplier": 1,
                   "expansionCapacityFraction": 0.5,
@@ -205381,6 +206284,13 @@
             "usableLandFraction": 1,
             "requiresLiquidWater": false,
             "allowedAtmospheres": [],
+          "yieldInputWeights": {
+            "urea_fertilizer": 1,
+            "ammonium_nitrate_fertilizer": 1,
+            "phosphates": 1,
+            "potash": 1
+          },
+          "minimumYieldWithoutInputs": 0.5,
             "infrastructure": {
               "constructionWorkPerTier": 1000,
               "expansionWorkPerTier": 400,
@@ -205587,6 +206497,13 @@
                   "usableLandFraction": 1,
                   "requiresLiquidWater": false,
                   "allowedAtmospheres": [],
+                  "yieldInputWeights": {
+                    "urea_fertilizer": 1,
+                    "ammonium_nitrate_fertilizer": 1,
+                    "phosphates": 1,
+                    "potash": 1
+                  },
+                  "minimumYieldWithoutInputs": 0.5,
                   "infrastructure": {
                     "constructionWorkPerTier": 1000,
                     "expansionWorkPerTier": 400,

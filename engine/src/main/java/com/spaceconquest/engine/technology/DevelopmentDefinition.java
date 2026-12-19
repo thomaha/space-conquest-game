@@ -171,7 +171,8 @@ public record DevelopmentDefinition(List<Generation> generations) {
             throw new IllegalArgumentException("Missing or duplicate development generations");
     }
     public Generation generation(int level) {
-        return generations.stream().filter(g -> g.level() == level).findFirst().orElse(null);
+        for (var generation : generations) if (generation.level() == level) return generation;
+        return null;
     }
     private static Map<String, Integer> levels(Map<String, Integer> values) {
         var result = values == null ? Map.<String, Integer>of() : Map.copyOf(values);

@@ -354,33 +354,33 @@ public class SystemEconomyWorkbenchCard {
                 .map(com.spaceconquest.engine.economy.HouseholdAccount::bodyId).forEach(serviceBodies::add);
         state.industrialFacilities().stream().filter(facility -> bodies.contains(facility.planetId()))
                 .map(com.spaceconquest.engine.industry.IndustrialFacility::planetId).forEach(serviceBodies::add);
-        var accounts = state.businessLedger().serviceSectorsByBody().values().stream()
+        var accounts = state.businessLedger().serviceDeliveryByBody().values().stream()
                 .filter(account -> bodies.contains(account.bodyId()) && account.lastSettledTurn() >= 0).toList();
         if (accounts.isEmpty()) {
             section.getChildren().add(summaryLine("ui.economy.workbench.service_summary.not_settled"));
             return section;
         }
-        double required = accounts.stream().mapToDouble(com.spaceconquest.engine.economy.ServiceSectorAccount::requiredServiceUnits).sum();
-        double baseline = accounts.stream().mapToDouble(com.spaceconquest.engine.economy.ServiceSectorAccount::baselineServiceUnits).sum();
-        double delivered = accounts.stream().mapToDouble(com.spaceconquest.engine.economy.ServiceSectorAccount::deliveredServiceUnits).sum();
-        double unmet = accounts.stream().mapToDouble(com.spaceconquest.engine.economy.ServiceSectorAccount::unmetServiceUnits).sum();
+        double required = accounts.stream().mapToDouble(com.spaceconquest.engine.economy.ServiceDeliveryRecord::requiredServiceUnits).sum();
+        double baseline = accounts.stream().mapToDouble(com.spaceconquest.engine.economy.ServiceDeliveryRecord::baselineServiceUnits).sum();
+        double delivered = accounts.stream().mapToDouble(com.spaceconquest.engine.economy.ServiceDeliveryRecord::deliveredServiceUnits).sum();
+        double unmet = accounts.stream().mapToDouble(com.spaceconquest.engine.economy.ServiceDeliveryRecord::unmetServiceUnits).sum();
         double coverage = required <= 0 ? 1 : delivered / required;
         double baselineRatio = baseline <= 0 ? 1 : delivered / baseline;
         double efficiencyModifier = com.spaceconquest.engine.economy.ServiceSectorPolicy.load()
                 .efficiencyModifier(baselineRatio);
-        long settledTurn = accounts.stream().mapToLong(com.spaceconquest.engine.economy.ServiceSectorAccount::lastSettledTurn)
+        long settledTurn = accounts.stream().mapToLong(com.spaceconquest.engine.economy.ServiceDeliveryRecord::lastSettledTurn)
                 .max().orElse(-1);
-        long workers = accounts.stream().mapToLong(com.spaceconquest.engine.economy.ServiceSectorAccount::paidWorkers).sum();
-        double household = accounts.stream().mapToDouble(com.spaceconquest.engine.economy.ServiceSectorAccount::householdReceiptsCredits).sum();
-        double publicFunds = accounts.stream().mapToDouble(com.spaceconquest.engine.economy.ServiceSectorAccount::publicReceiptsCredits).sum();
-        double factory = accounts.stream().mapToDouble(com.spaceconquest.engine.economy.ServiceSectorAccount::factoryReceiptsCredits).sum();
-        double payroll = accounts.stream().mapToDouble(com.spaceconquest.engine.economy.ServiceSectorAccount::payrollCredits).sum();
-        double inputs = accounts.stream().mapToDouble(com.spaceconquest.engine.economy.ServiceSectorAccount::consumerGoodsInputCredits).sum();
-        double transportFuelInputs = accounts.stream().mapToDouble(com.spaceconquest.engine.economy.ServiceSectorAccount::transportFuelInputCredits).sum();
+        long workers = accounts.stream().mapToLong(com.spaceconquest.engine.economy.ServiceDeliveryRecord::paidWorkers).sum();
+        double household = accounts.stream().mapToDouble(com.spaceconquest.engine.economy.ServiceDeliveryRecord::householdReceiptsCredits).sum();
+        double publicFunds = accounts.stream().mapToDouble(com.spaceconquest.engine.economy.ServiceDeliveryRecord::publicReceiptsCredits).sum();
+        double factory = accounts.stream().mapToDouble(com.spaceconquest.engine.economy.ServiceDeliveryRecord::factoryReceiptsCredits).sum();
+        double payroll = accounts.stream().mapToDouble(com.spaceconquest.engine.economy.ServiceDeliveryRecord::payrollCredits).sum();
+        double inputs = accounts.stream().mapToDouble(com.spaceconquest.engine.economy.ServiceDeliveryRecord::consumerGoodsInputCredits).sum();
+        double transportFuelInputs = accounts.stream().mapToDouble(com.spaceconquest.engine.economy.ServiceDeliveryRecord::transportFuelInputCredits).sum();
         double publicTransportReceipts = accounts.stream().mapToDouble(
-                com.spaceconquest.engine.economy.ServiceSectorAccount::publicTransportReceiptsCredits).sum();
+                com.spaceconquest.engine.economy.ServiceDeliveryRecord::publicTransportReceiptsCredits).sum();
         double privateTransportReceipts = accounts.stream().mapToDouble(
-                com.spaceconquest.engine.economy.ServiceSectorAccount::privateTransportReceiptsCredits).sum();
+                com.spaceconquest.engine.economy.ServiceDeliveryRecord::privateTransportReceiptsCredits).sum();
         var planetarySurfaceBodies = com.spaceconquest.engine.economy.PlanetaryTransportPolicy
                 .planetarySurfaceBodyIds(state.solarSystems());
         double transportPopulation = accounts.stream().filter(account ->
@@ -415,21 +415,17 @@ public class SystemEconomyWorkbenchCard {
         double deliveredFuelTotalKg = deliveredBiofuelKg + deliveredFossilKg;
         double deliveredBiofuelShare = deliveredFuelTotalKg <= 0 ? 0 : deliveredBiofuelKg / deliveredFuelTotalKg;
         double transportFuelCoverage = transportPopulation <= 0
-                ? accounts.stream().mapToDouble(com.spaceconquest.engine.economy.ServiceSectorAccount::transportFuelCoverage)
+                ? accounts.stream().mapToDouble(com.spaceconquest.engine.economy.ServiceDeliveryRecord::transportFuelCoverage)
                 .average().orElse(0)
                 : accounts.stream().mapToDouble(account -> account.transportFuelCoverage()
                 * com.spaceconquest.engine.economy.PlanetaryTransportPolicy.bodyPopulation(state,
                         account.bodyId())).sum() / transportPopulation;
         double transportElectricityRequestedKwh = accounts.stream().mapToDouble(
-                com.spaceconquest.engine.economy.ServiceSectorAccount::transportElectricityRequestedKwh).sum();
+                com.spaceconquest.engine.economy.ServiceDeliveryRecord::transportElectricityRequestedKwh).sum();
         double transportElectricityDeliveredKwh = accounts.stream().mapToDouble(
-                com.spaceconquest.engine.economy.ServiceSectorAccount::transportElectricityDeliveredKwh).sum();
+                com.spaceconquest.engine.economy.ServiceDeliveryRecord::transportElectricityDeliveredKwh).sum();
         String transportElectricityCoverage = fuelCoveragePercent(transportElectricityRequestedKwh,
                 transportElectricityDeliveredKwh);
-        double cash = accounts.stream().mapToDouble(com.spaceconquest.engine.economy.ServiceSectorAccount::cashCredits).sum();
-        double latestOperatingOutlay = payroll + inputs + transportFuelInputs;
-        String reserveDays = latestOperatingOutlay <= 0 ? "—"
-                : String.format(Locale.getDefault(), "%.1f", cash / latestOperatingOutlay);
         section.getChildren().add(summaryLine(LocalizationCatalog.format(
                 "ui.economy.workbench.service_summary.output", formatServiceUnits(delivered),
                 formatServiceUnits(required), String.format(Locale.getDefault(), "%.1f", coverage * 100), workers,
@@ -453,7 +449,7 @@ public class SystemEconomyWorkbenchCard {
                     "ui.economy.workbench.service_summary.category_coverage_unavailable"));
         }
         var settlementCoverage = ServiceSettlementCoverage.from(serviceBodies,
-                state.businessLedger().serviceSectorsByBody().values());
+                state.businessLedger().serviceDeliveryByBody().values());
         if (!settlementCoverage.complete()) {
             section.getChildren().add(summaryLine(LocalizationCatalog.format(
                     "ui.economy.workbench.service_summary.partial_settlement",
@@ -462,7 +458,7 @@ public class SystemEconomyWorkbenchCard {
         section.getChildren().add(summaryLine(LocalizationCatalog.format(
                 "ui.economy.workbench.service_summary.receipts", formatCredits(household),
                 formatCredits(publicFunds), formatCredits(factory), formatCredits(payroll), formatCredits(inputs),
-                formatCredits(cash), reserveDays)));
+                formatCredits(transportFuelInputs))));
         section.getChildren().add(summaryLine(LocalizationCatalog.format(
                 "ui.economy.workbench.service_summary.transport_fuel",
                 String.format(Locale.getDefault(), "%.1f", effectivePublicTransportShare * 100),

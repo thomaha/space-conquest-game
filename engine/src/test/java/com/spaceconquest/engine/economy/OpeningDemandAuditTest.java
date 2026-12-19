@@ -15,7 +15,17 @@ import static org.junit.jupiter.api.Assertions.*;
 /** A bounded opening observation of the Contemporary start, without replenishment or extra knowledge. */
 class OpeningDemandAuditTest {
     private static final int DAYS = Integer.getInteger("openingDemandAudit.days", 40);
+    private static final int SYSTEMS = Integer.getInteger("openingDemandAudit.systems", 2);
     private static final long WORLD_SEED = Long.getLong("openingDemandAudit.seed", 42L);
+    private static final int PUBLIC_PROFIT_AUDIT_DAY = Integer.getInteger("openingDemandAudit.publicProfitAuditDay", 0);
+
+    private double[] parsePersonalTaxRates(String value) {
+        if (value.isBlank()) return null;
+        String[] parts = value.split(",");
+        if (parts.length != 3) throw new IllegalArgumentException(
+                "openingDemandAudit.personalTaxRates must contain basic,middle,affluent rates");
+        return java.util.Arrays.stream(parts).mapToDouble(Double::parseDouble).toArray();
+    }
 
     @Test void reportsFiscalSensitivityToIncomeTaxSlider() throws Exception {
         var initial = new GalaxyGenerator(WORLD_SEED).generateGameState(2, 0, GameStartScenario.PRE_SPACE_FLIGHT);
@@ -50,14 +60,23 @@ class OpeningDemandAuditTest {
     }
 
     @Test void contemporaryOpeningRecordsPaidDemandSupplySanitationAndCash() throws Exception {
-        var generated = new GalaxyGenerator(WORLD_SEED).generateGameState(2, 0, GameStartScenario.PRE_SPACE_FLIGHT);
+        var generated = new GalaxyGenerator(WORLD_SEED).generateGameState(SYSTEMS, 0, GameStartScenario.PRE_SPACE_FLIGHT);
         assertOpeningIndustryHasPaidPayroll(generated, generated.solarSystems().getFirst().planets().stream()
                 .filter(planet -> !planet.populations().isEmpty())
                 .max(Comparator.comparingLong(planet -> planet.populations().stream()
                         .mapToLong(Population::totalCount).sum())).orElseThrow().id());
         boolean zeroPersonalTax = Boolean.getBoolean("openingDemandAudit.zeroPersonalTax");
-        var initial = zeroPersonalTax ? generated.withSystemEconomies(generated.systemEconomies().stream()
-                .map(economy -> economy.withPersonalTaxRates(0.0, 0.0, 0.0)).toList()) : generated;
+        String taxRatesOverride = System.getProperty("openingDemandAudit.personalTaxRates", "").trim();
+        double[] overrideRates = parsePersonalTaxRates(taxRatesOverride);
+        var initial = zeroPersonalTax || overrideRates != null ? generated.withSystemEconomies(
+                generated.systemEconomies().stream().map(economy -> zeroPersonalTax
+                        ? economy.withPersonalTaxRates(0.0, 0.0, 0.0)
+                        : economy.withPersonalTaxRates(overrideRates[0], overrideRates[1], overrideRates[2])).toList())
+                : generated;
+        String taxDescription = zeroPersonalTax ? "personal income tax disabled for cash-flow isolation"
+                : overrideRates == null ? "scenario-default progressive personal taxes (10% / 20% / 30%)"
+                : String.format(Locale.ROOT, "custom progressive personal taxes (%.0f%% / %.0f%% / %.0f%%)",
+                        overrideRates[0] * 100, overrideRates[1] * 100, overrideRates[2] * 100);
         var home = initial.solarSystems().getFirst().planets().stream().filter(p -> !p.populations().isEmpty())
                 .max(Comparator.comparingLong(p -> p.populations().stream().mapToLong(Population::totalCount).sum())).orElseThrow();
         String body = home.id();
@@ -76,9 +95,10 @@ class OpeningDemandAuditTest {
         System.out.printf(Locale.ROOT, "Consumer goods opening operating cash %.2f; input buffer kg %s%n",
                 openingConsumerAccount.operatingCashCredits(), openingConsumerAccount.inputStockKg());
         var report = new StringBuilder("# ").append(DAYS).append("-day opening demand audit\n\n")
-                .append("Recorded on ").append(LocalDate.now()).append(". Contemporary Terran start, two generated systems and no AI empires. ")
+                .append("Recorded on ").append(LocalDate.now()).append(". Contemporary Terran start, ")
+                .append(SYSTEMS).append(" generated systems and no AI empires. ")
                 .append(DAYS).append(" ordinary daily ticks with ")
-                .append(zeroPersonalTax ? "personal income tax disabled for cash-flow isolation" : "scenario-default progressive personal taxes (10% / 20% / 30%)")
+                .append(taxDescription)
                 .append("; no test-injected research, factories, material, cash or supply orders. Automatic investment remains active. ")
                 .append("World and combat use seed ").append(WORLD_SEED)
                 .append(". These are observations from one reproducible generated opening, not an equilibrium claim.\n\n")
@@ -89,6 +109,9 @@ class OpeningDemandAuditTest {
                 .append("| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n");
         var production = new TreeMap<String, Double>(); var sales = new TreeMap<String, Double>();
         var costs = new TreeMap<String, Double>(); var receipts = new TreeMap<String, Double>();
+        var inputCosts = new TreeMap<String, Double>(); var wageCosts = new TreeMap<String, Double>();
+        var powerCosts = new TreeMap<String, Double>(); var maintenanceCosts = new TreeMap<String, Double>();
+        var serviceAndFreightCosts = new TreeMap<String, Double>();
         var transfers = new TreeMap<String, Double>();
         var paidWorkerDays = new TreeMap<String, Long>();
         var artisanActivityWorkerDays = new TreeMap<String, Long>();
@@ -99,21 +122,27 @@ class OpeningDemandAuditTest {
                 .append("| Day | Generation kW | Demand kW | Tariff credits/kWh | Household electricity credits | Plant receipts credits | Net kW | Stored kWh | Brownout |\n")
                 .append("| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |\n");
         var foodPriceReport = new StringBuilder("\n## Food price formation by day\n\n")
-                .append("End-of-day market stock and order demand alongside the posted price. Stock days are inventory divided by order demand and do not imply all stock is available to households.\n\n")
-                .append("| Day | Commodity | Market stock kg | Order demand kg/day | Stock days | Reference price | Posted price | Price/reference |\n")
-                .append("| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |\n");
+                .append("End-of-day stock, posted demand and recorded paid withdrawals alongside supplier-held output. Stock days use posted demand; withdrawal averages are observed hub stock decreases over the preceding 30 completed days.\n\n")
+                .append("| Day | Commodity | Market stock kg | Supplier-held output kg | Order demand kg/day | Paid withdrawal kg/day (30-day avg) | Observed days | Stockout days | Stock days | Reference price | Posted price | Price/reference |\n")
+                .append("| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n");
+        var copperReport = new StringBuilder("\n## Copper price and line-cost checkpoints\n\n")
+                .append("Market prices and current-day facility account flows at selected checkpoints. Line costs divide same-day recorded costs by same-day total produced mass; this helps separate startup price spikes from persistent conversion losses.\n\n")
+                .append("| Day | Commodity | Market stock kg | Demand kg/day | Price / kg |\n")
+                .append("| ---: | --- | ---: | ---: | ---: |\n");
+        var copperLineReport = new StringBuilder("\n| Day | Application | Paid workers | Produced kg | Sold kg | Input cost | Wages | Power | Receipts | Unsold output kg | Cost / produced kg | Receipts / sold kg |\n")
+                .append("| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n");
         var cashReport = new StringBuilder("\n## Cash location checkpoints\n\n")
                 .append("Cash balances are stocks, not daily flows. Market account cash is the hub's available trading balance; municipal and demand-backed market debt are liabilities.\n\n")
-                .append("| Day | Households | Market account cash | Market working target | Market owner | Industry operating cash | Municipal reserves | Service sector | Corporations | Empire treasuries | Business reserves | Market debt | Municipal debt |\n")
+                .append("| Day | Households | Market account cash | Market working target | Market owner | Industry operating cash | Municipal reserves | Corporations | Empire treasuries | Business reserves | Market debt | Municipal debt |\n")
                 .append("| ---: | ---: | ---: | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n");
         var serviceReport = new StringBuilder("\n## Service-sector capacity and settlement\n\n")
-                .append("Paid service workers, demand, delivery and cash are observed simulation data. No workforce quota is inferred from the global employment reference.\n\n")
-                .append("| Day | Resident need | Baseline need | Total need | Delivered | Coverage | Paid service workers | Household receipts | Public receipts | Factory receipts | Payroll | Input costs | Provider cash |\n")
+                .append("Paid service workers, demand, delivery and direct buyer receipts are observed simulation data. No workforce quota is inferred from the global employment reference.\n\n")
+                .append("| Day | Resident need | Baseline need | Total need | Delivered | Coverage | Paid service workers | Household receipts | Public receipts | Factory receipts | Payroll | Input costs |\n")
                 .append("| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n");
         var strata = new StringBuilder("\n## Daily household results by stratum\n\n")
                 .append("Coverage and ownership are weighted by residents. Minimum subsistence and exposure counters identify shortages hidden by aggregate averages. Net wages are after tax; artisans are self-employed and their cash income comes from realized sales. ‘No recorded job’ includes both estimated unemployed workers and people outside the labor force. Unpaid domestic work and other inactive statuses are estimates from the global participation reference, not separately simulated activities. Service coverage excludes passenger transport because the service-need benchmark excludes it too.\n\n")
-                .append("| Day | Stratum | Residents | Working age | Public workers | Industry workers | Service workers | Artisan workers | Assigned workers | No recorded job | Est. unemployed | Outside labor force | Est. unpaid domestic | Other outside labor force | Unemployment pressure | Minimum subsistence | Food met | Water met | Finer food met | Exclusive food met | Ordinary ownership | Luxury ownership | Savings | Net wages | Artisan income | Welfare | Market spending | Household services | Transport | Electricity | Total spending | Service need | Service paid | Service paid / need | Maximum food shortage days | Maximum water shortage days | Deaths |\n")
-                .append("| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n");
+                .append("| Day | Stratum | Residents | Working age | Public workers | Industry workers | Service workers | Artisan workers | Assigned workers | No recorded job | Est. unemployed | Outside labor force | Est. unpaid domestic | Other outside labor force | Unemployment pressure | Minimum subsistence | Food met | Water met | Animal-source food met | Finer food met | Exclusive food met | Ordinary ownership | Luxury ownership | Savings | Net wages | Artisan income | Welfare | Market spending | Household services | Transport | Electricity | Total spending | Service need | Service paid | Service paid / need | Maximum food shortage days | Maximum water shortage days | Deaths |\n")
+                .append("| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n");
         var incomeStrata = new StringBuilder("\n## Household income classification observations\n\n")
                 .append("The run rate extrapolates observed disposable income to 30 days; sample days show how much history supports it. Stratum changes only after a complete monthly window.\n\n")
                 .append("| Day | Stratum | Residents in stratum | Residents with income samples | Weighted 30-day income run rate, credits per resident | Weighted observed sample days |\n")
@@ -126,6 +155,7 @@ class OpeningDemandAuditTest {
         try {
             for (int day = 1; day <= DAYS; day++) {
                 engine.stepTurn(); var state = engine.getGameState(); checkState(state);
+                if (day == PUBLIC_PROFIT_AUDIT_DAY) printPublicProfitAudit(state, body, day);
                 if (day <= 8) assertEarlyNaphthaPriceStable(state, body);
                 assertHubSurplusWasSettled(state, body);
                 if (List.of(1, 10, 20, 30, 35, 40).contains(day))
@@ -136,6 +166,8 @@ class OpeningDemandAuditTest {
                             marketCreditFlows(state, body));
                 appendPowerObservation(powerReport, day, state, body);
                 appendFoodPriceObservation(foodPriceReport, day, state, body);
+                if (List.of(1, 10, 30, 60, 90, DAYS).contains(day))
+                    appendCopperObservation(copperReport, copperLineReport, day, state, body);
                 if (List.of(1, 30, 40, 60, 100, 365, DAYS).contains(day)) {
                     appendCashObservation(cashReport, day, state, body);
                 }
@@ -201,7 +233,8 @@ class OpeningDemandAuditTest {
                 accounts.forEach(a -> a.unmetBasicKg().forEach((id, kg) -> unmet.merge(id, kg, Double::sum)));
                 purchasedWater += accounts.stream().mapToDouble(a -> a.water().purchasedKg()).sum();
                 collectionReceipts += accounts.stream().mapToDouble(a -> a.water().salesCredits()).sum();
-                recordIndustry(state, body, production, sales, costs, receipts, idle, reasons, transfers);
+                recordIndustry(state, body, production, sales, costs, inputCosts, wageCosts, powerCosts,
+                        maintenanceCosts, serviceAndFreightCosts, receipts, idle, reasons, transfers);
                 continuityAudit.record(state, body);
                 recordPaidWorkerDays(state, body, paidWorkerDays);
                 recordArtisanWorkerDays(state, body, artisanActivityWorkerDays, artisanWorkerDays,
@@ -211,7 +244,7 @@ class OpeningDemandAuditTest {
                                 System.out.printf(Locale.ROOT, "Sanitation produced %.0f kg power %.0f wages %.0f subsidy %.0f cash %.0f%n",
                                         a.producedKg().getOrDefault("contained_domestic_effluent", 0.0), a.powerCostsCredits(),
                                         a.wageCostsCredits(), a.subsidyCredits(), a.operatingCashCredits())));
-                var service = state.businessLedger().serviceSectorAccount(body);
+                var service = state.businessLedger().serviceDeliveryRecord(body);
                 var consumerGoods = hub(state, body).activeOrders().get("consumer_goods");
                 appendServiceObservation(serviceReport, day, home.populations(), service);
                 var consumerFactory = state.industrialFacilities().stream().filter(f -> body.equals(f.planetId())
@@ -227,10 +260,10 @@ class OpeningDemandAuditTest {
                 double consumerInputs = consumerAccount.inputStockKg().values().stream().mapToDouble(Double::doubleValue).sum();
                 var consumerForecast = GridSupplyPricing.forecast(state);
                 System.out.printf(Locale.ROOT,
-                        "Opening demand day %d/%d: water %.4f sanitation %.4f service %.4f workers %d cash %.0f inputs %.0f consumer stock %.0f demand %.0f consumer paid/workPower/inputStock/cash %d/%.0f/%.0f/%.0f flow input/wage/power/sales/production %.0f/%.0f/%.0f/%.0f/%.0f receipts household/public/factory %.0f/%.0f/%.0f%n",
+                        "Opening demand day %d/%d: water %.4f sanitation %.4f service %.4f workers %d inputs %.0f consumer stock %.0f demand %.0f consumer paid/workPower/inputStock/cash %d/%.0f/%.0f/%.0f flow input/wage/power/sales/production %.0f/%.0f/%.0f/%.0f/%.0f receipts household/public/factory %.0f/%.0f/%.0f%n",
                         day, DAYS, weighted(accounts, a -> a.water().fulfillment()),
                         weighted(accounts, a -> a.water().sanitationCoverage()), service.coverage(),
-                        service.paidWorkers(), service.cashCredits(), service.consumerGoodsInputCredits(),
+                        service.paidWorkers(), service.consumerGoodsInputCredits(),
                         consumerGoods == null ? 0 : consumerGoods.supplyKg(),
                         consumerGoods == null ? 0 : consumerGoods.demandKg(), consumerPaid,
                         consumerForecast.productionEnergyKwh().getOrDefault(consumerFactory.id(), 0.0), consumerInputs,
@@ -244,6 +277,7 @@ class OpeningDemandAuditTest {
         var closing = engine.getGameState();
         appendMunicipalAssetMassAudit(report, openingMunicipalAssetMass, closing, body);
         report.append(CashAccumulationAudit.render(initial, closing, body));
+        report.append(CorporateInvestmentAudit.render(initial, closing, body));
         report.append(SystemFinanceAudit.render(closing));
         report.append(powerReport);
         report.append(foodPriceReport);
@@ -251,6 +285,7 @@ class OpeningDemandAuditTest {
         appendLargestCashHolders(report, closing, body);
         report.append(EmpireTreasuryFlowAudit.render(closing));
         report.append(serviceReport);
+        report.append(copperReport).append(copperLineReport);
         report.append("\nCumulative unmet basic kg: `").append(unmet).append("`. Purchased household water: ")
                 .append(String.format(Locale.ROOT, "%.2f kg. Collection receipts: %.2f credits.%n", purchasedWater, collectionReceipts));
         report.append(strata);
@@ -265,17 +300,19 @@ class OpeningDemandAuditTest {
         appendFoodProducerInputReadiness(report, closing, body);
         appendFertilizerProcessReadiness(report, closing, body);
         foodAccess(report, closing, body, production, paidWorkerDays);
+        appendFoodSupplierStockAudit(report, closing, body);
         appendPrimaryEmployment(report, closing, body, paidWorkerDays, artisanActivityWorkerDays,
                 artisanWorkerDays[0], artisanEffectiveWorkerDays[0]);
         appendFacilityEmployment(report, closing, body);
+        Map<String, Double> serviceAndFreightDue = serviceAndFreightBillsDueByApplication(closing, body);
         report.append("\n## Supplier operating observations\n\n")
-                .append("Cumulative paid input, wage, electricity and maintenance expenses; sales receipts exclude reserve transfers. ")
-                .append("No replacement-capital allowance or corporate tax is deducted in this table. Idle counts mean zero material production, including intentional stock pauses.\n\n")
-                .append("| Application | Produced kg | Sold kg | Operating expenses | Sales receipts | Zero-output facility-days | Recorded operating transfers |\n")
-                .append("| --- | ---: | ---: | ---: | ---: | ---: | ---: |\n");
-        costs.forEach((app, cost) -> report.append(String.format(Locale.ROOT, "| %s | %.2f | %.2f | %.2f | %.2f | %d | %.2f |%n", app,
-                production.getOrDefault("app:" + app, 0.0), sales.getOrDefault("app:" + app, 0.0), cost,
-                receipts.getOrDefault(app, 0.0), idle.getOrDefault(app, 0), transfers.getOrDefault(app, 0.0))));
+                .append("Cumulative production expenses are split into inputs, wages, electricity, maintenance and journaled factory service/freight payments; unpaid service/freight bills at close are shown separately. Sales receipts exclude reserve transfers. ")
+                .append("No replacement-capital allowance or corporate tax is deducted. Per-kg columns divide expenses by produced mass and receipts by sold mass, so inventory changes still matter. Idle counts mean zero material production, including intentional stock pauses.\n\n")
+                .append("| Application | Produced kg | Sold kg | Input cost | Wage cost | Power cost | Maintenance | Service/freight paid | Service/freight due at close | Total operating cost | Sales receipts | Cost/produced kg | Receipts/sold kg | Zero-output facility-days | Recorded operating transfers |\n")
+                .append("| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n");
+        costs.forEach((app, cost) -> appendSupplierObservation(report, app, cost, production, sales,
+                inputCosts, wageCosts, powerCosts, maintenanceCosts, serviceAndFreightCosts,
+                serviceAndFreightDue, receipts, idle, transfers));
         report.append("\nRecorded operating-plan reasons (facility-days): `").append(reasons).append("`.\n");
         continuityAudit.appendTo(report, DAYS);
         report.append("\n## Interpretation limits\n\n")
@@ -345,7 +382,7 @@ class OpeningDemandAuditTest {
                             + servicePaid + " need=" + serviceNeed + " householdShare=" + householdShare
                             + " overages=" + servicePaymentOverages);
             report.append(String.format(Locale.ROOT,
-                    "| %d | %s | %d | %d | %d | %d | %d | %d | %d | %d | %d | %d | %d | %d | %.4f | %.6f | %.6f | %.6f | %.6f | %.6f | %.6f | %.6f | %.2f | %.2f | %.2f | %.2f | %.2f | %.2f | %.2f | %.2f | %.2f | %.2f | %.2f | %.4f | %d | %d | %d |%n",
+                    "| %d | %s | %d | %d | %d | %d | %d | %d | %d | %d | %d | %d | %d | %d | %.4f | %.6f | %.6f | %.6f | %.6f | %.6f | %.6f | %.6f | %.6f | %.2f | %.2f | %.2f | %.2f | %.2f | %.2f | %.2f | %.2f | %.2f | %.2f | %.2f | %.4f | %d | %d | %d |%n",
                     day, stratum, groups.stream().mapToLong(HouseholdAccount::headcount).sum(),
                     workingAge,
                     groups.stream().mapToLong(a -> a.employment().publicWorkers()).sum(),
@@ -357,6 +394,8 @@ class OpeningDemandAuditTest {
                     groups.stream().mapToDouble(a -> a.wellbeing().subsistence().coverage()).min().orElse(1),
                     weighted(groups, a -> a.wellbeing().subsistence().foodCoverage()),
                     weighted(groups, a -> a.wellbeing().subsistence().waterCoverage()),
+                    weighted(groups, a -> a.wellbeing().foodFulfillment().getOrDefault(
+                            food.animalSourceFood().materialId(), 1.0)),
                     weighted(groups, a -> a.wellbeing().foodFulfillment().getOrDefault(food.basicFood().materialId(), 1.0)),
                     weighted(groups, a -> a.wellbeing().foodFulfillment().getOrDefault(food.luxuryFood().materialId(), 1.0)),
                     weighted(groups, a -> policy.fulfillment("consumer_goods", policy.needsForStratum(a.incomeStratum(), a.headcount()).consumerKg(), a.durables())),
@@ -399,16 +438,16 @@ class OpeningDemandAuditTest {
     }
 
     private void appendServiceObservation(StringBuilder report, int day, List<Population> populations,
-                                          ServiceSectorAccount service) {
+                                          ServiceDeliveryRecord service) {
         long residents = populations.stream().mapToLong(Population::totalCount).sum();
         var policy = ServiceSectorPolicy.load();
         report.append(String.format(Locale.ROOT,
-                "| %d | %.0f | %.0f | %.0f | %.0f | %.4f | %d | %.2f | %.2f | %.2f | %.2f | %.2f | %.2f |%n",
+                "| %d | %.0f | %.0f | %.0f | %.0f | %.4f | %d | %.2f | %.2f | %.2f | %.2f | %.2f |%n",
                 day, policy.dailyRequiredServiceUnits(residents), service.baselineServiceUnits(),
                 service.requiredServiceUnits(), service.deliveredServiceUnits(), service.coverageRatio(),
                 service.paidWorkers(), service.householdReceiptsCredits(), service.publicReceiptsCredits(),
                 service.factoryReceiptsCredits(), service.payrollCredits(),
-                service.consumerGoodsInputCredits(), service.cashCredits()));
+                service.consumerGoodsInputCredits()));
     }
 
     private void appendPowerObservation(StringBuilder report, int day, GameState state, String body) {
@@ -433,12 +472,15 @@ class OpeningDemandAuditTest {
                     householdCharges, plantReceipts, current.netBalanceKw(), current.currentStoredKwh(),
                     current.isDeficitBrownoutActive()));
         }
-        if (day != 1 && day != 30 && day != 60 && day != 365 && day != DAYS) return;
+        if (day != 1 && day != 30 && day != 60 && day != 190 && day != 192 && day != 193
+                && day != 198 && day != 200 && day != 205 && day != 210 && day != 214
+                && day != 365 && day != DAYS) return;
         report.append("\n### Generation facilities on day ").append(day).append("\n\n")
-                .append("| Application | Facility | Staffed | Paid | Generated kWh today | Maintenance coverage | Fuel expense | Operating cash | Electricity sales | Fuel stock kg | Fuel price |\n")
-                .append("| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n");
+                .append("| Application | Facility | Owner type | Staffed | Paid | Decision | Daily cost | Target cash | Funding status | Generated kWh today | Maintenance coverage | Fuel expense | Wage expense | Maintenance expense | Operating cash | Electricity sales | Fuel stock kg | Fuel price |\n")
+                .append("| --- | --- | --- | ---: | ---: | --- | ---: | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n");
         Map<String, IndustryAccount> accounts = new HashMap<>();
         state.industryAccounts().forEach(account -> accounts.put(account.facilityId(), account));
+        var decisions = state.businessLedger().operatingDecisions();
         state.industrialFacilities().stream().filter(facility -> body.equals(facility.planetId())
                         && PowerPlantCatalog.forFacility(facility) != null)
                 .sorted(Comparator.comparing(IndustrialFacility::applicationId).thenComparing(IndustrialFacility::id))
@@ -448,11 +490,15 @@ class OpeningDemandAuditTest {
                     var hub = FacilityMarketAccess.hub(state, facility);
                     var fuel = plant.fuelMaterialId() == null || hub == null ? null
                             : hub.activeOrders().get(plant.fuelMaterialId());
-                    report.append(String.format(Locale.ROOT, "| %s | %s | %d | %d | %.2f | %.4f | %.2f | %.2f | %.2f | %.2f | %.6f |%n",
-                            facility.applicationId(), facility.id(), facility.allocatedWorkers(), account.paidWorkers(),
+                    var readiness = FacilityOperatingReadiness.inspect(state, facility.ownerEntityId(), facility.id());
+                    var decision = decisions.get(facility.id());
+                    report.append(String.format(Locale.ROOT, "| %s | %s | %s | %d | %d | %s | %.2f | %.2f | %s | %.2f | %.4f | %.2f | %.2f | %.2f | %.2f | %.2f | %.2f | %.6f |%n",
+                            facility.applicationId(), facility.id(), facility.ownershipType(), facility.allocatedWorkers(),
+                            account.paidWorkers(), decision == null ? "unplanned" : decision.reason(),
+                            readiness.dailyCostCredits(), readiness.targetCashCredits(), readiness.status(),
                             account.generatedKwh(), account.maintenanceCoverageFraction(), account.inputCostsCredits(),
-                            account.operatingCashCredits(), account.salesCredits(), fuel == null ? 0 : fuel.supplyKg(),
-                            fuel == null ? 0 : fuel.pricePerKg()));
+                            account.wageCostsCredits(), account.maintenanceCostsCredits(), account.operatingCashCredits(),
+                            account.salesCredits(), fuel == null ? 0 : fuel.supplyKg(), fuel == null ? 0 : fuel.pricePerKg()));
                 });
     }
 
@@ -470,7 +516,6 @@ class OpeningDemandAuditTest {
         double facilities = state.industryAccounts().stream().filter(account -> state.industrialFacilities().stream()
                         .anyMatch(facility -> body.equals(facility.planetId()) && facility.id().equals(account.facilityId())))
                 .mapToDouble(IndustryAccount::operatingCashCredits).sum();
-        var service = state.businessLedger().serviceSectorAccount(body);
         double corporations = state.corporations().stream().mapToDouble(Corporation::liquidCapitalReserves).sum();
         double treasuries = state.empires().stream().mapToDouble(Empire::treasuryCredits).sum();
         double business = state.businessLedger().accounts().values().stream()
@@ -479,9 +524,9 @@ class OpeningDemandAuditTest {
                 .mapToDouble(PlanetaryBalanceSheet::outstandingDebtCredits).sum();
         double municipalReserves = state.planetaryBalanceSheets().stream().filter(sheet -> body.equals(sheet.planetId()))
                 .mapToDouble(PlanetaryBalanceSheet::uncollectedLocalCredits).sum();
-        report.append(String.format(Locale.ROOT, "| %d | %.2f | %.2f | %.2f | %s | %.2f | %.2f | %.2f | %.2f | %.2f | %.2f | %.2f | %.2f |%n",
+        report.append(String.format(Locale.ROOT, "| %d | %.2f | %.2f | %.2f | %s | %.2f | %.2f | %.2f | %.2f | %.2f | %.2f | %.2f |%n",
                 day, households, market, marketAccount.targetOperatingCapitalCredits(), marketOwner,
-                facilities, municipalReserves, service.cashCredits(), corporations, treasuries,
+                facilities, municipalReserves, corporations, treasuries,
                 business, marketDebt, municipalDebt));
     }
 
@@ -836,9 +881,13 @@ class OpeningDemandAuditTest {
     }
 
     private void recordIndustry(GameState state, String body, Map<String, Double> production, Map<String, Double> sales,
-            Map<String, Double> costs, Map<String, Double> receipts, Map<String, Integer> idle, Map<String, Integer> reasons, Map<String, Double> transfers) {
+            Map<String, Double> costs, Map<String, Double> inputCosts, Map<String, Double> wageCosts,
+            Map<String, Double> powerCosts, Map<String, Double> maintenanceCosts,
+            Map<String, Double> serviceAndFreightCosts, Map<String, Double> receipts,
+            Map<String, Integer> idle, Map<String, Integer> reasons, Map<String, Double> transfers) {
         var facilities = new HashMap<String, IndustrialFacility>();
         state.industrialFacilities().stream().filter(f -> body.equals(f.planetId())).forEach(f -> facilities.put(f.id(), f));
+        Map<String, Double> servicePayments = serviceAndFreightPayments(state);
         for (var account : state.industryAccounts()) {
             var facility = facilities.get(account.facilityId()); if (facility == null) continue;
             String app = facility.applicationId();
@@ -849,6 +898,12 @@ class OpeningDemandAuditTest {
             account.soldKg().forEach((id, kg) -> sales.merge(id, kg, Double::sum));
             production.merge("app:" + app, account.producedKg().values().stream().mapToDouble(Double::doubleValue).sum(), Double::sum);
             sales.merge("app:" + app, account.soldKg().values().stream().mapToDouble(Double::doubleValue).sum(), Double::sum);
+            inputCosts.merge(app, account.inputCostsCredits(), Double::sum);
+            wageCosts.merge(app, account.wageCostsCredits(), Double::sum);
+            powerCosts.merge(app, account.powerCostsCredits(), Double::sum);
+            maintenanceCosts.merge(app, account.maintenanceCostsCredits(), Double::sum);
+            double servicePayment = servicePayments.getOrDefault(facility.id(), 0.0);
+            serviceAndFreightCosts.merge(app, servicePayment, Double::sum);
             costs.merge(app, account.inputCostsCredits() + account.wageCostsCredits() + account.powerCostsCredits()
                     + account.maintenanceCostsCredits(), Double::sum);
             receipts.merge(app, account.salesCredits(), Double::sum);
@@ -857,6 +912,51 @@ class OpeningDemandAuditTest {
             var decision = state.businessLedger().operatingDecisions().get(facility.id());
             if (decision != null) reasons.merge(app + ": " + decision.reason(), 1, Integer::sum);
         }
+    }
+
+    private Map<String, Double> serviceAndFreightPayments(GameState state) {
+        var payments = new HashMap<String, Double>();
+        state.financialDebtLedger().journal().stream()
+                .filter(batch -> batch.turn() == state.turn()
+                        && batch.eventType().equals("FACTORY_SERVICE_PAYMENT"))
+                .forEach(batch -> payments.merge(batch.referenceId(), batch.postings().stream()
+                        .mapToDouble(com.spaceconquest.engine.economy.FinancialPosting::debitCredits).sum(), Double::sum));
+        return payments;
+    }
+
+    private Map<String, Double> serviceAndFreightBillsDueByApplication(GameState state, String body) {
+        var dueByApplication = new HashMap<String, Double>();
+        for (var facility : state.industrialFacilities()) {
+            if (!body.equals(facility.planetId())) continue;
+            String serviceBill = BusinessServices.factoryServiceBill(facility.ownerEntityId(), facility.id());
+            String freightBill = BusinessServices.factoryTransportBill(facility.ownerEntityId(), facility.id());
+            double due = state.businessLedger().unpaidExpenses().getOrDefault(serviceBill, 0.0)
+                    + state.businessLedger().unpaidExpenses().getOrDefault(freightBill, 0.0);
+            dueByApplication.merge(facility.applicationId(), due, Double::sum);
+        }
+        return dueByApplication;
+    }
+
+    private void appendSupplierObservation(StringBuilder report, String application, double totalCost,
+            Map<String, Double> production, Map<String, Double> sales, Map<String, Double> inputCosts,
+            Map<String, Double> wageCosts, Map<String, Double> powerCosts, Map<String, Double> maintenanceCosts,
+            Map<String, Double> serviceAndFreightCosts, Map<String, Double> serviceAndFreightDue,
+            Map<String, Double> receipts,
+            Map<String, Integer> idle, Map<String, Double> transfers) {
+        double produced = production.getOrDefault("app:" + application, 0.0);
+        double sold = sales.getOrDefault("app:" + application, 0.0);
+        double serviceAndFreight = serviceAndFreightCosts.getOrDefault(application, 0.0);
+        double serviceAndFreightOutstanding = serviceAndFreightDue.getOrDefault(application, 0.0);
+        double fullCost = totalCost + serviceAndFreight + serviceAndFreightOutstanding;
+        report.append(String.format(Locale.ROOT,
+                "| %s | %.2f | %.2f | %.2f | %.2f | %.2f | %.2f | %.2f | %.2f | %.2f | %.2f | %.6f | %.6f | %d | %.2f |%n",
+                application, produced, sold, inputCosts.getOrDefault(application, 0.0),
+                wageCosts.getOrDefault(application, 0.0), powerCosts.getOrDefault(application, 0.0),
+                maintenanceCosts.getOrDefault(application, 0.0), serviceAndFreight,
+                serviceAndFreightOutstanding, fullCost,
+                receipts.getOrDefault(application, 0.0), produced <= 0 ? 0 : fullCost / produced,
+                sold <= 0 ? 0 : receipts.getOrDefault(application, 0.0) / sold,
+                idle.getOrDefault(application, 0), transfers.getOrDefault(application, 0.0)));
     }
 
     private void supplyQuotes(StringBuilder report, GameState state, String body) {
@@ -1041,18 +1141,142 @@ class OpeningDemandAuditTest {
                 decision == null ? "none" : decision.reason());
     }
 
+    private void printPublicProfitAudit(GameState state, String body, int day) {
+        var facilities = state.industrialFacilities().stream().filter(facility -> body.equals(facility.planetId())
+                && com.spaceconquest.engine.industry.IndustrialFacility.PUBLIC_STATE
+                        .equals(facility.ownershipType()))
+                .collect(java.util.stream.Collectors.toMap(
+                        com.spaceconquest.engine.industry.IndustrialFacility::id, facility -> facility));
+        var dayTransfers = state.financialDebtLedger().journal().stream()
+                .filter(batch -> batch.turn() == state.turn())
+                .filter(batch -> batch.eventType().equals("PUBLIC_FACILITY_SYSTEM_SURPLUS")
+                        || batch.eventType().equals("PUBLIC_FACILITY_TAX_SETTLEMENT")
+                        || batch.eventType().equals("PLANET_HUB_SYSTEM_SURPLUS")
+                        || batch.eventType().equals("MARKET_HUB_PROFIT_TAX"))
+                .toList();
+        System.out.printf(Locale.ROOT, "Public profit audit day %d (%s)%n", day, body);
+        System.out.printf(Locale.ROOT, "  positive public facility results %.0f; municipality transfers %s%n",
+                state.industryAccounts().stream().filter(account -> facilities.containsKey(account.facilityId()))
+                        .mapToDouble(account -> Math.max(0.0, account.realizedResultCredits())).sum(),
+                dayTransfers.stream().flatMap(batch -> batch.postings().stream())
+                        .filter(posting -> "MUNICIPAL_BALANCE_SHEET".equals(posting.accountType())
+                                && body.equals(posting.accountId()))
+                        .collect(java.util.stream.Collectors.groupingBy(posting -> posting.accountClass(),
+                                java.util.stream.Collectors.summingDouble(
+                                        com.spaceconquest.engine.economy.FinancialPosting::debitCredits))));
+        var municipalJournalByEvent = state.financialDebtLedger().journal().stream()
+                .filter(batch -> batch.turn() == state.turn())
+                .flatMap(batch -> batch.postings().stream().filter(posting ->
+                        "MUNICIPAL_BALANCE_SHEET".equals(posting.accountType())
+                                && body.equals(posting.accountId())).map(posting -> Map.entry(
+                        batch.eventType(), posting.debitCredits() - posting.creditCredits())))
+                .collect(java.util.stream.Collectors.groupingBy(Map.Entry::getKey,
+                        java.util.TreeMap::new, java.util.stream.Collectors.summingDouble(Map.Entry::getValue)));
+        System.out.printf(Locale.ROOT, "  all municipal journal net debits by event %s%n", municipalJournalByEvent);
+        state.industryAccounts().stream().filter(account -> facilities.containsKey(account.facilityId())
+                        && account.realizedResultCredits() > 0.0)
+                .sorted(java.util.Comparator.comparingDouble(
+                        com.spaceconquest.engine.industry.IndustryAccount::realizedResultCredits).reversed())
+                .limit(12).forEach(account -> {
+                    var facility = facilities.get(account.facilityId());
+                    System.out.printf(Locale.ROOT,
+                            "  %s %s sales %.0f inputs %.0f wages %.0f power %.0f maintenance %.0f result %.0f cash %.0f sold %s%n",
+                            facility.applicationId(), facility.id(), account.salesCredits(), account.inputCostsCredits(),
+                            account.wageCostsCredits(), account.powerCostsCredits(), account.maintenanceCostsCredits(),
+                            account.realizedResultCredits(), account.operatingCashCredits(), account.soldKg());
+                });
+        dayTransfers.stream().filter(batch -> batch.postings().stream().anyMatch(posting ->
+                        "MUNICIPAL_BALANCE_SHEET".equals(posting.accountType()) && body.equals(posting.accountId())))
+                .sorted(java.util.Comparator.comparingDouble((com.spaceconquest.engine.economy.FinancialPostingBatch batch) ->
+                        batch.postings().stream().mapToDouble(posting -> posting.debitCredits()
+                                + posting.creditCredits()).sum()).reversed())
+                .limit(20).forEach(batch -> System.out.printf(Locale.ROOT,
+                        "  transfer %s %s %s%n", batch.eventType(), batch.referenceId(), batch.postings()));
+    }
+
     private void appendFoodPriceObservation(StringBuilder report, int day, GameState state, String body) {
         var market = state.commercialHubs().stream().filter(hub -> body.equals(hub.entityId())).findFirst().orElse(null);
         if (market == null) return;
+        var localFacilityIds = state.industrialFacilities().stream().filter(facility -> body.equals(facility.planetId()))
+                .map(IndustrialFacility::id).collect(java.util.stream.Collectors.toSet());
         for (String material : List.of("harvested_crops", "food_matrix", "fine_food", "exclusive_food", "animal_source_food")) {
             var order = market.activeOrders().get(material);
             if (order == null) continue;
             double demand = order.demandKg();
             double reference = MarketProcessor.basePricePerKg(material);
+            var paidUse = market.stockHistory().average(material, day + 1L);
+            double heldOutput = state.industryAccounts().stream().filter(account -> localFacilityIds.contains(account.facilityId()))
+                    .mapToDouble(account -> account.unsoldStockKg().getOrDefault(material, 0.0)).sum();
             report.append(String.format(Locale.ROOT,
-                    "| %d | %s | %.0f | %.0f | %.3f | %.4f | %.4f | %.3f |%n",
-                    day, material, order.supplyKg(), demand, demand <= 0 ? 0 : order.supplyKg() / demand,
+                    "| %d | %s | %.0f | %.0f | %.0f | %.0f | %d | %d | %.3f | %.4f | %.4f | %.3f |%n",
+                    day, material, order.supplyKg(), heldOutput, demand, paidUse.dailyWithdrawalKg(),
+                    paidUse.observedDays(), paidUse.stockoutDays(), demand <= 0 ? 0 : order.supplyKg() / demand,
                     reference, order.pricePerKg(), reference <= 0 ? 0 : order.pricePerKg() / reference));
+        }
+    }
+
+    private void appendFoodSupplierStockAudit(StringBuilder report, GameState state, String body) {
+        var facilities = state.industrialFacilities().stream().filter(facility -> body.equals(facility.planetId()))
+                .collect(java.util.stream.Collectors.toMap(IndustrialFacility::id, facility -> facility));
+        var heldBySource = new java.util.TreeMap<String, Double>();
+        var sourceFacilities = new java.util.HashMap<String, java.util.Set<String>>();
+        for (IndustryAccount account : state.industryAccounts()) {
+            var facility = facilities.get(account.facilityId());
+            if (facility == null) continue;
+            for (String material : List.of("food_matrix", "fine_food", "exclusive_food", "animal_source_food",
+                    "harvested_crops")) {
+                double held = account.unsoldStockKg().getOrDefault(material, 0.0);
+                if (held <= 0) continue;
+                String key = facility.applicationId() + "|" + material;
+                heldBySource.merge(key, held, Double::sum);
+                sourceFacilities.computeIfAbsent(key, ignored -> new java.util.HashSet<>()).add(facility.id());
+            }
+        }
+        report.append("\n## Food stocks held by producer\n\n")
+                .append("Closing supplier inventory is listed by application. It is separate from market stock and is not counted as paid consumer withdrawal.\n\n")
+                .append("| Application | Material | Facilities holding stock | Unsold stock kg |\n")
+                .append("| --- | --- | ---: | ---: |\n");
+        heldBySource.forEach((key, held) -> {
+            String[] parts = key.split("\\|", 2);
+            report.append(String.format(Locale.ROOT, "| %s | %s | %d | %.0f |%n", parts[0], parts[1],
+                    sourceFacilities.getOrDefault(key, java.util.Set.of()).size(), held));
+        });
+    }
+
+    private void appendCopperObservation(StringBuilder marketReport, StringBuilder lineReport,
+                                         int day, GameState state, String body) {
+        var market = state.commercialHubs().stream()
+                .filter(hub -> body.equals(hub.entityId())).findFirst().orElse(null);
+        if (market == null) return;
+        for (String material : List.of("copper_concentrate", "blister_copper", "refined_copper")) {
+            var order = market.activeOrders().get(material);
+            if (order == null) continue;
+            marketReport.append(String.format(Locale.ROOT, "| %d | %s | %.0f | %.0f | %.4f |%n",
+                    day, material, order.supplyKg(), order.demandKg(), order.pricePerKg()));
+        }
+        Map<String, IndustrialFacility> facilities = state.industrialFacilities().stream()
+                .filter(facility -> body.equals(facility.planetId()))
+                .collect(java.util.stream.Collectors.toMap(IndustrialFacility::id, facility -> facility));
+        for (String application : List.of("copper_smelting", "copper_refining", "copper_scrap_refining")) {
+            long workers = 0;
+            double produced = 0, sold = 0, inputs = 0, wages = 0, power = 0, receipts = 0, unsold = 0;
+            for (IndustryAccount account : state.industryAccounts()) {
+                var facility = facilities.get(account.facilityId());
+                if (facility == null || !application.equals(facility.applicationId())) continue;
+                workers += account.paidWorkers();
+                produced += account.producedKg().values().stream().mapToDouble(Double::doubleValue).sum();
+                sold += account.soldKg().values().stream().mapToDouble(Double::doubleValue).sum();
+                inputs += account.inputCostsCredits();
+                wages += account.wageCostsCredits();
+                power += account.powerCostsCredits();
+                receipts += account.salesCredits();
+                unsold += account.unsoldStockKg().values().stream().mapToDouble(Double::doubleValue).sum();
+            }
+            lineReport.append(String.format(Locale.ROOT,
+                    "| %d | %s | %d | %.0f | %.0f | %.2f | %.2f | %.2f | %.2f | %.0f | %.6f | %.6f |%n",
+                    day, application, workers, produced, sold, inputs, wages, power, receipts, unsold,
+                    produced <= 0 ? 0 : (inputs + wages + power) / produced,
+                    sold <= 0 ? 0 : receipts / sold));
         }
     }
 
@@ -1145,7 +1369,8 @@ class OpeningDemandAuditTest {
                 "bio_polymers", "activated_carbon", "hydrated_lime", "precious_metal_contacts", "refined_rare_earths", "nitrates",
                 "silicon", "metallurgical_silicon", "quartz_rock", "metallurgical_coal", "wood_chips", "graphite_electrodes",
                 "hydrochloric_acid", "hydrogen_fluoride", "fluorite", "oxygen_gas", "hydrogen_gas", "refined_tin",
-                "tin_concentrate", "copper_process_water")) {
+                "tin_concentrate", "copper_process_water", "petrochemical_naphtha", "ethylene", "propylene",
+                "butadiene", "benzene", "cracker_heavy_fraction", "kiln_water_vapor")) {
             var first = hub(initial, body).activeOrders().getOrDefault(id, new MarketOrder(id, 0, 0, 0, 0));
             var last = hub(closing, body).activeOrders().getOrDefault(id, new MarketOrder(id, 0, 0, 0, 0));
             report.append(String.format(Locale.ROOT, "| %s | %.2f | %.2f | %.2f | %.4f | %.2f | %.2f |%n", id,

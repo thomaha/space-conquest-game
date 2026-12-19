@@ -28,7 +28,12 @@ public final class LocalMaterialSales {
     }
     static Sale sell(GameState state, long turn, String body, OreInventory stock,
                      Map<String, CommercialHub> hubs, Map<String, MarketAccount> accounts, boolean requireDemand) {
-        Map<String, MarketAccount> openingAccounts = new HashMap<>(accounts);
+        return sell(state, turn, body, stock, hubs, accounts, requireDemand, new HashMap<>());
+    }
+    static Sale sell(GameState state, long turn, String body, OreInventory stock,
+                     Map<String, CommercialHub> hubs, Map<String, MarketAccount> accounts,
+                     boolean requireDemand, Map<String, Double> demandBasketByHub) {
+        Map<String, MarketAccount> openingAccounts = new TreeMap<>();
         double credits = 0;
         var materials = new TreeSet<String>(); stock.lots().forEach(l -> materials.add(l.materialId()));
         for (String material : materials) for (String id : List.copyOf(hubs.keySet())) {
@@ -42,7 +47,10 @@ public final class LocalMaterialSales {
             var account = accounts.getOrDefault(id, new MarketAccount(id, 0));
             double price = OrePricing.bidPrice(hub, material, stock.assay(material, stock.massKg(material))) * IndustryMarketProcessor.WHOLESALE_SHARE;
             if (!Double.isFinite(price) || price < 0) continue;
-            double supplierCredit = MarketCreditPolicy.availableSupplierCredit(hub, account, material, price);
+            double demandBasket = demandBasketByHub.computeIfAbsent(id,
+                    ignored -> MarketCreditPolicy.availableDemandBasketCredit(hub, account));
+            double supplierCredit = MarketCreditPolicy.availableSupplierCredit(
+                    hub, account, material, price, demandBasket);
             double room = state == null ? Math.max(0, hub.storageCapacityKg() - hub.currentStoredWeightKg())
                     : com.spaceconquest.engine.market.MarketStoragePolicy.availableKg(state, hub);
             kg = Math.min(kg, Math.min(room,
@@ -54,19 +62,24 @@ public final class LocalMaterialSales {
             var added = new MarketOrder(material, old.supplyKg() + kg, old.demandKg(), old.pricePerKg(), old.shortcomingScore(), old.oreInventory());
             var updated = OrePricing.withIncoming(added, incoming, hub);
             hubs.put(id, hub.withMaterialInventory(turn, hub.currentStoredWeightKg() + kg, material, updated));
+            double nextBasket = demandBasket + MarketCreditPolicy.demandBasketContribution(updated)
+                    - MarketCreditPolicy.demandBasketContribution(old);
+            demandBasketByHub.put(id, Math.max(0.0, nextBasket));
             double payment = kg * price;
+            openingAccounts.putIfAbsent(id, account);
             double cashPayment = Math.min(payment, account.unsettledSalesCredits());
             accounts.put(id, account.spendCash(cashPayment).borrowForDemand(payment - cashPayment));
             credits += kg * price;
         }
-        return new Sale(stock, credits, hubPayments(hubs, openingAccounts, accounts));
+        return new Sale(stock, credits, hubPayments(openingAccounts, accounts));
     }
 
-    private static java.util.List<HubPayment> hubPayments(Map<String, CommercialHub> hubs,
-            Map<String, MarketAccount> opening, Map<String, MarketAccount> closing) {
-        var payments = new java.util.ArrayList<HubPayment>();
-        for (String hubId : new TreeSet<>(hubs.keySet())) {
-            MarketAccount before = opening.getOrDefault(hubId, new MarketAccount(hubId, 0));
+    private static java.util.List<HubPayment> hubPayments(Map<String, MarketAccount> opening,
+            Map<String, MarketAccount> closing) {
+        var payments = new java.util.ArrayList<HubPayment>(opening.size());
+        for (var entry : opening.entrySet()) {
+            String hubId = entry.getKey();
+            MarketAccount before = entry.getValue();
             MarketAccount after = closing.getOrDefault(hubId, before);
             double cashPaid = Math.max(0.0, before.unsettledSalesCredits() - after.unsettledSalesCredits());
             double creditIssued = Math.max(0.0, after.demandBackedCreditDebtCredits()

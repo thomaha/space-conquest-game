@@ -21,8 +21,16 @@ final class HouseholdWaterService {
     static Settlement settle(GameState state, long turn, String body, HouseholdWater previous, double required,
                              OreInventory bought, Map<String, CommercialHub> hubs,
                              Map<String, MarketAccount> markets, double wastewaterFraction) {
+        return settle(state, turn, body, previous, required, bought, hubs, markets, wastewaterFraction,
+                new HashMap<>());
+    }
+    static Settlement settle(GameState state, long turn, String body, HouseholdWater previous, double required,
+                             OreInventory bought, Map<String, CommercialHub> hubs,
+                             Map<String, MarketAccount> markets, double wastewaterFraction,
+                             Map<String, Double> demandBasketCreditsByHub) {
         var consumed = previous.consumed(turn, required, bought, wastewaterFraction);
-        var sale = LocalMaterialSales.sell(state, turn, body, consumed.wastewater(), hubs, markets, true);
+        var sale = LocalMaterialSales.sell(state, turn, body, consumed.wastewater(), hubs, markets, true,
+                demandBasketCreditsByHub);
         return new Settlement(new HouseholdWater(turn, sale.remaining(), consumed.releasedElementsKg(),
                 required, consumed.purchasedKg(), sale.credits(), consumed.sanitationCoverage(),
                 consumed.unmanagedWasteDisposedKg()), sale.credits(),

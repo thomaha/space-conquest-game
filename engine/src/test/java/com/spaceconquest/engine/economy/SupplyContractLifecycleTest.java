@@ -52,7 +52,7 @@ class SupplyContractLifecycleTest {
         assertEquals(engine.getGameState().businessLedger(), end.businessLedger());
         assertEquals(engine.getGameState().corporations(), end.corporations());
         assertEquals(0, end.businessLedger().serviceClearingCredits(),
-                "local facility upkeep is credited to the local service provider");
+                "local facility upkeep is paid directly to local service workers");
     }
     @Test void expiryRefundsOnlyUnspentEscrowAndAnUnfundedRequestCreatesNothing() throws Exception {
         var initial = BusinessTestWorld.create("hydroponic_growth_arrays"); var state = contractHarvest(initial);

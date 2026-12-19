@@ -112,7 +112,11 @@ public record HouseholdDemandPolicy(String defaultStratum, Map<String, Rates> st
 
     /** Ownership reference quantities; longer use does not enlarge the household's desired possessions. */
     public Needs needs(String professionId, long headcount) {
-        var standard = needsForStratum(stratum(professionId), headcount);
+        return needsForProfessionAndStratum(professionId, stratum(professionId), headcount);
+    }
+
+    public Needs needsForProfessionAndStratum(String professionId, String incomeStratum, long headcount) {
+        var standard = needsForStratum(incomeStratum, headcount);
         return new Needs(standard.consumerKg() * consumerGoodsMultiplier(professionId), standard.luxuryKg());
     }
 
@@ -153,6 +157,11 @@ public record HouseholdDemandPolicy(String defaultStratum, Map<String, Rates> st
     public double stockTargetKgForProfession(String material, String profession, long residents) {
         return stockTargetKg(material, needs(profession, residents).materialsKg().getOrDefault(material, 0.0));
     }
+    public double stockTargetKgForProfessionAndStratum(String material, String profession, String stratum,
+                                                        long residents) {
+        return stockTargetKg(material, needsForProfessionAndStratum(profession, stratum, residents)
+                .materialsKg().getOrDefault(material, 0.0));
+    }
     public Needs replacementNeeds(String profession, long headcount) {
         var reference = needs(profession, headcount); double use = durableUseMultiplier(profession);
         return new Needs(replacement("consumer_goods", reference.consumerKg(), use),
@@ -169,9 +178,13 @@ public record HouseholdDemandPolicy(String defaultStratum, Map<String, Rates> st
     }
 
     public Needs purchases(String profession, long headcount, HouseholdDurables goods) {
-        var daily = needs(profession, headcount);
-        return new Needs(purchase("consumer_goods", daily.consumerKg(), goods, stratum(profession)),
-                purchase("luxury_goods", daily.luxuryKg(), goods, stratum(profession)));
+        return purchasesForProfessionAndStratum(profession, stratum(profession), headcount, goods);
+    }
+    public Needs purchasesForProfessionAndStratum(String profession, String stratum, long headcount,
+                                                   HouseholdDurables goods) {
+        var daily = needsForProfessionAndStratum(profession, stratum, headcount);
+        return new Needs(purchase("consumer_goods", daily.consumerKg(), goods, stratum),
+                purchase("luxury_goods", daily.luxuryKg(), goods, stratum));
     }
     public Needs purchasesForStratum(String stratum, long headcount, HouseholdDurables goods) {
         var daily = needsForStratum(stratum, headcount);
@@ -184,20 +197,52 @@ public record HouseholdDemandPolicy(String defaultStratum, Map<String, Rates> st
 
     private double purchase(String material, double daily, HouseholdDurables goods, String stratum,
                             double targetMultiplier) {
+        return purchaseFromCustody(material, daily, goods.assets().massKg(material),
+                goods.retiredKg().getOrDefault(material, 0.0), stratum, targetMultiplier);
+    }
+
+    private double purchaseFromCustody(String material, double daily, double held, double retired,
+                                       String stratum, double targetMultiplier) {
         var rule = durables.get(material);
         double target = stockTargetKg(material, daily) * targetMultiplier;
-        double held = goods.assets().massKg(material);
-        double retired = goods.retiredKg().getOrDefault(material, 0.0);
         double gap = Math.max(0, target - held);
         return PhysicalUnitRounding.kilograms(Math.min(gap, retired + Math.max(0, target - held - retired)
                 / (rule.acquisitionDays() * durableUseMultiplierForStratum(stratum))));
     }
 
+    /** Demand-only equivalent of purchases after today's wear, without material recovery bookkeeping. */
+    public Needs purchasesAfterDailyWear(String profession, long headcount, HouseholdDurables goods) {
+        return purchasesAfterDailyWearForProfessionAndStratum(profession, stratum(profession), headcount, goods);
+    }
+
+    public Needs purchasesAfterDailyWearForProfessionAndStratum(String profession, String stratum,
+                                                                  long headcount, HouseholdDurables goods) {
+        var daily = needsForProfessionAndStratum(profession, stratum, headcount);
+        return new Needs(projectedPurchase("consumer_goods", daily.consumerKg(), stratum, goods),
+                projectedPurchase("luxury_goods", daily.luxuryKg(), stratum, goods));
+    }
+
+    private double projectedPurchase(String material, double daily, String stratum,
+                                     HouseholdDurables goods) {
+        double current = goods.assets().massKg(material);
+        double wear = 1.0 / serviceLifeDaysForStratum(material, stratum);
+        double remaining = wear < 1.0
+                ? PhysicalUnitRounding.kilograms(current * (1.0 - wear)) : 0.0;
+        double retired = PhysicalUnitRounding.kilograms(current * wear);
+        return purchaseFromCustody(material, daily, remaining, retired, stratum, 1.0);
+    }
+
     public double optionalConsumerGoodsPurchase(String profession, long residents, HouseholdDurables goods) {
-        var daily = needs(profession, residents).consumerKg();
+        return optionalConsumerGoodsPurchaseForProfessionAndStratum(
+                profession, stratum(profession), residents, goods);
+    }
+
+    public double optionalConsumerGoodsPurchaseForProfessionAndStratum(String profession, String stratum,
+                                                                       long residents, HouseholdDurables goods) {
+        var daily = needsForProfessionAndStratum(profession, stratum, residents).consumerKg();
         double targetRatio = ServiceSectorPolicy.load().fullSurplusCoverageRatio();
-        return Math.max(0.0, purchase("consumer_goods", daily, goods, stratum(profession), targetRatio)
-                - purchase("consumer_goods", daily, goods, stratum(profession)));
+        return Math.max(0.0, purchase("consumer_goods", daily, goods, stratum, targetRatio)
+                - purchase("consumer_goods", daily, goods, stratum));
     }
 
     public double optionalConsumerGoodsPurchaseForStratum(String stratum, long residents, HouseholdDurables goods) {
@@ -208,7 +253,11 @@ public record HouseholdDemandPolicy(String defaultStratum, Map<String, Rates> st
     }
 
     public double coverageRatio(String material, String profession, long residents, HouseholdDurables goods) {
-        double baseline = stockTargetKgForProfession(material, profession, residents);
+        return coverageRatioForProfessionAndStratum(material, profession, stratum(profession), residents, goods);
+    }
+    public double coverageRatioForProfessionAndStratum(String material, String profession, String stratum,
+                                                        long residents, HouseholdDurables goods) {
+        double baseline = stockTargetKgForProfessionAndStratum(material, profession, stratum, residents);
         return baseline <= 0 ? 1.0 : goods.assets().massKg(material) / baseline;
     }
     public double coverageRatioForStratum(String material, String stratum, long residents, HouseholdDurables goods) {
@@ -237,13 +286,12 @@ public record HouseholdDemandPolicy(String defaultStratum, Map<String, Rates> st
         var custody = HouseholdDurableCustody.allocate(bodyId, counts, previous);
         Needs total = new Needs(0, 0);
         for (var entry : counts.entrySet()) {
-            var e = entry;
-            String profession = e.getKey().substring(e.getKey().lastIndexOf('/') + 1);
-            HouseholdAccount account = previous.get(e.getKey());
-            String stratum = account == null ? stratum(profession) : account.incomeStratum();
-            var goods = custody.getOrDefault(e.getKey(), HouseholdDurables.empty());
-            total = total.plus(purchases(profession, e.getValue(),
-                    goods.retire(goods.lastRetirementTurn() + 1, profession)));
+            String profession = entry.getKey().substring(entry.getKey().lastIndexOf('/') + 1);
+            HouseholdAccount account = previous.get(entry.getKey());
+            String incomeStratum = account == null ? stratum(profession) : account.incomeStratum();
+            var goods = custody.getOrDefault(entry.getKey(), HouseholdDurables.empty());
+            total = total.plus(purchasesAfterDailyWearForProfessionAndStratum(
+                    profession, incomeStratum, entry.getValue(), goods));
         }
         return total;
     }

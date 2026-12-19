@@ -24,6 +24,12 @@ public class CorporateProfitTaxProcessor {
                          Map<String, Double> collectedByBody) {}
 
     public Result process(GameState state) {
+        Set<String> corporationIds = new LinkedHashSet<>();
+        for (Corporation corporation : state.corporations()) corporationIds.add(corporation.id());
+        return process(state, BusinessEarnings.resultsByOwner(state, corporationIds));
+    }
+
+    Result process(GameState state, BusinessEarnings.OwnerResults earnings) {
         Map<String, IndustrialFacility> facilities = new HashMap<>();
         for (IndustrialFacility facility : state.industrialFacilities()) facilities.put(facility.id(), facility);
         Map<String, CorporateTaxAccount> previous = new HashMap<>();
@@ -32,27 +38,20 @@ public class CorporateProfitTaxProcessor {
         }
         Map<String, Empire> empires = new HashMap<>();
         for (Empire empire : state.empires()) empires.put(empire.id(), empire);
+        Map<String, List<IndustryAccount>> accountsByOwner = accountsByOwner(state, facilities);
+        Map<String, List<LaunchServiceActivity>> elevatorsByOwner = elevatorActivitiesByOwner(state, facilities);
         Set<String> eligibleBodies = eligibleTaxBodies(state);
         List<Corporation> corporations = new ArrayList<>();
         List<CorporateTaxAccount> accounts = new ArrayList<>();
         Map<String, Double> collected = new HashMap<>();
         for (Corporation corporation : state.corporations()) {
-            List<IndustryAccount> owned = state.industryAccounts().stream()
-                    .filter(account -> {
-                        IndustrialFacility facility = facilities.get(account.facilityId());
-                        return facility != null && IndustrialFacility.PRIVATE_CORPORATE.equals(facility.ownershipType())
-                                && corporation.id().equals(facility.ownerEntityId());
-                    }).toList();
+            List<IndustryAccount> owned = accountsByOwner.getOrDefault(corporation.id(), List.of());
             Empire empire = corporation.isIndependentNation() ? null : empires.get(corporation.empireId());
-            double profit = BusinessEarnings.result(state, corporation.id());
-            double nondeductibleInterest = BusinessEarnings.currentInterestExpense(state, corporation.id())
+            double profit = earnings.resultCredits().getOrDefault(corporation.id(), 0.0);
+            double nondeductibleInterest = earnings.interestExpenseCredits().getOrDefault(corporation.id(), 0.0)
                     * (1.0 - (empire == null ? 1.0 : empire.corporateInterestExpenseDeductibility()));
             profit += nondeductibleInterest;
-            List<LaunchServiceActivity> elevators = state.launchActivities().stream()
-                    .filter(activity -> corporation.id().equals(activity.providerOwnerId())
-                            && !facilities.containsKey(activity.providerId())
-                            && state.spaceElevators().stream().anyMatch(elevator ->
-                            elevator.id().equals(activity.providerId()))).toList();
+            List<LaunchServiceActivity> elevators = elevatorsByOwner.getOrDefault(corporation.id(), List.of());
             CorporateTaxAccount old = previous.get(corporation.id());
             double yardProfit = state.shipyardLedger().cumulativeProfit().getOrDefault(corporation.id(), 0.0);
             double oldLoss = old == null ? 0.0 : old.lossCarryforwardCredits();
@@ -64,7 +63,7 @@ public class CorporateProfitTaxProcessor {
             double settledNetProfit = yearEnd ? 0.0 : annualNetProfit;
             double rate = empire == null ? 0.0 : Math.clamp(empire.corporateTaxRate(), 0.0, 1.0);
             double assessed = taxable * rate;
-            double miningProfit = BusinessEarnings.cumulativeMiningProfit(state, corporation.id());
+            double miningProfit = earnings.miningProfitCredits().getOrDefault(corporation.id(), 0.0);
             Set<String> recipients = corporation.isIndependentNation() ? Set.of() : eligibleBodies;
             Map<String, Double> weights = taxRecipientWeights(owned, elevators, facilities, recipients);
             Map<String, Double> newClaims = allocateTax(assessed, weights, recipients,
@@ -89,6 +88,29 @@ public class CorporateProfitTaxProcessor {
             paidByBody.forEach((bodyId, amount) -> collected.merge(bodyId, amount, Double::sum));
         }
         return new Result(List.copyOf(corporations), List.copyOf(accounts), Map.copyOf(collected));
+    }
+
+    private Map<String, List<IndustryAccount>> accountsByOwner(GameState state,
+            Map<String, IndustrialFacility> facilities) {
+        Map<String, List<IndustryAccount>> grouped = new HashMap<>();
+        for (IndustryAccount account : state.industryAccounts()) {
+            IndustrialFacility facility = facilities.get(account.facilityId());
+            if (facility != null && IndustrialFacility.PRIVATE_CORPORATE.equals(facility.ownershipType()))
+                grouped.computeIfAbsent(facility.ownerEntityId(), ignored -> new ArrayList<>()).add(account);
+        }
+        return grouped;
+    }
+
+    private Map<String, List<LaunchServiceActivity>> elevatorActivitiesByOwner(GameState state,
+            Map<String, IndustrialFacility> facilities) {
+        Set<String> elevatorIds = new LinkedHashSet<>();
+        state.spaceElevators().forEach(elevator -> elevatorIds.add(elevator.id()));
+        Map<String, List<LaunchServiceActivity>> grouped = new HashMap<>();
+        for (LaunchServiceActivity activity : state.launchActivities()) {
+            if (facilities.containsKey(activity.providerId()) || !elevatorIds.contains(activity.providerId())) continue;
+            grouped.computeIfAbsent(activity.providerOwnerId(), ignored -> new ArrayList<>()).add(activity);
+        }
+        return grouped;
     }
 
     private Map<String, Double> taxRecipientWeights(List<IndustryAccount> owned,

@@ -626,7 +626,7 @@ class HouseholdGoodsRecipeTest {
                 .industryAccounts(List.of(new IndustryAccount("factory", Map.of(), recipe.outputsKg(), Map.of(),
                         0, 0, 0, 0, 0, 0).withOperatingCash(1e9)))
                 .businessLedger(com.spaceconquest.engine.economy.BusinessLedger.empty()
-                        .withServiceSectorAccount("earth", com.spaceconquest.engine.economy.ServiceSectorAccount
+                        .withServiceDeliveryRecord("earth", com.spaceconquest.engine.economy.ServiceDeliveryRecord
                                 .empty("earth").settleAgainstRequirement(0, 0, 0, 0, 0, 0, 0, 0, 0, 0)))
                 .marketAccounts(List.of(new MarketAccount("hub", 0))).facilityMarketHubIds(Map.of("factory", "hub")).build();
     }

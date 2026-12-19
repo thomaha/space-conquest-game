@@ -1,6 +1,8 @@
 {
-  "basicMaximumPppDollarsPerResidentMonth": 360.0,
-  "comfortableMaximumPppDollarsPerResidentMonth": 1500.0,
+  "basicMaximumPppDollarsPerResidentMonth": 330.0,
+  "comfortableMaximumPppDollarsPerResidentMonth": 1000.0,
   "creditsPerPppDollar": 1.0,
-  "incomeWindowDays": 30
+  "incomeWindowDays": 30,
+  "wealthQualificationMonths": 3.0,
+  "wealthRetentionMonths": 2.0
 }

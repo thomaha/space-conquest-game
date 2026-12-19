@@ -111,13 +111,13 @@ class FarmingApplicationDataTest {
         var automatic = new ProductionEquipment("automatic", equipment.processType(), 1e6, 1, "farmer", 1, 2);
         var facility = commissionWithEquipment(new IndustrialFacility("farm", "earth", recipe.applicationId(), "owner",
                 IndustrialFacility.PUBLIC_STATE, 1, 0, "farmer", false, 0, automatic), automatic);
-        var fullService = com.spaceconquest.engine.economy.ServiceSectorAccount.empty("earth")
+        var fullService = com.spaceconquest.engine.economy.ServiceDeliveryRecord.empty("earth")
                 .settleAgainstCategories(0, 0, 0, 0, 0, 0, 100, 100, 100, 1,
                         Map.of("basic", 80.0, "skilled", 10.0, "professional", 10.0),
                         Map.of("basic", 80.0, "skilled", 10.0, "professional", 10.0));
         var state = GameState.builder().solarSystems(DataModelLoader.loadSolarSystems()).empires(List.of(owner))
                 .businessLedger(com.spaceconquest.engine.economy.BusinessLedger.empty()
-                        .withServiceSectorAccount("earth", fullService))
+                        .withServiceDeliveryRecord("earth", fullService))
                 .industrialFacilities(List.of(facility)).build();
         assertEquals(1.0 / recipe.farming().growingDays(), ProductionWork.quote(state, facility, 0).batchesPerDay(), 1e-12);
         var manual = com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(new IndustrialFacility("farm", "earth", recipe.applicationId(), "owner", IndustrialFacility.PUBLIC_STATE, 1, 1, "farmer", false, 0));

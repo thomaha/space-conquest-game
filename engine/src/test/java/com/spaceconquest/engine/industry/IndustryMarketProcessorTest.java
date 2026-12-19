@@ -7,7 +7,7 @@ import com.spaceconquest.engine.Empire;
 import com.spaceconquest.engine.GameState;
 import com.spaceconquest.engine.MarketOrder;
 import com.spaceconquest.engine.economy.MarketAccount;
-import com.spaceconquest.engine.economy.ServiceSectorAccount;
+import com.spaceconquest.engine.economy.ServiceDeliveryRecord;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -47,6 +47,120 @@ class IndustryMarketProcessorTest {
                 "the general buffer covers fourteen days of the ramp-limited next-day plan");
     }
 
+    @Test
+    void inputRestockingCanConvertInputReserveIntoRequiredInventory() throws Exception {
+        var initial = com.spaceconquest.engine.economy.BusinessTestWorld.create("industrial_soil_cultivation");
+        var farm = initial.industrialFacilities().stream()
+                .filter(value -> value.id().equals("producer")).findFirst().orElseThrow();
+        var workers = Map.of(farm.id(), farm.allocatedWorkers());
+        var ownerId = farm.ownerEntityId();
+        var reserve = IndustryOperatingCashReserve.byPurchaseAccount(initial, workers)
+                .get("corporation:" + ownerId);
+        assertTrue(reserve > 0, "the active farm should retain its ten-day operating reserve");
+
+        var wellFunded = withCorporateCash(initial, ownerId, 1_000_000_000_000.0);
+        var fullRestock = processor.replenishInputs(wellFunded, workers, null);
+        double fullPurchase = fullRestock.industryAccounts().stream()
+                .filter(account -> account.facilityId().equals(farm.id())).findFirst().orElseThrow()
+                .inputCostsCredits();
+        assertTrue(fullPurchase > 0, "the farm fixture should request input purchases");
+
+        var constrained = withCorporateCash(initial, ownerId, reserve);
+        var partialRestock = processor.replenishInputs(constrained, workers, null);
+        double remainingCash = partialRestock.corporations().stream()
+                .filter(owner -> owner.id().equals(ownerId)).findFirst().orElseThrow().liquidCapitalReserves();
+        var prepared = applyRestock(constrained, partialRestock);
+        double partialPurchase = prepared.industryAccounts().stream()
+                .filter(account -> account.facilityId().equals(farm.id())).findFirst().orElseThrow()
+                .inputCostsCredits();
+        double remainingReserve = IndustryOperatingCashReserve.byPurchaseAccount(prepared, workers)
+                .getOrDefault("corporation:" + ownerId, 0.0);
+
+        assertTrue(partialPurchase > 0,
+                "required input stock should be restocked when cash equals the protected runway");
+        assertTrue(partialPurchase < fullPurchase,
+                "the ten-day runway funds only the matching portion of the fourteen-day input buffer");
+        assertTrue(remainingCash + 1e-6 >= remainingReserve,
+                "cash plus required input inventory must preserve the recalculated operating reserve");
+    }
+
+    @Test
+    void publicFacilityCanRestockRequiredInputsFromItsOperatingReserve() throws Exception {
+        var initial = com.spaceconquest.engine.economy.BusinessTestWorld.create("industrial_soil_cultivation");
+        var original = initial.industrialFacilities().stream()
+                .filter(value -> value.id().equals("producer")).findFirst().orElseThrow();
+        var facility = new IndustrialFacility(original.id(), original.planetId(), original.applicationId(), "owner",
+                IndustrialFacility.PUBLIC_STATE, original.tier(), original.allocatedWorkers(),
+                original.workerProfessionId(), original.isUndergoingExpansion(), original.expansionProgress(),
+                original.productionEquipment());
+        var account = IndustryAccount.empty(facility.id());
+        var state = initial.withIndustrialFacilities(initial.industrialFacilities().stream()
+                        .map(value -> value.id().equals(facility.id()) ? facility : value).toList())
+                .withIndustryAccounts(initial.industryAccounts().stream()
+                        .map(value -> value.facilityId().equals(facility.id()) ? account : value).toList());
+        var workers = Map.of(facility.id(), facility.allocatedWorkers());
+        double reserve = IndustryOperatingCashReserve.byPurchaseAccount(state, workers)
+                .getOrDefault("facility:" + facility.id(), 0.0);
+        state = state.withIndustryAccounts(state.industryAccounts().stream()
+                .map(value -> value.facilityId().equals(facility.id()) ? value.withOperatingCash(reserve) : value)
+                .toList());
+
+        var restock = processor.replenishInputs(state, workers, null);
+        var updated = restock.industryAccounts().stream()
+                .filter(value -> value.facilityId().equals(facility.id())).findFirst().orElseThrow();
+        assertTrue(updated.inputStockKg().getOrDefault("field_crop_seed_stock", 0.0) > 0,
+                "public facilities should convert reserve cash into required input inventory");
+    }
+
+    @Test
+    void requiredRestockingCanUseInputReserveWhenCashIsBelowTarget() throws Exception {
+        var initial = com.spaceconquest.engine.economy.BusinessTestWorld.create("industrial_soil_cultivation");
+        var original = initial.industrialFacilities().stream()
+                .filter(value -> value.id().equals("producer")).findFirst().orElseThrow();
+        var facility = new IndustrialFacility(original.id(), original.planetId(), original.applicationId(), "owner",
+                IndustrialFacility.PUBLIC_STATE, original.tier(), original.allocatedWorkers(),
+                original.workerProfessionId(), original.isUndergoingExpansion(), original.expansionProgress(),
+                original.productionEquipment());
+        var account = IndustryAccount.empty(facility.id());
+        var state = initial.withIndustrialFacilities(initial.industrialFacilities().stream()
+                        .map(value -> value.id().equals(facility.id()) ? facility : value).toList())
+                .withIndustryAccounts(initial.industryAccounts().stream()
+                        .map(value -> value.facilityId().equals(facility.id()) ? account : value).toList());
+        var workers = Map.of(facility.id(), facility.allocatedWorkers());
+        String purchaseAccount = "facility:" + facility.id();
+        double targetReserve = IndustryOperatingCashReserve.byPurchaseAccount(state, workers)
+                .getOrDefault(purchaseAccount, 0.0);
+        double minimumCash = IndustryOperatingCashReserve.minimumCashByPurchaseAccount(state, workers)
+                .getOrDefault(purchaseAccount, 0.0);
+        assertTrue(targetReserve > minimumCash && minimumCash > 0,
+                "the reserve should distinguish input stock from other ten-day operating costs");
+        double openingCash = minimumCash + (targetReserve - minimumCash) * 0.5;
+        state = state.withIndustryAccounts(state.industryAccounts().stream()
+                .map(value -> value.facilityId().equals(facility.id())
+                        ? value.withOperatingCash(openingCash) : value).toList());
+
+        var restock = processor.replenishInputs(state, workers, null);
+        var updated = restock.industryAccounts().stream()
+                .filter(value -> value.facilityId().equals(facility.id())).findFirst().orElseThrow();
+
+        assertTrue(updated.inputStockKg().getOrDefault("field_crop_seed_stock", 0.0) > 0,
+                "below-target cash should still buy required production inputs; target=" + targetReserve
+                        + ", floor=" + minimumCash + ", opening=" + openingCash + ", closing="
+                        + updated.operatingCashCredits() + ", stock=" + updated.inputStockKg());
+        assertTrue(updated.operatingCashCredits() >= minimumCash,
+                "required input purchases should preserve ten days of non-input operating costs");
+        assertTrue(updated.operatingCashCredits() < openingCash,
+                "the facility should use available input reserve instead of remaining idle");
+    }
+
+    private GameState withCorporateCash(GameState state, String corporationId, double cash) {
+        var corporations = state.corporations().stream().map(owner -> owner.id().equals(corporationId)
+                ? new Corporation(owner.id(), owner.name(), owner.empireId(), owner.headquartersEntityId(),
+                owner.marketOrientation(), cash, owner.ownedFacilityIds(), owner.ownedShipIds(),
+                owner.claimedVeinIds(), owner.controlledSystemIds()) : owner).toList();
+        return state.withCorporations(corporations);
+    }
+
     @Test void certifiedMarketShortageCanFlowThroughAFullHub() {
         var hub = new CommercialHub("hub", "earth", 0.0, 100.0, 100.0, 5.0, Map.of(), Map.of());
         var shortage = new MarketOrder("purified_water", 60.0, 75.0, 1.0, 0.0);
@@ -71,9 +185,7 @@ class IndustryMarketProcessorTest {
     @Test void sameDayProductionRunsInputSuppliersBeforeConsumers() {
         var computerFactory = facility("electronic_computers");
         var glassFactory = facility("industrial_glass_manufacturing");
-        var state = GameState.builder().industrialFacilities(List.of(computerFactory, glassFactory)).build();
-
-        var ordered = FacilityProductionOrder.producersFirst(state, state.industrialFacilities());
+        var ordered = FacilityProductionOrder.producersFirst(List.of(computerFactory, glassFactory));
 
         assertEquals("industrial_glass_manufacturing", ordered.getFirst().applicationId());
         assertEquals("electronic_computers", ordered.get(1).applicationId());
@@ -198,10 +310,10 @@ class IndustryMarketProcessorTest {
         initial = initial.withCorporations(List.of(new Corporation("corp", "Corp", "empire", "earth", "AGRICULTURE",
                 1_000_000, List.of("farm"), List.of(), List.of())));
         initial = requestStock(initial, "mod_bulk_liquid_supply_tank", 3500);
-        var serviceAccount = ServiceSectorAccount.empty("earth")
+        var serviceAccount = ServiceDeliveryRecord.empty("earth")
                 .settleAgainstRequirement(0, 0, 0, 0, 0, 100, 150, initial.turn() + 1);
         var serviced = initial.toBuilder().businessLedger(initial.businessLedger()
-                .withServiceSectorAccount("earth", serviceAccount)).build();
+                .withServiceDeliveryRecord("earth", serviceAccount)).build();
 
         var baseline = ProductionWork.quote(initial, plant, 200);
         var boosted = ProductionWork.quote(serviced, plant, 200);
@@ -481,7 +593,8 @@ class IndustryMarketProcessorTest {
                                     existing.pricePerKg(), existing.shortcomingScore())));
         CommercialHub iceHub = new CommercialHub("hub", "earth", 0.0, 10_000_000.0,
                 iceOrders.values().stream().mapToDouble(MarketOrder::supplyKg).sum(), 10.0, iceOrders);
-        GameState iceState = dry.toBuilder().industrialFacilities(commissionedIceFacilities)
+        GameState iceState = dry.toBuilder().solarSystems(List.of(dryIceSystem()))
+                .industrialFacilities(commissionedIceFacilities)
                 .empires(List.of(new Empire("empire", "Empire", "human", "Individualist", 0, .05,
                         List.of("sol"), List.of(), Map.of(), List.of("industrial_production", "water_ice_mining", "ice_water_treatment"), List.of())))
                 .geologicalDeposits(List.of(ice)).commercialHubs(List.of(iceHub))
@@ -516,7 +629,7 @@ class IndustryMarketProcessorTest {
                 1.0, true, "corp");
         var initial = state(mine, hub, 0.0, List.of(ice),
                 List.of("industrial_production", "water_ice_mining", "surface_water_treatment"))
-                .withSolarSystems(DataModelLoader.loadSolarSystems());
+                .withSolarSystems(List.of(dryIceSystem()));
         initial = initial.toBuilder().industrialFacilities(List.of(mine, treatment))
                 .industryAccounts(List.of(
                         new IndustryAccount(mine.id(), Map.of("water_ice", 1_000.0), Map.of(), Map.of(),
@@ -993,11 +1106,20 @@ class IndustryMarketProcessorTest {
         return withNeutralServices(state, "earth");
     }
 
+    private com.spaceconquest.engine.SolarSystem dryIceSystem() {
+        var earth = new com.spaceconquest.engine.Planet("earth", "Dry Earth fixture", "", 1e24, 9.81,
+                com.spaceconquest.engine.SolarRadiation.AU_KM,
+                0, 12742, "terrestrial", "breathable", false, 0, List.of("water_ice"), List.of(), List.of());
+        return new com.spaceconquest.engine.SolarSystem("sol", "Sol", "", 0, 0, 0,
+                com.spaceconquest.engine.SolarRadiation.SOLAR_MASS_KG,
+                1392700, "Yellow", List.of(earth), List.of());
+    }
+
     private GameState withNeutralServices(GameState state, String bodyId) {
-        var neutralServices = ServiceSectorAccount.empty(bodyId)
+        var neutralServices = ServiceDeliveryRecord.empty(bodyId)
                 .settleAgainstRequirement(0, 0, 0, 0, 0, 1, 1, state.turn());
         return state.toBuilder().businessLedger(state.businessLedger()
-                .withServiceSectorAccount(bodyId, neutralServices)).build();
+                .withServiceDeliveryRecord(bodyId, neutralServices)).build();
     }
 
     private GameState applyRestock(GameState state, IndustryMarketProcessor.TurnResult result) {

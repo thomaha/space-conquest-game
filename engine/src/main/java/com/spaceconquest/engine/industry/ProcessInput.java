@@ -2,15 +2,55 @@ package com.spaceconquest.engine.industry;
 
 import com.spaceconquest.engine.AtmosphericProfileCatalog;
 import com.spaceconquest.engine.GameState;
+import com.spaceconquest.engine.SolarSystem;
 import java.lang.ref.ReferenceQueue;
 import java.lang.ref.WeakReference;
 import java.util.*;
 
-/** A material quantity per process batch and the physical source that supplies it. */
+/** A process input or site condition, with its material quantity defined per batch. */
 public record ProcessInput(Source source, String materialId, double kgPerBatch, double minimumPartialPressureAtm) {
     private record DepositKey(String body, String material) {}
     private static final ReferenceQueue<List<GeologicalDeposit>> DEPOSIT_INDEX_QUEUE = new ReferenceQueue<>();
     private static final Map<IdentityListReference, DepositIndex> DEPOSIT_INDEXES = new HashMap<>();
+    private static final ReferenceQueue<List<SolarSystem>> ENVIRONMENT_INDEX_QUEUE = new ReferenceQueue<>();
+    private static final Map<EnvironmentListReference, EnvironmentIndex> ENVIRONMENT_INDEXES = new HashMap<>();
+    private record BodyEnvironment(boolean liquidWater, String atmosphere) {}
+
+    private static final class EnvironmentIndex {
+        private final Map<String, BodyEnvironment> bodies;
+
+        private EnvironmentIndex(List<SolarSystem> systems) {
+            Map<String, BodyEnvironment> indexed = new HashMap<>();
+            for (var system : systems) for (var planet : system.planets()) {
+                indexed.put(planet.id(), new BodyEnvironment(planet.hasLiquidWater(), planet.atmosphere()));
+                for (var moon : planet.moons()) indexed.put(moon.id(),
+                        new BodyEnvironment(moon.hasLiquidWater(), moon.atmosphere()));
+            }
+            bodies = Map.copyOf(indexed);
+        }
+
+        private BodyEnvironment body(String id) { return bodies.get(id); }
+    }
+
+    private static final class EnvironmentListReference extends WeakReference<List<SolarSystem>> {
+        private final int identityHash;
+
+        private EnvironmentListReference(List<SolarSystem> systems,
+                                         ReferenceQueue<List<SolarSystem>> queue) {
+            super(systems, queue);
+            identityHash = System.identityHashCode(systems);
+        }
+
+        @Override public int hashCode() { return identityHash; }
+
+        @Override
+        public boolean equals(Object other) {
+            if (this == other) return true;
+            if (!(other instanceof EnvironmentListReference reference)) return false;
+            List<SolarSystem> systems = get();
+            return systems != null && systems == reference.get();
+        }
+    }
 
     private static final class IdentityListReference extends WeakReference<List<GeologicalDeposit>> {
         private final int identityHash;
@@ -63,12 +103,15 @@ public record ProcessInput(Source source, String materialId, double kgPerBatch, 
         }
     }
 
-    public enum Source { MARKET, DEPOSIT, WILD_RESOURCE_STOCK, SURFACE_LIQUID_WATER, AMBIENT_ATMOSPHERE }
+    /** Surface-water source values are site gates; they are not bought or consumed as material. */
+    public enum Source { MARKET, DEPOSIT, WILD_RESOURCE_STOCK, SURFACE_LIQUID_WATER, NO_SURFACE_LIQUID_WATER, AMBIENT_ATMOSPHERE }
     public ProcessInput(Source source, String materialId, double kgPerBatch) {
         this(source, materialId, kgPerBatch, 0);
     }
     public ProcessInput {
-        if (source == null || materialId == null || materialId.isBlank() || !Double.isFinite(kgPerBatch) || kgPerBatch <= 0
+        boolean siteGate = source == Source.NO_SURFACE_LIQUID_WATER;
+        if (source == null || materialId == null || materialId.isBlank() || !Double.isFinite(kgPerBatch)
+                || siteGate && kgPerBatch != 0 || !siteGate && kgPerBatch <= 0
                 || !Double.isFinite(minimumPartialPressureAtm) || minimumPartialPressureAtm < 0
                 || minimumPartialPressureAtm > 0 && source != Source.AMBIENT_ATMOSPHERE)
             throw new IllegalArgumentException("Invalid process input");
@@ -81,22 +124,44 @@ public record ProcessInput(Source source, String materialId, double kgPerBatch, 
     }
 
     public static boolean environmentAvailable(GameState state, String body, List<ProcessInput> inputs) {
-        if (inputs.stream().noneMatch(i -> i.source == Source.SURFACE_LIQUID_WATER || i.source == Source.AMBIENT_ATMOSPHERE)) return true;
-        for (var system : state.solarSystems()) for (var planet : system.planets()) {
-            if (planet.id().equals(body)) return environmentAvailable(planet.hasLiquidWater(), planet.atmosphere(), inputs);
-            for (var moon : planet.moons()) if (moon.id().equals(body))
-                return environmentAvailable(moon.hasLiquidWater(), moon.atmosphere(), inputs);
-        }
+        if (!requiresEnvironment(inputs)) return true;
+        BodyEnvironment environment = environmentIndex(state).body(body);
+        return environment != null && environmentAvailable(environment.liquidWater(),
+                environment.atmosphere(), inputs);
+    }
+
+    private static boolean requiresEnvironment(List<ProcessInput> inputs) {
+        for (ProcessInput input : inputs)
+            if (input.source == Source.SURFACE_LIQUID_WATER || input.source == Source.NO_SURFACE_LIQUID_WATER
+                    || input.source == Source.AMBIENT_ATMOSPHERE) return true;
         return false;
     }
+
+    private static EnvironmentIndex environmentIndex(GameState state) {
+        List<SolarSystem> systems = state.solarSystems();
+        synchronized (ENVIRONMENT_INDEXES) {
+            EnvironmentListReference reference;
+            while ((reference = (EnvironmentListReference) ENVIRONMENT_INDEX_QUEUE.poll()) != null)
+                ENVIRONMENT_INDEXES.remove(reference);
+            EnvironmentIndex cached = ENVIRONMENT_INDEXES.get(new EnvironmentListReference(systems, null));
+            if (cached != null) return cached;
+            EnvironmentIndex created = new EnvironmentIndex(systems);
+            ENVIRONMENT_INDEXES.put(new EnvironmentListReference(systems, ENVIRONMENT_INDEX_QUEUE), created);
+            return created;
+        }
+    }
+
     public static boolean environmentAvailable(boolean water, String atmosphere, List<ProcessInput> inputs) {
-        if (!water && inputs.stream().anyMatch(i -> i.source == Source.SURFACE_LIQUID_WATER)) return false;
-        return inputs.stream().filter(i -> i.source == Source.AMBIENT_ATMOSPHERE)
-                .allMatch(input -> {
-                    double partialPressure = AtmosphericProfileCatalog.partialPressureAtm(atmosphere, input.materialId);
-                    return partialPressure > 1e-12
-                            && partialPressure + 1e-12 >= input.minimumPartialPressureAtm;
-                });
+        for (ProcessInput input : inputs) {
+            if (input.source == Source.SURFACE_LIQUID_WATER && !water) return false;
+            if (input.source == Source.NO_SURFACE_LIQUID_WATER && water) return false;
+            if (input.source == Source.AMBIENT_ATMOSPHERE) {
+                double partialPressure = AtmosphericProfileCatalog.partialPressureAtm(atmosphere, input.materialId);
+                if (partialPressure <= 1e-12
+                        || partialPressure + 1e-12 < input.minimumPartialPressureAtm) return false;
+            }
+        }
+        return true;
     }
 
     /** Bound only non-market sources; live settlement separately checks the current hub ledger. */

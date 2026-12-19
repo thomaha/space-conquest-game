@@ -3,7 +3,7 @@ package com.spaceconquest.engine.industry;
 import com.spaceconquest.engine.*;
 import com.spaceconquest.engine.economy.MarketAccount;
 import com.spaceconquest.engine.economy.MunicipalMaterialPolicy;
-import com.spaceconquest.engine.economy.ServiceSectorAccount;
+import com.spaceconquest.engine.economy.ServiceDeliveryRecord;
 import com.spaceconquest.engine.scenario.ScenarioFactoryAssets;
 import com.spaceconquest.engine.technology.DevelopmentCatalogValidation;
 import com.spaceconquest.engine.technology.DevelopmentKnowledge;
@@ -144,10 +144,10 @@ class TungstenIndustryTest {
                         recipe.inputsKg().values().stream().mapToDouble(Double::doubleValue).sum(), 10, orders)))
                 .industryAccounts(List.of(IndustryAccount.empty("factory").withOperatingCash(1e12)))
                 .marketAccounts(List.of(new MarketAccount("hub", 0))).build();
-        var neutralServices = ServiceSectorAccount.empty("earth")
+        var neutralServices = ServiceDeliveryRecord.empty("earth")
                 .settleAgainstRequirement(0, 0, 0, 0, 0, 1, 1, state.turn());
         return state.toBuilder().businessLedger(state.businessLedger()
-                .withServiceSectorAccount("earth", neutralServices)).build();
+                .withServiceDeliveryRecord("earth", neutralServices)).build();
     }
 
     private Map<String, MarketOrder> orders(GameState state) {

@@ -205,8 +205,12 @@ public record RefineryProcess(List<String> feedstocks, String defaultFeedstock, 
         }
     }
     public static RefineryState inventory(GameState state, String facilityId) {
-        var account = accountIndex(state.industryAccounts()).get(facilityId);
+        var account = account(state, facilityId);
         return account == null ? RefineryState.empty() : account.refineryState();
+    }
+
+    static IndustryAccount account(GameState state, String facilityId) {
+        return accountIndex(state.industryAccounts()).get(facilityId);
     }
 
     private static Map<String, IndustryAccount> accountIndex(List<IndustryAccount> accounts) {
@@ -232,10 +236,16 @@ public record RefineryProcess(List<String> feedstocks, String defaultFeedstock, 
 
     public static Plan plan(GameState state, IndustrialFacility facility, RefineryState inventory,
                             Map<String, Double> stockedInputsKg, OreInventory stockedInputAssays) {
+        return plan(state, facility, inventory, stockedInputsKg, stockedInputAssays,
+                FacilityMarketAccess.hub(state, facility));
+    }
+
+    static Plan plan(GameState state, IndustrialFacility facility, RefineryState inventory,
+                     Map<String, Double> stockedInputsKg, OreInventory stockedInputAssays,
+                     CommercialHub hub) {
         var template = DevelopedFactory.recipe(facility);
         if (template == null || template.refineryProcess() == null) return null;
         var process = template.refineryProcess();
-        var hub = FacilityMarketAccess.hub(state, facility);
         var profile = process.profile(state, facility.ownerEntityId());
         var stock = availableStock(hub, stockedInputsKg);
         var catalog = MaterialGradePolicy.catalog();
@@ -257,15 +267,9 @@ public record RefineryProcess(List<String> feedstocks, String defaultFeedstock, 
 
     private static Map<String, MaterialGradePolicy.MarketStock> availableStock(CommercialHub hub,
                                                                                 Map<String, Double> stockedInputsKg) {
-        var stock = new HashMap<String, MaterialGradePolicy.MarketStock>(hub == null
-                ? Map.of() : MaterialGradePolicy.marketStock(hub));
-        if (stockedInputsKg != null) stockedInputsKg.forEach((id, kg) -> {
-            if (kg == null || kg <= 0) return;
-            var market = stock.get(id);
-            stock.put(id, new MaterialGradePolicy.MarketStock(kg + (market == null ? 0 : market.availableKg()),
-                    market == null ? 0 : market.pricePerKg()));
-        });
-        return Map.copyOf(stock);
+        var market = hub == null ? Map.<String, MaterialGradePolicy.MarketStock>of()
+                : MaterialGradePolicy.marketStock(hub);
+        return MaterialGradePolicy.includeHeldStock(market, stockedInputsKg, (id, kg) -> 0);
     }
     private static boolean usable(Plan plan, CommercialHub hub,
                                   Map<String, MaterialGradePolicy.MarketStock> stock,

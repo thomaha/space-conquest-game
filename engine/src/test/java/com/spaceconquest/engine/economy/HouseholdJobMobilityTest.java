@@ -154,6 +154,23 @@ class HouseholdJobMobilityTest {
     }
 
     @Test
+    void artisansDoNotLeaveForAnEqualPayingFormalJob() {
+        var mobility = new HouseholdJobMobility();
+        var employment = new HouseholdEmployment(100, 0, 0, 0, 50, 0.0,
+                Map.of("farming", 50L));
+        var artisan = new HouseholdAccount("earth", "sol", "emp", "human", "artisan",
+                100, 0, 0, 0, 0, 0, Map.of(), 1, 1, 0, 0,
+                HouseholdWellbeing.healthy(), employment);
+
+        var cohorts = mobility.distribute("earth", "sol",
+                List.of(new Population("human", Map.of(30, 100L))),
+                Map.of(artisan.key(), artisan), Map.of("service_worker", 100L), List.of());
+
+        assertEquals(100L, cohortCount(cohorts, "artisan", 18));
+        assertEquals(0L, cohortCount(cohorts, "service_worker", 18));
+    }
+
+    @Test
     void dependentsMoveProportionallyWithArtisanEntrants() {
         var mobility = new HouseholdJobMobility();
         var employment = new HouseholdEmployment(1_000, 0, 0, 0, 100, 0.0,

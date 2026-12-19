@@ -107,12 +107,20 @@ public class IndustryMarketProcessor {
                               Map<String, ProductionWork.EnergyBudget> workEnergy,
                               Map<String, Double> billedPowerCosts,
                               MarketPurchaseQueue sharedPurchases) {
+        long prepareStart = com.spaceconquest.engine.market.MarketPerformanceDiagnostics.start();
         Ledger ledger = new Ledger(state, sharedPurchases);
         Map<String, IndustryAccount> previous = new HashMap<>();
         for (IndustryAccount account : state.industryAccounts()) previous.put(account.facilityId(), account);
         Map<String, LaunchSettlement> launchSettlements = launchSettlementsByProvider(state.launchActivities());
         List<IndustryAccount> accounts = new ArrayList<>();
-        for (IndustrialFacility facility : FacilityProductionOrder.producersFirst(state, state.industrialFacilities())) {
+        com.spaceconquest.engine.market.MarketPerformanceDiagnostics.finish(
+                "industry_production_setup", state.industrialFacilities().size(), prepareStart);
+        long orderingStart = com.spaceconquest.engine.market.MarketPerformanceDiagnostics.start();
+        var orderedFacilities = FacilityProductionOrder.producersFirst(state.industrialFacilities());
+        com.spaceconquest.engine.market.MarketPerformanceDiagnostics.finish(
+                "industry_facility_ordering", orderedFacilities.size(), orderingStart);
+        long facilityLoopStart = com.spaceconquest.engine.market.MarketPerformanceDiagnostics.start();
+        for (IndustrialFacility facility : orderedFacilities) {
             IndustryAccount old = previous.get(facility.id());
             IndustryAccount day = processFacility(facility, old,
                     poweredWorkers.getOrDefault(facility.id(), 0),
@@ -123,8 +131,13 @@ public class IndustryMarketProcessor {
             if (launch != null) day = day.withPowerSale(launch.fees()).withPowerCost(launch.powerCosts());
             accounts.add(day);
         }
+        com.spaceconquest.engine.market.MarketPerformanceDiagnostics.finish(
+                "industry_facility_production_loop", accounts.size(), facilityLoopStart);
+        long settlementStart = com.spaceconquest.engine.market.MarketPerformanceDiagnostics.start();
         ledger.payProductionGenerators();
         accounts = accounts.stream().map(ledger.cash::withDay).toList();
+        com.spaceconquest.engine.market.MarketPerformanceDiagnostics.finish(
+                "industry_production_settlement", accounts.size(), settlementStart);
         return new TurnResult(List.copyOf(ledger.empires.values()), List.copyOf(ledger.corporations.values()),
                 List.copyOf(ledger.hubs.values()), List.copyOf(ledger.marketAccounts.values()),
                 List.copyOf(ledger.deposits.values()), List.copyOf(accounts),
@@ -141,11 +154,19 @@ public class IndustryMarketProcessor {
         Ledger ledger = new Ledger(state, sharedPurchases);
         Map<String, IndustryAccount> accounts = new LinkedHashMap<>();
         for (IndustryAccount account : state.industryAccounts()) accounts.put(account.facilityId(), account);
+        Map<String, IndustryOperatingCashReserve.FacilityPlanContext> plans =
+                IndustryOperatingCashReserve.planningContexts(state, accounts);
+        IndustryOperatingCashReserve.PurchaseAccountReserves reserves =
+                IndustryOperatingCashReserve.reservesByPurchaseAccount(state, paidWorkers, plans);
+        Map<String, Double> protectedCash = new HashMap<>(reserves.protectedCash());
+        Map<String, Double> minimumCash = reserves.minimumCash();
         for (IndustrialFacility facility : state.industrialFacilities()) {
             IndustryAccount account = accounts.getOrDefault(facility.id(), IndustryAccount.empty(facility.id()));
-            IndustryRecipeCatalog.Recipe recipe = IndustryRecipeCatalog.planForFacility(state, facility,
-                    account.inputStockKg()).recipe();
+            IndustryOperatingCashReserve.FacilityPlanContext context = plans.get(facility.id());
+            IndustryRecipeCatalog.FacilityPlan facilityPlan = context.plan();
+            IndustryRecipeCatalog.Recipe recipe = facilityPlan.recipe();
             CommercialHub hub = ledger.hubOn(facility);
+            CommercialHub reserveHub = context.reserveHub();
             if (recipe == null || recipe.inputsKg().isEmpty() || hub == null) continue;
             var operatingDecision = state.businessLedger().operatingDecisions().get(facility.id());
             boolean restarting = operatingDecision != null && !operatingDecision.operate();
@@ -161,27 +182,47 @@ public class IndustryMarketProcessor {
             double targetBatches = inputBufferBatches(state, facility, recipe, account, plannedWorkers);
             targetBatches = Math.min(targetBatches, demandedBatches);
             if (targetBatches <= 0) continue;
+            double reserveBatches = IndustryOperatingCashReserve.plannedBatches(state, facility, facilityPlan,
+                    plannedWorkers);
+            reserveBatches = Math.min(reserveBatches,
+                    FactoryStaffing.replenishmentBatches(state, facility, recipe, reserveHub));
+            double reserveDays = OperatingReservePolicy.forFacilityApplication(facility.applicationId()).targetDays();
             Map<String, Double> inputStock = account.inputStockKg();
-            Map<String, MaterialGradePolicy.MarketStock> available = new HashMap<>(
-                    MaterialGradePolicy.marketStock(state, facility, hub));
-            inputStock.forEach((id, kg) -> available.merge(id,
-                    new MaterialGradePolicy.MarketStock(kg, 0.0),
-                    (market, stored) -> new MaterialGradePolicy.MarketStock(
-                            market.availableKg() + stored.availableKg(), market.pricePerKg())));
+            Map<String, MaterialGradePolicy.MarketStock> available = MaterialGradePolicy.includeHeldStock(
+                    MaterialGradePolicy.marketStock(state, facility, hub), inputStock, (id, kg) -> 0.0);
             Map<String, Double> required = recipe.requiredInputsKg();
             var requiredPlan = MaterialGradePolicy.planMarketInputs(required, targetBatches,
                     available, MATERIALS.values());
             Map<String, Double> requiredPurchases = subtractInventory(requiredPlan.purchaseKg(), inputStock);
-            var requiredSettlement = purchaseInputBasket(requiredPurchases, facility, hub, ledger);
+            String purchaseAccountId = ledger.purchaseAccountId(facility);
+            double reserve = protectedCash.getOrDefault(purchaseAccountId, 0.0);
+            Map<String, Double> requestedStock = new HashMap<>(inputStock);
+            requiredPurchases.forEach((id, kg) -> requestedStock.merge(id, kg, Double::sum));
+            double currentInputCredit = IndustryOperatingCashReserve.inputInventoryReserveValue(
+                    state, facility, reserveHub, recipe, reserveBatches, inputStock, reserveDays);
+            double requestedInputCredit = IndustryOperatingCashReserve.inputInventoryReserveValue(
+                    state, facility, reserveHub, recipe, reserveBatches, requestedStock, reserveDays);
+            double reserveReleaseLimit = Math.max(0, requestedInputCredit - currentInputCredit);
+            double balance = ledger.ownerBalance(facility);
+            double protectedRequiredCash = balance + 1e-6 < reserve
+                    ? minimumCash.getOrDefault(purchaseAccountId, 0.0)
+                    : Math.max(0, reserve - reserveReleaseLimit);
+            var requiredSettlement = purchaseInputBasket(requiredPurchases, facility, hub, ledger,
+                    protectedRequiredCash);
             double cost = requiredSettlement.costCredits();
             Map<String, Double> stocked = new HashMap<>(inputStock);
             OreInventory purchasedAssays = requiredSettlement.purchasedAssays();
             requiredSettlement.purchasedKg().forEach((id, kg) -> stocked.merge(id, kg, Double::sum));
+            double actualInputCredit = IndustryOperatingCashReserve.inputInventoryReserveValue(
+                    state, facility, reserveHub, recipe, reserveBatches, stocked, reserveDays);
+            double reserveReleased = Math.max(0, actualInputCredit - currentInputCredit);
+            protectedCash.put(purchaseAccountId, Math.max(0, reserve - reserveReleased));
             Map<String, Double> optional = optionalInputs(recipe);
             if (!optional.isEmpty()) {
                 Map<String, Double> optionalPurchases = optionalInputPurchases(optional, requiredPlan.batches(),
                         available, stocked);
-                var optionalSettlement = purchaseInputBasket(optionalPurchases, facility, hub, ledger);
+                var optionalSettlement = purchaseInputBasket(optionalPurchases, facility, hub, ledger,
+                        protectedCash.getOrDefault(purchaseAccountId, 0.0));
                 optionalSettlement.purchasedKg().forEach((id, kg) -> stocked.merge(id, kg, Double::sum));
                 purchasedAssays = purchasedAssays.plus(optionalSettlement.purchasedAssays());
                 cost += optionalSettlement.costCredits();
@@ -241,11 +282,11 @@ public class IndustryMarketProcessor {
     }
 
     private InputRestockSettlement purchaseInputBasket(Map<String, Double> requested, IndustrialFacility facility,
-            CommercialHub hub, Ledger ledger) {
+            CommercialHub hub, Ledger ledger, double protectedCash) {
         if (requested.isEmpty()) return new InputRestockSettlement(Map.of(), 0, OreInventory.empty());
         double cost = buyerCostCredits(requested, facility, hub, ledger);
         double cash = IndustrialFacility.HIVE_GRID.equals(facility.ownershipType())
-                ? Double.MAX_VALUE : Math.max(0.0, ledger.ownerBalance(facility));
+                ? Double.MAX_VALUE : Math.max(0.0, ledger.ownerBalance(facility) - protectedCash);
         double fraction = cost <= 0 ? 1 : Math.clamp(cash / cost, 0, 1);
         Map<String, Double> purchased = scalePurchases(requested, fraction);
         OreInventory purchasedAssays = purchasedAssays(ledger.hubs.get(hub.id()), purchased);
@@ -337,6 +378,7 @@ public class IndustryMarketProcessor {
                                              int actualPaidWorkers, Ledger ledger,
                                              Map<String, ProductionWork.EnergyBudget> workEnergy,
                                              double billedPowerCosts) {
+        long recipeStart = com.spaceconquest.engine.market.MarketPerformanceDiagnostics.start();
         Map<String, Double> stock = new HashMap<>(previous == null ? Map.of() : previous.unsoldStockKg());
         Map<String, Double> inputStock = new HashMap<>(previous == null ? Map.of() : previous.inputStockKg());
         OreInventory inputOreInventory = previous == null ? OreInventory.empty() : previous.inputOreInventory();
@@ -348,27 +390,42 @@ public class IndustryMarketProcessor {
         double maintainedCapacity = previous == null ? 1.0 : previous.assetConditionFraction();
         var refinery = previous == null ? RefineryState.empty() : previous.refineryState();
         var farming = previous == null ? FarmingState.empty() : previous.farmingState();
-        var refining = RefineryProcess.plan(ledger.state.withCommercialHubs(List.copyOf(ledger.hubs.values())),
-                facility, refinery, inputStock, inputOreInventory);
+        CommercialHub hub = ledger.hubOn(facility);
+        boolean workBased = ProductionWork.definition(facility.applicationId()) != null;
+        boolean operationAllowed = com.spaceconquest.engine.economy.BusinessOperatingPlan.allowed(
+                ledger.state, facility);
+        boolean staffedWork = poweredWorkers > 0 && facility.allocatedWorkers() > 0;
+        boolean autonomousWork = workBased && facility.productionEquipment() != null
+                && facility.productionEquipment().autonomousFraction() > 0;
+        boolean canWork = hub != null && operationAllowed && facility.tier() > 0
+                && !facility.isUndergoingExpansion()
+                && (staffedWork || autonomousWork);
+        boolean hasStoredOutput = hasStoredOutput(stock);
+        boolean needsDynamicRecipe = canWork || hub != null && hasStoredOutput;
+        var refining = needsDynamicRecipe
+                ? RefineryProcess.plan(ledger.state, facility, refinery, inputStock, inputOreInventory, hub) : null;
         IndustryRecipeCatalog.Recipe recipe = refining == null ? DevelopedFactory.recipe(facility) : refining.recipe();
         if (recipe != null && recipe.farming() != null && recipe.farming().establishmentDays() > 0)
             farming = farming.beginEstablishment(recipe.applicationId(), ledger.state.turn());
         if (refining != null && !refining.outputAssaysPerBatch().lots().isEmpty())
             ledger.plannedOre.put(facility.id(), refining.outputAssaysPerBatch());
-        CommercialHub hub = ledger.hubOn(facility);
-        recipe = IndustryRecipeCatalog.selectAvailableInputOption(recipe, hub, inputStock);
-        var assayed = AssayProcess.plan(recipe, hub, inputOreInventory, inputStock);
-        if (assayed != null) {
-            recipe = assayed.recipe();
-            ledger.plannedOre.put(facility.id(), assayed.outputsPerBatch());
+        if (needsDynamicRecipe) {
+            recipe = IndustryRecipeCatalog.selectAvailableInputOption(recipe, hub, inputStock);
+            var assayed = AssayProcess.plan(recipe, hub, inputOreInventory, inputStock);
+            if (assayed != null) {
+                recipe = assayed.recipe();
+                ledger.plannedOre.put(facility.id(), assayed.outputsPerBatch());
+            }
         }
+        var facilityPlan = new IndustryRecipeCatalog.FacilityPlan(recipe, refining);
+        com.spaceconquest.engine.market.MarketPerformanceDiagnostics.finish(
+                "industry_facility_recipe_resolution", 1, recipeStart);
+        long workStart = com.spaceconquest.engine.market.MarketPerformanceDiagnostics.start();
         double inputCosts = 0.0;
-        boolean workBased = ProductionWork.definition(facility.applicationId()) != null;
         double powerCosts = workBased ? 0.0 : Math.max(0.0, billedPowerCosts);
-        ProductionWork.Definition workDefinition = workBased
-                ? ProductionWork.definition(ledger.state, facility) : null;
+        ProductionWork.Definition workDefinition = workBased ? ProductionWork.definition(facilityPlan) : null;
         if (recipe != null && hub != null && (workBased || poweredWorkers > 0 && facility.allocatedWorkers() > 0)
-                && com.spaceconquest.engine.economy.BusinessOperatingPlan.allowed(ledger.state, facility)
+                && operationAllowed
                 && IndustryRecipeCatalog.isUnlocked(ledger.state, facility)
                 && facility.tier() >= recipe.minTier()
                 && FacilityManufacturingCapacity.canOperate(ledger.state, facility)
@@ -382,9 +439,10 @@ public class IndustryMarketProcessor {
                 // Compatibility processor entry points supply settled powered operators but no grid budget.
                 int operators = IndustrialFacility.HIVE_GRID.equals(facility.ownershipType())
                         ? facility.allocatedWorkers() : actualPaidWorkers;
-                var quote = ProductionWork.quote(ledger.state, facility, operators);
+                var quote = ProductionWork.quote(ledger.state, facility, operators, facilityPlan);
                 budget = workEnergy == null
-                        ? new ProductionWork.EnergyBudget(ProductionWork.quote(ledger.state, facility, poweredWorkers).energyKwh(), 0)
+                        ? new ProductionWork.EnergyBudget(ProductionWork.quote(ledger.state, facility, poweredWorkers,
+                        facilityPlan).energyKwh(), 0)
                         : workEnergy.getOrDefault(facility.id(), new ProductionWork.EnergyBudget(0, 0));
                 batches = Math.min(quote.batchesPerDay(), budget.availableKwh()
                         / workDefinition.energyKwhPerBatch());
@@ -418,28 +476,45 @@ public class IndustryMarketProcessor {
                 if (refining != null) refinery = refining.complete(batches, ledger.state.turn());
             }
         }
+        com.spaceconquest.engine.market.MarketPerformanceDiagnostics.finish(
+                "industry_facility_work_and_production", 1, workStart);
+        long closingStart = com.spaceconquest.engine.market.MarketPerformanceDiagnostics.start();
         if (recipe != null && recipe.farming() != null && farming.mature(ledger.state.turn(), recipe.farming())) {
             produce(recipe, farming.harvestableOutputBatches(ledger.state.turn()), facility, ledger, stock, produced);
             farming = farming.harvested(ledger.state.turn(), recipe.farming());
         }
+        long retentionStart = com.spaceconquest.engine.market.MarketPerformanceDiagnostics.start();
         Map<String, Double> retained = retainHouseholdOutputs(workDefinition, facility, produced, stock, ledger);
+        com.spaceconquest.engine.market.MarketPerformanceDiagnostics.finish(
+                "industry_household_retention", 1, retentionStart);
+        long maintenanceStart = com.spaceconquest.engine.market.MarketPerformanceDiagnostics.start();
         MaintenanceSettlement materialMaintenance = buyMaintenanceMaterials(facility, hub, ledger);
         addMaintenanceRecovery(facility, materialMaintenance.recoveredKg(), stock, ledger);
+        com.spaceconquest.engine.market.MarketPerformanceDiagnostics.finish(
+                "industry_material_maintenance", 1, maintenanceStart);
+        long saleStart = com.spaceconquest.engine.market.MarketPerformanceDiagnostics.start();
         double sales = sellStock(facility, hub, recipe, stock, sold, captured, ledger);
+        com.spaceconquest.engine.market.MarketPerformanceDiagnostics.finish(
+                "industry_stock_sale", 1, saleStart);
         double requiredFixedMaintenance = OperatingReservePolicy.maintenance(facility);
         double fixedMaintenance = Math.min(requiredFixedMaintenance,
                 ledger.ownerBalance(facility));
         if (fixedMaintenance > 0.0) ledger.changeOwnerBalance(facility, -fixedMaintenance);
         double maintenance = materialMaintenance.costCredits() + fixedMaintenance;
-        return new IndustryAccount(facility.id(), stock, produced, sold, inputCosts,
-                wages, sales, 0.0, 0.0, powerCosts).withMaintenanceCost(maintenance)
-                .withMaintenanceCoverage(materialMaintenance.coverageFraction())
-                .withPaidWorkers(actualPaidWorkers).withRefineryState(refinery).withFarmingState(farming)
-                .withCapturedKg(captured)
-                .withOreInventory(ledger.ore.getOrDefault(facility.id(), OreInventory.empty())).withPendingProduction(pending)
-                .withInputStockKg(inputStock).withInputAssayInventory(inputOreInventory)
-                .withHouseholdRetainedKg(retained)
-                .withAssetConditionFraction(maintainedCapacity);
+        var result = new IndustryAccount(facility.id(), stock, produced, sold, inputCosts,
+                wages, sales, 0.0, 0.0, powerCosts, ledger.cash.currentBalanceCredits(facility.id()),
+                previous != null && previous.publicSubsidyEnabled(), 0.0, maintenance,
+                materialMaintenance.coverageFraction(), actualPaidWorkers, refinery, farming,
+                ledger.ore.getOrDefault(facility.id(), OreInventory.empty()), pending, captured,
+                inputStock, inputOreInventory, retained, maintainedCapacity);
+        com.spaceconquest.engine.market.MarketPerformanceDiagnostics.finish(
+                "industry_facility_closing", 1, closingStart);
+        return result;
+    }
+
+    private boolean hasStoredOutput(Map<String, Double> stock) {
+        for (double amount : stock.values()) if (amount > INVENTORY_EPSILON_KG) return true;
+        return false;
     }
 
     private Map<String, Double> retainHouseholdOutputs(ProductionWork.Definition work,
@@ -451,7 +526,8 @@ public class IndustryMarketProcessor {
             if (entry.getValue() <= 0) continue;
             double made = Math.max(0, produced.getOrDefault(entry.getKey(), 0.0));
             double retainable = householdFoodMaterial(entry.getKey())
-                    ? foodRetentionTarget(ledger, facility, entry.getKey(), made, entry.getValue())
+                    ? foodRetentionTarget(ledger, facility, entry.getKey(), made, entry.getValue(),
+                            work.equipment().operatorProfession())
                     : artisanInputRetentionTarget(ledger, facility, entry.getKey(), made,
                             entry.getValue(), work.equipment().operatorProfession(), artisanGoods);
             double amount = Math.min(stock.getOrDefault(entry.getKey(), 0.0),
@@ -470,8 +546,8 @@ public class IndustryMarketProcessor {
     }
 
     private double foodRetentionTarget(Ledger ledger, IndustrialFacility facility, String material,
-            double producedKg, double maximumShare) {
-        var reserve = householdAnnualFoodReserve(ledger, facility, material);
+            double producedKg, double maximumShare, String profession) {
+        var reserve = householdAnnualFoodReserve(ledger, facility, material, profession);
         return com.spaceconquest.engine.economy.ArtisanFoodReservePolicy.load().householdRetentionKg(
                 producedKg, reserve.dailyNeedKg(), reserve.storedKg(), maximumShare);
     }
@@ -480,21 +556,12 @@ public class IndustryMarketProcessor {
             double producedKg, double maximumShare, String operatorProfession,
             com.spaceconquest.engine.economy.ArtisanConsumerGoodsPolicy policy) {
         if (policy.fallbackInputRatio(material) <= 0) return 0;
-        long artisans = ledger.state.householdAccounts().stream()
-                .filter(group -> facility.planetId().equals(group.bodyId())
-                        && operatorProfession.equals(group.professionId()))
-                .mapToLong(household -> household.employment().artisanWorkers()).sum();
+        var householdTotals = ledger.householdReserves.forGroup(facility.planetId(), operatorProfession);
+        long artisans = householdTotals.artisanWorkers();
         double target = policy.householdInputReserveKg(material, artisans);
-        double stored = ledger.state.householdAccounts().stream()
-                .filter(group -> facility.planetId().equals(group.bodyId())
-                        && operatorProfession.equals(group.professionId()))
-                .mapToDouble(group -> group.artisanInventory().stockKg()
-                        .getOrDefault(material, 0.0)).sum();
-        String reservationSuffix = "/" + material;
-        stored += ledger.householdArtisanInputReservedKg.entrySet().stream()
-                .filter(entry -> entry.getKey().startsWith(facility.planetId() + "/" + operatorProfession + "/")
-                        && entry.getKey().endsWith(reservationSuffix))
-                .mapToDouble(Map.Entry::getValue).sum();
+        double stored = householdTotals.artisanInputsKg().getOrDefault(material, 0.0);
+        stored += ledger.householdArtisanInputReservedKg.getOrDefault(
+                facility.planetId() + "/" + operatorProfession + "/" + material, 0.0);
         return Math.min(producedKg * maximumShare, Math.max(0, target - stored));
     }
 
@@ -507,18 +574,12 @@ public class IndustryMarketProcessor {
     }
 
     private HouseholdFoodReserve householdAnnualFoodReserve(Ledger ledger, IndustrialFacility facility,
-                                                               String materialId) {
+            String materialId, String profession) {
         var policy = com.spaceconquest.engine.economy.HouseholdNeedsPolicy.load();
-        String profession = ProductionWork.definition(ledger.state, facility).equipment().operatorProfession();
-        double dailyNeed = 0;
-        double stored = 0;
-        for (var household : ledger.state.householdAccounts()) {
-            if (!facility.planetId().equals(household.bodyId()) || !profession.equals(household.professionId())) continue;
-            Map<String, Double> physiology = Map.of(policy.qualityFoodEligibilityMaterial(), 1.0);
-            double need = dailyFoodNeed(policy, materialId, profession, household.headcount(), physiology);
-            dailyNeed += need;
-            stored += household.foodPantry().stockKg().getOrDefault(materialId, 0.0);
-        }
+        var totals = ledger.householdReserves.forGroup(facility.planetId(), profession);
+        Map<String, Double> physiology = Map.of(policy.qualityFoodEligibilityMaterial(), 1.0);
+        double dailyNeed = dailyFoodNeed(policy, materialId, profession, totals.residents(), physiology);
+        double stored = totals.foodKg().getOrDefault(materialId, 0.0);
         String groupKey = facility.planetId() + "/" + profession + "/" + materialId;
         stored += ledger.householdFoodReservedKg.getOrDefault(groupKey, 0.0);
         return new HouseholdFoodReserve(dailyNeed, stored);
@@ -616,7 +677,7 @@ public class IndustryMarketProcessor {
         if (needs.isEmpty()) return new MaintenanceSettlement(0, 1, Map.of());
         if (hub == null) return new MaintenanceSettlement(0, 0, Map.of());
         CommercialHub currentHub = ledger.hubs.get(hub.id());
-        var plan = planMaintenanceMaterials(needs, facility, currentHub, ledger.state);
+        var plan = planMaintenanceMaterials(needs, currentHub);
         if (plan.purchasesKg().isEmpty()) return new MaintenanceSettlement(0,
                 maintenanceMaterialFraction(plan.coverageByMaterial()), Map.of());
         double buyerCost = buyerCostCredits(plan.purchasesKg(), facility, currentHub, ledger);
@@ -646,9 +707,8 @@ public class IndustryMarketProcessor {
                 ledger.ore.getOrDefault(facility.id(), OreInventory.empty()).plus(new OreInventory(lots)));
     }
 
-    private MaintenanceMaterialPlan planMaintenanceMaterials(Map<String, Double> needs,
-            IndustrialFacility facility, CommercialHub hub, GameState state) {
-        var remaining = new HashMap<>(MaterialGradePolicy.marketStock(state, facility, hub));
+    private MaintenanceMaterialPlan planMaintenanceMaterials(Map<String, Double> needs, CommercialHub hub) {
+        var remaining = new HashMap<String, Double>();
         var purchases = new HashMap<String, Double>();
         var coverage = new HashMap<String, Double>();
         var requirements = needs.entrySet().stream().sorted(
@@ -656,14 +716,27 @@ public class IndustryMarketProcessor {
                         entry -> MaterialGradePolicy.minimumGrade(entry.getKey(), MATERIALS.values())).reversed()
                         .thenComparing(Map.Entry::getKey)).toList();
         for (var requirement : requirements) {
-            var plan = MaterialGradePolicy.planMarketInputs(Map.of(requirement.getKey(), requirement.getValue()),
-                    1, remaining, MATERIALS.values());
-            coverage.put(requirement.getKey(), Math.clamp(plan.batches(), 0.0, 1.0));
-            for (var purchase : plan.purchaseKg().entrySet()) {
-                purchases.merge(purchase.getKey(), purchase.getValue(), Double::sum);
-                var stock = remaining.get(purchase.getKey());
-                if (stock != null) remaining.put(purchase.getKey(), new MaterialGradePolicy.MarketStock(
-                        Math.max(0, stock.availableKg() - purchase.getValue()), stock.pricePerKg()));
+            double requiredKg = requirement.getValue();
+            var candidates = MaterialGradePolicy.qualifyingMaterialIds(requirement.getKey(), MATERIALS.values());
+            double availableKg = 0.0;
+            for (String candidate : candidates)
+                availableKg += remaining.computeIfAbsent(candidate, id -> {
+                    var order = hub.activeOrders().get(id);
+                    return order == null ? 0.0 : Math.max(0.0, order.supplyKg());
+                });
+            double fraction = requiredKg <= 0.0 ? 1.0 : Math.clamp(availableKg / requiredKg, 0.0, 1.0);
+            if (fraction <= 1e-9) fraction = 0.0;
+            coverage.put(requirement.getKey(), fraction);
+            double toPurchase = requiredKg * fraction;
+            for (String candidate : candidates) {
+                double available = remaining.getOrDefault(candidate, 0.0);
+                double amount = Math.min(toPurchase, available);
+                if (amount > 0.0) {
+                    purchases.merge(candidate, amount, Double::sum);
+                    remaining.put(candidate, available - amount);
+                    toPurchase -= amount;
+                }
+                if (toPurchase <= Math.ulp(Math.abs(requiredKg)) * 8.0) break;
             }
         }
         return new MaintenanceMaterialPlan(Map.copyOf(purchases), Map.copyOf(coverage));
@@ -808,12 +881,7 @@ public class IndustryMarketProcessor {
             double tracked = made.massKg(output.getKey());
             if (output.getValue() > tracked)
                 lots.add(new OreLot(output.getKey(), "process:" + recipe.applicationId(),
-                        (output.getValue() - tracked) * batches,
-                        new OreAssay(material.composition(), material.hydrocarbonFamilyVolumePercent(),
-                                material.distillationVolumePercentByBoilingPointC(), material.weightPerUnit() > 0
-                                ? material.weightPerUnit() : null,
-                                material.distillationElementMassPercentByBoilingPointC(),
-                                material.distillationFamilyVolumePercentByBoilingPointC())));
+                        (output.getValue() - tracked) * batches, OreAssay.standard(output.getKey())));
         }
         // A direct extraction preserves the deposit assay rather than duplicating planned or reference stock.
         for (var lot : extracted.lots()) if (recipe.outputsKg().containsKey(lot.materialId())) lots.add(lot);
@@ -825,12 +893,43 @@ public class IndustryMarketProcessor {
                                Map<String, Double> stock, Map<String, Double> sold,
                                Map<String, Double> captured, Ledger ledger) {
         if (initialHub == null) return 0.0;
-        stock.replaceAll((resource, kg) -> com.spaceconquest.engine.PhysicalUnitRounding.kilograms(kg));
-        stock.entrySet().removeIf(entry -> entry.getValue() <= INVENTORY_EPSILON_KG);
+        long normalizeStart = com.spaceconquest.engine.market.MarketPerformanceDiagnostics.start();
+        boolean hasPhysicalStock = false;
+        for (double amount : stock.values()) {
+            if (amount > INVENTORY_EPSILON_KG) {
+                hasPhysicalStock = true;
+                break;
+            }
+        }
+        if (!hasPhysicalStock) {
+            stock.clear();
+            OreInventory inventory = ledger.ore.get(facility.id());
+            if (inventory != null && !inventory.lots().isEmpty())
+                ledger.ore.put(facility.id(), inventory.aligned(stock));
+            com.spaceconquest.engine.market.MarketPerformanceDiagnostics.finish(
+                    "industry_stock_normalization", 1, normalizeStart);
+            return 0.0;
+        }
+        var stockEntries = stock.entrySet().iterator();
+        while (stockEntries.hasNext()) {
+            var entry = stockEntries.next();
+            double kg = entry.getValue();
+            double roundedKg = com.spaceconquest.engine.PhysicalUnitRounding.kilograms(kg);
+            if (roundedKg <= INVENTORY_EPSILON_KG) stockEntries.remove();
+            else if (roundedKg != kg) entry.setValue(roundedKg);
+        }
         ledger.ore.put(facility.id(), ledger.ore.getOrDefault(facility.id(), OreInventory.empty()).aligned(stock));
+        com.spaceconquest.engine.market.MarketPerformanceDiagnostics.finish(
+                "industry_stock_normalization", stock.size(), normalizeStart);
+        long contractSaleStart = com.spaceconquest.engine.market.MarketPerformanceDiagnostics.start();
         double gross = sellContractedStock(facility, initialHub, stock, sold, ledger);
+        com.spaceconquest.engine.market.MarketPerformanceDiagnostics.finish(
+                "industry_stock_contract_sales", stock.size(), contractSaleStart);
         boolean hive = IndustrialFacility.HIVE_GRID.equals(facility.ownershipType());
-        for (String resource : stock.keySet().stream().sorted().toList()) {
+        Iterable<String> resources = stock.size() <= 1 ? stock.keySet()
+                : stock.keySet().stream().sorted().toList();
+        long marketSaleStart = com.spaceconquest.engine.market.MarketPerformanceDiagnostics.start();
+        for (String resource : resources) {
             double availableKg = stock.getOrDefault(resource, 0.0);
             if (availableKg <= INVENTORY_EPSILON_KG) {
                 stock.remove(resource);
@@ -845,18 +944,19 @@ public class IndustryMarketProcessor {
             MarketOrder order = hub.activeOrders().get(resource);
             boolean orbitalGasCapture = ledger.orbitalGasCaptureEnabled(facility, resource);
             if (!hive && !orbitalGasCapture && (order == null || order.demandKg() <= 0.0)) continue;
-            var inventory = ledger.ore.getOrDefault(facility.id(), OreInventory.empty());
-            double price = com.spaceconquest.engine.market.OrePricing.bidPrice(hub, resource,
-                    inventory.assay(resource, stock.get(resource))) * WHOLESALE_SHARE;
-            double freeSpace = marketIntakeCapacityKg(ledger.state, hub, order);
+            double freeSpace = ledger.marketIntakeCapacityKg(hub, order);
+            if (freeSpace <= 0) continue;
             boolean surfaceWater = "purified_water".equals(resource)
-                    && com.spaceconquest.engine.market.MarketStoragePolicy.surfaceWaterOnDemand(
-                    ledger.state, hub.entityId());
+                    && order != null && ledger.surfaceWaterOnDemand(hub);
             double demandResponsiveKg = order == null ? 0 : FactoryStaffing.demandResponsiveOutputKg(
                     order.demandKg(), FactoryStaffing.replenishmentTargetKg(hub, recipe, resource), order.supplyKg());
             double wantedKg = surfaceWater ? Math.max(0.0, order.demandKg() - order.supplyKg())
                     : hive || orbitalGasCapture ? freeSpace : demandResponsiveKg;
             double amount = Math.min(availableKg, Math.min(freeSpace, wantedKg));
+            if (amount <= 0) continue;
+            var inventory = ledger.ore.getOrDefault(facility.id(), OreInventory.empty());
+            double price = hive ? 0.0 : wholesaleBidPerKg(hub, order, inventory, resource,
+                    stock.get(resource)) * WHOLESALE_SHARE;
             double cashAllowance = Double.MAX_VALUE;
             if (!hive && !orbitalGasCapture && price > 0) {
                 cashAllowance = ledger.hubPurchaseCashCredits(hub.id(), resource);
@@ -865,7 +965,8 @@ public class IndustryMarketProcessor {
             }
             amount = Math.floor(amount);
             if (amount <= 0.0) continue;
-            var transferred = inventory.take(resource, amount, stock.get(resource));
+            var inventoryTransfer = inventory.transfer(resource, amount, stock.get(resource));
+            var transferred = inventoryTransfer.transferred();
             double soldAmount = amount;
             double payment = amount * price;
             if (!hive && orbitalGasCapture) {
@@ -883,17 +984,25 @@ public class IndustryMarketProcessor {
                 ledger.payHubSupplier(facility, hub.id(), cashPayment, payment - cashPayment);
                 ledger.changeOwnerBalance(facility, payment);
             }
-            ledger.replaceOrder(hub, resource, (order == null ? 0.0 : order.supplyKg()) + amount,
-                    hub.currentStoredWeightKg() + amount);
-            ledger.addOre(hub.id(), resource, transferred);
-            ledger.ore.put(facility.id(), inventory.remove(resource, amount, stock.get(resource)));
+            ledger.recordStockSale(hub, resource, amount, transferred);
+            ledger.ore.put(facility.id(), inventoryTransfer.remaining());
             ledger.recordGasCapture(facility, resource, amount);
             stock.put(resource, Math.max(0.0, stock.get(resource) - amount));
             if (soldAmount > 0) sold.merge(resource, soldAmount, Double::sum);
             if (!hive) gross += payment;
         }
+        com.spaceconquest.engine.market.MarketPerformanceDiagnostics.finish(
+                "industry_stock_market_sales", stock.size(), marketSaleStart);
         stock.entrySet().removeIf(entry -> entry.getValue() <= INVENTORY_EPSILON_KG);
         return gross;
+    }
+
+    private double wholesaleBidPerKg(CommercialHub hub, MarketOrder order, OreInventory inventory,
+                                     String resource, double stockKg) {
+        if (order != null && inventory.lots().isEmpty() && order.oreInventory().lots().isEmpty())
+            return order.pricePerKg();
+        return com.spaceconquest.engine.market.OrePricing.bidPrice(hub, resource,
+                inventory.assay(resource, stockKg));
     }
 
     static double marketIntakeCapacityKg(CommercialHub hub, MarketOrder order) {
@@ -912,7 +1021,7 @@ public class IndustryMarketProcessor {
     private double sellContractedStock(IndustrialFacility facility, CommercialHub initialHub, Map<String, Double> stock,
                                        Map<String, Double> sold, Ledger ledger) {
         double receipts = 0;
-        for (int index = 0; index < ledger.contracts.size(); index++) {
+        for (int index : ledger.contractIndexesByFacility.getOrDefault(facility.id(), List.of())) {
             var contract = ledger.contracts.get(index);
             if (!contract.openAt(ledger.state.turn()) || !contract.facilityId().equals(facility.id())
                     || !contract.supplierOwnerId().equals(facility.ownerEntityId()) || !contract.hubId().equals(initialHub.id())) continue;
@@ -920,18 +1029,21 @@ public class IndustryMarketProcessor {
             double captureable = ledger.gasCaptureAvailableKg(facility, contract.materialId(),
                     stock.getOrDefault(contract.materialId(), 0.0));
             double quantity = Math.min(contract.remainingKg(), Math.min(captureable,
-                    com.spaceconquest.engine.market.MarketStoragePolicy.availableKg(ledger.state, hub)));
+                    ledger.availableMarketStorageKg(hub)));
             quantity = Math.floor(quantity);
             if (quantity <= 0) continue;
             double payment = quantity * contract.pricePerKg();
             var inventory = ledger.ore.getOrDefault(facility.id(), OreInventory.empty());
-            var transferred = inventory.take(contract.materialId(), quantity, stock.get(contract.materialId()));
+            var inventoryTransfer = inventory.transfer(contract.materialId(), quantity,
+                    stock.get(contract.materialId()));
+            var transferred = inventoryTransfer.transferred();
             ledger.changeOwnerBalance(facility, payment);
             ledger.contractPayments.add(ledger.contractPayment(facility, contract, payment));
             var order = hub.activeOrders().get(contract.materialId());
-            ledger.replaceOrder(hub, contract.materialId(), (order == null ? 0 : order.supplyKg()) + quantity, hub.currentStoredWeightKg() + quantity);
+            ledger.replaceOrder(hub, contract.materialId(), (order == null ? 0 : order.supplyKg()) + quantity,
+                    hub.currentStoredWeightKg() + quantity);
             ledger.addOre(hub.id(), contract.materialId(), transferred);
-            ledger.ore.put(facility.id(), inventory.remove(contract.materialId(), quantity, stock.get(contract.materialId())));
+            ledger.ore.put(facility.id(), inventoryTransfer.remaining());
             ledger.recordGasCapture(facility, contract.materialId(), quantity);
             stock.put(contract.materialId(), Math.max(0, stock.get(contract.materialId()) - quantity));
             sold.merge(contract.materialId(), quantity, Double::sum);
@@ -948,6 +1060,7 @@ public class IndustryMarketProcessor {
     private static final class Ledger {
         private final GameState state;
         private final List<com.spaceconquest.engine.market.SupplyContract> contracts;
+        private final Map<String, List<Integer>> contractIndexesByFacility;
         private final Map<String, Empire> empires = new LinkedHashMap<>();
         private final Map<String, Corporation> corporations = new LinkedHashMap<>();
         private final Map<String, CommercialHub> hubs = new LinkedHashMap<>();
@@ -957,6 +1070,7 @@ public class IndustryMarketProcessor {
         private final Map<String, Map<String, Double>> hubPurchaseWeights = new HashMap<>();
         private final Map<String, Double> hubPurchaseWeightTotals = new HashMap<>();
         private final Map<String, Map<String, Double>> hubPurchasesByMaterial = new HashMap<>();
+        private final Map<String, Double> demandBasketCredits = new HashMap<>();
         private final Map<String, GeologicalDeposit> deposits = new LinkedHashMap<>();
         private final Map<String, com.spaceconquest.engine.ecology.WildResourceStock> wildResourceStocks = new LinkedHashMap<>();
         private final ProcessInput.DepositIndex depositIndex;
@@ -974,11 +1088,30 @@ public class IndustryMarketProcessor {
         private final Map<String, Double> productionCharges = new HashMap<>();
         private final Map<String, Double> householdFoodReservedKg = new HashMap<>();
         private final Map<String, Double> householdArtisanInputReservedKg = new HashMap<>();
+        private final IndustryHouseholdReserveIndex householdReserves;
         private final Map<String, Double> productionPlantSales = new HashMap<>();
         private final Map<String, Double> remainingIndustrialGasCaptureKg = new HashMap<>();
         private final Map<String, OrbitalStation> stationsById = new HashMap<>();
         private final Map<String, List<IndustrialFacility>> generatorsByBody = new HashMap<>();
         private final Map<String, Double> generatedKwhByGenerator = new HashMap<>();
+        private final Map<String, Boolean> storageLimitedByEntity = new HashMap<>();
+        private final Map<String, Boolean> surfaceWaterByEntity = new HashMap<>();
+
+        private double availableMarketStorageKg(CommercialHub hub) {
+            boolean limited = storageLimitedByEntity.computeIfAbsent(hub.entityId(), entityId ->
+                    com.spaceconquest.engine.market.MarketStoragePolicy.capacityLimited(state, entityId));
+            return limited ? Math.max(0.0, hub.storageCapacityKg() - hub.currentStoredWeightKg()) : Double.MAX_VALUE;
+        }
+
+        private double marketIntakeCapacityKg(CommercialHub hub, MarketOrder order) {
+            double physicalSpace = availableMarketStorageKg(hub);
+            return order == null ? physicalSpace : physicalSpace + Math.max(0.0, order.demandKg() - order.supplyKg());
+        }
+
+        private boolean surfaceWaterOnDemand(CommercialHub hub) {
+            return surfaceWaterByEntity.computeIfAbsent(hub.entityId(), entityId ->
+                    com.spaceconquest.engine.market.MarketStoragePolicy.surfaceWaterOnDemand(state, entityId));
+        }
 
         private void payProductionGenerators() {
             if (productionCharges.isEmpty()) return;
@@ -1000,7 +1133,14 @@ public class IndustryMarketProcessor {
         private Ledger(GameState state, MarketPurchaseQueue sharedPurchases) {
             this.state = state;
             depositIndex = ProcessInput.indexForState(state);
+            householdReserves = IndustryHouseholdReserveIndex.from(state.householdAccounts());
             contracts = new ArrayList<>(state.businessLedger().contracts());
+            var contractIndexes = new HashMap<String, List<Integer>>();
+            for (int index = 0; index < contracts.size(); index++)
+                contractIndexes.computeIfAbsent(contracts.get(index).facilityId(), ignored -> new ArrayList<>())
+                        .add(index);
+            contractIndexes.replaceAll((facilityId, indexes) -> List.copyOf(indexes));
+            contractIndexesByFacility = Map.copyOf(contractIndexes);
             cash = new IndustryOperatingLedger(state.industryAccounts());
             for (Empire item : state.empires()) empires.put(item.id(), item);
             for (Corporation item : state.corporations()) corporations.put(item.id(), item);
@@ -1158,7 +1298,17 @@ public class IndustryMarketProcessor {
         private double hubPurchaseCreditCredits(String hubId, String materialId, double wholesalePrice) {
             CommercialHub hub = hubs.get(hubId);
             MarketAccount account = marketAccounts.get(hubId);
-            return MarketCreditPolicy.availableSupplierCredit(hub, account, materialId, wholesalePrice);
+            double basket = demandBasketCredits.computeIfAbsent(hubId,
+                    ignored -> MarketCreditPolicy.availableDemandBasketCredit(hub, account));
+            return MarketCreditPolicy.availableSupplierCredit(hub, account, materialId, wholesalePrice, basket);
+        }
+
+        private void updateDemandBasket(String hubId, MarketOrder prior, MarketOrder updated) {
+            Double current = demandBasketCredits.get(hubId);
+            if (current == null) return;
+            double next = current - MarketCreditPolicy.demandBasketContribution(prior)
+                    + MarketCreditPolicy.demandBasketContribution(updated);
+            demandBasketCredits.put(hubId, Math.max(0.0, next));
         }
 
         private double unallocatedHubPurchaseCredits(String hubId, double funds, double totalWeight) {
@@ -1232,15 +1382,56 @@ public class IndustryMarketProcessor {
                     prior == null ? 0.0 : prior.demandKg(), prior == null ? 2.0 : prior.pricePerKg(),
                     prior == null ? 0.0 : prior.shortcomingScore(),
                     prior == null ? null : prior.withSupply(Math.max(0.0, quantity)).oreInventory());
+            updateDemandBasket(hub.id(), prior, updated);
             hubs.put(hub.id(), hub.withMaterialInventory(state.turn(), Math.max(0.0, storedWeight), resource, updated));
             purchases.reconcileStock(hub.id(), resource, Math.max(0.0, quantity));
         }
 
         private void addOre(String hubId, String resource, OreInventory incoming) {
             var hub = hubs.get(hubId);
+            MarketOrder prior = hub.activeOrders().get(resource);
             var order = com.spaceconquest.engine.market.OrePricing.withIncoming(hub.activeOrders().get(resource), incoming, hub);
+            updateDemandBasket(hub.id(), prior, order);
             hubs.put(hubId, hub.withMaterialInventory(state.turn(), hub.currentStoredWeightKg(), resource, order));
             purchases.reconcileStock(hubId, resource, order.supplyKg());
+        }
+
+        private void recordStockSale(CommercialHub hub, String resource, double quantity, OreInventory incoming) {
+            MarketOrder prior = hub.activeOrders().get(resource);
+            double updatedSupply = Math.max(0.0, (prior == null ? 0.0 : prior.supplyKg()) + quantity);
+            MarketOrder supplied = new MarketOrder(resource, updatedSupply,
+                    prior == null ? 0.0 : prior.demandKg(), prior == null ? 2.0 : prior.pricePerKg(),
+                    prior == null ? 0.0 : prior.shortcomingScore(),
+                    prior == null ? null : prior.withSupply(updatedSupply).oreInventory());
+            if (prior == null && !incoming.assay(resource, quantity)
+                    .sameComposition(com.spaceconquest.engine.industry.OreAssay.standard(resource))) {
+                replaceOrder(hub, resource, updatedSupply, hub.currentStoredWeightKg() + quantity);
+                addOre(hub.id(), resource, incoming);
+                return;
+            }
+            MarketOrder updated = saleOrderWithIncoming(supplied, incoming, hub);
+            updateDemandBasket(hub.id(), prior, updated);
+            hubs.put(hub.id(), hub.withMaterialInventory(state.turn(),
+                    hub.currentStoredWeightKg() + quantity, resource, updated));
+            purchases.reconcileStock(hub.id(), resource, updated.supplyKg());
+        }
+
+        private MarketOrder saleOrderWithIncoming(MarketOrder supplied, OreInventory incoming,
+                                                  CommercialHub hub) {
+            String resource = supplied.resourceId();
+            if (hasStandardAssay(resource, supplied.oreInventory())
+                    && hasStandardAssay(resource, incoming))
+                return new MarketOrder(resource, supplied.supplyKg(), supplied.demandKg(),
+                        supplied.pricePerKg(), supplied.shortcomingScore(),
+                        supplied.oreInventory().plus(incoming));
+            return com.spaceconquest.engine.market.OrePricing.withIncoming(supplied, incoming, hub);
+        }
+
+        private boolean hasStandardAssay(String resource, OreInventory inventory) {
+            OreAssay standard = OreAssay.standard(resource);
+            for (OreLot lot : inventory.lots())
+                if (!resource.equals(lot.materialId()) || !standard.sameComposition(lot.assay())) return false;
+            return true;
         }
     }
 }

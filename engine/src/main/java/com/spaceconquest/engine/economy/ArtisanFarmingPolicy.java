@@ -61,6 +61,14 @@ public record ArtisanFarmingPolicy(String farmingApplicationId, String farmerPro
     }
 
     public static ArtisanFarmingPolicy load() {
+        return Loaded.VALUE;
+    }
+
+    private static final class Loaded {
+        private static final ArtisanFarmingPolicy VALUE = read();
+    }
+
+    private static ArtisanFarmingPolicy read() {
         try (var input = ArtisanFarmingPolicy.class.getResourceAsStream("/artisan_farming_policy.json")) {
             if (input == null) throw new IOException("Missing artisan farming policy");
             return new ObjectMapper().readValue(input, ArtisanFarmingPolicy.class);

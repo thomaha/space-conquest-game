@@ -1,7 +1,9 @@
 package com.spaceconquest.engine;
 
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Objects;
 
 /** Quantizes physical mass and grid power to the simulation's whole-unit resolution. */
 public final class PhysicalUnitRounding {
@@ -22,14 +24,16 @@ public final class PhysicalUnitRounding {
     public static Map<String, Double> kilograms(Map<String, Double> values) {
         if (values == null || values.isEmpty()) return Map.of();
         var rounded = new HashMap<String, Double>();
-        values.forEach((material, mass) -> rounded.put(material, kilograms(mass)));
-        return Map.copyOf(rounded);
+        for (var entry : values.entrySet())
+            rounded.put(Objects.requireNonNull(entry.getKey()), kilograms(Objects.requireNonNull(entry.getValue())));
+        return Collections.unmodifiableMap(rounded);
     }
 
     public static Map<String, Double> kilowatts(Map<String, Double> values) {
         if (values == null || values.isEmpty()) return Map.of();
         var rounded = new HashMap<String, Double>();
-        values.forEach((load, power) -> rounded.put(load, kilowatts(power)));
-        return Map.copyOf(rounded);
+        for (var entry : values.entrySet())
+            rounded.put(Objects.requireNonNull(entry.getKey()), kilowatts(Objects.requireNonNull(entry.getValue())));
+        return Collections.unmodifiableMap(rounded);
     }
 }

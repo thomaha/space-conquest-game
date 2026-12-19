@@ -17,7 +17,6 @@ import java.util.Set;
 public final class IndustryRecipeCatalog {
     private static final Map<String, Recipe> RECIPES = createRecipes();
     private static final List<Recipe> DEFINED_RECIPES = loadDefinedRecipes();
-
     private IndustryRecipeCatalog() {}
 
     public record Recipe(String applicationId, List<String> requiredTechnologies,
@@ -252,26 +251,27 @@ public final class IndustryRecipeCatalog {
 
     public static FacilityPlan planForFacility(com.spaceconquest.engine.GameState state,
                                                IndustrialFacility facility) {
-        var account = state.industryAccounts().stream()
-                .filter(value -> value.facilityId().equals(facility.id())).findFirst().orElse(null);
-        return planForFacility(state, facility,
+        var cached = FacilityPlanCache.get(state, facility);
+        if (cached != null) return cached;
+        var account = RefineryProcess.account(state, facility.id());
+        var plan = planForFacility(state, facility,
                 account == null ? Map.of() : account.inputStockKg(),
                 account == null ? OreInventory.empty() : account.inputOreInventory());
+        return FacilityPlanCache.putIfAbsent(state, facility, plan);
     }
 
     public static FacilityPlan planForFacility(com.spaceconquest.engine.GameState state,
                                                IndustrialFacility facility,
                                                Map<String, Double> stockedInputsKg) {
-        var account = state.industryAccounts().stream()
-                .filter(value -> value.facilityId().equals(facility.id())).findFirst().orElse(null);
+        var account = RefineryProcess.account(state, facility.id());
         return planForFacility(state, facility, stockedInputsKg,
                 account == null ? OreInventory.empty() : account.inputOreInventory());
     }
 
-    private static FacilityPlan planForFacility(com.spaceconquest.engine.GameState state,
-                                                IndustrialFacility facility,
-                                                Map<String, Double> stockedInputsKg,
-                                                OreInventory stockedInputAssays) {
+    public static FacilityPlan planForFacility(com.spaceconquest.engine.GameState state,
+                                               IndustrialFacility facility,
+                                               Map<String, Double> stockedInputsKg,
+                                               OreInventory stockedInputAssays) {
         var recipe = DevelopedFactory.recipe(facility);
         RefineryProcess.Plan refining = null;
         if (recipe != null && recipe.refineryProcess() != null) {
@@ -294,13 +294,7 @@ public final class IndustryRecipeCatalog {
                                              Map<String, Double> stockedInputsKg) {
         if (recipe == null || recipe.inputOptions().isEmpty() || hub == null) return recipe;
         var marketStock = MaterialGradePolicy.marketStock(hub);
-        var stock = new HashMap<>(marketStock);
-        if (stockedInputsKg != null) stockedInputsKg.forEach((id, kg) -> {
-            if (kg == null || kg <= 0) return;
-            var market = stock.get(id);
-            stock.put(id, new MaterialGradePolicy.MarketStock(kg
-                    + (market == null ? 0 : market.availableKg()), market == null ? 0 : market.pricePerKg()));
-        });
+        var stock = MaterialGradePolicy.includeHeldStock(marketStock, stockedInputsKg, (id, kg) -> 0);
         var bufferedStock = new HashMap<String, MaterialGradePolicy.MarketStock>();
         if (stockedInputsKg != null) stockedInputsKg.forEach((id, kg) -> {
             if (kg != null && kg > 0) bufferedStock.put(id, new MaterialGradePolicy.MarketStock(kg, 0));

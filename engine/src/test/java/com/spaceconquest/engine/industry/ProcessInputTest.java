@@ -25,6 +25,17 @@ class ProcessInputTest {
                 List.of(new ProcessInput(ProcessInput.Source.MARKET, "carbon", 1))));
     }
 
+    @Test void iceExtractionAndTreatmentRequireAWorldWithoutSurfaceLiquidWater() {
+        var iceMining = IndustryRecipeCatalog.find("water_ice_mining").inputSources();
+        var iceTreatment = IndustryRecipeCatalog.find("ice_water_treatment").inputSources();
+        assertTrue(iceMining.stream().anyMatch(input -> input.source() == ProcessInput.Source.NO_SURFACE_LIQUID_WATER));
+        assertTrue(iceTreatment.stream().anyMatch(input -> input.source() == ProcessInput.Source.NO_SURFACE_LIQUID_WATER));
+        assertTrue(ProcessInput.environmentAvailable(false, "nitrogen_oxygen", iceMining));
+        assertTrue(ProcessInput.environmentAvailable(false, "nitrogen_oxygen", iceTreatment));
+        assertFalse(ProcessInput.environmentAvailable(true, "nitrogen_oxygen", iceMining));
+        assertFalse(ProcessInput.environmentAvailable(true, "nitrogen_oxygen", iceTreatment));
+    }
+
     @Test void atmosphericAccessComesOnlyFromEachApplicationsDeclaredGasInputs() {
         var airSeparation = IndustryRecipeCatalog.find("industrial_air_separation").inputSources();
         var directCapture = IndustryRecipeCatalog.find("direct_air_capture").inputSources();
@@ -137,13 +148,19 @@ class ProcessInputTest {
     }
 
     @Test void iceTreatmentAccountsForUnprocessedIceAndElectrolysisScalesAllProductsAndEnergy() {
-        var ice = execute(world(false, List.of(facility("work", "ice_water_treatment")), Map.of("water_ice", 500.0)), 75);
+        var iceState = world(false, List.of(facility("work", "ice_water_treatment")), Map.of());
+        iceState = iceState.toBuilder().industryAccounts(List.of(IndustryAccount.empty("work")
+                .withInputStockKg(Map.of("water_ice", 500.0)))).build();
+        var ice = execute(iceState, 75);
         var receipt = ice.industryAccounts().getFirst();
-        assertEquals(475, receipt.producedKg().get("purified_water"), 1e-8);
+        assertEquals(475, receipt.producedKg().getOrDefault("purified_water", 0.0), 1e-8, receipt.toString());
         assertEquals(25, receipt.producedKg().get("water_ice"), 1e-8);
         assertEquals(25, ice.hubs().getFirst().activeOrders().get("water_ice").supplyKg(), 1e-8);
         assertEquals(75, ice.productionEnergyKwh().get("body"), 1e-8);
-        var gas = execute(world(false, List.of(facility("work", "water_electrolysis")), Map.of("purified_water", 500.0)), 3050);
+        var gasState = world(false, List.of(facility("work", "water_electrolysis")), Map.of());
+        gasState = gasState.toBuilder().industryAccounts(List.of(IndustryAccount.empty("work")
+                .withInputStockKg(Map.of("purified_water", 500.0)))).build();
+        var gas = execute(gasState, 3050);
         assertEquals(IndustryRecipeCatalog.find("water_electrolysis").outputsKg().get("hydrogen_gas") * .5, gas.industryAccounts().getFirst().producedKg().get("hydrogen_gas"), 1e-8);
         assertEquals(IndustryRecipeCatalog.find("water_electrolysis").outputsKg().get("oxygen_gas") * .5, gas.industryAccounts().getFirst().producedKg().get("oxygen_gas"), 1e-8);
         assertEquals(3050, gas.productionEnergyKwh().get("body"), 1e-8);

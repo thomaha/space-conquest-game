@@ -2,9 +2,8 @@ package com.spaceconquest.engine.economy;
 
 import com.spaceconquest.engine.PhysicalUnitRounding;
 
-/** Persistent body-local cash and settlement record for aggregate service providers, including transport energy costs. */
-public record ServiceSectorAccount(String bodyId, double cashCredits,
-                                   double householdReceiptsCredits, double publicReceiptsCredits,
+/** Body-local service delivery statistics. Service workers are paid directly and this record holds no cash. */
+public record ServiceDeliveryRecord(String bodyId, double householdReceiptsCredits, double publicReceiptsCredits,
                                    double factoryReceiptsCredits,
                                    double consumerGoodsInputCredits, double payrollCredits,
                                    long paidWorkers, double requiredServiceUnits,
@@ -13,37 +12,36 @@ public record ServiceSectorAccount(String bodyId, double cashCredits,
                                    java.util.Map<String, ServiceCategoryResult> categoryResults,
                                    java.util.Map<String, ServiceCategoryReceipt> categoryReceipts,
                                    double transportFuelInputCredits, double transportFuelCoverage,
-                                   double transportReserveCredits,
                                    double privateTransportReceiptsCredits,
                                    double publicTransportReceiptsCredits,
                                    java.util.Map<String, Double> transportFuelPurchasedKg,
                                    java.util.Map<String, Double> transportFuelDemandKg,
                                    double transportElectricityRequestedKwh,
                                    double transportElectricityDeliveredKwh) {
-    public ServiceSectorAccount {
+    public ServiceDeliveryRecord {
+        // This record reports deliveries and direct payments; it does not hold cash or reserves.
         categoryResults = categoryResults == null ? java.util.Map.of() : java.util.Map.copyOf(categoryResults);
         categoryReceipts = categoryReceipts == null ? java.util.Map.of() : java.util.Map.copyOf(categoryReceipts);
         transportFuelPurchasedKg = PhysicalUnitRounding.kilograms(transportFuelPurchasedKg);
         transportFuelDemandKg = PhysicalUnitRounding.kilograms(transportFuelDemandKg);
         transportElectricityRequestedKwh = PhysicalUnitRounding.kilowattHours(transportElectricityRequestedKwh);
         transportElectricityDeliveredKwh = PhysicalUnitRounding.kilowattHours(transportElectricityDeliveredKwh);
-        if (bodyId == null || bodyId.isBlank() || !nonnegative(cashCredits)
+        if (bodyId == null || bodyId.isBlank()
                 || !nonnegative(householdReceiptsCredits) || !nonnegative(publicReceiptsCredits)
                 || !nonnegative(factoryReceiptsCredits)
                 || !nonnegative(consumerGoodsInputCredits) || !nonnegative(payrollCredits)
-                || !nonnegative(transportFuelInputCredits) || !nonnegative(transportReserveCredits)
+                || !nonnegative(transportFuelInputCredits)
                 || !nonnegative(privateTransportReceiptsCredits) || !nonnegative(publicTransportReceiptsCredits)
                 || !nonnegative(transportElectricityRequestedKwh)
                 || !nonnegative(transportElectricityDeliveredKwh)
                 || exceedsWithTolerance(transportElectricityDeliveredKwh, transportElectricityRequestedKwh)
-                || exceedsWithTolerance(transportReserveCredits, cashCredits)
                 || !Double.isFinite(transportFuelCoverage)
                 || transportFuelCoverage < 0 || transportFuelCoverage > 1
                 || paidWorkers < 0 || !nonnegative(requiredServiceUnits)
                 || !nonnegative(baselineServiceUnits) || exceedsWithTolerance(baselineServiceUnits, requiredServiceUnits)
                 || !nonnegative(deliveredServiceUnits)
                 || !nonnegative(unmetServiceUnits) || lastSettledTurn < -1 || lastReceiptTurn < -1) {
-            throw new IllegalArgumentException("Invalid service-sector account");
+            throw new IllegalArgumentException("Invalid service delivery record");
         }
         if (transportFuelPurchasedKg.entrySet().stream().anyMatch(entry -> entry.getKey() == null
                 || entry.getKey().isBlank() || !nonnegative(entry.getValue())))
@@ -67,168 +65,14 @@ public record ServiceSectorAccount(String bodyId, double cashCredits,
             throw new IllegalArgumentException("Unknown service receipt category");
     }
 
-    public ServiceSectorAccount(String bodyId, double cashCredits, double householdReceiptsCredits,
-            double publicReceiptsCredits, double factoryReceiptsCredits, double consumerGoodsInputCredits,
-            double payrollCredits, long paidWorkers, double requiredServiceUnits, double baselineServiceUnits,
-            double deliveredServiceUnits, double unmetServiceUnits, long lastSettledTurn, long lastReceiptTurn,
-            java.util.Map<String, ServiceCategoryResult> categoryResults,
-            java.util.Map<String, ServiceCategoryReceipt> categoryReceipts, double transportFuelInputCredits,
-            double transportFuelCoverage, double transportReserveCredits, double privateTransportReceiptsCredits,
-            double publicTransportReceiptsCredits, java.util.Map<String, Double> transportFuelPurchasedKg,
-            java.util.Map<String, Double> transportFuelDemandKg) {
-        this(bodyId, cashCredits, householdReceiptsCredits, publicReceiptsCredits, factoryReceiptsCredits,
-                consumerGoodsInputCredits, payrollCredits, paidWorkers, requiredServiceUnits, baselineServiceUnits,
-                deliveredServiceUnits, unmetServiceUnits, lastSettledTurn, lastReceiptTurn, categoryResults,
-                categoryReceipts, transportFuelInputCredits, transportFuelCoverage, transportReserveCredits,
-                privateTransportReceiptsCredits, publicTransportReceiptsCredits, transportFuelPurchasedKg,
-                transportFuelDemandKg, 0, 0);
+    public static ServiceDeliveryRecord empty(String bodyId) {
+        return new ServiceDeliveryRecord(bodyId, 0, 0, 0, 0, 0, 0L,
+                0, 0, 0, 0, -1, -1, java.util.Map.of(), java.util.Map.of(),
+                0, 0, 0, 0, java.util.Map.of(), java.util.Map.of(), 0, 0);
     }
 
-    public ServiceSectorAccount(String bodyId, double cashCredits, double householdReceiptsCredits,
-            double publicReceiptsCredits, double factoryReceiptsCredits, double consumerGoodsInputCredits,
-            double payrollCredits, long paidWorkers, double requiredServiceUnits, double baselineServiceUnits,
-            double deliveredServiceUnits, double unmetServiceUnits, long lastSettledTurn, long lastReceiptTurn,
-            java.util.Map<String, ServiceCategoryResult> categoryResults,
-            java.util.Map<String, ServiceCategoryReceipt> categoryReceipts, double transportFuelInputCredits,
-            double transportFuelCoverage, double transportReserveCredits, double privateTransportReceiptsCredits,
-            double publicTransportReceiptsCredits, java.util.Map<String, Double> transportFuelPurchasedKg) {
-        this(bodyId, cashCredits, householdReceiptsCredits, publicReceiptsCredits, factoryReceiptsCredits,
-                consumerGoodsInputCredits, payrollCredits, paidWorkers, requiredServiceUnits, baselineServiceUnits,
-                deliveredServiceUnits, unmetServiceUnits, lastSettledTurn, lastReceiptTurn, categoryResults,
-                categoryReceipts, transportFuelInputCredits, transportFuelCoverage, transportReserveCredits,
-                privateTransportReceiptsCredits, publicTransportReceiptsCredits, transportFuelPurchasedKg,
-                java.util.Map.of(), 0, 0);
-    }
-
-    public ServiceSectorAccount(String bodyId, double cashCredits,
-            double householdReceiptsCredits, double publicReceiptsCredits, double factoryReceiptsCredits,
-            double consumerGoodsInputCredits, double payrollCredits, long paidWorkers,
-            double requiredServiceUnits, double baselineServiceUnits, double deliveredServiceUnits,
-            double unmetServiceUnits, long lastSettledTurn, long lastReceiptTurn,
-            java.util.Map<String, ServiceCategoryResult> categoryResults,
-            java.util.Map<String, ServiceCategoryReceipt> categoryReceipts,
-            double transportFuelInputCredits, double transportFuelCoverage, double transportReserveCredits,
-            double privateTransportReceiptsCredits, double publicTransportReceiptsCredits) {
-        this(bodyId, cashCredits, householdReceiptsCredits, publicReceiptsCredits, factoryReceiptsCredits,
-                consumerGoodsInputCredits, payrollCredits, paidWorkers, requiredServiceUnits, baselineServiceUnits,
-                deliveredServiceUnits, unmetServiceUnits, lastSettledTurn, lastReceiptTurn, categoryResults,
-                categoryReceipts, transportFuelInputCredits, transportFuelCoverage, transportReserveCredits,
-                privateTransportReceiptsCredits, publicTransportReceiptsCredits, java.util.Map.of());
-    }
-
-    public ServiceSectorAccount(String bodyId, double cashCredits,
-                                double householdReceiptsCredits, double publicReceiptsCredits,
-                                double factoryReceiptsCredits, double consumerGoodsInputCredits,
-                                double payrollCredits, long paidWorkers, double requiredServiceUnits,
-                                double baselineServiceUnits, double deliveredServiceUnits,
-                                double unmetServiceUnits, long lastSettledTurn, long lastReceiptTurn,
-                                java.util.Map<String, ServiceCategoryResult> categoryResults,
-                                java.util.Map<String, ServiceCategoryReceipt> categoryReceipts,
-                                double transportFuelInputCredits, double transportFuelCoverage) {
-        this(bodyId, cashCredits, householdReceiptsCredits, publicReceiptsCredits, factoryReceiptsCredits,
-                consumerGoodsInputCredits, payrollCredits, paidWorkers, requiredServiceUnits,
-                baselineServiceUnits, deliveredServiceUnits, unmetServiceUnits, lastSettledTurn,
-                lastReceiptTurn, categoryResults, categoryReceipts, transportFuelInputCredits,
-                transportFuelCoverage, 0.0, 0.0, 0.0);
-    }
-
-    public ServiceSectorAccount(String bodyId, double cashCredits,
-                                double householdReceiptsCredits, double publicReceiptsCredits,
-                                double factoryReceiptsCredits, double consumerGoodsInputCredits,
-                                double payrollCredits, long paidWorkers, double requiredServiceUnits,
-                                double baselineServiceUnits, double deliveredServiceUnits,
-                                double unmetServiceUnits, long lastSettledTurn, long lastReceiptTurn,
-                                java.util.Map<String, ServiceCategoryResult> categoryResults,
-                                java.util.Map<String, ServiceCategoryReceipt> categoryReceipts,
-                                double transportFuelInputCredits, double transportFuelCoverage,
-                                double transportReserveCredits) {
-        this(bodyId, cashCredits, householdReceiptsCredits, publicReceiptsCredits, factoryReceiptsCredits,
-                consumerGoodsInputCredits, payrollCredits, paidWorkers, requiredServiceUnits,
-                baselineServiceUnits, deliveredServiceUnits, unmetServiceUnits, lastSettledTurn,
-                lastReceiptTurn, categoryResults, categoryReceipts, transportFuelInputCredits,
-                transportFuelCoverage, transportReserveCredits, 0.0, 0.0);
-    }
-
-    public ServiceSectorAccount(String bodyId, double cashCredits,
-                                double householdReceiptsCredits, double publicReceiptsCredits,
-                                double factoryReceiptsCredits, double consumerGoodsInputCredits,
-                                double payrollCredits, long paidWorkers, double requiredServiceUnits,
-                                double baselineServiceUnits, double deliveredServiceUnits,
-                                double unmetServiceUnits, long lastSettledTurn, long lastReceiptTurn,
-                                java.util.Map<String, ServiceCategoryResult> categoryResults,
-                                java.util.Map<String, ServiceCategoryReceipt> categoryReceipts) {
-        this(bodyId, cashCredits, householdReceiptsCredits, publicReceiptsCredits, factoryReceiptsCredits,
-                consumerGoodsInputCredits, payrollCredits, paidWorkers, requiredServiceUnits,
-                baselineServiceUnits, deliveredServiceUnits, unmetServiceUnits, lastSettledTurn,
-                lastReceiptTurn, categoryResults, categoryReceipts, 0.0, 0.0);
-    }
-
-    public ServiceSectorAccount(String bodyId, double cashCredits,
-                                double householdReceiptsCredits, double publicReceiptsCredits,
-                                double factoryReceiptsCredits, double consumerGoodsInputCredits,
-                                double payrollCredits, long paidWorkers, double requiredServiceUnits,
-                                double baselineServiceUnits, double deliveredServiceUnits,
-                                double unmetServiceUnits, long lastSettledTurn, long lastReceiptTurn,
-                                java.util.Map<String, ServiceCategoryResult> categoryResults) {
-        this(bodyId, cashCredits, householdReceiptsCredits, publicReceiptsCredits, factoryReceiptsCredits,
-                consumerGoodsInputCredits, payrollCredits, paidWorkers, requiredServiceUnits,
-                baselineServiceUnits, deliveredServiceUnits, unmetServiceUnits, lastSettledTurn,
-                lastReceiptTurn, categoryResults, java.util.Map.of());
-    }
-
-    public ServiceSectorAccount(String bodyId, double cashCredits,
-                                double householdReceiptsCredits, double publicReceiptsCredits,
-                                double factoryReceiptsCredits, double consumerGoodsInputCredits,
-                                double payrollCredits, long paidWorkers, double requiredServiceUnits,
-                                double baselineServiceUnits, double deliveredServiceUnits,
-                                double unmetServiceUnits, long lastSettledTurn, long lastReceiptTurn) {
-        this(bodyId, cashCredits, householdReceiptsCredits, publicReceiptsCredits, factoryReceiptsCredits,
-                consumerGoodsInputCredits, payrollCredits, paidWorkers, requiredServiceUnits,
-                baselineServiceUnits, deliveredServiceUnits, unmetServiceUnits, lastSettledTurn,
-                lastReceiptTurn, java.util.Map.of());
-    }
-
-    public ServiceSectorAccount(String bodyId, double cashCredits,
-                                double householdReceiptsCredits, double publicReceiptsCredits,
-                                double factoryReceiptsCredits, double consumerGoodsInputCredits,
-                                double payrollCredits, long paidWorkers, double requiredServiceUnits,
-                                double deliveredServiceUnits, double unmetServiceUnits, long lastSettledTurn) {
-        this(bodyId, cashCredits, householdReceiptsCredits, publicReceiptsCredits, factoryReceiptsCredits,
-                consumerGoodsInputCredits, payrollCredits, paidWorkers, requiredServiceUnits,
-                requiredServiceUnits,
-                deliveredServiceUnits, unmetServiceUnits, lastSettledTurn, -1);
-    }
-
-    public ServiceSectorAccount(String bodyId, double cashCredits,
-                                double householdReceiptsCredits, double publicReceiptsCredits,
-                                double consumerGoodsInputCredits, double payrollCredits,
-                                long paidWorkers, double requiredServiceUnits, double deliveredServiceUnits,
-                                double unmetServiceUnits, long lastSettledTurn) {
-        this(bodyId, cashCredits, householdReceiptsCredits, publicReceiptsCredits, 0.0,
-                consumerGoodsInputCredits, payrollCredits, paidWorkers, requiredServiceUnits,
-                requiredServiceUnits,
-                deliveredServiceUnits, unmetServiceUnits, lastSettledTurn, -1);
-    }
-
-    public ServiceSectorAccount(String bodyId, double cashCredits,
-                                double householdReceiptsCredits, double publicReceiptsCredits,
-                                double consumerGoodsInputCredits, double payrollCredits,
-                                long paidWorkers, double deliveredServiceUnits,
-                                double unmetServiceUnits, long lastSettledTurn) {
-        this(bodyId, cashCredits, householdReceiptsCredits, publicReceiptsCredits,
-                0.0, consumerGoodsInputCredits, payrollCredits, paidWorkers,
-                deliveredServiceUnits + unmetServiceUnits, deliveredServiceUnits + unmetServiceUnits,
-                deliveredServiceUnits,
-                unmetServiceUnits, lastSettledTurn, -1);
-    }
-
-    public static ServiceSectorAccount empty(String bodyId) {
-        return new ServiceSectorAccount(bodyId, 0, 0, 0, 0, 0, 0, 0L,
-                0, 0, 0, 0, -1, -1);
-    }
-
-    /** Posts only funded receipts and costs, preserving any unspent opening or current cash. */
-    public ServiceSectorAccount settle(double householdReceipts, double publicReceipts,
+    /** Records service delivery; the receipts and costs are same-turn direct payments, never a cash balance. */
+    public ServiceDeliveryRecord settle(double householdReceipts, double publicReceipts,
                                        double inputCosts, double payroll, long workers,
                                        double deliveredUnits, double unmetUnits, long turn) {
         return settleAgainstRequirement(householdReceipts, publicReceipts, 0.0, inputCosts, payroll,
@@ -236,7 +80,7 @@ public record ServiceSectorAccount(String bodyId, double cashCredits,
                 deliveredUnits, turn);
     }
 
-    public ServiceSectorAccount settle(double householdReceipts, double publicReceipts,
+    public ServiceDeliveryRecord settle(double householdReceipts, double publicReceipts,
                                        double factoryReceipts, double inputCosts, double payroll,
                                        long workers, double deliveredUnits, double unmetUnits, long turn) {
         return settleAgainstRequirement(householdReceipts, publicReceipts, factoryReceipts,
@@ -245,14 +89,14 @@ public record ServiceSectorAccount(String bodyId, double cashCredits,
     }
 
     /** Records output that may exceed the requirement, allowing a real surplus efficiency bonus. */
-    public ServiceSectorAccount settleAgainstRequirement(double householdReceipts, double publicReceipts,
+    public ServiceDeliveryRecord settleAgainstRequirement(double householdReceipts, double publicReceipts,
                                                          double inputCosts, double payroll, long workers,
                                                          double requiredUnits, double deliveredUnits, long turn) {
         return settleAgainstRequirement(householdReceipts, publicReceipts, 0.0,
                 inputCosts, payroll, workers, requiredUnits, requiredUnits, deliveredUnits, turn);
     }
 
-    public ServiceSectorAccount settleAgainstRequirement(double householdReceipts, double publicReceipts,
+    public ServiceDeliveryRecord settleAgainstRequirement(double householdReceipts, double publicReceipts,
                                                          double factoryReceipts, double inputCosts,
                                                          double payroll, long workers, double requiredUnits,
                                                          double deliveredUnits, long turn) {
@@ -260,7 +104,7 @@ public record ServiceSectorAccount(String bodyId, double cashCredits,
                 inputCosts, payroll, workers, requiredUnits, requiredUnits, deliveredUnits, turn);
     }
 
-    public ServiceSectorAccount settleAgainstRequirement(double householdReceipts, double publicReceipts,
+    public ServiceDeliveryRecord settleAgainstRequirement(double householdReceipts, double publicReceipts,
                                                          double factoryReceipts, double inputCosts,
                                                          double payroll, long workers, double requiredUnits,
                                                          double baselineUnits, double deliveredUnits, long turn) {
@@ -271,22 +115,17 @@ public record ServiceSectorAccount(String bodyId, double cashCredits,
                 || turn <= lastSettledTurn) {
             throw new IllegalArgumentException("Invalid service-sector settlement");
         }
-        double available = cashCredits + householdReceipts + publicReceipts + factoryReceipts;
-        double costs = inputCosts + payroll;
-        if (costs > available - transportReserveCredits + 1e-7) {
-            throw new IllegalArgumentException("Service-sector costs exceed recorded funds");
-        }
         double unmet = Math.max(0.0, requiredUnits - deliveredUnits);
-        return new ServiceSectorAccount(bodyId, Math.max(0, available - costs),
+        return new ServiceDeliveryRecord(bodyId,
                 householdReceipts, publicReceipts, factoryReceipts, inputCosts, payroll, workers,
                 requiredUnits, baselineUnits, deliveredUnits, unmet, turn, turn, java.util.Map.of(),
                 java.util.Map.of(), transportFuelInputCredits, transportFuelCoverage,
-                transportReserveCredits, privateTransportReceiptsCredits, publicTransportReceiptsCredits,
+                privateTransportReceiptsCredits, publicTransportReceiptsCredits,
                 transportFuelPurchasedKg, transportFuelDemandKg, transportElectricityRequestedKwh,
                 transportElectricityDeliveredKwh);
     }
 
-    public ServiceSectorAccount settleAgainstCategories(double householdReceipts, double publicReceipts,
+    public ServiceDeliveryRecord settleAgainstCategories(double householdReceipts, double publicReceipts,
                                                          double factoryReceipts, double inputCosts,
                                                          double payroll, long workers, double requiredUnits,
                                                          double baselineUnits, double deliveredUnits, long turn,
@@ -296,7 +135,7 @@ public record ServiceSectorAccount(String bodyId, double cashCredits,
                 requiredByCategory, null);
     }
 
-    public ServiceSectorAccount settleAgainstCategories(double householdReceipts, double publicReceipts,
+    public ServiceDeliveryRecord settleAgainstCategories(double householdReceipts, double publicReceipts,
                                                          double factoryReceipts, double inputCosts,
                                                          double payroll, long workers, double requiredUnits,
                                                          double baselineUnits, double deliveredUnits, long turn,
@@ -312,14 +151,14 @@ public record ServiceSectorAccount(String bodyId, double cashCredits,
                 baselineByCategory, deliveredByCategory);
     }
 
-    public ServiceSectorAccount settleAgainstCategories(double householdReceipts, double publicReceipts,
+    public ServiceDeliveryRecord settleAgainstCategories(double householdReceipts, double publicReceipts,
                                                          double factoryReceipts, double inputCosts,
                                                          double payroll, long workers, double requiredUnits,
                                                          double baselineUnits, double deliveredUnits, long turn,
                                                          java.util.Map<String, Double> requiredByCategory,
                                                          java.util.Map<String, Double> baselineByCategory,
                                                          java.util.Map<String, Double> deliveredByCategory) {
-        ServiceSectorAccount settled = settleAgainstRequirement(householdReceipts, publicReceipts,
+        ServiceDeliveryRecord settled = settleAgainstRequirement(householdReceipts, publicReceipts,
                 factoryReceipts, inputCosts, payroll, workers, requiredUnits, baselineUnits,
                 deliveredUnits, turn);
         if (requiredByCategory == null || requiredByCategory.isEmpty()) return settled;
@@ -350,70 +189,64 @@ public record ServiceSectorAccount(String bodyId, double cashCredits,
             results.put(category, new ServiceCategoryResult(baselineByCategory.getOrDefault(category, 0.0),
                     units, Math.min(units, deliveredCategory)));
         });
-        return new ServiceSectorAccount(settled.bodyId(), settled.cashCredits(),
+        return new ServiceDeliveryRecord(settled.bodyId(),
                 settled.householdReceiptsCredits(), settled.publicReceiptsCredits(),
                 settled.factoryReceiptsCredits(), settled.consumerGoodsInputCredits(), settled.payrollCredits(),
                 settled.paidWorkers(), settled.requiredServiceUnits(), settled.baselineServiceUnits(),
                 settled.deliveredServiceUnits(), settled.unmetServiceUnits(), settled.lastSettledTurn(),
                 settled.lastReceiptTurn(), results, settled.categoryReceipts(), settled.transportFuelInputCredits(),
-                settled.transportFuelCoverage(), settled.transportReserveCredits(),
+                settled.transportFuelCoverage(),
                 settled.privateTransportReceiptsCredits(), settled.publicTransportReceiptsCredits(),
                 settled.transportFuelPurchasedKg(), settled.transportFuelDemandKg(),
                 settled.transportElectricityRequestedKwh(), settled.transportElectricityDeliveredKwh());
     }
 
-    /** Adds a factory's paid service bill to local provider cash without implying service delivery. */
-    public ServiceSectorAccount receiveFactoryPayment(double credits, long turn) {
+    /** Records factory service receipts paid directly to service workers. */
+    public ServiceDeliveryRecord receiveFactoryPayment(double credits, long turn) {
         return receivePayments(0, 0, credits, turn);
     }
 
+    /** Direct service-sector receipts exclude passenger, public and freight transport charges. */
+    public double directServiceReceiptsCredits() {
+        return Math.max(0, householdReceiptsCredits + publicReceiptsCredits + factoryReceiptsCredits
+                - privateTransportReceiptsCredits - publicTransportReceiptsCredits);
+    }
+
     /** Starts a daily receipt window even when no payer sends funds this turn. */
-    public ServiceSectorAccount beginReceiptTurn(long turn) {
+    public ServiceDeliveryRecord beginReceiptTurn(long turn) {
         if (turn < 0) throw new IllegalArgumentException("Invalid receipt turn");
         if (turn <= lastReceiptTurn) return this;
-        return new ServiceSectorAccount(bodyId, cashCredits, 0, 0, 0,
+        return new ServiceDeliveryRecord(bodyId, 0, 0, 0,
                 consumerGoodsInputCredits, payrollCredits, paidWorkers, requiredServiceUnits,
                 baselineServiceUnits,
                 deliveredServiceUnits, unmetServiceUnits, lastSettledTurn, turn, categoryResults,
-                java.util.Map.of(), transportFuelInputCredits, transportFuelCoverage, transportReserveCredits,
+                java.util.Map.of(), transportFuelInputCredits, transportFuelCoverage,
                 0.0, 0.0, transportFuelPurchasedKg, transportFuelDemandKg,
                 transportElectricityRequestedKwh, transportElectricityDeliveredKwh);
     }
 
-    /** Pays the aggregate provider workforce from opening local service cash. */
-    public ServiceSectorAccount settlePayroll(double payroll, long workers) {
-        if (!nonnegative(payroll) || workers < 0 || payroll > cashCredits + 1e-7) {
-            throw new IllegalArgumentException("Service payroll exceeds available provider cash");
+    /** Records direct service worker pay; no employer cash account is created. */
+    public ServiceDeliveryRecord settlePayroll(double payroll, long workers) {
+        if (!nonnegative(payroll) || workers < 0) {
+            throw new IllegalArgumentException("Invalid direct service payroll");
         }
-        return new ServiceSectorAccount(bodyId, Math.max(0, cashCredits - payroll),
+        return new ServiceDeliveryRecord(bodyId,
                 householdReceiptsCredits, publicReceiptsCredits, factoryReceiptsCredits,
                 consumerGoodsInputCredits, payroll, workers, requiredServiceUnits,
                 baselineServiceUnits,
                 deliveredServiceUnits, unmetServiceUnits, lastSettledTurn, lastReceiptTurn, categoryResults,
-                categoryReceipts, transportFuelInputCredits, transportFuelCoverage, transportReserveCredits,
-                privateTransportReceiptsCredits, publicTransportReceiptsCredits, transportFuelPurchasedKg,
-                transportFuelDemandKg, transportElectricityRequestedKwh, transportElectricityDeliveredKwh);
-    }
-
-    /** Adds scenario-funded opening working capital without recording it as a payer receipt. */
-    public ServiceSectorAccount withOpeningCapital(double credits) {
-        if (!nonnegative(credits)) throw new IllegalArgumentException("Invalid opening service capital");
-        return new ServiceSectorAccount(bodyId, cashCredits + credits, householdReceiptsCredits,
-                publicReceiptsCredits, factoryReceiptsCredits, consumerGoodsInputCredits, payrollCredits,
-                paidWorkers, requiredServiceUnits, baselineServiceUnits, deliveredServiceUnits,
-                unmetServiceUnits, lastSettledTurn, lastReceiptTurn, categoryResults, categoryReceipts,
-                transportFuelInputCredits, transportFuelCoverage, transportReserveCredits,
+                categoryReceipts, transportFuelInputCredits, transportFuelCoverage,
                 privateTransportReceiptsCredits, publicTransportReceiptsCredits, transportFuelPurchasedKg,
                 transportFuelDemandKg, transportElectricityRequestedKwh, transportElectricityDeliveredKwh);
     }
 
     /** Adds actual payer receipts and resets the per-turn receipt totals at the day boundary. */
-    public ServiceSectorAccount receivePayments(double household, double publicFunds,
+    public ServiceDeliveryRecord receivePayments(double household, double publicFunds,
                                                 double factory, long turn) {
         return receivePayments(household, publicFunds, factory, java.util.Map.of(), turn);
     }
 
-    public ServiceSectorAccount receivePayments(double household, double publicFunds, double factory,
+    public ServiceDeliveryRecord receivePayments(double household, double publicFunds, double factory,
                                                 java.util.Map<String, ServiceCategoryReceipt> receiptsByCategory,
                                                 long turn) {
         if (!nonnegative(household) || !nonnegative(publicFunds) || !nonnegative(factory)
@@ -425,64 +258,62 @@ public record ServiceSectorAccount(String bodyId, double cashCredits,
                 sameTurn ? categoryReceipts : java.util.Map.of());
         if (receiptsByCategory != null) receiptsByCategory.forEach((category, receipt) ->
                 categorized.merge(category, java.util.Objects.requireNonNull(receipt), ServiceCategoryReceipt::plus));
-        return new ServiceSectorAccount(bodyId, cashCredits + household + publicFunds + factory,
+        return new ServiceDeliveryRecord(bodyId,
                 (sameTurn ? householdReceiptsCredits : 0) + household,
                 (sameTurn ? publicReceiptsCredits : 0) + publicFunds,
                 (sameTurn ? factoryReceiptsCredits : 0) + factory,
                 consumerGoodsInputCredits, payrollCredits, paidWorkers, requiredServiceUnits,
                 baselineServiceUnits,
                 deliveredServiceUnits, unmetServiceUnits, lastSettledTurn, Math.max(lastReceiptTurn, turn),
-                categoryResults, categorized, transportFuelInputCredits, transportFuelCoverage, transportReserveCredits,
+                categoryResults, categorized, transportFuelInputCredits, transportFuelCoverage,
                 privateTransportReceiptsCredits, publicTransportReceiptsCredits, transportFuelPurchasedKg,
                 transportFuelDemandKg, transportElectricityRequestedKwh, transportElectricityDeliveredKwh);
     }
 
-    public ServiceSectorAccount receiveFactoryPayment(double credits,
+    public ServiceDeliveryRecord receiveFactoryPayment(double credits,
             java.util.Map<String, ServiceCategoryReceipt> receiptsByCategory, long turn) {
         return receivePayments(0, 0, credits, receiptsByCategory, turn);
     }
 
     /** Compatibility helper for callers without an explicit turn; new settlement code should pass it. */
-    public ServiceSectorAccount receiveFactoryPayment(double credits) {
+    public ServiceDeliveryRecord receiveFactoryPayment(double credits) {
         if (!nonnegative(credits)) throw new IllegalArgumentException("Invalid factory service payment");
-        return new ServiceSectorAccount(bodyId, cashCredits + credits, householdReceiptsCredits,
+        return new ServiceDeliveryRecord(bodyId, householdReceiptsCredits,
                 publicReceiptsCredits, factoryReceiptsCredits + credits, consumerGoodsInputCredits,
                 payrollCredits, paidWorkers, requiredServiceUnits, baselineServiceUnits, deliveredServiceUnits,
                 unmetServiceUnits, lastSettledTurn, lastReceiptTurn, categoryResults, categoryReceipts,
-                transportFuelInputCredits, transportFuelCoverage, transportReserveCredits,
+                transportFuelInputCredits, transportFuelCoverage,
                 privateTransportReceiptsCredits, publicTransportReceiptsCredits, transportFuelPurchasedKg,
                 transportFuelDemandKg, transportElectricityRequestedKwh, transportElectricityDeliveredKwh);
     }
 
     /** Settles real local fuel purchases for planetary transportation. */
-    public ServiceSectorAccount withTransportFuelSettlement(double credits, double coverage) {
+    public ServiceDeliveryRecord withTransportFuelSettlement(double credits, double coverage) {
         return withTransportFuelSettlement(credits, coverage, transportFuelDemandKg, transportFuelPurchasedKg);
     }
 
-    public ServiceSectorAccount withTransportFuelSettlement(double credits, double coverage,
+    public ServiceDeliveryRecord withTransportFuelSettlement(double credits, double coverage,
             java.util.Map<String, Double> purchasedKg) {
         return withTransportFuelSettlement(credits, coverage, transportFuelDemandKg, purchasedKg);
     }
 
-    public ServiceSectorAccount withTransportFuelSettlement(double credits, double coverage,
+    public ServiceDeliveryRecord withTransportFuelSettlement(double credits, double coverage,
             java.util.Map<String, Double> requestedKg, java.util.Map<String, Double> purchasedKg) {
-        if (!nonnegative(credits) || credits > transportReserveCredits + settlementTolerance(credits, transportReserveCredits)
-                || credits > cashCredits + settlementTolerance(credits, cashCredits) || !Double.isFinite(coverage)
+        if (!nonnegative(credits) || !Double.isFinite(coverage)
                 || coverage < 0 || coverage > 1) throw new IllegalArgumentException("Invalid transport fuel settlement: credits="
-                + credits + ", reserve=" + transportReserveCredits + ", cash=" + cashCredits + ", coverage=" + coverage);
+                + credits + ", coverage=" + coverage);
         if (purchasedKg == null || purchasedKg.entrySet().stream().anyMatch(entry -> entry.getKey() == null
                 || entry.getKey().isBlank() || !nonnegative(entry.getValue())))
             throw new IllegalArgumentException("Invalid purchased transport fuel quantities");
         if (requestedKg == null || requestedKg.entrySet().stream().anyMatch(entry -> entry.getKey() == null
                 || entry.getKey().isBlank() || !nonnegative(entry.getValue())))
             throw new IllegalArgumentException("Invalid requested transport fuel quantities");
-        double reserveUsed = Math.min(transportReserveCredits, credits);
-        return new ServiceSectorAccount(bodyId, Math.max(0, cashCredits - credits), householdReceiptsCredits,
+        return new ServiceDeliveryRecord(bodyId, householdReceiptsCredits,
                 publicReceiptsCredits, factoryReceiptsCredits, consumerGoodsInputCredits, payrollCredits,
                 paidWorkers, requiredServiceUnits, baselineServiceUnits, deliveredServiceUnits, unmetServiceUnits,
                 lastSettledTurn, lastReceiptTurn, categoryResults, categoryReceipts,
                 transportFuelInputCredits + credits, coverage,
-                transportReserveCredits - reserveUsed, privateTransportReceiptsCredits,
+                privateTransportReceiptsCredits,
                 publicTransportReceiptsCredits, purchasedKg, requestedKg,
                 transportElectricityRequestedKwh, transportElectricityDeliveredKwh);
     }
@@ -491,75 +322,50 @@ public record ServiceSectorAccount(String bodyId, double cashCredits,
         return Math.max(1e-7, Math.max(Math.abs(left), Math.abs(right)) * 1e-12);
     }
 
-    public ServiceSectorAccount beginTransportEnergySettlement() {
-        return new ServiceSectorAccount(bodyId, cashCredits, householdReceiptsCredits, publicReceiptsCredits,
+    public ServiceDeliveryRecord beginTransportEnergySettlement() {
+        return new ServiceDeliveryRecord(bodyId, householdReceiptsCredits, publicReceiptsCredits,
                 factoryReceiptsCredits, consumerGoodsInputCredits, payrollCredits, paidWorkers,
                 requiredServiceUnits, baselineServiceUnits, deliveredServiceUnits, unmetServiceUnits,
                 lastSettledTurn, lastReceiptTurn, categoryResults, categoryReceipts, 0.0,
-                transportFuelCoverage, transportReserveCredits, privateTransportReceiptsCredits,
+                transportFuelCoverage, privateTransportReceiptsCredits,
                 publicTransportReceiptsCredits, transportFuelPurchasedKg, transportFuelDemandKg, 0, 0);
     }
 
-    public ServiceSectorAccount withTransportElectricitySettlement(double credits) {
+    public ServiceDeliveryRecord withTransportElectricitySettlement(double credits) {
         return withTransportElectricitySettlement(credits, transportElectricityRequestedKwh,
                 transportElectricityDeliveredKwh);
     }
 
-    public ServiceSectorAccount withTransportElectricitySettlement(double credits, double requestedKwh,
+    public ServiceDeliveryRecord withTransportElectricitySettlement(double credits, double requestedKwh,
             double deliveredKwh) {
-        if (!nonnegative(credits) || credits > transportReserveCredits + 1e-7
-                || credits > cashCredits + 1e-7 || !nonnegative(requestedKwh)
+        if (!nonnegative(credits) || !nonnegative(requestedKwh)
                 || !nonnegative(deliveredKwh) || exceedsWithTolerance(deliveredKwh, requestedKwh))
-            throw new IllegalArgumentException("Transport electricity exceeds reserved service cash");
-        return new ServiceSectorAccount(bodyId, Math.max(0, cashCredits - credits), householdReceiptsCredits,
+            throw new IllegalArgumentException("Invalid direct transport electricity settlement");
+        return new ServiceDeliveryRecord(bodyId, householdReceiptsCredits,
                 publicReceiptsCredits, factoryReceiptsCredits, consumerGoodsInputCredits, payrollCredits,
                 paidWorkers, requiredServiceUnits, baselineServiceUnits, deliveredServiceUnits, unmetServiceUnits,
                 lastSettledTurn, lastReceiptTurn, categoryResults, categoryReceipts,
                 transportFuelInputCredits + credits, transportFuelCoverage,
-                transportReserveCredits - credits, privateTransportReceiptsCredits,
+                privateTransportReceiptsCredits,
                 publicTransportReceiptsCredits, transportFuelPurchasedKg, transportFuelDemandKg,
                 requestedKwh, deliveredKwh);
     }
 
-    public ServiceSectorAccount withAdditionalTransportReserve(double credits) {
-        if (!nonnegative(credits) || transportReserveCredits + credits > cashCredits + 1e-7)
-            throw new IllegalArgumentException("Transport reserve exceeds service-sector cash");
-        return new ServiceSectorAccount(bodyId, cashCredits, householdReceiptsCredits, publicReceiptsCredits,
-                factoryReceiptsCredits, consumerGoodsInputCredits, payrollCredits, paidWorkers,
-                requiredServiceUnits, baselineServiceUnits, deliveredServiceUnits, unmetServiceUnits,
-                lastSettledTurn, lastReceiptTurn, categoryResults, categoryReceipts, transportFuelInputCredits,
-                transportFuelCoverage, transportReserveCredits + credits, privateTransportReceiptsCredits,
-                publicTransportReceiptsCredits, transportFuelPurchasedKg, transportFuelDemandKg,
-                transportElectricityRequestedKwh, transportElectricityDeliveredKwh);
-    }
-
-    /** Releases transport receipts not consumed by this day's fuel or electricity purchases. */
-    public ServiceSectorAccount releaseUnusedTransportReserve() {
-        if (transportReserveCredits <= 0) return this;
-        return new ServiceSectorAccount(bodyId, cashCredits, householdReceiptsCredits, publicReceiptsCredits,
-                factoryReceiptsCredits, consumerGoodsInputCredits, payrollCredits, paidWorkers,
-                requiredServiceUnits, baselineServiceUnits, deliveredServiceUnits, unmetServiceUnits,
-                lastSettledTurn, lastReceiptTurn, categoryResults, categoryReceipts,
-                transportFuelInputCredits, transportFuelCoverage, 0, privateTransportReceiptsCredits,
-                publicTransportReceiptsCredits, transportFuelPurchasedKg, transportFuelDemandKg,
-                transportElectricityRequestedKwh, transportElectricityDeliveredKwh);
-    }
-
-    public ServiceSectorAccount withPrivateTransportReceipt(double credits) {
+    public ServiceDeliveryRecord withPrivateTransportReceipt(double credits) {
         return withTransportReceipt(credits, true);
     }
 
-    public ServiceSectorAccount withPublicTransportReceipt(double credits) {
+    public ServiceDeliveryRecord withPublicTransportReceipt(double credits) {
         return withTransportReceipt(credits, false);
     }
 
-    private ServiceSectorAccount withTransportReceipt(double credits, boolean privatePayer) {
+    private ServiceDeliveryRecord withTransportReceipt(double credits, boolean privatePayer) {
         if (!nonnegative(credits)) throw new IllegalArgumentException("Invalid transport receipt");
-        return new ServiceSectorAccount(bodyId, cashCredits, householdReceiptsCredits, publicReceiptsCredits,
+        return new ServiceDeliveryRecord(bodyId, householdReceiptsCredits, publicReceiptsCredits,
                 factoryReceiptsCredits, consumerGoodsInputCredits, payrollCredits, paidWorkers,
                 requiredServiceUnits, baselineServiceUnits, deliveredServiceUnits, unmetServiceUnits,
                 lastSettledTurn, lastReceiptTurn, categoryResults, categoryReceipts, transportFuelInputCredits,
-                transportFuelCoverage, transportReserveCredits,
+                transportFuelCoverage,
                 privateTransportReceiptsCredits + (privatePayer ? credits : 0),
                 publicTransportReceiptsCredits + (privatePayer ? 0 : credits), transportFuelPurchasedKg,
                 transportFuelDemandKg, transportElectricityRequestedKwh, transportElectricityDeliveredKwh);

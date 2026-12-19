@@ -7,7 +7,7 @@ import com.spaceconquest.engine.economy.HouseholdAccount;
 import com.spaceconquest.engine.economy.HouseholdWaterPolicy;
 import com.spaceconquest.engine.economy.BusinessLedger;
 import com.spaceconquest.engine.economy.PlanetaryTransportPolicy;
-import com.spaceconquest.engine.economy.ServiceSectorAccount;
+import com.spaceconquest.engine.economy.ServiceDeliveryRecord;
 import com.spaceconquest.engine.logistics.LaunchServiceActivity;
 
 import java.util.ArrayList;
@@ -120,8 +120,8 @@ public class PowerBillingProcessor {
             Map<String, Double> physical, Map<String, Double> billable, Map<String, Double> consumed,
             Map<String, Double> chargesByBody, Map<String, Double> tariffs) {
         BusinessLedger business = state.businessLedger();
-        for (var entry : business.serviceSectorsByBody().entrySet())
-            business = business.withServiceSectorAccount(entry.getKey(),
+        for (var entry : business.serviceDeliveryByBody().entrySet())
+            business = business.withServiceDeliveryRecord(entry.getKey(),
                     entry.getValue().beginTransportEnergySettlement());
         Map<String, Double> payments = new HashMap<>();
         Map<String, TransportPopulation> transportPopulation = transportPopulation(state);
@@ -133,14 +133,13 @@ public class PowerBillingProcessor {
                     PlanetaryTransportPolicy.PERSONNEL, residents)
                     + PlanetaryTransportPolicy.dailyElectricityDemandKwh(PlanetaryTransportPolicy.GOODS, residents);
             double tariff = Math.max(1e-9, tariffs.getOrDefault(bodyId, 0.0));
-            ServiceSectorAccount account = business.serviceSectorAccount(bodyId);
+            ServiceDeliveryRecord deliveryRecord = business.serviceDeliveryRecord(bodyId);
             double availableKwh = Math.min(Math.max(0, physical.getOrDefault(bodyId, 0.0)),
                     Math.max(0, billable.getOrDefault(bodyId, 0.0)));
-            double paidKwh = Math.min(requested, Math.min(availableKwh,
-                    account.transportReserveCredits() / tariff));
+            double paidKwh = Math.min(requested, availableKwh);
             double payment = paidKwh * tariff;
-            business = business.withServiceSectorAccount(bodyId,
-                    account.withTransportElectricitySettlement(payment, requested, paidKwh));
+            business = business.withServiceDeliveryRecord(bodyId,
+                    deliveryRecord.withTransportElectricitySettlement(payment, requested, paidKwh));
             if (payment <= 0) continue;
             physical.merge(bodyId, -paidKwh, Double::sum);
             billable.merge(bodyId, -paidKwh, Double::sum);

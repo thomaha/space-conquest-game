@@ -4,6 +4,10 @@ import com.spaceconquest.engine.*;
 import com.spaceconquest.engine.industry.*;
 import com.spaceconquest.engine.market.*;
 import com.spaceconquest.engine.ship.*;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Set;
 
 /** Factory engineering values use captured bills at reference prices; carrier valuations retain current local input prices. */
 public final class BusinessAssets {
@@ -25,9 +29,24 @@ public final class BusinessAssets {
                 : MarketProcessor.basePricePerKg(e.getKey()))).sum();
     }
     public static double ownerValue(GameState state, String owner) {
-        double factories = state.industrialFacilities().stream().filter(f -> f.ownerEntityId().equals(owner)
-                && !IndustrialFacility.HIVE_GRID.equals(f.ownershipType())).mapToDouble(f -> facilityValue(state, f)).sum();
-        return factories + state.fleets().stream().filter(f -> f.ownerEntityId().equals(owner)).mapToDouble(f -> f.ships().stream()
-                .filter(s -> carrier(state, s)).mapToDouble(s -> shipValue(state, f, s)).sum()).sum();
+        return ownerValues(state, Set.of(owner)).getOrDefault(owner, 0.0);
+    }
+
+    public static Map<String, Double> ownerValues(GameState state, Collection<String> requestedOwners) {
+        Set<String> owners = Set.copyOf(requestedOwners);
+        var values = new HashMap<String, Double>();
+        owners.forEach(owner -> values.put(owner, 0.0));
+        for (var facility : state.industrialFacilities()) {
+            String owner = facility.ownerEntityId();
+            if (!owners.contains(owner) || IndustrialFacility.HIVE_GRID.equals(facility.ownershipType())) continue;
+            values.merge(owner, facilityValue(state, facility), Double::sum);
+        }
+        for (var fleet : state.fleets()) {
+            String owner = fleet.ownerEntityId();
+            if (!owners.contains(owner)) continue;
+            for (var ship : fleet.ships()) if (carrier(state, ship))
+                values.merge(owner, shipValue(state, fleet, ship), Double::sum);
+        }
+        return Map.copyOf(values);
     }
 }

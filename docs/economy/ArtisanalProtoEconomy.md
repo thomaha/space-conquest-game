@@ -26,6 +26,8 @@ Artisan is a self-employed profession rather than a side-job label attached to f
 
 Artisan is a profession distinct from formal farmer, fisher, miner and industrial-worker professions. Its activity subgroups can change over time without changing the parent profession, inventory owner or household account. When workers move into or out of the Artisan profession, their activity subgroup counts, household stocks and land move proportionally with them so the new cohort keeps its existing work mix. Movement into formal employment remains a separate gradual transition.
 
+Artisan entrants retain only the configured 10% share of savings that would otherwise follow their transferred population; the rest stays with the source household or its estate. This keeps artisan entry low-capital without deleting cash from the economy. A direct payment for a sold land claim is separate income and is not capped by this rule. The current land-displacement model does not yet record land-sale compensation.
+
 ## Labor entry and movement
 
 Treat population as choosing among compatible opportunities, rather than assigning artisans as a fixed share of every profession:

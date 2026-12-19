@@ -161,15 +161,15 @@ public class PowerProcessorTest {
 
         var result = powerProcessor.balanceDay(state, Map.of("earth", 25.0 / 48),
                 Map.of("farm", 100, "smelter", 100));
-        assertEquals(71, result.poweredWorkers().get("farm"));
+        assertEquals(100, result.poweredWorkers().get("farm"));
         assertEquals(0, result.poweredWorkers().get("smelter"));
-        assertEquals(12.5, result.productionEnergyKwh().get("farm"), 0.001);
-        assertEquals(25.0 / 48, result.grids().getFirst().totalGenerationKw(), 0.001);
+        assertEquals(24, result.productionEnergyKwh().get("farm"), 0.001);
+        assertEquals(1, result.grids().getFirst().totalGenerationKw(), 0.001);
         assertTrue(result.grids().getFirst().isDeficitBrownoutActive());
     }
 
     @Test
-    void equalPriorityFactoriesShareLimitedPowerProportionally() throws Exception {
+    void equalPriorityFactoriesShareLimitedPowerAfterBilledBaselineLoads() throws Exception {
         String application = "fleet_liquid_supply_storage";
         var recipe = IndustryRecipeCatalog.find(application);
         var first = com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(new IndustrialFacility("module_a",
@@ -194,10 +194,11 @@ public class PowerProcessorTest {
         long population = systems.stream().filter(system -> system.id().equals("sol")).flatMap(system -> system.planets().stream())
                 .filter(planet -> planet.id().equals("earth")).flatMap(planet -> planet.populations().stream())
                 .mapToLong(com.spaceconquest.engine.Population::totalCount).sum();
-        var electricityReference = ElectricityDemandReference.load();
-        double worldEndUseKw = electricityReference.endUseShares().keySet().stream()
-                .mapToDouble(electricityReference::kwPerPerson).sum() * population;
-        double baselineKw = Math.max(0, worldEndUseKw - firstRequest - secondRequest);
+        double baselineKw = PowerBillingProcessor.householdDemandKwh(empire, population) / 24.0;
+        baselineKw += (com.spaceconquest.engine.economy.PlanetaryTransportPolicy.dailyElectricityDemandKwh(
+                com.spaceconquest.engine.economy.PlanetaryTransportPolicy.PERSONNEL, population)
+                + com.spaceconquest.engine.economy.PlanetaryTransportPolicy.dailyElectricityDemandKwh(
+                com.spaceconquest.engine.economy.PlanetaryTransportPolicy.GOODS, population)) / 24.0;
         var result = powerProcessor.balanceDay(state, Map.of("earth", baselineKw + firstRequest),
                 Map.of("module_a", first.allocatedWorkers(), "module_b", second.allocatedWorkers()));
 
@@ -205,7 +206,11 @@ public class PowerProcessorTest {
         assertEquals(0.5, result.productionEnergyKwh().get("module_b") / (secondRequest * 24), 1e-6);
         assertEquals(first.allocatedWorkers() / 2, result.poweredWorkers().get("module_a"));
         assertEquals(second.allocatedWorkers() / 2, result.poweredWorkers().get("module_b"));
-        assertEquals(baselineKw + firstRequest, result.grids().getFirst().totalGenerationKw(), 1e-6);
+        assertEquals(com.spaceconquest.engine.PhysicalUnitRounding.kilowatts(baselineKw + firstRequest),
+                result.grids().getFirst().totalGenerationKw(), 1e-9);
+        assertEquals(com.spaceconquest.engine.PhysicalUnitRounding.kilowatts(baselineKw + firstRequest + secondRequest),
+                result.grids().getFirst().totalDemandKw(), 1e-9,
+                "only resident/transport baseline demand and actual facility loads should reach dispatch");
     }
 
 }

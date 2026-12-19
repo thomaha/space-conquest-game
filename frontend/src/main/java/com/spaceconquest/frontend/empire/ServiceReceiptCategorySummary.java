@@ -1,7 +1,7 @@
 package com.spaceconquest.frontend.empire;
 
 import com.spaceconquest.engine.economy.ServiceCategoryReceipt;
-import com.spaceconquest.engine.economy.ServiceSectorAccount;
+import com.spaceconquest.engine.economy.ServiceDeliveryRecord;
 
 import java.util.Collection;
 import java.util.HashMap;
@@ -16,7 +16,7 @@ public record ServiceReceiptCategorySummary(ServiceCategoryReceipt basic,
             throw new IllegalArgumentException("Service receipt totals are required");
     }
 
-    public static ServiceReceiptCategorySummary from(Collection<ServiceSectorAccount> accounts) {
+    public static ServiceReceiptCategorySummary from(Collection<ServiceDeliveryRecord> accounts) {
         var totals = new HashMap<String, ServiceCategoryReceipt>();
         boolean available = false;
         for (var account : accounts) {

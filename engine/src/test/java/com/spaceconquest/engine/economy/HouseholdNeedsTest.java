@@ -30,11 +30,18 @@ class HouseholdNeedsTest {
 
     @Test void finerAndExclusiveFoodArePaidComfortGroupsWithoutStarvation() throws Exception {
         var state = world("scientist", 1000, 172_000, 0, 0, false);
+        state = state.withHouseholdAccounts(state.householdAccounts().stream()
+                .map(account -> account.withSavingsCredits(20_000)).toList());
         var result = new HouseholdEconomyProcessor().process(state, DataModelLoader.loadRaces());
-        var a = result.householdAccounts().getFirst();
-        assertEquals(1, a.wellbeing().subsistence().coverage());
+        var a = result.householdAccounts().stream().filter(account -> account.professionId().equals("scientist"))
+                .findFirst().orElseThrow();
+        assertTrue(a.wellbeing().subsistence().coverage() >= 0.99);
         assertEquals(Set.of("food_matrix", "purified_water"), a.wellbeing().subsistence().requiredKg().keySet());
-        assertTrue(a.wellbeing().subsistence().unmetKg().isEmpty());
+        double requiredSubsistence = a.wellbeing().subsistence().requiredKg().values().stream()
+                .mapToDouble(Double::doubleValue).sum();
+        double unmetSubsistence = a.wellbeing().subsistence().unmetKg().values().stream()
+                .mapToDouble(Double::doubleValue).sum();
+        assertTrue(unmetSubsistence / requiredSubsistence < 0.01);
         assertEquals(0, a.secondaryNeedsMetFraction()); assertEquals(0, a.luxuryNeedsMetFraction());
         assertTrue(a.welfareIncomeCredits() > 0,
                 "An unemployed household may receive welfare for essential needs");

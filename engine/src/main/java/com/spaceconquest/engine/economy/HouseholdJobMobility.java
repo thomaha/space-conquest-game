@@ -151,6 +151,11 @@ public final class HouseholdJobMobility {
         Map<String, Long> artisanEntryBudget = new HashMap<>();
         ArtisanLabourPolicy artisanPolicy = ArtisanLabourPolicy.load();
         double artisanEntryRate = artisanPolicy.dailyDeindustrializationFraction();
+        boolean artisanHasBetterPaidVacancy = jobs.entrySet().stream().anyMatch(entry ->
+                entry.getValue() > workers.getOrDefault(entry.getKey(), 0L)
+                        && !ARTISAN_PROFESSION.equals(entry.getKey())
+                        && artisanPolicy.isBetterPaidArtisanOpportunity(
+                        Profession.getBaseWageForProfession(entry.getKey())));
         workers.forEach((profession, count) -> {
             long surplus = ARTISAN_PROFESSION.equals(profession)
                     ? count : Math.max(0, count - jobs.getOrDefault(profession, 0L));
@@ -158,7 +163,9 @@ public final class HouseholdJobMobility {
                     ? Math.min(WorkforceSkillPolicy.RETRAINING_SOURCE_LIMIT,
                     artisanPolicy.dailyIndustrializationFraction())
                     : WorkforceSkillPolicy.RETRAINING_SOURCE_LIMIT;
-            trainingBudget.put(profession, sourceTrainingCap(surplus, sourceRate));
+            long availableForBetterPaidWork = ARTISAN_PROFESSION.equals(profession) && !artisanHasBetterPaidVacancy
+                    ? 0 : surplus;
+            trainingBudget.put(profession, sourceTrainingCap(availableForBetterPaidWork, sourceRate));
             artisanEntryBudget.put(profession, sourceTrainingCap(surplus, artisanEntryRate));
         });
         List<CitizenCohort> updated = new ArrayList<>(cohorts);
@@ -174,7 +181,11 @@ public final class HouseholdJobMobility {
                     ? artisanEntryBudget : trainingBudget;
             long available = workers.entrySet().stream()
                     .filter(entry -> !entry.getKey().equals(target)
-                            && activeTrainingBudget.getOrDefault(entry.getKey(), 0L) > 0)
+                            && activeTrainingBudget.getOrDefault(entry.getKey(), 0L) > 0
+                            && (!ARTISAN_PROFESSION.equals(entry.getKey())
+                            || ARTISAN_PROFESSION.equals(target)
+                            || artisanPolicy.isBetterPaidArtisanOpportunity(
+                            Profession.getBaseWageForProfession(target))))
                     .mapToLong(entry -> ARTISAN_PROFESSION.equals(entry.getKey()) ? entry.getValue()
                             : Math.max(0, entry.getValue() - jobs.getOrDefault(entry.getKey(), 0L))).sum();
             double rate = ARTISAN_PROFESSION.equals(target)
@@ -187,6 +198,9 @@ public final class HouseholdJobMobility {
                         || source.professionId().equals(target)) continue;
                 long training = activeTrainingBudget.getOrDefault(source.professionId(), 0L);
                 if (training == 0) continue;
+                if (ARTISAN_PROFESSION.equals(source.professionId())
+                        && !artisanPolicy.isBetterPaidArtisanOpportunity(
+                        Profession.getBaseWageForProfession(target))) continue;
                 long moved = Math.min(vacancy, Math.min(source.headcount(), training));
                 double movedFraction = (double) moved / source.headcount();
                 updated.set(index, source.withHeadcount(source.headcount() - moved));

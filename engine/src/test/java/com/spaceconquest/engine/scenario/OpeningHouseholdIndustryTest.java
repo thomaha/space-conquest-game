@@ -157,6 +157,7 @@ class OpeningHouseholdIndustryTest {
         var hub = state.commercialHubs().stream().filter(h -> h.entityId().equals(body.id())).findFirst().orElseThrow();
         var cropOrder = hub.activeOrders().get("harvested_crops");
         assertTrue(cropOrder.demandKg() > 0);
+        assertOpeningMarketBuffer(hub.activeOrders().get("pasture_forage"));
         double cropReserve = inputs.get("harvested_crops") * definition.inputReserveDays();
         assertTrue(cropOrder.supplyKg() + localInputStockKg(state, body.id(), "harvested_crops")
                 + Math.max(1e-6, cropReserve * 1e-5) >= cropReserve,
@@ -210,6 +211,15 @@ class OpeningHouseholdIndustryTest {
                 .map(IndustrialFacility::id).collect(java.util.stream.Collectors.toSet());
         return state.industryAccounts().stream().filter(a -> localFacilityIds.contains(a.facilityId()))
                 .mapToDouble(a -> a.inputStockKg().getOrDefault(materialId, 0.0)).sum();
+    }
+
+    private void assertOpeningMarketBuffer(com.spaceconquest.engine.MarketOrder order) {
+        assertNotNull(order);
+        assertTrue(order.demandKg() > 0, order.resourceId() + " should have operating demand");
+        double openingTarget = order.demandKg() * com.spaceconquest.engine.market.MarketStockpilePolicy.refillHorizonDays();
+        double roundingTolerance = Math.max(1, openingTarget * 1e-9);
+        assertTrue(order.supplyKg() + roundingTolerance >= openingTarget,
+                order.resourceId() + " opening market stock=" + order.supplyKg() + " target=" + openingTarget);
     }
 
     private long waterWorkerCeiling(Planet body) {

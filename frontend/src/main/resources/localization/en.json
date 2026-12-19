@@ -713,7 +713,7 @@
     "ui.economy.workbench.service_summary.no_category_requirement": "no requirement",
     "ui.economy.workbench.service_summary.category_coverage_unavailable": "No category-level service coverage has been recorded for this settlement yet.",
     "ui.economy.workbench.service_summary.partial_settlement": "Service settlement recorded for {0} of {1} active bodies; totals above exclude unsettled bodies.",
-    "ui.economy.workbench.service_summary.receipts": "Receipts household / public / factories: {0} / {1} / {2} credits · payroll {3} · consumer-goods inputs {4} credits per day · provider operating reserve {5} credits · {6} days at latest payroll and input outlay",
+    "ui.economy.workbench.service_summary.receipts": "Direct service payments household / public / factories: {0} / {1} / {2} credits · worker pay {3} · consumer-goods inputs {4} · transport fuel and electricity {5} credits per day",
     "ui.economy.workbench.service_summary.transport_fuel": "Public transport policy share: {0}% · target fuel mix: fossil {1}%, biofuel {2}% · delivered mix at last settlement: fossil {3}% ({5} kg), biofuel {4}% ({6} kg) · receipts: public {7}, private {8} credits/day · fuel and electricity purchases {9} credits · fuel mass supplied {10}%",
     "ui.economy.workbench.service_summary.transport_fuel_carriers": "Last settlement by carrier (requested → delivered): fossil {0} → {1} kg ({2}% met); biofuel {3} → {4} kg ({5}% met).",
     "ui.economy.workbench.service_summary.transport_electricity": "Last settlement electricity for transport: {0} → {1} kWh ({2}% met).",

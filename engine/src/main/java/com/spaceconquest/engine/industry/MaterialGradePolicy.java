@@ -83,7 +83,7 @@ public final class MaterialGradePolicy {
     }
 
     public static List<String> qualifyingMaterialIds(String requiredMaterialId, Collection<Material> catalog) {
-        if (catalog == MATERIALS) {
+        if (usesDefaultCatalog(catalog)) {
             List<String> qualifying = QUALIFYING_MATERIAL_IDS.get(requiredMaterialId);
             return qualifying == null ? List.of(requiredMaterialId) : qualifying;
         }
@@ -158,16 +158,56 @@ public final class MaterialGradePolicy {
     /** Adds facility-held input inventory to market availability for production planning and quoting. */
     public static Map<String, MarketStock> includeHeldStock(Map<String, MarketStock> marketStock,
             Map<String, Double> heldStock, ToDoubleBiFunction<String, Double> fallbackPrice) {
-        var combined = new HashMap<>(marketStock);
-        heldStock.forEach((id, quantity) -> {
-            if (id == null || quantity == null || !Double.isFinite(quantity) || quantity <= 0) return;
-            MarketStock market = combined.get(id);
-            double marketQuantity = market == null ? 0 : Math.max(0, market.availableKg());
-            double price = market == null ? fallbackPrice.applyAsDouble(id, quantity) : market.pricePerKg();
-            if (!Double.isFinite(price) || price < 0) price = 0;
-            combined.put(id, new MarketStock(marketQuantity + quantity, price));
-        });
-        return Map.copyOf(combined);
+        if (heldStock == null || heldStock.isEmpty()) return marketStock;
+        return new HeldStockView(marketStock, heldStock, fallbackPrice);
+    }
+
+    private static final class HeldStockView extends AbstractMap<String, MarketStock> {
+        private final Map<String, MarketStock> marketStock;
+        private final Map<String, Double> heldStock;
+        private final ToDoubleBiFunction<String, Double> fallbackPrice;
+
+        private HeldStockView(Map<String, MarketStock> marketStock, Map<String, Double> heldStock,
+                              ToDoubleBiFunction<String, Double> fallbackPrice) {
+            this.marketStock = marketStock;
+            this.heldStock = heldStock;
+            this.fallbackPrice = fallbackPrice;
+        }
+
+        @Override
+        public MarketStock get(Object key) {
+            if (!(key instanceof String id)) return null;
+            MarketStock market = marketStock.get(id);
+            Double held = heldStock.get(id);
+            if (held == null || !Double.isFinite(held) || held <= 0) return market;
+            double available = (market == null ? 0 : Math.max(0, market.availableKg())) + held;
+            double price = market == null ? fallbackPrice.applyAsDouble(id, held) : market.pricePerKg();
+            return new MarketStock(available, Double.isFinite(price) && price >= 0 ? price : 0);
+        }
+
+        @Override
+        public Set<Entry<String, MarketStock>> entrySet() {
+            var keys = new java.util.LinkedHashSet<>(marketStock.keySet());
+            keys.addAll(heldStock.keySet());
+            return new AbstractSet<>() {
+                @Override
+                public Iterator<Entry<String, MarketStock>> iterator() {
+                    var ids = keys.iterator();
+                    return new Iterator<>() {
+                        @Override public boolean hasNext() { return ids.hasNext(); }
+                        @Override public Entry<String, MarketStock> next() {
+                            String id = ids.next();
+                            return Map.entry(id, get(id));
+                        }
+                    };
+                }
+
+                @Override
+                public int size() {
+                    return keys.size();
+                }
+            };
+        }
     }
 
     public static InputPlan planMarketInputs(Map<String, Double> needsKgPerBatch, double requestedBatches,
@@ -220,7 +260,7 @@ public final class MaterialGradePolicy {
 
     private static Map<Integer, Double> availableByGrade(String family, Map<String, MarketStock> stock,
                                                          Collection<Material> catalog) {
-        var materials = catalog == MATERIALS ? MATERIALS_BY_GRADE_FAMILY.getOrDefault(family, List.of())
+        var materials = usesDefaultCatalog(catalog) ? MATERIALS_BY_GRADE_FAMILY.getOrDefault(family, List.of())
                 : catalog.stream().filter(material -> family.equals(material.gradeFamily())).toList();
         var available = new HashMap<Integer, Double>();
         for (Material material : materials) {
@@ -232,8 +272,12 @@ public final class MaterialGradePolicy {
     }
 
     private static Material material(String id, Collection<Material> catalog) {
-        return catalog == MATERIALS ? MATERIAL_BY_ID.get(id)
+        return usesDefaultCatalog(catalog) ? MATERIAL_BY_ID.get(id)
                 : catalog.stream().filter(candidate -> candidate.id().equals(id)).findFirst().orElse(null);
+    }
+
+    private static boolean usesDefaultCatalog(Collection<Material> catalog) {
+        return catalog == MATERIALS || catalog.size() == MATERIALS.size();
     }
 
     private static InputPlan planFallback(List<Map.Entry<String, Double>> requirements, double requestedBatches,
@@ -334,7 +378,7 @@ public final class MaterialGradePolicy {
     }
 
     private static int gradeOf(String materialId, Collection<Material> catalog) {
-        if (catalog == MATERIALS) {
+        if (usesDefaultCatalog(catalog)) {
             Material material = MATERIAL_BY_ID.get(materialId);
             return material == null ? 0 : material.grade();
         }

@@ -97,8 +97,8 @@ class SaveFormatTest {
                 .getFirst().cabinAtmosphereByProfile().get("oxygen"));
     }
 
-    @Test void serviceProviderCashAndSettlementSurviveSaveAndLoad() throws Exception {
-        var service = com.spaceconquest.engine.economy.ServiceSectorAccount.empty("earth")
+    @Test void serviceDeliveryStatisticsSurviveSaveAndLoad() throws Exception {
+        var service = com.spaceconquest.engine.economy.ServiceDeliveryRecord.empty("earth")
                 .settleAgainstRequirement(100, 20, 5, 2, 90, 4, 10, 8, 7, 1)
                 .beginReceiptTurn(2)
                 .receivePayments(100, 20, 5, java.util.Map.of(
@@ -106,15 +106,15 @@ class SaveFormatTest {
                         "skilled", new com.spaceconquest.engine.economy.ServiceCategoryReceipt(0, 0, 0),
                         "professional", new com.spaceconquest.engine.economy.ServiceCategoryReceipt(20, 5, 1)), 2);
         var ledger = com.spaceconquest.engine.economy.BusinessLedger.empty()
-                .withServiceSectorAccount("earth", service);
+                .withServiceDeliveryRecord("earth", service);
         var state = GameState.builder().businessLedger(ledger).build();
         var manager = new SaveGameManager(directory);
 
-        var save = manager.load(manager.save("service-provider-account", state, 1,
+        var save = manager.load(manager.save("service-delivery-statistics", state, 1,
                 GameClock.START_TIME.toString()).toFile());
         var restored = save.toGameState(state.turn(), state.status());
 
-        assertEquals(service, restored.businessLedger().serviceSectorAccount("earth"));
+        assertEquals(service, restored.businessLedger().serviceDeliveryRecord("earth"));
         assertEquals(state, restored);
     }
 

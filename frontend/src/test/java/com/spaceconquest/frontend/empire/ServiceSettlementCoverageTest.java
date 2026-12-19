@@ -1,6 +1,6 @@
 package com.spaceconquest.frontend.empire;
 
-import com.spaceconquest.engine.economy.ServiceSectorAccount;
+import com.spaceconquest.engine.economy.ServiceDeliveryRecord;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -13,8 +13,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ServiceSettlementCoverageTest {
     @Test
     void reportsUnsettledActiveBodiesWithoutCountingUnrelatedAccounts() {
-        var accounts = List.of(ServiceSectorAccount.empty("earth").settle(0, 0, 0,
-                0, 0, 0, 0, 0, 1), ServiceSectorAccount.empty("unrelated"));
+        var accounts = List.of(ServiceDeliveryRecord.empty("earth").settle(0, 0, 0,
+                0, 0, 0, 0, 0, 1), ServiceDeliveryRecord.empty("unrelated"));
 
         var coverage = ServiceSettlementCoverage.from(Set.of("earth", "mars"), accounts);
 

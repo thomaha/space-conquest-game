@@ -22,6 +22,20 @@ class HouseholdSavingsCustodyTest {
     }
 
     @Test
+    void artisanEntrantsReceiveOnlyConfiguredShareOfTransferredSavings() {
+        HouseholdAccount farmers = household("farmer", 100, 1_000);
+        Map<String, HouseholdAccount> previous = Map.of(farmers.key(), farmers);
+        String artisans = "earth/human/artisan";
+
+        Map<String, Double> moved = HouseholdSavingsCustody.allocate("earth",
+                Map.of(farmers.key(), 50L, artisans, 50L), previous, 0.10);
+
+        assertEquals(50.0, moved.get(artisans), 1e-9);
+        assertEquals(950.0, moved.get(farmers.key()), 1e-9);
+        assertEquals(1_000.0, moved.values().stream().mapToDouble(Double::doubleValue).sum(), 1e-9);
+    }
+
+    @Test
     void populationLossLeavesRemainingSavingsInTheEstateAccount() {
         HouseholdAccount farmers = household("farmer", 100, 1_000);
 

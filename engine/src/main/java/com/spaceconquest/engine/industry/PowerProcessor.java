@@ -11,6 +11,7 @@ import com.spaceconquest.engine.logistics.LaunchServiceActivity;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -84,7 +85,7 @@ public class PowerProcessor {
         state.launchActivities().forEach(activity -> launchesByBody
                 .computeIfAbsent(activity.bodyId(), ignored -> new ArrayList<>()).add(activity));
         Map<String, List<IndustrialFacility>> consumersByBody = consumersByBody(state);
-        Map<String, Double> baselineDemandByBody = baselineDemandByBody(state, paidWorkers);
+        Map<String, Double> baselineDemandByBody = baselineDemandByBody(state);
         Map<String, Double> stationStorageByBody = stationStorageByBody(state);
         Set<String> bodies = new HashSet<>(generationKw.keySet());
         bodies.addAll(priorByBody.keySet());
@@ -163,8 +164,12 @@ public class PowerProcessor {
                     && !workBasedDemand(state, facility)) continue;
             indexed.computeIfAbsent(facility.planetId(), ignored -> new ArrayList<>()).add(facility);
         }
-        indexed.replaceAll((body, consumers) -> consumers.stream()
-                .sorted(Comparator.comparingInt(this::powerPriority)).toList());
+        indexed.replaceAll((body, consumers) -> {
+            var priorities = new IdentityHashMap<IndustrialFacility, Integer>();
+            consumers.forEach(facility -> priorities.put(facility, powerPriority(facility)));
+            consumers.sort(Comparator.comparingInt(priorities::get));
+            return List.copyOf(consumers);
+        });
         return indexed;
     }
 
@@ -215,7 +220,7 @@ public class PowerProcessor {
     private record FacilityPowerRequest(IndustrialFacility facility, int workers, boolean workBased,
                                         double requestedKw) {}
 
-    private Map<String, Double> baselineDemandByBody(GameState state, Map<String, Integer> paidWorkers) {
+    private Map<String, Double> baselineDemandByBody(GameState state) {
         Map<String, Empire> owners = new HashMap<>();
         for (Empire empire : state.empires())
             empire.controlledSystemIds().forEach(system -> owners.putIfAbsent(system, empire));
@@ -223,9 +228,9 @@ public class PowerProcessor {
         for (SolarSystem system : state.solarSystems()) {
             Empire owner = owners.get(system.id());
             for (Planet planet : system.planets()) {
-                demand.putIfAbsent(planet.id(), worldSectorDemandKw(state, planet.id(), planet.populations(), owner, paidWorkers));
+                demand.putIfAbsent(planet.id(), billedBaselineDemandKw(planet.populations(), owner));
                 for (Moon moon : planet.moons()) demand.putIfAbsent(moon.id(),
-                        worldSectorDemandKw(state, moon.id(), moon.populations(), owner, paidWorkers));
+                        billedBaselineDemandKw(moon.populations(), owner));
             }
         }
         for (var station : state.orbitalStations()) demand.putIfAbsent(station.id(),
@@ -233,22 +238,17 @@ public class PowerProcessor {
         return demand;
     }
 
-    private double worldSectorDemandKw(GameState state, String bodyId, List<Population> populations,
-            Empire owner, Map<String, Integer> paidWorkers) {
+    /** Baseline loads require an explicit payer; industrial and transport loads are added separately. */
+    private double billedBaselineDemandKw(List<Population> populations, Empire owner) {
         long population = people(populations);
         if (owner == null || !owner.unlockedTechIds().contains("electricity")
                 || !owner.unlockedTechIds().contains("industrial_production")) return 0;
-        var reference = ElectricityDemandReference.load();
         double residential = PowerBillingProcessor.householdDemandKwh(owner, population) / HOURS_PER_DAY;
-        double nonResidential = reference.endUseShares().keySet().stream()
-                .filter(sector -> !sector.equals("residential") && !sector.equals("industry"))
-                .mapToDouble(reference::kwPerPerson).sum() * population;
-        double modeledIndustry = state.industrialFacilities().stream()
-                .filter(facility -> facility.planetId().equals(bodyId))
-                .mapToDouble(facility -> serviceAdjustedIndustryKw(state, facility,
-                        paidWorkers.getOrDefault(facility.id(), 0))).sum();
-        double referenceIndustry = reference.kwPerPerson("industry") * population;
-        return residential + nonResidential + Math.max(0, referenceIndustry - modeledIndustry);
+        double transport = (com.spaceconquest.engine.economy.PlanetaryTransportPolicy.dailyElectricityDemandKwh(
+                com.spaceconquest.engine.economy.PlanetaryTransportPolicy.PERSONNEL, population)
+                + com.spaceconquest.engine.economy.PlanetaryTransportPolicy.dailyElectricityDemandKwh(
+                com.spaceconquest.engine.economy.PlanetaryTransportPolicy.GOODS, population)) / HOURS_PER_DAY;
+        return residential + transport;
     }
 
     private Map<String, Double> stationStorageByBody(GameState state) {

@@ -223,6 +223,21 @@ public record HouseholdAccount(
                 taxableIncomePerResidentCredits, dividendIncomeCredits));
     }
 
+    public HouseholdAccount recordIncome(long turn, double disposableIncomePerResidentCredits,
+            double taxableIncomePerResidentCredits, double dividendIncomeCredits,
+            double preWelfareIncomePerResidentCredits) {
+        return withIncomeStatus(incomeStatus.record(turn, disposableIncomePerResidentCredits,
+                taxableIncomePerResidentCredits, dividendIncomeCredits, preWelfareIncomePerResidentCredits));
+    }
+
+    public HouseholdAccount recordIncome(long turn, double disposableIncomePerResidentCredits,
+            double taxableIncomePerResidentCredits, double dividendIncomeCredits,
+            double preWelfareIncomePerResidentCredits, double savingsPerResidentCredits) {
+        return withIncomeStatus(incomeStatus.record(turn, disposableIncomePerResidentCredits,
+                taxableIncomePerResidentCredits, dividendIncomeCredits, preWelfareIncomePerResidentCredits,
+                savingsPerResidentCredits));
+    }
+
     public HouseholdAccount withIncomeStatus(HouseholdIncomeStatus value) {
         return new HouseholdAccount(bodyId, systemId, empireId, raceId, professionId, headcount, savingsCredits,
                 wageIncomeCredits, welfareIncomeCredits, incomeTaxPaidCredits, marketSpendingCredits,

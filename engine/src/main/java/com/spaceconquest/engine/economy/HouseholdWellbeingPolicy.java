@@ -23,6 +23,14 @@ public record HouseholdWellbeingPolicy(double dailyAdjustmentRate, double materi
     }
 
     public static HouseholdWellbeingPolicy load() {
+        return Loaded.VALUE;
+    }
+
+    private static final class Loaded {
+        private static final HouseholdWellbeingPolicy VALUE = read();
+    }
+
+    private static HouseholdWellbeingPolicy read() {
         try (var input = HouseholdWellbeingPolicy.class.getResourceAsStream("/household_wellbeing_policy.json")) {
             if (input == null) throw new IOException("Missing household wellbeing policy");
             return new ObjectMapper().readValue(input, HouseholdWellbeingPolicy.class);

@@ -124,8 +124,8 @@ class ConstructionMineralsTest {
         return GameState.builder().solarSystems(DataModelLoader.loadSolarSystems()).empires(List.of(owner)).industrialFacilities(List.of(facility))
                 .commercialHubs(List.of(new CommercialHub("hub", "earth", 0, 1e14, recipe.inputsKg().values().stream().mapToDouble(Double::doubleValue).sum(), 10, orders)))
                 .industryAccounts(List.of(IndustryAccount.empty("factory").withOperatingCash(1e12))).geologicalDeposits(deposits)
-                .businessLedger(com.spaceconquest.engine.economy.BusinessLedger.empty().withServiceSectorAccount("earth",
-                        com.spaceconquest.engine.economy.ServiceSectorAccount.empty("earth")
+                .businessLedger(com.spaceconquest.engine.economy.BusinessLedger.empty().withServiceDeliveryRecord("earth",
+                        com.spaceconquest.engine.economy.ServiceDeliveryRecord.empty("earth")
                                 .settle(0, 0, 0, 0, 1, 1, 0, 1)))
                 .marketAccounts(List.of(new MarketAccount("hub", 0))).build();
     }

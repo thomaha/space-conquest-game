@@ -56,8 +56,7 @@ public final class BusinessOperatingPlan {
                             : hasWork ? "ui.industry.operating.decision.assigned_capacity"
                             : "ui.industry.operating.decision.no_assigned_capacity";
                     decisions.put(facility.id(), new Decision(hasWork ? workers : retainedWorkers, hasWork,
-                            reason,
-                            0, 0, ProductionConstraints.inspect(state, assigned, forecast)));
+                            reason, 0, 0, ProductionConstraints.inspect(state, assigned, forecast)));
                 }
                 continue;
             }
@@ -95,7 +94,6 @@ public final class BusinessOperatingPlan {
         if (hasOpenContract(state, facility) && full.requiredReceipts() > 0)
             return new Decision(maximumWorkers, true, "Fulfilling funded contract; current margin below target",
                     full.expectedReceipts(), full.requiredReceipts());
-
         int capacityPoints = OperatingCapacityPoints.forFacility(facility, maximumWorkers);
         if (capacityPoints <= 1) return unfundedEstimate(full);
         var estimates = new HashMap<Integer, ProfitEstimate>();

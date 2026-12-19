@@ -41,7 +41,7 @@
     "minimumStrength": 5,
     "complexity": 4,
     "retirementLifespanPercentage": 0.70,
-    "baseWageCreditsPerTurn": 35.0
+    "baseWageCreditsPerTurn": 40.0
   },
   {
     "id": "service_worker",
@@ -74,7 +74,7 @@
     "minimumStrength": 1,
     "complexity": 6,
     "retirementLifespanPercentage": 0.80,
-    "baseWageCreditsPerTurn": 70.0
+    "baseWageCreditsPerTurn": 150.0
   },
   {
     "id": "technician",
@@ -96,7 +96,7 @@
     "minimumStrength": 2,
     "complexity": 7,
     "retirementLifespanPercentage": 0.82,
-    "baseWageCreditsPerTurn": 70.0
+    "baseWageCreditsPerTurn": 146.0
   },
   {
     "id": "scientist",
@@ -107,7 +107,7 @@
     "minimumStrength": 1,
     "complexity": 9,
     "retirementLifespanPercentage": 0.85,
-    "baseWageCreditsPerTurn": 140.0
+    "baseWageCreditsPerTurn": 291.0
   },
   {
     "id": "soldier",
@@ -151,7 +151,7 @@
     "minimumStrength": 1,
     "complexity": 5,
     "retirementLifespanPercentage": 0.82,
-    "baseWageCreditsPerTurn": 70.0
+    "baseWageCreditsPerTurn": 146.0
   },
   {
     "id": "medical_worker",
@@ -162,7 +162,7 @@
     "minimumStrength": 3,
     "complexity": 7,
     "retirementLifespanPercentage": 0.80,
-    "baseWageCreditsPerTurn": 70.0
+    "baseWageCreditsPerTurn": 160.0
   },
   {
     "id": "teacher",

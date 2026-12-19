@@ -29,6 +29,7 @@ final class ProductionContinuityAudit {
     private final Map<String, Map<String, Integer>> zeroOutputReasonsByApplication = new HashMap<>();
     private final Map<String, Integer> zeroOutputFacilityDaysByApplication = new HashMap<>();
     private final List<FoodDay> foodDays = new ArrayList<>();
+    private final List<ChainDay> chainDays = new ArrayList<>();
     private int daysRecorded;
 
     void record(GameState state, String bodyId) {
@@ -46,6 +47,7 @@ final class ProductionContinuityAudit {
             outputToday.merge(application, outputKg, Double::sum);
             if (outputKg <= OUTPUT_EPSILON_KG) recordZeroOutputReason(state, account, application);
             if (FOOD_OUTPUTS.containsKey(application)) recordFoodDay(state, facility, account, outputKg);
+            if (CHAIN_OUTPUTS.containsKey(application)) recordChainDay(state, facility, account);
         }
         facilities.values().forEach(facility -> facilitiesByApplication
                 .computeIfAbsent(facility.applicationId(), ignored -> new java.util.HashSet<>()).add(facility.id()));
@@ -55,6 +57,78 @@ final class ProductionContinuityAudit {
             samples.add(outputToday.getOrDefault(entry.getKey(), 0.0));
         }
         daysRecorded++;
+    }
+
+    private static final Map<String, String> CHAIN_OUTPUTS = Map.of(
+            "hydrogen_fluoride_production", "hydrogen_fluoride",
+            "caustic_soda_production", "caustic_soda",
+            "bayer_alumina_refining", "alumina",
+            "cryolite_synthesis", "cryolite",
+            "aluminum_refining", "refined_aluminum");
+    private static final Map<String, List<String>> CHAIN_INPUTS = Map.of(
+            "hydrogen_fluoride_production", List.of("fluorite", "sulfuric_acid"),
+            "caustic_soda_production", List.of("rock_salt", "water"),
+            "bayer_alumina_refining", List.of("bauxite", "caustic_soda"),
+            "cryolite_synthesis", List.of("alumina", "caustic_soda", "hydrogen_fluoride"),
+            "aluminum_refining", List.of("alumina", "carbon_anodes", "cryolite"));
+
+    private void recordChainDay(GameState state, IndustrialFacility facility, IndustryAccount account) {
+        var hub = state.commercialHubs().stream().filter(item -> item.entityId().equals(facility.planetId()))
+                .findFirst().orElse(null);
+        String output = CHAIN_OUTPUTS.get(facility.applicationId());
+        var order = hub == null ? null : hub.activeOrders().get(output);
+        String marketInputs = CHAIN_INPUTS.getOrDefault(facility.applicationId(), List.of()).stream()
+                .map(material -> marketInputState(hub, material)).collect(Collectors.joining("; "));
+        var decision = state.businessLedger().operatingDecisions().get(facility.id());
+        var grid = state.powerGrids().stream().filter(item -> item.entityId().equals(facility.planetId()))
+                .findFirst().orElse(null);
+        double ownerCash = ownerCash(state, facility);
+        var marketAccount = state.marketAccounts().stream()
+                .filter(item -> hub != null && item.hubId().equals(hub.id())).findFirst().orElse(null);
+        double localCash = state.planetaryBalanceSheets().stream()
+                .filter(sheet -> facility.planetId().equals(sheet.planetId()))
+                .mapToDouble(com.spaceconquest.engine.economy.PlanetaryBalanceSheet::uncollectedLocalCredits)
+                .findFirst().orElse(0.0);
+        double targetCash = com.spaceconquest.engine.industry.FacilityOperatingReadiness
+                .inspect(state, facility.ownerEntityId(), facility.id()).targetCashCredits();
+        double workingCapitalTransfer = state.financialDebtLedger().journal().stream()
+                .filter(batch -> batch.turn() == state.turn()
+                        && "PUBLIC_FACILITY_WORKING_CAPITAL".equals(batch.eventType())
+                        && batch.referenceId().startsWith(facility.id() + ":"))
+                .flatMap(batch -> batch.postings().stream())
+                .filter(posting -> "INDUSTRY_ACCOUNT".equals(posting.accountType())
+                        && facility.id().equals(posting.accountId())
+                        && "OPERATING_CASH".equals(posting.accountClass()))
+                .mapToDouble(com.spaceconquest.engine.economy.FinancialPosting::debitCredits).sum();
+        String constraints = decision == null ? "" : decision.constraints().stream()
+                .map(value -> value.kind() + "/" + value.resource() + " "
+                        + Math.round(value.available()) + "/" + Math.round(value.required()))
+                .collect(Collectors.joining("; "));
+        String inputs = account.inputStockKg().entrySet().stream().sorted(Map.Entry.comparingByKey())
+                .map(entry -> entry.getKey() + "=" + Math.round(entry.getValue()))
+                .collect(Collectors.joining("; "));
+        chainDays.add(new ChainDay(state.turn(), facility.applicationId(), facility.ownershipType(), facility.allocatedWorkers(),
+                decision == null ? 0 : decision.requestedWorkers(), account.paidWorkers(),
+                account.producedKg().getOrDefault(output, 0.0), account.soldKg().getOrDefault(output, 0.0),
+                account.operatingCashCredits(), ownerCash, localCash, targetCash, workingCapitalTransfer,
+                marketAccount == null ? 0 : marketAccount.unsettledSalesCredits(),
+                marketAccount == null ? 0 : marketAccount.demandBackedCreditDebtCredits(),
+                account.salesCredits(), account.inputCostsCredits(), account.wageCostsCredits(),
+                account.powerCostsCredits(), inputs, marketInputs,
+                decision == null ? "no decision" : decision.reason(),
+                decision == null ? 0 : decision.expectedReceipts(), decision == null ? 0 : decision.requiredReceipts(),
+                constraints, order == null ? 0 : order.supplyKg(), order == null ? 0 : order.demandKg(),
+                order == null ? 0 : order.pricePerKg(), grid == null ? 0 : grid.totalGenerationKw(),
+                grid == null ? 0 : grid.totalDemandKw(), grid == null ? 0 : grid.netBalanceKw(),
+                grid != null && grid.isDeficitBrownoutActive()));
+    }
+
+    private double ownerCash(GameState state, IndustrialFacility facility) {
+        if (IndustrialFacility.PUBLIC_STATE.equals(facility.ownershipType()))
+            return state.empires().stream().filter(item -> item.id().equals(facility.ownerEntityId()))
+                    .mapToDouble(com.spaceconquest.engine.Empire::treasuryCredits).findFirst().orElse(0);
+        return state.corporations().stream().filter(item -> item.id().equals(facility.ownerEntityId()))
+                .mapToDouble(com.spaceconquest.engine.Corporation::liquidCapitalReserves).findFirst().orElse(0);
     }
 
     private void recordZeroOutputReason(GameState state, IndustryAccount account, String application) {
@@ -119,7 +193,27 @@ final class ProductionContinuityAudit {
                 .limit(100)
                 .forEach(metrics -> appendMetrics(report, metrics));
         appendFoodDays(report);
+        appendChainDays(report);
         report.append("\nThis table is limited to 100 applications and prioritizes the largest mean output among intermittent producers. Applications with continuous output and CV below 0.5 are omitted. Constraint entries are diagnostics and may overlap; they do not prove the cause of every zero-output day.\n");
+    }
+
+    private void appendChainDays(StringBuilder report) {
+        report.append("\n### Daily aluminum-chain funding trace\n\n")
+                .append("The decision constraints are full-capacity estimates and may overlap. Paid workers, account cash, per-day flows and grid balance are actual closing-tick values.\n\n")
+                .append("| Day | Application | Ownership | Allocated workers | Requested workers | Paid workers | Output kg | Sold kg | Facility cash | Owner treasury / liquid capital | Local cash | Reserve target | Working capital transfer | Hub cash | Hub credit debt | Sales credits | Input cost | Wages | Power | Input stocks kg | Input market stock / demand / price | Decision | Expected / required receipts | Potential constraints (available / required) | Market stock kg | Market demand kg/day | Price | Grid gen / demand / net kW | Brownout |\n")
+                .append("| ---: | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- | --- | --- | ---: | --- | ---: | ---: | ---: | --- | --- |\n");
+        chainDays.forEach(day -> appendChainDay(report, day));
+    }
+
+    private void appendChainDay(StringBuilder report, ChainDay day) {
+        report.append(String.format(Locale.ROOT,
+                "| %d | %s | %s | %d | %d | %d | %.0f | %.0f | %.0f | %.0f | %.0f | %.0f | %.0f | %.0f | %.0f | %.0f | %.0f | %.0f | %.0f | %s | %s | %s | %.0f / %.0f | %s | %.0f | %.0f | %.4f | %.0f / %.0f / %.0f | %s |%n",
+                day.day(), day.application(), day.ownershipType(), day.allocatedWorkers(), day.requestedWorkers(), day.paidWorkers(),
+                day.outputKg(), day.soldKg(), day.facilityCash(), day.ownerCash(), day.localCash(), day.targetCash(),
+                day.workingCapitalTransfer(), day.hubCash(), day.hubDebt(), day.salesCredits(), day.inputCost(),
+                day.wageCost(), day.powerCost(), day.inputStocks(), day.inputMarkets(),
+                day.decision(), day.expectedReceipts(), day.requiredReceipts(), day.constraints(), day.marketStock(),
+                day.marketDemand(), day.marketPrice(), day.generationKw(), day.demandKw(), day.netKw(), day.brownout()));
     }
 
     private void appendFoodDays(StringBuilder report) {
@@ -134,6 +228,14 @@ final class ProductionContinuityAudit {
                         day.operatingCash(), day.salesCredits(), day.inputCost(), day.wageCost(), day.powerCost(),
                         day.inputStock(), day.reason(), day.expectedReceipts(), day.requiredReceipts(),
                         day.constraints(), day.marketStock(), day.marketDemand(), day.marketPrice())));
+    }
+
+    private String marketInputState(com.spaceconquest.engine.CommercialHub hub, String materialId) {
+        var order = hub == null ? null : hub.activeOrders().get(materialId);
+        if (order == null) return materialId + "=no-order";
+        return materialId + "=" + Math.round(order.supplyKg()) + "/"
+                + Math.round(order.demandKg()) + "/"
+                + String.format(Locale.ROOT, "%.4f", order.pricePerKg());
     }
 
     private void appendIdleApplication(StringBuilder report, String application) {
@@ -189,4 +291,15 @@ final class ProductionContinuityAudit {
                            double wageCost, double powerCost, String inputStock, String reason,
                            double expectedReceipts, double requiredReceipts, String constraints,
                            double marketStock, double marketDemand, double marketPrice) {}
+
+    private record ChainDay(long day, String application, String ownershipType,
+                            int allocatedWorkers, int requestedWorkers,
+                            int paidWorkers, double outputKg, double soldKg, double facilityCash,
+                            double ownerCash, double localCash, double targetCash, double workingCapitalTransfer,
+                            double hubCash, double hubDebt, double salesCredits,
+                            double inputCost, double wageCost, double powerCost, String inputStocks,
+                            String inputMarkets,
+                            String decision, double expectedReceipts, double requiredReceipts,
+                            String constraints, double marketStock, double marketDemand, double marketPrice,
+                            double generationKw, double demandKw, double netKw, boolean brownout) {}
 }

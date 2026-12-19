@@ -19,7 +19,6 @@ public record ServiceSectorPolicy(double globalServiceEmploymentReferenceFractio
                                   double efficiencySurplusCap,
                                   double fullSurplusCoverageRatio,
                                   double unobservedServiceCoverage,
-                                  double operatingCashReserveDays,
                                   String operatingInputMaterialId) {
     public record FundingSplit(double householdRequirementCredits, double publicRequirementCredits,
                               double factoryRequirementCredits) {
@@ -37,7 +36,7 @@ public record ServiceSectorPolicy(double globalServiceEmploymentReferenceFractio
                 householdServiceRequirementShare, publicServiceRequirementShare,
                 referenceDailyServiceWorkerWageCredits, consumerGoodsOperatingCostShare,
                 0.18, 1.05, 0.05,
-                -0.30, 0.30, 2.0, 0.0, 10.0, "consumer_goods");
+                -0.30, 0.30, 2.0, 0.0, "consumer_goods");
     }
 
     public ServiceSectorPolicy(double globalServiceEmploymentReferenceFraction,
@@ -52,7 +51,7 @@ public record ServiceSectorPolicy(double globalServiceEmploymentReferenceFractio
                 householdServiceRequirementShare, publicServiceRequirementShare,
                 referenceDailyServiceWorkerWageCredits, consumerGoodsOperatingCostShare,
                 0.18, 1.05, 0.05, efficiencyDeficitFloor, efficiencySurplusCap,
-                fullSurplusCoverageRatio, 0.0, 10.0, "consumer_goods");
+                fullSurplusCoverageRatio, 0.0, "consumer_goods");
     }
 
     public ServiceSectorPolicy(double globalServiceEmploymentReferenceFraction,
@@ -70,7 +69,7 @@ public record ServiceSectorPolicy(double globalServiceEmploymentReferenceFractio
                 referenceDailyServiceWorkerWageCredits, consumerGoodsOperatingCostShare,
                 serviceRequirementUnitsPerResidentDay, serviceUnitsPerWorkerDay, 0.05,
                 efficiencyDeficitFloor, efficiencySurplusCap, fullSurplusCoverageRatio, 0.0,
-                10.0, "consumer_goods");
+                "consumer_goods");
     }
 
     public ServiceSectorPolicy(double globalServiceEmploymentReferenceFraction,
@@ -89,7 +88,7 @@ public record ServiceSectorPolicy(double globalServiceEmploymentReferenceFractio
                 referenceDailyServiceWorkerWageCredits, consumerGoodsOperatingCostShare,
                 serviceRequirementUnitsPerResidentDay, serviceUnitsPerWorkerDay,
                 factoryServiceUnitsPerWorkerDay, efficiencyDeficitFloor, efficiencySurplusCap,
-                fullSurplusCoverageRatio, 0.0, 10.0, "consumer_goods");
+                fullSurplusCoverageRatio, 0.0, "consumer_goods");
     }
 
     public ServiceSectorPolicy(double globalServiceEmploymentReferenceFraction,
@@ -109,29 +108,7 @@ public record ServiceSectorPolicy(double globalServiceEmploymentReferenceFractio
                 referenceDailyServiceWorkerWageCredits, consumerGoodsOperatingCostShare,
                 serviceRequirementUnitsPerResidentDay, serviceUnitsPerWorkerDay,
                 factoryServiceUnitsPerWorkerDay, efficiencyDeficitFloor, efficiencySurplusCap,
-                fullSurplusCoverageRatio, unobservedServiceCoverage, 10.0, "consumer_goods");
-    }
-
-    /** Preserves the prior full policy constructor while adding a default working-capital horizon. */
-    public ServiceSectorPolicy(double globalServiceEmploymentReferenceFraction,
-                               double householdServiceRequirementShare,
-                               double publicServiceRequirementShare,
-                               double referenceDailyServiceWorkerWageCredits,
-                               double consumerGoodsOperatingCostShare,
-                               double serviceRequirementUnitsPerResidentDay,
-                               double serviceUnitsPerWorkerDay,
-                               double factoryServiceUnitsPerWorkerDay,
-                               double efficiencyDeficitFloor,
-                               double efficiencySurplusCap,
-                               double fullSurplusCoverageRatio,
-                               double unobservedServiceCoverage,
-                               String operatingInputMaterialId) {
-        this(globalServiceEmploymentReferenceFraction, householdServiceRequirementShare,
-                publicServiceRequirementShare, referenceDailyServiceWorkerWageCredits,
-                consumerGoodsOperatingCostShare, serviceRequirementUnitsPerResidentDay,
-                serviceUnitsPerWorkerDay, factoryServiceUnitsPerWorkerDay, efficiencyDeficitFloor,
-                efficiencySurplusCap, fullSurplusCoverageRatio, unobservedServiceCoverage,
-                10.0, operatingInputMaterialId);
+                fullSurplusCoverageRatio, unobservedServiceCoverage, "consumer_goods");
     }
 
     public ServiceSectorPolicy {
@@ -150,7 +127,6 @@ public record ServiceSectorPolicy(double globalServiceEmploymentReferenceFractio
                 || !Double.isFinite(efficiencySurplusCap) || efficiencySurplusCap < 0.0
                 || !Double.isFinite(fullSurplusCoverageRatio) || fullSurplusCoverageRatio <= 1.0
                 || !fraction(unobservedServiceCoverage)
-                || !positive(operatingCashReserveDays)
                 || operatingInputMaterialId == null || operatingInputMaterialId.isBlank()) {
             throw new IllegalArgumentException("Invalid service-sector policy");
         }
@@ -168,7 +144,7 @@ public record ServiceSectorPolicy(double globalServiceEmploymentReferenceFractio
         return serviceWorkers * serviceUnitsPerWorkerDay;
     }
 
-    /** Demand and opening cash determine paid positions; the global reference is descriptive, not a cap. */
+    /** Demand and current direct buyer funding determine paid positions; the global reference is descriptive. */
     public long fundedWorkerTargetForDemand(double requiredServiceUnits, double availableCredits) {
         if (!Double.isFinite(requiredServiceUnits) || requiredServiceUnits < 0.0
                 || !Double.isFinite(availableCredits) || availableCredits < 0.0) {
@@ -265,15 +241,7 @@ public record ServiceSectorPolicy(double globalServiceEmploymentReferenceFractio
     }
 
     public double serviceUnitCostCredits() {
-        return referenceDailyServiceWorkerWageCredits
-                / serviceUnitsPerWorkerDay / (1.0 - consumerGoodsOperatingCostShare);
-    }
-
-    /** Converts a cash reserve into the daily operating budget it is intended to support. */
-    public double dailyOperatingBudgetFromCash(double cashCredits) {
-        if (!Double.isFinite(cashCredits) || cashCredits < 0.0)
-            throw new IllegalArgumentException("Invalid service working capital");
-        return cashCredits / operatingCashReserveDays;
+        return referenceDailyServiceWorkerWageCredits / serviceUnitsPerWorkerDay;
     }
 
     /** Converts current funds, staffed labor and local consumer-goods supply into partial service output. */

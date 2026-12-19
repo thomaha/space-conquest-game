@@ -297,6 +297,8 @@ public record OreAssay(Map<String, Double> massPercent, Map<String, Double> hydr
         double total = ownKg + otherKg;
         if (other == null || !Double.isFinite(total) || total <= 0)
             throw new IllegalArgumentException("Cannot assay an empty or invalid blend");
+        if (ownKg == 0) return other;
+        if (otherKg == 0 || this == other) return this;
         var percentages = new TreeMap<String, Double>();
         massPercent.forEach((element, percent) -> { if (ownKg > 0) percentages.put(element, percent * (ownKg / total)); });
         other.massPercent.forEach((element, percent) -> {
@@ -405,23 +407,30 @@ public record OreAssay(Map<String, Double> massPercent, Map<String, Double> hydr
     }
 
     public boolean sameComposition(OreAssay other) {
-        return sameElementalComposition(other) && hydrocarbonFamilyVolumePercent.keySet()
-                .equals(other.hydrocarbonFamilyVolumePercent.keySet())
-                && hydrocarbonFamilyVolumePercent.entrySet().stream()
-                .allMatch(e -> Math.abs(e.getValue() - other.hydrocarbonFamilyVolumePercent.get(e.getKey())) < 1e-7)
-                && distillationVolumePercentByBoilingPointC.keySet().equals(other.distillationVolumePercentByBoilingPointC.keySet())
-                && distillationVolumePercentByBoilingPointC.entrySet().stream()
-                .allMatch(e -> Math.abs(e.getValue() - other.distillationVolumePercentByBoilingPointC.get(e.getKey())) < 1e-7)
-                && distillationElementMassPercentByBoilingPointC.equals(other.distillationElementMassPercentByBoilingPointC)
-                && distillationFamilyVolumePercentByBoilingPointC.equals(other.distillationFamilyVolumePercentByBoilingPointC)
-                && (densityKgPerL == null ? other.densityKgPerL == null : other.densityKgPerL != null
-                && Math.abs(densityKgPerL - other.densityKgPerL) < 1e-9);
+        if (this == other) return true;
+        if (other == null) return false;
+        if (!sameElementalComposition(other)
+                || !samePercentMap(hydrocarbonFamilyVolumePercent, other.hydrocarbonFamilyVolumePercent, 1e-7)
+                || !samePercentMap(distillationVolumePercentByBoilingPointC,
+                other.distillationVolumePercentByBoilingPointC, 1e-7)
+                || !distillationElementMassPercentByBoilingPointC.equals(
+                other.distillationElementMassPercentByBoilingPointC)
+                || !distillationFamilyVolumePercentByBoilingPointC.equals(
+                other.distillationFamilyVolumePercentByBoilingPointC)) return false;
+        return densityKgPerL == null ? other.densityKgPerL == null : other.densityKgPerL != null
+                && Math.abs(densityKgPerL - other.densityKgPerL) < 1e-9;
     }
 
     public boolean sameElementalComposition(OreAssay other) {
-        return other != null && massPercent.keySet().equals(other.massPercent.keySet())
-                && massPercent.entrySet().stream()
-                .allMatch(e -> Math.abs(e.getValue() - other.massPercent.get(e.getKey())) < 1e-6);
+        return other != null && (this == other || samePercentMap(massPercent, other.massPercent, 1e-6));
+    }
+
+    private static boolean samePercentMap(Map<?, Double> first, Map<?, Double> second, double tolerance) {
+        if (first == second) return true;
+        if (!first.keySet().equals(second.keySet())) return false;
+        for (var entry : first.entrySet())
+            if (Math.abs(entry.getValue() - second.get(entry.getKey())) >= tolerance) return false;
+        return true;
     }
 
     private static void requireMass(double kg) {

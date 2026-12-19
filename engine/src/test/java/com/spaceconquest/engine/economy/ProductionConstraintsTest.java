@@ -131,6 +131,30 @@ class ProductionConstraintsTest {
         assertFalse(constraints.stream().anyMatch(constraint -> constraint.kind().equals("Material")),
                 "facility-held inputs must count even when the marketplace has no stock");
     }
+
+    @Test void unavailableFertilizerIsNotReportedAsBlockingFarmProduction() throws Exception {
+        var state = BusinessTestWorld.create("industrial_soil_cultivation");
+        var facility = state.industrialFacilities().stream()
+                .filter(candidate -> candidate.applicationId().equals("industrial_soil_cultivation"))
+                .findFirst().orElseThrow();
+        var recipe = IndustryRecipeCatalog.find(facility.applicationId());
+        var hub = state.commercialHubs().getFirst();
+        var orders = new HashMap<>(hub.activeOrders());
+        recipe.farming().yieldInputWeights().keySet().forEach(id -> {
+            var order = orders.get(id);
+            orders.put(id, new MarketOrder(id, 0, order.demandKg(), order.pricePerKg(), 0));
+        });
+        state = state.withCommercialHubs(List.of(new CommercialHub(hub.id(), hub.entityId(),
+                hub.transactionTariffRate(), hub.storageCapacityKg(), hub.currentStoredWeightKg(),
+                hub.logisticsRangeUnits(), orders)));
+
+        var constraints = ProductionConstraints.inspect(state, facility,
+                new GridSupplyPricing.Forecast(Map.of(hub.entityId(), .02), Map.of()));
+
+        assertFalse(constraints.stream().anyMatch(constraint -> constraint.kind().equals("Material")
+                        && recipe.farming().yieldInputWeights().containsKey(constraint.resource())),
+                "Optional nutrients affect farm yield, not whether cultivation can proceed");
+    }
     @Test void supplyLeadTimesIncludeIndependentlyResearchedCorporateFactories() throws Exception {
         var state = BusinessTestWorld.create("hydroponic_growth_arrays");
         var facility = facility("independent-smelter", "pyro_iron_smelting");

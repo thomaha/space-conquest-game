@@ -191,7 +191,8 @@ public final class MarketPurchaseQueue {
     public void reconcileStock(String hubId, String resourceId, double availableKg) {
         if (closed || !Double.isFinite(availableKg) || availableKg < 0.0)
             throw new IllegalArgumentException("Invalid market stock reconciliation");
-        remainingStockKg.put(new StockKey(hubId, resourceId), availableKg);
+        remainingStockKg.put(new StockKey(hubId, resourceId),
+                com.spaceconquest.engine.PhysicalUnitRounding.kilograms(availableKg));
     }
 
     /** Synchronizes a buyer account after wages, sales or other account activity in the phase. */
@@ -219,7 +220,7 @@ public final class MarketPurchaseQueue {
             double availableCredits = remainingBuyerCredits.getOrDefault(request.buyerId(), 0.0);
             boolean priceAccepted = request.unitPricePerKg() <= request.maximumPricePerKg();
             double affordableKg = request.unitPricePerKg() <= 0.0
-                    ? request.requestedKg() : availableCredits / request.unitPricePerKg();
+                    ? request.requestedKg() : wholeAffordableKilograms(availableCredits / request.unitPricePerKg());
             double acquiredKg = priceAccepted ? Math.min(request.requestedKg(),
                     Math.min(availableKg, affordableKg)) : 0.0;
             double payment = acquiredKg * request.unitPricePerKg();
@@ -246,7 +247,7 @@ public final class MarketPurchaseQueue {
             double availableCredits = credits.getOrDefault(request.buyerId(), 0.0);
             if (request.unitPricePerKg() > request.maximumPricePerKg()) return false;
             double affordableKg = request.unitPricePerKg() <= 0.0
-                    ? request.requestedKg() : availableCredits / request.unitPricePerKg();
+                    ? request.requestedKg() : wholeAffordableKilograms(availableCredits / request.unitPricePerKg());
             if (Math.min(request.requestedKg(), Math.min(availableKg, affordableKg))
                     + 1e-9 < request.requestedKg()) return false;
             double payment = request.requestedKg() * request.unitPricePerKg();
@@ -276,9 +277,13 @@ public final class MarketPurchaseQueue {
         stock.forEach((key, amount) -> {
             if (key == null || amount == null || !Double.isFinite(amount) || amount < 0.0)
                 throw new IllegalArgumentException("Invalid market opening stock");
-            copy.put(key, amount);
+            copy.put(key, com.spaceconquest.engine.PhysicalUnitRounding.kilograms(amount));
         });
         return copy;
+    }
+
+    private static double wholeAffordableKilograms(double affordableKg) {
+        return Math.floor(affordableKg + 1e-9);
     }
 
     private static Map<String, Double> validatedCredits(Map<String, Double> credits) {

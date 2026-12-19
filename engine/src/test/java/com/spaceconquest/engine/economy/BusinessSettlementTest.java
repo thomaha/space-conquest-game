@@ -16,12 +16,12 @@ class BusinessSettlementTest {
         var state = BusinessTestWorld.create("industrial_soil_cultivation");
         var firm = state.corporations().getFirst();
         String bodyId = state.solarSystems().getFirst().planets().getFirst().id();
-        var serviceAccount = ServiceSectorAccount.empty(bodyId).settle(100, 20, 30, 15, 90,
+        var serviceAccount = ServiceDeliveryRecord.empty(bodyId).settle(100, 20, 30, 15, 90,
                 4, 30, 10, state.turn());
         return state.toBuilder().industrialFacilities(List.of(state.industrialFacilities().getFirst())).corporations(List.of(new Corporation(firm.id(), firm.name(),
                 firm.empireId(), firm.headquartersEntityId(), firm.marketOrientation(), cash, firm.ownedFacilityIds(), firm.ownedShipIds(), firm.claimedVeinIds())))
                 .industryAccounts(List.of(new IndustryAccount("producer", Map.of(), Map.of(), Map.of(), 100, 100, 1200, 0, 0, 0)))
-                .businessLedger(state.businessLedger().withServiceSectorAccount(bodyId, serviceAccount)).build();
+                .businessLedger(state.businessLedger().withServiceDeliveryRecord(bodyId, serviceAccount)).build();
     }
     @Test void maintenanceIsPaidAndDeductedBeforeTaxWhileCapitalIsHeldAfterTaxExactlyOnce() throws Exception {
         var state = transaction(10000); var result = BusinessSettlement.closeDay(state); var end = result.state();
@@ -34,15 +34,11 @@ class BusinessSettlementTest {
         assertTrue(book.replacementReserveCredits() > 0);
         assertEquals(0, taxAccount.taxableProfitCredits(), 1e-9, "profit tax is assessed at year end");
         assertEquals(book.operatingResultToday(), taxAccount.yearToDateNetProfitCredits(), 1e-9);
-        double openingServiceCash = state.businessLedger().serviceSectorAccount("site").cashCredits();
-        double closingServiceCash = end.businessLedger().serviceSectorAccount("site").cashCredits();
         assertEquals(10000, end.corporations().getFirst().liquidCapitalReserves() + book.replacementReserveCredits()
                 + end.businessLedger().serviceClearingCredits()
-                + result.collectedByBody().values().stream().mapToDouble(Double::doubleValue).sum()
-                + closingServiceCash - openingServiceCash, 1e-8);
+                + result.collectedByBody().values().stream().mapToDouble(Double::doubleValue).sum(), 1e-8);
         assertEquals(end, BusinessSettlement.closeDay(end).state());
-        var serviceAccount = end.businessLedger().serviceSectorAccount(end.solarSystems().getFirst().planets().getFirst().id());
-        assertEquals(125 + book.externalServicesPaidToday(), serviceAccount.cashCredits(), 1e-9);
+        var serviceAccount = end.businessLedger().serviceDeliveryRecord(end.solarSystems().getFirst().planets().getFirst().id());
         assertEquals(100, serviceAccount.householdReceiptsCredits(), 1e-9);
         assertEquals(20, serviceAccount.publicReceiptsCredits(), 1e-9);
         assertEquals(110 + book.externalServicesPaidToday(), serviceAccount.factoryReceiptsCredits(), 1e-9);
@@ -65,7 +61,6 @@ class BusinessSettlementTest {
         var state = transaction(10); var end = BusinessSettlement.closeDay(state).state();
         assertEquals(0, end.corporations().getFirst().liquidCapitalReserves());
         assertEquals(0, end.businessLedger().serviceClearingCredits());
-        assertEquals(55, end.businessLedger().serviceSectorAccount("site").cashCredits());
         assertEquals(70, end.businessLedger().unpaidExpenses().get(BusinessServices.facilityBill("producer-owner", "producer")));
         assertEquals(0, end.businessLedger().account("producer-owner").replacementReserveCredits());
         assertEquals(10, end.industryAccounts().getFirst().maintenanceCostsCredits());
@@ -147,9 +142,8 @@ class BusinessSettlementTest {
         var beforeCash = state.corporations().getFirst().liquidCapitalReserves();
         var service = BusinessServices.settle(state);
         var bodyId = state.solarSystems().getFirst().planets().getFirst().id();
-        var provider = service.state().businessLedger().serviceSectorAccount(bodyId);
+        var provider = service.state().businessLedger().serviceDeliveryRecord(bodyId);
         assertEquals(110 + expected, provider.factoryReceiptsCredits(), 1e-9);
-        assertEquals(125 + expected, provider.cashCredits(), 1e-9);
         assertEquals(0, service.state().businessLedger().serviceClearingCredits(), 1e-9,
                 "active facility maintenance and factory service payments reach local providers");
         assertEquals(beforeCash - 80 - expected,
@@ -165,9 +159,9 @@ class BusinessSettlementTest {
                         && posting.accountClass().equals("CASH"))
                 .mapToDouble(posting -> posting.creditCredits()).sum(), 1e-9);
         assertEquals(expected, factoryServicePostings.stream()
-                .filter(posting -> posting.accountType().equals("SERVICE_SECTOR")
+                .filter(posting -> posting.accountType().equals("SERVICE_WORKERS")
                         && posting.accountId().equals(bodyId)
-                        && posting.accountClass().equals("CASH"))
+                        && posting.accountClass().equals("DIRECT_PAYMENT"))
                 .mapToDouble(posting -> posting.debitCredits()).sum(), 1e-9);
         var maintenancePostings = service.state().financialDebtLedger().journal().stream()
                 .filter(batch -> batch.eventType().equals("FACILITY_MAINTENANCE_SERVICE_PAYMENT"))
@@ -178,9 +172,9 @@ class BusinessSettlementTest {
                         && posting.accountClass().equals("CASH"))
                 .mapToDouble(posting -> posting.creditCredits()).sum(), 1e-9);
         assertEquals(80, maintenancePostings.stream()
-                .filter(posting -> posting.accountType().equals("SERVICE_SECTOR")
+                .filter(posting -> posting.accountType().equals("SERVICE_WORKERS")
                         && posting.accountId().equals(bodyId)
-                        && posting.accountClass().equals("CASH"))
+                        && posting.accountClass().equals("DIRECT_PAYMENT"))
                 .mapToDouble(posting -> posting.debitCredits()).sum(), 1e-9);
     }
 
@@ -189,21 +183,17 @@ class BusinessSettlementTest {
         var industry = IndustryAccount.empty("producer").withMaintenanceCost(500);
         state = state.withIndustryAccounts(List.of(industry));
         String bodyId = state.solarSystems().getFirst().planets().getFirst().id();
-        double openingProviderCash = state.businessLedger().serviceSectorAccount(bodyId).cashCredits();
         double openingOwnerCash = state.corporations().getFirst().liquidCapitalReserves();
 
         var result = BusinessServices.settle(state);
-        var provider = result.state().businessLedger().serviceSectorAccount(bodyId);
 
-        assertEquals(80, provider.cashCredits() - openingProviderCash, 1e-9,
-                "only the separately billed maintenance service should reach the provider");
         assertEquals(openingOwnerCash - 80, result.state().corporations().getFirst().liquidCapitalReserves(), 1e-9,
-                "the provider receipt must have a matching owner debit");
+                "the direct service payment must have a matching owner debit");
         assertEquals(580, result.state().industryAccounts().getFirst().maintenanceCostsCredits(), 1e-9,
                 "material replacement costs stay recorded as factory expenses");
     }
 
-    @Test void shipsAtAPlanetaryProviderPayOperatingCostsLocally() throws Exception {
+    @Test void shipsAtAPlanetaryBodyPayOperatingCostsToLocalServiceWorkers() throws Exception {
         var initial = BusinessTestWorld.create("industrial_soil_cultivation");
         var design = new ShipDesign("cargo-design", "Cargo ship", "owner", ShipRole.CARGO_TRANSPORT,
                 "steel", List.of(), "steel", 0, 1_800, 2_000, 0, 0, 1_000, 0, 0, false, false);
@@ -215,10 +205,9 @@ class BusinessSettlementTest {
 
         var result = BusinessServices.settle(state);
         double payment = result.paidByOwner().get("owner");
-        var provider = result.state().businessLedger().serviceSectorAccount("site");
+        var delivery = result.state().businessLedger().serviceDeliveryRecord("site");
         assertTrue(payment > 0);
-        assertEquals(payment, provider.cashCredits(), 1e-9);
-        assertEquals(payment, provider.factoryReceiptsCredits(), 1e-9);
+        assertEquals(payment, delivery.factoryReceiptsCredits(), 1e-9);
         assertEquals(0, result.state().businessLedger().serviceClearingCredits(), 1e-9);
         var postings = result.state().financialDebtLedger().journal().stream()
                 .filter(batch -> batch.eventType().equals("SHIP_OPERATING_SERVICE_PAYMENT"))
@@ -226,8 +215,8 @@ class BusinessSettlementTest {
         assertEquals(payment, postings.stream().filter(posting -> posting.accountType().equals("EMPIRE")
                         && posting.accountId().equals("owner") && posting.accountClass().equals("CASH"))
                 .mapToDouble(posting -> posting.creditCredits()).sum(), 1e-9);
-        assertEquals(payment, postings.stream().filter(posting -> posting.accountType().equals("SERVICE_SECTOR")
-                        && posting.accountId().equals("site") && posting.accountClass().equals("CASH"))
+        assertEquals(payment, postings.stream().filter(posting -> posting.accountType().equals("SERVICE_WORKERS")
+                        && posting.accountId().equals("site") && posting.accountClass().equals("DIRECT_PAYMENT"))
                 .mapToDouble(posting -> posting.debitCredits()).sum(), 1e-9);
     }
 
@@ -245,10 +234,9 @@ class BusinessSettlementTest {
 
         var result = BusinessServices.settle(state);
         String bodyId = state.solarSystems().getFirst().planets().getFirst().id();
-        var provider = result.state().businessLedger().serviceSectorAccount(bodyId);
+        var provider = result.state().businessLedger().serviceDeliveryRecord(bodyId);
 
         assertEquals(110 + baseCharge + optionalCharge, provider.factoryReceiptsCredits(), 1e-9);
-        assertEquals(125 + baseCharge + optionalCharge, provider.cashCredits(), 1e-9);
         assertEquals(baseCharge + optionalCharge,
                 result.state().businessLedger().account("producer-owner").externalServicesPaidToday(), 1e-9);
     }
@@ -261,7 +249,7 @@ class BusinessSettlementTest {
         double due = categories.requirementCredits(categories.factoryDemand(20, "industrial_soil_cultivation"));
         assertEquals(due, end.businessLedger().unpaidExpenses()
                 .get(BusinessServices.factoryServiceBill("producer-owner", "producer")), 1e-9);
-        assertEquals(110, end.businessLedger().serviceSectorAccount(
+        assertEquals(110, end.businessLedger().serviceDeliveryRecord(
                 end.solarSystems().getFirst().planets().getFirst().id()).factoryReceiptsCredits(), 1e-9);
         assertFalse(end.businessLedger().unpaidExpenses()
                 .containsKey(BusinessServices.facilityBill("producer-owner", "producer")),

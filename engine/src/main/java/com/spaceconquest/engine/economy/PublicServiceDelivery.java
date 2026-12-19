@@ -20,7 +20,7 @@ public final class PublicServiceDelivery {
         double materialFactor = 1 - policy.serviceMaterialDependence()
                 * (1 - materialCoverage(state, empireId, bodyId, sector));
         double serviceFactor = ServiceSectorPolicy.load().efficiencyMultiplier(
-                state.businessLedger().serviceSectorAccount(bodyId).coverage());
+                state.businessLedger().serviceDeliveryRecord(bodyId).coverage());
         return materialFactor * serviceFactor;
     }
 

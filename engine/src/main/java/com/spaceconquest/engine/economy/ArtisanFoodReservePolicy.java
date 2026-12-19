@@ -24,6 +24,14 @@ public record ArtisanFoodReservePolicy(double householdReserveDays) {
     }
 
     public static ArtisanFoodReservePolicy load() {
+        return Loaded.VALUE;
+    }
+
+    private static final class Loaded {
+        private static final ArtisanFoodReservePolicy VALUE = read();
+    }
+
+    private static ArtisanFoodReservePolicy read() {
         try (var input = ArtisanFoodReservePolicy.class.getResourceAsStream("/artisan_food_reserve_policy.json")) {
             if (input == null) throw new IOException("Missing artisan food reserve policy");
             return new ObjectMapper().readValue(input, ArtisanFoodReservePolicy.class);

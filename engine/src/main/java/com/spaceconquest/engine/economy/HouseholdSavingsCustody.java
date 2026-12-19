@@ -10,12 +10,23 @@ public final class HouseholdSavingsCustody {
 
     public static Map<String, Double> allocate(String body, Map<String, Long> counts,
                                                Map<String, HouseholdAccount> previous) {
+        return allocate(body, counts, previous,
+                ArtisanLabourPolicy.load().artisanEntrySavingsRetentionFraction());
+    }
+
+    static Map<String, Double> allocate(String body, Map<String, Long> counts,
+                                        Map<String, HouseholdAccount> previous,
+                                        double artisanEntrySavingsRetentionFraction) {
+        if (!Double.isFinite(artisanEntrySavingsRetentionFraction)
+                || artisanEntrySavingsRetentionFraction < 0 || artisanEntrySavingsRetentionFraction > 1)
+            throw new IllegalArgumentException("Invalid artisan savings retention fraction");
         var result = new TreeMap<String, Double>();
         var races = new TreeSet<String>();
         previous.values().stream().filter(account -> account.bodyId().equals(body))
                 .forEach(account -> races.add(account.raceId()));
         counts.keySet().forEach(key -> races.add(raceFromKey(body, key)));
-        for (String race : races) allocateRace(body, race, counts, previous, result);
+        for (String race : races) allocateRace(body, race, counts, previous, result,
+                artisanEntrySavingsRetentionFraction);
         reconcileRounding(body, previous, result);
         return Map.copyOf(result);
     }
@@ -58,13 +69,15 @@ public final class HouseholdSavingsCustody {
     }
 
     private static void allocateRace(String body, String race, Map<String, Long> counts,
-                                     Map<String, HouseholdAccount> previous, Map<String, Double> result) {
+                                     Map<String, HouseholdAccount> previous, Map<String, Double> result,
+                                     double artisanEntrySavingsRetentionFraction) {
         String prefix = body + "/" + race + "/";
         var surplus = new TreeMap<String, Double>();
         var growing = new TreeMap<String, Long>();
         double leaving = 0.0;
         double entering = 0.0;
         double pool = 0.0;
+        double artisanSavingsHeldBack = 0.0;
         for (HouseholdAccount old : previous.values()) {
             if (!old.key().startsWith(prefix)) continue;
             long current = counts.getOrDefault(old.key(), 0L);
@@ -93,11 +106,23 @@ public final class HouseholdSavingsCustody {
         }
         double denominator = Math.max(leaving, entering);
         if (denominator <= 0.0) return;
-        for (var entry : growing.entrySet())
-            result.merge(entry.getKey(), pool * entry.getValue() / denominator, Double::sum);
-        double retainedShare = Math.max(0.0, 1.0 - entering / denominator);
+        for (var entry : growing.entrySet()) {
+            double transferredSavings = pool * entry.getValue() / denominator;
+            if (isArtisanKey(entry.getKey())) {
+                double allowed = transferredSavings * artisanEntrySavingsRetentionFraction;
+                artisanSavingsHeldBack += transferredSavings - allowed;
+                transferredSavings = allowed;
+            }
+            result.merge(entry.getKey(), transferredSavings, Double::sum);
+        }
+        double retainedShare = Math.max(0.0, 1.0 - entering / denominator)
+                + (pool <= 0 ? 0 : artisanSavingsHeldBack / pool);
         if (retainedShare > 0.0) surplus.forEach((key, credits) ->
                 result.merge(key, credits * retainedShare, Double::sum));
+    }
+
+    private static boolean isArtisanKey(String key) {
+        return key.endsWith("/artisan");
     }
 
     private static String raceFromKey(String body, String key) {

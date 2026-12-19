@@ -482,12 +482,12 @@ public class PlanetaryMunicipalProcessor {
     }
 
     private double calculateServiceProductionValue(String bodyId, GameState state) {
-        var account = state.businessLedger().serviceSectorsByBody().get(bodyId);
-        if (account == null || account.lastSettledTurn() != state.turn()) return 0.0;
+        var deliveryRecord = state.businessLedger().serviceDeliveryByBody().get(bodyId);
+        if (deliveryRecord == null || deliveryRecord.lastSettledTurn() != state.turn()) return 0.0;
         var policy = ServiceCategoryPolicy.load();
-        if (account.categoryResults().isEmpty())
-            return account.deliveredServiceUnits() * ServiceSectorPolicy.load().serviceUnitCostCredits();
-        return account.categoryResults().entrySet().stream().mapToDouble(entry -> {
+        if (deliveryRecord.categoryResults().isEmpty())
+            return deliveryRecord.deliveredServiceUnits() * ServiceSectorPolicy.load().serviceUnitCostCredits();
+        return deliveryRecord.categoryResults().entrySet().stream().mapToDouble(entry -> {
             var category = policy.categories().get(entry.getKey());
             return category == null ? 0.0 : entry.getValue().deliveredUnits() * category.dailyUnitCostCredits();
         }).sum();

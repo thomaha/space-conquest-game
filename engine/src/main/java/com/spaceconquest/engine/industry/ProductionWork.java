@@ -2,6 +2,10 @@ package com.spaceconquest.engine.industry;
 
 import com.spaceconquest.engine.*;
 import com.spaceconquest.engine.technology.ApplicationProduction;
+import java.lang.ref.ReferenceQueue;
+import java.lang.ref.WeakReference;
+import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -51,6 +55,9 @@ public final class ProductionWork {
                         double batchesPerDay, double energyKwh, String blocker) {}
     private record WorkPlan(Quote quote, IndustryRecipeCatalog.Recipe recipe,
                            RefineryProcess.Plan refining, Definition definition) {}
+    private static final ReferenceQueue<GameState> EXPIRED_STATES = new ReferenceQueue<>();
+    private static final Map<StateReference, IdentityHashMap<IndustrialFacility,
+            IdentityHashMap<IndustryRecipeCatalog.FacilityPlan, Map<Integer, WorkPlan>>>> PLANS = new HashMap<>();
     public record EnergyBudget(double availableKwh, double pricedKwh, double tariffPerKwh) {
         public EnergyBudget(double availableKwh, double pricedKwh) { this(availableKwh, pricedKwh, 0.0); }
         public EnergyBudget {
@@ -138,6 +145,15 @@ public final class ProductionWork {
 
     private static WorkPlan plan(GameState state, IndustrialFacility facility, int paidOperators,
                                  IndustryRecipeCatalog.FacilityPlan facilityPlan) {
+        var selectedPlan = facilityPlan == null ? IndustryRecipeCatalog.planForFacility(state, facility) : facilityPlan;
+        WorkPlan cached = cachedPlan(state, facility, selectedPlan, paidOperators);
+        if (cached != null) return cached;
+        return cachePlan(state, facility, selectedPlan, paidOperators,
+                calculatePlan(state, facility, paidOperators, selectedPlan));
+    }
+
+    private static WorkPlan calculatePlan(GameState state, IndustrialFacility facility, int paidOperators,
+            IndustryRecipeCatalog.FacilityPlan facilityPlan) {
         var recipe = facilityPlan.recipe();
         var refining = facilityPlan.refining();
         var definition = definition(facilityPlan);
@@ -186,6 +202,52 @@ public final class ProductionWork {
         var quote = new Quote(definition.processType(), required, batches * required, batches,
                 batches * definition.energyKwhPerBatch(), batches > 0 ? "" : "No effective operating capacity");
         return new WorkPlan(quote, recipe, refining, definition);
+    }
+
+    private static WorkPlan cachedPlan(GameState state, IndustrialFacility facility,
+            IndustryRecipeCatalog.FacilityPlan facilityPlan, int paidOperators) {
+        synchronized (PLANS) {
+            discardExpiredPlans();
+            var byFacility = PLANS.get(new StateReference(state, null));
+            var byPlan = byFacility == null ? null : byFacility.get(facility);
+            var byOperators = byPlan == null ? null : byPlan.get(facilityPlan);
+            return byOperators == null ? null : byOperators.get(paidOperators);
+        }
+    }
+
+    private static WorkPlan cachePlan(GameState state, IndustrialFacility facility,
+            IndustryRecipeCatalog.FacilityPlan facilityPlan, int paidOperators, WorkPlan calculated) {
+        synchronized (PLANS) {
+            discardExpiredPlans();
+            var byFacility = PLANS.computeIfAbsent(new StateReference(state, EXPIRED_STATES),
+                    ignored -> new IdentityHashMap<>());
+            var byPlan = byFacility.computeIfAbsent(facility, ignored -> new IdentityHashMap<>());
+            var byOperators = byPlan.computeIfAbsent(facilityPlan, ignored -> new HashMap<>());
+            return byOperators.computeIfAbsent(paidOperators, ignored -> calculated);
+        }
+    }
+
+    private static void discardExpiredPlans() {
+        StateReference expired;
+        while ((expired = (StateReference) EXPIRED_STATES.poll()) != null) PLANS.remove(expired);
+    }
+
+    private static final class StateReference extends WeakReference<GameState> {
+        private final int identityHash;
+
+        private StateReference(GameState state, ReferenceQueue<GameState> queue) {
+            super(state, queue);
+            identityHash = System.identityHashCode(state);
+        }
+
+        @Override public int hashCode() { return identityHash; }
+
+        @Override public boolean equals(Object other) {
+            if (this == other) return true;
+            if (!(other instanceof StateReference reference)) return false;
+            GameState state = get();
+            return state != null && state == reference.get();
+        }
     }
 
     private static WorkPlan blockedPlan(IndustryRecipeCatalog.Recipe recipe, RefineryProcess.Plan refining,

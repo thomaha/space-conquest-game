@@ -47,6 +47,16 @@ class ArtisanFarmingPolicyTest {
     }
 
     @Test
+    void industrialPastureCanProduceAtReducedYieldWithoutFertilizer() {
+        var recipe = com.spaceconquest.engine.industry.IndustryRecipeCatalog.find("managed_pasture_forage");
+        var nutrients = List.of("urea_fertilizer", "ammonium_nitrate_fertilizer", "phosphates", "potash");
+
+        assertTrue(recipe != null && recipe.farming() != null);
+        assertTrue(nutrients.stream().noneMatch(recipe.requiredInputsKg()::containsKey));
+        assertEquals(0.5, recipe.farming().yieldMultiplier(recipe.inputsKg(), Map.of(), 1), 1e-9);
+    }
+
+    @Test
     void undevelopedArtisanalFarmsCanUseUnreservedSuitableLandAndTheirMarginalAllowance() {
         var state = new com.spaceconquest.engine.SpaceConquestEngine(
                 com.spaceconquest.engine.GameStartScenario.PRE_SPACE_FLIGHT, 10, 20261213L).getGameState();

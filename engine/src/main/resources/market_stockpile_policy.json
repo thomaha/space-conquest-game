@@ -5,7 +5,7 @@
   "defaultTransactionProfitMarginRate": 0.005,
   "minimumTransactionProfitMarginRate": -1.0,
   "maximumTransactionProfitMarginRate": 1.0,
-  "priceTargetDays": 7.0,
+  "priceTargetDays": 10.0,
   "targetStockKgByMaterial": {
     "food_matrix": 10000.0,
     "purified_water": 10000.0,

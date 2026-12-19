@@ -1,6 +1,6 @@
 package com.spaceconquest.frontend.empire;
 
-import com.spaceconquest.engine.economy.ServiceSectorAccount;
+import com.spaceconquest.engine.economy.ServiceDeliveryRecord;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -32,13 +32,13 @@ class ServiceCategoryCoverageSummaryTest {
 
     @Test
     void reportsUnavailableWhenSnapshotsHaveNoCategoryResults() {
-        var summary = ServiceCategoryCoverageSummary.from(List.of(ServiceSectorAccount.empty("earth")));
+        var summary = ServiceCategoryCoverageSummary.from(List.of(ServiceDeliveryRecord.empty("earth")));
         assertFalse(summary.available());
     }
 
     @Test
     void displaysHouseholdAndFactorySurplusCoverageAboveBaseline() {
-        var account = ServiceSectorAccount.empty("earth").settleAgainstCategories(
+        var account = ServiceDeliveryRecord.empty("earth").settleAgainstCategories(
                 0, 0, 0, 0, 0, 0, 20, 10, 20, 1,
                 Map.of("basic", 20.0), Map.of("basic", 10.0),
                 Map.of("basic", 20.0));
@@ -60,12 +60,12 @@ class ServiceCategoryCoverageSummaryTest {
                 summary.skilled()));
     }
 
-    private ServiceSectorAccount account(String bodyId, double basicRequired, double basicDelivered,
+    private ServiceDeliveryRecord account(String bodyId, double basicRequired, double basicDelivered,
             double skilledRequired, double skilledDelivered, double professionalRequired,
             double professionalDelivered) {
         double required = basicRequired + skilledRequired + professionalRequired;
         double delivered = basicDelivered + skilledDelivered + professionalDelivered;
-        return ServiceSectorAccount.empty(bodyId).settleAgainstCategories(0, 0, 0, 0, 0, 0,
+        return ServiceDeliveryRecord.empty(bodyId).settleAgainstCategories(0, 0, 0, 0, 0, 0,
                 required, required, delivered, 1,
                 Map.of("basic", basicRequired, "skilled", skilledRequired, "professional", professionalRequired),
                 Map.of("basic", basicDelivered, "skilled", skilledDelivered,

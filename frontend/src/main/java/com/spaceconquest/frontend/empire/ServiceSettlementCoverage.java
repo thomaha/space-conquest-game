@@ -1,6 +1,6 @@
 package com.spaceconquest.frontend.empire;
 
-import com.spaceconquest.engine.economy.ServiceSectorAccount;
+import com.spaceconquest.engine.economy.ServiceDeliveryRecord;
 
 import java.util.Collection;
 import java.util.Set;
@@ -13,11 +13,11 @@ public record ServiceSettlementCoverage(int settledBodies, int activeBodies) {
     }
 
     public static ServiceSettlementCoverage from(Set<String> activeBodyIds,
-                                                   Collection<ServiceSectorAccount> accounts) {
+                                                   Collection<ServiceDeliveryRecord> accounts) {
         int settled = (int) accounts.stream()
                 .filter(account -> activeBodyIds.contains(account.bodyId()))
                 .filter(account -> account.lastSettledTurn() >= 0)
-                .map(ServiceSectorAccount::bodyId).distinct().count();
+                .map(ServiceDeliveryRecord::bodyId).distinct().count();
         return new ServiceSettlementCoverage(settled, activeBodyIds.size());
     }
 

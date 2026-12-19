@@ -172,6 +172,7 @@ public class StartingEconomySeeder {
                         && deposit.materialId().equals(input.materialId()) && deposit.remainingVolumeKg() > 0);
                 case WILD_RESOURCE_STOCK -> false;
                 case SURFACE_LIQUID_WATER, AMBIENT_ATMOSPHERE -> true;
+                case NO_SURFACE_LIQUID_WATER -> !home.hasLiquidWater();
             };
             if (!available) return false;
         }

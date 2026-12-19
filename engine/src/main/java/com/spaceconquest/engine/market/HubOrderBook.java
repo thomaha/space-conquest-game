@@ -12,7 +12,7 @@ import java.util.Set;
 
 /** Immutable single-order overlays used for frequent hub stock transactions. */
 public final class HubOrderBook extends AbstractMap<String, MarketOrder> {
-    private static final int MAX_DEPTH = 64;
+    private static final int MAX_DEPTH = 16;
     private final Map<String, MarketOrder> base;
     private final String changedId;
     private final MarketOrder changedOrder;

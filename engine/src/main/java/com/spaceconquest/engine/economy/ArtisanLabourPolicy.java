@@ -12,15 +12,53 @@ public record ArtisanLabourPolicy(double dailyDeindustrializationFraction,
                                   double dailyIndustrializationFraction,
                                   double dailyActivityEntryFraction,
                                   double dailyActivityExitFraction,
-                                  double fullWelfareSupportParticipationReduction) {
+                                  double fullWelfareSupportParticipationReduction,
+                                  double artisanExitMinimumWageCreditsPerTurn,
+                                  double artisanEntrySavingsRetentionFraction) {
+    public ArtisanLabourPolicy(double dailyDeindustrializationFraction,
+                               double dailyIndustrializationFraction,
+                               double dailyActivityEntryFraction,
+                               double dailyActivityExitFraction,
+                               double fullWelfareSupportParticipationReduction,
+                               double artisanExitMinimumWageCreditsPerTurn) {
+        this(dailyDeindustrializationFraction, dailyIndustrializationFraction, dailyActivityEntryFraction,
+                dailyActivityExitFraction, fullWelfareSupportParticipationReduction,
+                artisanExitMinimumWageCreditsPerTurn, 0.10);
+    }
+
+    public ArtisanLabourPolicy(double dailyDeindustrializationFraction,
+                               double dailyIndustrializationFraction,
+                               double dailyActivityEntryFraction,
+                               double dailyActivityExitFraction,
+                               double fullWelfareSupportParticipationReduction) {
+        this(dailyDeindustrializationFraction, dailyIndustrializationFraction, dailyActivityEntryFraction,
+                dailyActivityExitFraction, fullWelfareSupportParticipationReduction, 14.0, 0.10);
+    }
+
     public ArtisanLabourPolicy {
         if (!fraction(dailyDeindustrializationFraction) || !fraction(dailyIndustrializationFraction)
                 || !fraction(dailyActivityEntryFraction) || !fraction(dailyActivityExitFraction)
-                || !fraction(fullWelfareSupportParticipationReduction))
+                || !fraction(fullWelfareSupportParticipationReduction)
+                || !Double.isFinite(artisanExitMinimumWageCreditsPerTurn)
+                || artisanExitMinimumWageCreditsPerTurn < 0
+                || !fraction(artisanEntrySavingsRetentionFraction))
             throw new IllegalArgumentException("Invalid artisan labour policy");
     }
 
+    public boolean isBetterPaidArtisanOpportunity(double dailyWageCreditsPerTurn) {
+        return Double.isFinite(dailyWageCreditsPerTurn)
+                && dailyWageCreditsPerTurn > artisanExitMinimumWageCreditsPerTurn;
+    }
+
     public static ArtisanLabourPolicy load() {
+        return Loaded.VALUE;
+    }
+
+    private static final class Loaded {
+        private static final ArtisanLabourPolicy VALUE = read();
+    }
+
+    private static ArtisanLabourPolicy read() {
         try (var input = ArtisanLabourPolicy.class.getResourceAsStream("/artisan_labour_policy.json")) {
             if (input == null) throw new IOException("Missing artisan labour policy");
             return new ObjectMapper().readValue(input, ArtisanLabourPolicy.class);
@@ -44,8 +82,8 @@ public record ArtisanLabourPolicy(double dailyDeindustrializationFraction,
             throw new IllegalArgumentException("Invalid artisan labor-flow inputs");
         long capacity = Math.min(viableCapacity, availableWorkers);
         double willingness = 1.0 - welfareSupportFraction * fullWelfareSupportParticipationReduction;
-        long target = Math.min(capacity, (long) Math.floor(capacity * willingness));
         long current = Math.min(priorArtisanWorkers, capacity);
+        long target = Math.max(current, Math.min(capacity, (long) Math.floor(capacity * willingness)));
         if (target == current) return current;
         if (turn == 1 && priorArtisanWorkers == 0) return target;
         double rate = target > current ? dailyActivityEntryFraction : dailyActivityExitFraction;

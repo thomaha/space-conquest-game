@@ -30,6 +30,7 @@ public final class MarketHubProfitDistributionProcessor {
         var taxes = new HashMap<String, Double>();
         var systemProceeds = new HashMap<String, Double>();
         var ledger = state.financialDebtLedger();
+        var ownerTransfers = new ArrayList<FinancialDebtLedger.CashTransfer>();
         for (MarketAccount account : state.marketAccounts()) {
             CommercialHub hub = hubs.get(account.hubId());
             if (hub == null) {
@@ -55,30 +56,32 @@ public final class MarketHubProfitDistributionProcessor {
             if (tax > 0.0) {
                 if (hasMunicipalBalanceSheet(state, hub.entityId())) {
                     taxes.merge(hub.entityId(), tax, Double::sum);
-                    ledger = ledger.recordCashTransfer("MARKET_HUB", hub.id(), "CASH",
+                    ownerTransfers.add(new FinancialDebtLedger.CashTransfer("MARKET_HUB", hub.id(), "CASH",
                             "MUNICIPAL_BALANCE_SHEET", hub.entityId(), "CORPORATE_TAX", tax,
-                            state.turn(), "MARKET_HUB_PROFIT_TAX", hub.id() + ":" + state.turn());
+                            state.turn(), "MARKET_HUB_PROFIT_TAX", hub.id() + ":" + state.turn()));
                 } else {
                     creditEmpire(government, tax, empires);
-                    ledger = ledger.recordCashTransfer("MARKET_HUB", hub.id(), "CASH",
+                    ownerTransfers.add(new FinancialDebtLedger.CashTransfer("MARKET_HUB", hub.id(), "CASH",
                             "EMPIRE", government.id(), "CORPORATE_TAX", tax,
-                            state.turn(), "MARKET_HUB_PROFIT_TAX", hub.id() + ":" + state.turn());
+                            state.turn(), "MARKET_HUB_PROFIT_TAX", hub.id() + ":" + state.turn()));
                 }
             }
             if (ownerPayment > 0.0) {
                 if (planetaryHub(state, hub)) {
                     systemProceeds.merge(hub.entityId(), ownerPayment, Double::sum);
-                    ledger = ledger.recordCashTransfer("MARKET_HUB", hub.id(), "CASH",
+                    ownerTransfers.add(new FinancialDebtLedger.CashTransfer("MARKET_HUB", hub.id(), "CASH",
                             "MUNICIPAL_BALANCE_SHEET", hub.entityId(), "CASH", ownerPayment,
-                            state.turn(), "PLANET_HUB_SYSTEM_SURPLUS", hub.id() + ":" + state.turn());
+                            state.turn(), "PLANET_HUB_SYSTEM_SURPLUS", hub.id() + ":" + state.turn()));
                 } else {
                     creditOwner(owner, ownerPayment, empires, corporations);
-                    ledger = ledger.recordCashTransfer("MARKET_HUB", hub.id(), "CASH",
+                    ownerTransfers.add(new FinancialDebtLedger.CashTransfer("MARKET_HUB", hub.id(), "CASH",
                             owner.corporation() ? "CORPORATION" : "EMPIRE", owner.entityId(), "CASH",
-                            ownerPayment, state.turn(), "MARKET_HUB_SURPLUS_TRANSFER", hub.id() + ":" + state.turn());
+                            ownerPayment, state.turn(), "MARKET_HUB_SURPLUS_TRANSFER",
+                            hub.id() + ":" + state.turn()));
                 }
             }
         }
+        ledger = ledger.recordCashTransfers(ownerTransfers);
         GameState updated = state.toBuilder().marketAccounts(accounts)
                 .empires(state.empires().stream().map(empire -> empires.get(empire.id())).toList())
                 .corporations(state.corporations().stream().map(corporation -> corporations.get(corporation.id())).toList())

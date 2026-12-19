@@ -2,6 +2,8 @@
 
 Each scenario runs 1,080 simulation days with independent extractors, a farm, a food processor and an electricity provider. All research is available. Population starts at 1,000 and follows ordinary campaign updates. Each firm starts with 10 million credits; the market and government each start with 100 million. Opening farm inputs cover 1.5 cycles, reactor fuel 30 days and discovered deposits are finite. The reactor-ore quarry uses tier 2 to support the reactor's fuel requirement. One initial harvest is prefunded. Later explicit harvest and CO₂ orders share remaining market money with ordinary automatic long-lead procurement. There is no external replenishment. Government basic-needs support and its debt remain ordinary simulation behavior, not proof of fiscal sustainability.
 
+This is a historical probe from before service purchases were routed directly to service workers. The service-clearing balance and settlement figures below are not current campaign behavior. Current service purchases pay workers directly and the body-local delivery record is statistics only; ship invoices without a local workforce remain a narrow exceptional clearing path.
+
 ## Industrial soil cultivation
 
 Harvests: 9. Household food bought: 112,727.00 kg. Unmet food: 0.00 kg. Closing food stock: 6,850.93 kg.
@@ -17,7 +19,7 @@ Harvests: 9. Household food bought: 112,727.00 kg. Unmet food: 0.00 kg. Closing 
 | reactor-ore | 49207.50 | 49186.25 | 594 | -785078.66 | 4682.84 | -789761.51 | 1428.53 | 9208809.97 | 21.25 |
 | nitrates | 1144800.00 | 9300.00 | 232 | -586558.21 | 13600.44 | -600158.65 | 4576.04 | 9395265.30 | 1135500.00 |
 
-Service clearing cash: 777600.00. Unpaid invoices: 0.00. Held purchase escrow: 1931.00. Municipal debt: 0.00.
+Historical service clearing cash: 777600.00. Unpaid invoices: 0.00. Held purchase escrow: 1931.00. Municipal debt: 0.00.
 
 ### Capacity constraints and operating decisions
 
@@ -250,4 +252,4 @@ Every day is included, including pauses. Zero harvest denotes an unfinished clos
 
 ## Interpretation
 
-Positive asks are not guaranteed sales. Idle days, shortages, unsold coproducts and unfunded invoices remain visible. Reserve transfers remain assets and are shown separately from after-tax operating profit. Maintenance and transport services are paid into a service clearing account; a detailed maintenance-parts or service-worker sector is not simulated. The enclosed chains obtain CO₂ as a paid iron-smelting coproduct; retained iron and other residue are not assumed sold. These small, initially wealthy economies are operating probes, not balanced campaign presets. Capital construction was seeded, not performed in this audit. All deliveries below are local; offworld transport is covered by the separate funded logistics and import tests.
+Positive asks are not guaranteed sales. Idle days, shortages, unsold coproducts and unfunded invoices remain visible. Reserve transfers remain assets and are shown separately from after-tax operating profit. In this historical run, maintenance and transport service payments used a service-clearing account; current service purchases are paid directly to service workers. The enclosed chains obtain CO₂ as a paid iron-smelting coproduct; retained iron and other residue are not assumed sold. These small, initially wealthy economies are operating probes, not balanced campaign presets. Capital construction was seeded, not performed in this audit. All deliveries below are local; offworld transport is covered by the separate funded logistics and import tests.

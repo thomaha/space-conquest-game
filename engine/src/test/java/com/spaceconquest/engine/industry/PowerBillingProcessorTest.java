@@ -66,22 +66,20 @@ class PowerBillingProcessorTest {
                 1, 1, "yellow", List.of(planet), List.of());
         var empire = new Empire("empire", "Empire", "human", "", 0, 0, List.of("sol"),
                 List.of(), Map.of(), List.of("electricity", "industrial_production"), List.of());
-        var service = com.spaceconquest.engine.economy.ServiceSectorAccount.empty("earth")
-                .receivePayments(1_000, 0, 0, 1).withAdditionalTransportReserve(1_000);
+        var service = com.spaceconquest.engine.economy.ServiceDeliveryRecord.empty("earth")
+                .receivePayments(1_000, 0, 0, 1);
         var grid = new PowerGridState("earth", 10, 0.25, 9.75, 0, 0, false);
         var state = GameState.builder().solarSystems(List.of(system)).empires(List.of(empire))
                 .businessLedger(com.spaceconquest.engine.economy.BusinessLedger.empty()
-                        .withServiceSectorAccount("earth", service))
+                        .withServiceDeliveryRecord("earth", service))
                 .powerGrids(List.of(grid)).build();
 
         var result = billing.process(state, new PowerProcessor.DayResult(List.of(grid), Map.of()),
                 List.of(), Map.of(), Map.of("earth", 0.02));
-        var settled = result.businessLedger().serviceSectorAccount("earth");
+        var settled = result.businessLedger().serviceDeliveryRecord("earth");
 
         assertTrue(settled.transportElectricityRequestedKwh() > 6.0);
         assertEquals(6.0, settled.transportElectricityDeliveredKwh(), 1e-9);
-        assertEquals(1_000 - 6.0 * 0.02, settled.cashCredits(), 1e-9);
-        assertEquals(1_000 - 6.0 * 0.02, settled.transportReserveCredits(), 1e-9);
         assertEquals(0.25, result.grids().getFirst().totalDemandKw(), 1e-9);
     }
 

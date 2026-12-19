@@ -43,6 +43,40 @@ class MachineryGradeProgressionTest {
         }
     }
 
+    @Test
+    void generalMachineryGradesHaveLowerMaterialAndEnergyCostPerKgThanMachineTools() throws Exception {
+        var application = DataModelLoader.loadTechnologies().stream()
+                .flatMap(technology -> technology.applications().stream())
+                .filter(candidate -> candidate.id().equals("machinery_manufacturing"))
+                .findFirst().orElseThrow();
+        var machineTools = IndustryRecipeCatalog.find("machine_tool_manufacturing");
+
+        assertLowerCostAndEnergyPerKg(application.productionRecipe(), machineTools);
+        for (int grade = 1; grade <= 10; grade++) {
+            assertLowerCostAndEnergyPerKg(application.development().generation(grade).recipe(), machineTools);
+        }
+    }
+
+    private void assertLowerCostAndEnergyPerKg(IndustryRecipeCatalog.Recipe machinery,
+                                                IndustryRecipeCatalog.Recipe machineTools) {
+        assertTrue(referenceMaterialCostPerOutputKg(machinery)
+                < referenceMaterialCostPerOutputKg(machineTools) * 0.75);
+        assertTrue(machinery.work().energyKwhPerBatch() / outputMassKg(machinery)
+                < machineTools.work().energyKwhPerBatch() / outputMassKg(machineTools));
+    }
+
+    private double referenceMaterialCostPerOutputKg(IndustryRecipeCatalog.Recipe recipe) {
+        double inputCost = recipe.inputsKg().entrySet().stream()
+                .mapToDouble(input -> input.getValue()
+                        * com.spaceconquest.engine.market.MarketProcessor.basePricePerKg(input.getKey()))
+                .sum();
+        return inputCost / outputMassKg(recipe);
+    }
+
+    private double outputMassKg(IndustryRecipeCatalog.Recipe recipe) {
+        return recipe.outputsKg().values().stream().mapToDouble(Double::doubleValue).sum();
+    }
+
     private void assertMagnetOptions(IndustryRecipeCatalog.Recipe recipe) {
         assertEquals("magnet_free", recipe.defaultInputOptionId());
         assertEquals(3, recipe.inputOptions().size());

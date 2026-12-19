@@ -61,6 +61,20 @@ class MarketPurchaseQueueTest {
     }
 
     @Test
+    void affordabilityNeverSettlesFractionalKilogramsOrOverspendsCash() {
+        var stock = new MarketPurchaseQueue.StockKey("earth-hub", "steel");
+        var queue = new MarketPurchaseQueue(Map.of(stock, 10.0), Map.of("cash-limited", 12.5));
+        queue.submit("whole-kilograms", "cash-limited", "earth-hub", "steel", 10.0, 5.0, 5.0);
+
+        var settlement = queue.finish();
+
+        assertEquals(2.0, settlement.receipts().getFirst().purchasedKg(), 1e-9);
+        assertEquals(10.0, settlement.receipts().getFirst().paymentCredits(), 1e-9);
+        assertEquals(2.5, settlement.remainingBuyerCredits().get("cash-limited"), 1e-9);
+        assertEquals(8.0, settlement.remainingStockKg().get(stock), 1e-9);
+    }
+
+    @Test
     void sequenceAndBalancesCarryAcrossPhasesAndQueueClosesAtEndOfDay() {
         var stock = new MarketPurchaseQueue.StockKey("earth-hub", "steel");
         var queue = new MarketPurchaseQueue(Map.of(stock, 10.0), Map.of("buyer", 100.0));

@@ -9,7 +9,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class SupplyPricingTest {
     @Test void allCommoditiesUseSharedStockAndPriceHorizons() {
-        assertEquals(7.0, MarketStockpilePolicy.priceTargetDays());
+        assertEquals(10.0, MarketStockpilePolicy.priceTargetDays());
         assertEquals(30.0, MarketStockpilePolicy.refillHorizonDays());
     }
 
@@ -98,7 +98,7 @@ class SupplyPricingTest {
                 SupplyMarketPricing.replacementPriceSignal(1.4, List.of(offer), 8.8), 1e-6);
     }
 
-    @Test void meaningfulPartialSupplierCapacityRaisesTheMarketToItsViableOfferFloor() {
+    @Test void supplierFloorMovesThePostedPriceAtTheConfiguredDailyRate() {
         var offer = new SupplyOffer("livestock", "animal_source_food", 5_900_000_000.0,
                 20.28249566996252, 1, 0, 0, 0);
 
@@ -109,7 +109,11 @@ class SupplyPricingTest {
         var hub = new CommercialHub("hub", "site", 0, 1e12, 0, 10, Map.of(order.resourceId(), order));
         var repriced = SupplyMarketPricing.reprice(new MarketProcessor(), hub, order, Map.of(), List.of(offer));
 
-        assertTrue(repriced.pricePerKg() >= offer.retailPricePerKg());
+        double expected = SupplyPricingPolicy.current().adjustMarketPrice(order.pricePerKg(),
+                offer.retailPricePerKg());
+        assertEquals(expected, repriced.pricePerKg(), 1e-9);
+        assertTrue(repriced.pricePerKg() < offer.retailPricePerKg(),
+                "supplier cost is a market target and must follow the configured daily price movement");
     }
 
     @Test void fixedFacilityCostsAreAllocatedByTheShareOfInstalledCapacityQuoted() {
@@ -235,10 +239,10 @@ class SupplyPricingTest {
         var facility = state.industrialFacilities().getFirst();
         var recipe = IndustryRecipeCatalog.find(facility.applicationId());
         var plan = IndustryRecipeCatalog.planForFacility(state, facility);
-        var surplusServices = com.spaceconquest.engine.economy.ServiceSectorAccount.empty(facility.planetId())
+        var surplusServices = com.spaceconquest.engine.economy.ServiceDeliveryRecord.empty(facility.planetId())
                 .settleAgainstRequirement(0, 0, 0, 0, 0, 0L, 1, 1, 2, 0);
         var surplusState = state.toBuilder().businessLedger(state.businessLedger()
-                .withServiceSectorAccount(facility.planetId(), surplusServices)).build();
+                .withServiceDeliveryRecord(facility.planetId(), surplusServices)).build();
         double withoutServices = facility.allocatedWorkers() * facility.getEffectiveThroughputMultiplier()
                 * com.spaceconquest.engine.technology.ApplicationProduction.modifiersForFacility(surplusState, facility)
                 .effectMultiplier() * recipe.technologyMultiplier(state, facility.ownerEntityId())

@@ -282,6 +282,15 @@ public record IndustryAccount(
     }
 
     public IndustryAccount withDailyTransactions(IndustryAccount day) {
+        return withDailyTransactions(day, operatingCashCredits);
+    }
+
+    public IndustryAccount withDailyTransactions(IndustryAccount day, double operatingCashCredits) {
+        if (facilityId.equals(day.facilityId)
+                && day.operatingCashCredits == operatingCashCredits
+                && day.publicSubsidyEnabled == publicSubsidyEnabled
+                && day.subsidyCredits == 0.0
+                && day.assetConditionFraction == assetConditionFraction) return day;
         return new IndustryAccount(facilityId, day.unsoldStockKg, day.producedKg, day.soldKg,
                 day.inputCostsCredits, day.wageCostsCredits, day.salesCredits, day.tariffCredits,
                 day.generatedKwh, day.powerCostsCredits, operatingCashCredits, publicSubsidyEnabled,

@@ -14,7 +14,9 @@ public final class FacilitySupplyPricing {
                                Map<String, Double> contractedKgByMaterial,
                                IndustryAccount account) {}
     record QuoteIndexes(Map<String, Empire> empiresById, Map<String, String> empireByOwnerId,
-                        Map<String, Double> taxRatesByOwner, Map<String, Double> cashByFacility) {}
+                        Map<String, Double> taxRatesByOwner, Map<String, Double> cashByFacility,
+                        Map<String, IndustryAccount> accountsByFacility,
+                        Map<String, List<SupplyContract>> openContractsByFacility) {}
 
     private FacilitySupplyPricing() {}
     public static List<SupplyOffer> offers(GameState state, CommercialHub hub, double electricityPrice) {
@@ -58,8 +60,15 @@ public final class FacilitySupplyPricing {
         empiresById.keySet().forEach(empireId -> empireByOwnerId.put(empireId, empireId));
         state.corporations().forEach(corporation -> empireByOwnerId.putIfAbsent(
                 corporation.id(), corporation.empireId()));
+        Map<String, IndustryAccount> accountsByFacility = new HashMap<>();
+        state.industryAccounts().forEach(account -> accountsByFacility.putIfAbsent(account.facilityId(), account));
+        Map<String, List<SupplyContract>> openContractsByFacility = new HashMap<>();
+        for (SupplyContract contract : state.businessLedger().contracts())
+            if (contract.openAt(state.turn())) openContractsByFacility
+                    .computeIfAbsent(contract.facilityId(), ignored -> new ArrayList<>()).add(contract);
         return new QuoteIndexes(Map.copyOf(empiresById), Map.copyOf(empireByOwnerId),
-                SupplyPricingPolicy.taxRatesByOwner(state), cashByFacility(state));
+                SupplyPricingPolicy.taxRatesByOwner(state), cashByFacility(state),
+                Map.copyOf(accountsByFacility), freezeLists(openContractsByFacility));
     }
 
     static List<SupplyOffer> offers(GameState state, CommercialHub hub, double electricityPrice,
@@ -89,8 +98,7 @@ public final class FacilitySupplyPricing {
             var work = assignedFacilities.size() >= 2
                     ? assignedFacilities.parallelStream() : assignedFacilities.stream();
             return work.flatMap(facility -> quoteFacility(state, hub, electricityPrice, energyBudgets,
-                    facility, requestedMaterial, indexes.empireByOwnerId(), indexes.empiresById(),
-                    indexes.taxRatesByOwner(), indexes.cashByFacility(), purpose).stream()).toList();
+                    facility, requestedMaterial, indexes, purpose).stream()).toList();
         });
         MarketPerformanceDiagnostics.finish("facility_supply_quotes", assignedFacilities.size(), timingStart);
         return offers;
@@ -98,20 +106,18 @@ public final class FacilitySupplyPricing {
 
     private static List<SupplyOffer> quoteFacility(GameState state, CommercialHub hub, double electricityPrice,
                                                    Map<String, Double> energyBudgets, IndustrialFacility assigned,
-                                                   String requestedMaterial, Map<String, String> empireByOwnerId,
-                                                   Map<String, Empire> empiresById,
-                                                   Map<String, Double> taxRatesByOwner,
-                                                   Map<String, Double> cashByFacility,
+                                                   String requestedMaterial, QuoteIndexes indexes,
                                                    QuotePurpose purpose) {
-        var localSupply = localSupply(state, hub, assigned);
+        var localSupply = localSupply(state, hub, assigned, indexes);
         var initialPlan = IndustryRecipeCatalog.planForFacility(state, assigned);
         var facility = FactoryStaffing.forAvailableWork(state, assigned,
                 energyBudgets.getOrDefault(assigned.id(), 0.0), requestedMaterial, initialPlan);
-        var facilityPlan = facility.equals(assigned) ? initialPlan : IndustryRecipeCatalog.planForFacility(state, facility);
+        // Staffing changes only the worker count, so the recipe and assay plan remain valid.
+        var facilityPlan = initialPlan;
         var recipe = facilityPlan.recipe();
         if (recipe == null || !FacilityManufacturingCapacity.canOperate(state, facility)) return List.of();
-        var ownerId = empireByOwnerId.getOrDefault(facility.ownerEntityId(), facility.ownerEntityId());
-        var owner = empiresById.get(ownerId);
+        var ownerId = indexes.empireByOwnerId().getOrDefault(facility.ownerEntityId(), facility.ownerEntityId());
+        var owner = indexes.empiresById().get(ownerId);
         if (!IndustryRecipeCatalog.isUnlocked(state, facility, owner) || facility.tier() < recipe.minTier()) return List.of();
         boolean typed = ProductionWork.definition(facility.applicationId()) != null;
         double rated = ratedBatches(state, facility, facilityPlan, recipe, typed);
@@ -140,7 +146,7 @@ public final class FacilitySupplyPricing {
                 + FacilityMaintenancePolicy.dailyMaterialCostCredits(state, facility, hub);
         double fixedOperating = payroll + factoryServices + maintenance;
         double variable = materials + energyPerBatch * electricityPrice;
-        double funds = cashByFacility.getOrDefault(facility.id(), 0.0);
+        double funds = indexes.cashByFacility().getOrDefault(facility.id(), 0.0);
         if (purpose == QuotePurpose.EXECUTABLE) {
             if (variable > 0) batches = Math.min(batches, Math.max(0, funds - fixedOperating) / variable);
             if (batches <= rated * 1e-9 || funds < fixedOperating) return List.of();
@@ -155,7 +161,7 @@ public final class FacilitySupplyPricing {
         addOffers(state, hub, facility, recipe, batches,
                 payroll + factoryServices + allocatedMaintenance + batches * variable, capital, offers,
                 requestedMaterial, localSupply,
-                taxRatesByOwner.getOrDefault(facility.ownerEntityId(), 0.0));
+                indexes.taxRatesByOwner().getOrDefault(facility.ownerEntityId(), 0.0));
         return offers;
     }
 
@@ -227,14 +233,13 @@ public final class FacilitySupplyPricing {
         }
     }
 
-    private static LocalSupply localSupply(GameState state, CommercialHub hub, IndustrialFacility facility) {
-        var account = state.industryAccounts().stream()
-                .filter(candidate -> candidate.facilityId().equals(facility.id())).findFirst().orElse(null);
+    private static LocalSupply localSupply(GameState state, CommercialHub hub, IndustrialFacility facility,
+            QuoteIndexes indexes) {
+        var account = indexes.accountsByFacility().get(facility.id());
         Map<String, Double> committed = new HashMap<>();
         Map<String, Double> contracted = new HashMap<>();
-        for (var contract : state.businessLedger().contracts()) {
-            if (!contract.openAt(state.turn()) || !contract.facilityId().equals(facility.id())
-                    || !contract.supplierOwnerId().equals(facility.ownerEntityId())) continue;
+        for (var contract : indexes.openContractsByFacility().getOrDefault(facility.id(), List.of())) {
+            if (!contract.supplierOwnerId().equals(facility.ownerEntityId())) continue;
             String material = contract.materialId();
             committed.merge(material, contract.remainingKg()
                     / Math.max(1, contract.deadlineTurn() - state.turn() + 1), Double::sum);
@@ -242,6 +247,12 @@ public final class FacilitySupplyPricing {
                 contracted.merge(material, contract.remainingKg(), Double::sum);
         }
         return new LocalSupply(Map.copyOf(committed), Map.copyOf(contracted), account);
+    }
+
+    private static Map<String, List<SupplyContract>> freezeLists(Map<String, List<SupplyContract>> source) {
+        var result = new HashMap<String, List<SupplyContract>>(source.size());
+        source.forEach((facilityId, contracts) -> result.put(facilityId, List.copyOf(contracts)));
+        return Map.copyOf(result);
     }
     public static double cash(GameState state, IndustrialFacility facility) {
         if (IndustrialFacility.PRIVATE_CORPORATE.equals(facility.ownershipType())) return state.corporations().stream()
@@ -281,17 +292,22 @@ public final class FacilitySupplyPricing {
         if (installed != null) {
             var size = com.spaceconquest.engine.technology.DevelopmentKnowledge.definition(facility.applicationId())
                     .generation(installed.sophistication()).size(installed.size());
-            var bill = new HashMap<>(size.materialsKg());
-            bill.replaceAll((id, kg) -> kg * DevelopedFactory.equipmentPools(facility));
-            installed.machinery().forEach(m -> bill.merge(m.materialId(), m.kg(), Double::sum));
-            return bill.entrySet().stream().mapToDouble(e -> e.getValue() * MarketProcessor.basePricePerKg(e.getKey())).sum();
+            double pools = DevelopedFactory.equipmentPools(facility);
+            double cost = 0;
+            for (var entry : size.materialsKg().entrySet())
+                cost += entry.getValue() * pools * MarketProcessor.basePricePerKg(entry.getKey());
+            for (var machine : installed.machinery())
+                cost += machine.kg() * MarketProcessor.basePricePerKg(machine.materialId());
+            return cost;
         }
         var definition = FactoryDefinition.find(facility.applicationId());
         var service = com.spaceconquest.engine.logistics.InfrastructureService.find(facility.applicationId());
         if (definition == null && service != null) definition = service.capability().infrastructure();
         var plant = PowerPlantCatalog.forFacility(facility);
         var materials = definition == null ? plant == null ? ConstructionMaterialCatalog.facility(facility.applicationId(), 1) : plant.constructionMaterialsKg() : definition.constructionMaterialsKg();
-        double cost = materials.entrySet().stream().mapToDouble(e -> e.getValue() * MarketProcessor.basePricePerKg(e.getKey())).sum();
+        double cost = 0;
+        for (var entry : materials.entrySet())
+            cost += entry.getValue() * MarketProcessor.basePricePerKg(entry.getKey());
         double lines = facility.productionEquipment() == null ? 1 : facility.productionEquipment().effectiveLines();
         return (cost + (definition == null ? 0 : definition.investmentCredits())) * facility.tier() * lines;
     }

@@ -2,33 +2,95 @@ package com.spaceconquest.engine.economy;
 
 import com.spaceconquest.engine.GameState;
 import com.spaceconquest.engine.industry.*;
-import java.util.stream.Collectors;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
 
 /** Shared realized business result after current-period financing costs and receipts. */
 public final class BusinessEarnings {
+    public record OwnerResults(Map<String, Double> resultCredits,
+                               Map<String, Double> interestExpenseCredits,
+                               Map<String, Double> miningProfitCredits) {
+        public OwnerResults {
+            resultCredits = Map.copyOf(resultCredits);
+            interestExpenseCredits = Map.copyOf(interestExpenseCredits);
+            miningProfitCredits = Map.copyOf(miningProfitCredits);
+        }
+    }
+
     private BusinessEarnings() {}
     public static double result(GameState state, String owner) {
-        var ids = state.industrialFacilities().stream().filter(f -> f.ownerEntityId().equals(owner)
-                && !IndustrialFacility.HIVE_GRID.equals(f.ownershipType())).map(IndustrialFacility::id).collect(Collectors.toSet());
-        double result = state.industryAccounts().stream().filter(a -> ids.contains(a.facilityId()))
-                .mapToDouble(IndustryAccount::realizedResultCredits).sum();
-        result += state.tradeRoutes().stream().filter(r -> owner.equals(r.ownerEntityId())).mapToDouble(r -> r.dailyOperatingResultCredits()).sum();
-        result += state.launchActivities().stream().filter(a -> owner.equals(a.providerOwnerId())
-                && !ids.contains(a.providerId())
-                && state.spaceElevators().stream().anyMatch(e -> e.id().equals(a.providerId())))
-                .mapToDouble(a -> a.feeCredits() - a.powerCostCredits()).sum();
-        double marker = state.corporateTaxAccounts().stream().filter(a -> a.corporationId().equals(owner))
-                .mapToDouble(CorporateTaxAccount::settledShipyardProfitCredits).findFirst()
-                .orElse(state.businessLedger().account(owner).settledShipyardProfitCredits());
-        result += state.shipyardLedger().cumulativeProfit().getOrDefault(owner, 0.0) - marker;
-        double miningMarker = state.corporateTaxAccounts().stream().filter(a -> a.corporationId().equals(owner))
-                .mapToDouble(CorporateTaxAccount::settledMiningProfitCredits).findFirst().orElse(0.0);
-        result += cumulativeMiningProfit(state, owner) - miningMarker;
-        String ownerType = state.corporations().stream().anyMatch(corporation -> owner.equals(corporation.id()))
-                ? "CORPORATION" : "EMPIRE";
-        result -= currentPeriodInterest(state, ownerType, owner, "INTEREST_EXPENSE", true);
-        result += currentPeriodInterest(state, ownerType, owner, "INTEREST_INCOME", false);
-        return result - state.businessLedger().account(owner).externalServicesPaidToday();
+        return resultsByOwner(state, Set.of(owner)).resultCredits().getOrDefault(owner, 0.0);
+    }
+
+    public static OwnerResults resultsByOwner(GameState state, Collection<String> requestedOwners) {
+        Set<String> owners = Set.copyOf(requestedOwners);
+        var results = new HashMap<String, Double>();
+        var interestExpenses = new HashMap<String, Double>();
+        var mining = new HashMap<String, Double>();
+        owners.forEach(owner -> results.put(owner, 0.0));
+        var facilityOwner = new HashMap<String, String>();
+        var facilityIdsByOwner = new HashMap<String, Set<String>>();
+        for (var facility : state.industrialFacilities()) {
+            String owner = facility.ownerEntityId();
+            if (!owners.contains(owner) || IndustrialFacility.HIVE_GRID.equals(facility.ownershipType())) continue;
+            facilityOwner.put(facility.id(), owner);
+            facilityIdsByOwner.computeIfAbsent(owner, ignored -> new HashSet<>()).add(facility.id());
+        }
+        for (var account : state.industryAccounts()) {
+            String owner = facilityOwner.get(account.facilityId());
+            if (owner != null) results.merge(owner, account.realizedResultCredits(), Double::sum);
+        }
+        for (var route : state.tradeRoutes()) if (owners.contains(route.ownerEntityId()))
+            results.merge(route.ownerEntityId(), route.dailyOperatingResultCredits(), Double::sum);
+        var elevatorIds = new HashSet<String>();
+        state.spaceElevators().forEach(elevator -> elevatorIds.add(elevator.id()));
+        for (var activity : state.launchActivities()) {
+            String owner = activity.providerOwnerId();
+            if (owners.contains(owner) && !facilityIdsByOwner.getOrDefault(owner, Set.of())
+                    .contains(activity.providerId()) && elevatorIds.contains(activity.providerId()))
+                results.merge(owner, activity.feeCredits() - activity.powerCostCredits(), Double::sum);
+        }
+        var taxAccounts = new HashMap<String, CorporateTaxAccount>();
+        for (var account : state.corporateTaxAccounts()) taxAccounts.putIfAbsent(account.corporationId(), account);
+        for (String owner : owners) {
+            var taxAccount = taxAccounts.get(owner);
+            double yardMarker = taxAccount == null ? state.businessLedger().account(owner).settledShipyardProfitCredits()
+                    : taxAccount.settledShipyardProfitCredits();
+            results.merge(owner, state.shipyardLedger().cumulativeProfit().getOrDefault(owner, 0.0)
+                    - yardMarker, Double::sum);
+            if (taxAccount != null)
+                results.merge(owner, -taxAccount.settledMiningProfitCredits(), Double::sum);
+        }
+        for (var economy : state.shipMiningState().economics().values()) {
+            String owner = economy.ownerId();
+            if (!owners.contains(owner)) continue;
+            double profit = economy.byMaterial().values().stream().mapToDouble(resource ->
+                    resource.revenueWithCostQuoteCredits() - resource.estimatedMinerFuelCostCredits()).sum();
+            mining.merge(owner, profit, Double::sum);
+        }
+        mining.forEach((owner, profit) -> results.merge(owner, profit, Double::sum));
+        Set<String> corporations = new HashSet<>();
+        state.corporations().forEach(corporation -> corporations.add(corporation.id()));
+        for (var batch : state.financialDebtLedger().journal()) {
+            if (batch.turn() != state.turn()) continue;
+            for (var posting : batch.postings()) {
+                String owner = posting.accountId();
+                if (!owners.contains(owner)) continue;
+                String ownerType = corporations.contains(owner) ? "CORPORATION" : "EMPIRE";
+                if (!ownerType.equals(posting.accountType())) continue;
+                if ("INTEREST_EXPENSE".equals(posting.accountClass())) {
+                    interestExpenses.merge(owner, posting.debitCredits(), Double::sum);
+                    results.merge(owner, -posting.debitCredits(), Double::sum);
+                } else if ("INTEREST_INCOME".equals(posting.accountClass()))
+                    results.merge(owner, posting.creditCredits(), Double::sum);
+            }
+        }
+        for (String owner : owners) results.merge(owner,
+                -state.businessLedger().account(owner).externalServicesPaidToday(), Double::sum);
+        return new OwnerResults(results, interestExpenses, mining);
     }
 
     public static double currentInterestExpense(GameState state, String ownerId) {

@@ -8,18 +8,25 @@ import com.spaceconquest.engine.market.MarketCreditPolicy;
 public final class FactoryStaffing {
     private FactoryStaffing() {}
 
-    /** Staggered fields bridge crop lead time; finished goods use the normal market refill horizon. */
+    /** Counts the standing crop pipeline as inventory and reserves a market refill horizon after it. */
     public static double replenishmentHorizonDays(IndustryRecipeCatalog.Recipe recipe) {
-        return com.spaceconquest.engine.market.MarketStockpilePolicy.refillHorizonDays();
+        double horizon = com.spaceconquest.engine.market.MarketStockpilePolicy.refillHorizonDays();
+        return recipe == null || recipe.farming() == null ? horizon
+                : horizon + recipe.farming().growingDays();
     }
 
     public static double replenishmentTargetKg(com.spaceconquest.engine.CommercialHub hub,
                                                IndustryRecipeCatalog.Recipe recipe, String materialId) {
         if (hub == null) return 0;
         var explicit = hub.stockTargets().get(materialId);
-        if (explicit != null) return explicit.targetStockKg();
         var order = hub.activeOrders().get(materialId);
-        return order == null ? 0 : com.spaceconquest.engine.market.MarketStockpilePolicy.targetStockKg(order);
+        if (explicit != null) {
+            double cropPipeline = recipe == null || recipe.farming() == null || order == null
+                    ? 0 : Math.max(0, order.demandKg()) * recipe.farming().growingDays();
+            return explicit.targetStockKg() + cropPipeline;
+        }
+        return order == null ? 0 : com.spaceconquest.engine.market.MarketStockpilePolicy
+                .targetStockKg(order, replenishmentHorizonDays(recipe));
     }
 
     /** Estimates how long current output stock can satisfy demand before this line needs to restart. */
@@ -69,7 +76,7 @@ public final class FactoryStaffing {
         double batches = Math.min(quote.batchesPerDay(), Math.max(0, availableKwh)
                 / ProductionWork.definition(facilityPlan).energyKwhPerBatch());
         var hub = FacilityMarketAccess.hub(state, facility);
-        batches = Math.min(batches, marketInputBatches(state, facility, recipe, batches, hub));
+        batches = Math.min(batches, marketInputBatches(state, facility, recipe, batches, hub, stockedInputs));
         batches = Math.min(batches, ProcessInput.maximumBatches(state, facility.planetId(), recipe.inputSources(), state.geologicalDeposits()));
         batches = Math.min(batches, FactoryOutputStorage.maximumBatches(state, facility, recipe));
         batches = Math.min(batches, replenishmentBatches(state, facility, recipe, hub, requestedMaterial));
@@ -92,15 +99,11 @@ public final class FactoryStaffing {
 
     private static double marketInputBatches(GameState state, IndustrialFacility facility,
                                               IndustryRecipeCatalog.Recipe recipe, double requested,
-                                              com.spaceconquest.engine.CommercialHub hub) {
+                                              com.spaceconquest.engine.CommercialHub hub,
+                                              java.util.Map<String, Double> heldInputs) {
         if (hub == null) return 0;
-        var available = new java.util.HashMap<>(MaterialGradePolicy.marketStock(state, facility, hub));
-        facilityInputStock(state, facility).forEach((id, kg) -> {
-                    var market = available.get(id);
-                    available.put(id, new MaterialGradePolicy.MarketStock(
-                            Math.max(0, kg) + (market == null ? 0 : market.availableKg()),
-                            market == null ? 0 : market.pricePerKg()));
-                });
+        var available = MaterialGradePolicy.includeHeldStock(
+                MaterialGradePolicy.marketStock(state, facility, hub), heldInputs, (id, kg) -> 0);
         return MaterialGradePolicy.planMarketInputs(recipe.requiredInputsKg(), requested,
                 available, MaterialGradePolicy.catalog()).batches();
     }

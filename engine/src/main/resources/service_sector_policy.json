@@ -1,9 +1,9 @@
 {
   "globalServiceEmploymentReferenceFraction": 0.506,
-  "householdServiceRequirementShare": 0.86,
-  "publicServiceRequirementShare": 0.14,
+  "householdServiceRequirementShare": 0.5,
+  "publicServiceRequirementShare": 0.5,
   "referenceDailyServiceWorkerWageCredits": 14.0,
-  "consumerGoodsOperatingCostShare": 0.025,
+  "consumerGoodsOperatingCostShare": 0.05,
   "operatingInputMaterialId": "consumer_goods",
   "serviceRequirementUnitsPerResidentDay": 0.18,
   "serviceUnitsPerWorkerDay": 1.05,
@@ -11,6 +11,5 @@
   "efficiencyDeficitFloor": -0.30,
   "efficiencySurplusCap": 0.30,
   "fullSurplusCoverageRatio": 2.0,
-  "unobservedServiceCoverage": 0.75,
-  "operatingCashReserveDays": 10.0
+  "unobservedServiceCoverage": 0.75
 }

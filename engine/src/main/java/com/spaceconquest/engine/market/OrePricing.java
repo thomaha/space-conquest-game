@@ -2,11 +2,57 @@ package com.spaceconquest.engine.market;
 
 import com.spaceconquest.engine.*;
 import com.spaceconquest.engine.industry.*;
+import java.lang.ref.ReferenceQueue;
+import java.lang.ref.WeakReference;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 
 /** Recoverable valuable content follows application-declared recovery paths, never ore-name branches. */
 public final class OrePricing {
     private OrePricing() {}
+    private record BidPriceKey(String material, OreAssay assay) {}
+    private record AssayValueKey(String material, OreAssay assay) {}
+    private static final class OrderIdentityKey {
+        private final MarketOrder order;
+        private final int hashCode;
+
+        private OrderIdentityKey(MarketOrder order) {
+            this.order = order;
+            hashCode = System.identityHashCode(order);
+        }
+
+        @Override public int hashCode() { return hashCode; }
+        @Override public boolean equals(Object other) {
+            return other instanceof OrderIdentityKey key && order == key.order;
+        }
+    }
+    private static final class OrderBookPrices {
+        private final ConcurrentHashMap<BidPriceKey, Double> bids = new ConcurrentHashMap<>();
+        private final ConcurrentHashMap<AssayValueKey, Double> values = new ConcurrentHashMap<>();
+        private final ConcurrentHashMap<OrderIdentityKey, Double> stockFactors = new ConcurrentHashMap<>();
+    }
+    private static final ReferenceQueue<Map<String, MarketOrder>> EXPIRED_BID_BOOKS = new ReferenceQueue<>();
+    private static final Map<OrderBookReference, OrderBookPrices> BID_PRICES = new HashMap<>();
+
+    private static final class OrderBookReference extends WeakReference<Map<String, MarketOrder>> {
+        private final int identityHash;
+
+        private OrderBookReference(Map<String, MarketOrder> orders, ReferenceQueue<Map<String, MarketOrder>> queue) {
+            super(orders, queue);
+            identityHash = System.identityHashCode(orders);
+        }
+
+        @Override public int hashCode() { return identityHash; }
+
+        @Override
+        public boolean equals(Object other) {
+            if (this == other) return true;
+            if (!(other instanceof OrderBookReference reference)) return false;
+            Map<String, MarketOrder> orders = get();
+            return orders != null && orders == reference.get();
+        }
+    }
+
     private static final class Routes {
         private static final Map<String, List<AssayProcess>> BY_FEED = build();
         private static final Map<String, List<RefineryProcess>> REFINERS_BY_FEED = buildRefiners();
@@ -39,26 +85,57 @@ public final class OrePricing {
         return new MarketOrder(order.resourceId(), order.supplyKg(), order.demandKg(), price, order.shortcomingScore(), after.oreInventory());
     }
     public static double gradeFactor(String material, OreAssay assay, CommercialHub hub) {
-        double reference = value(material, OreAssay.standard(material), hub);
+        OreAssay standard = OreAssay.standard(material);
+        if (assay == standard || assay.sameComposition(standard)) return 1;
+        double reference = value(material, standard, hub);
         return reference <= 1e-12 ? 1 : Math.max(0, value(material, assay, hub) / reference);
     }
     public static double stockFactor(MarketOrder order, CommercialHub hub) {
         if (order.oreInventory().lots().isEmpty()) return 1;
-        return gradeFactor(order.resourceId(), order.oreInventory().assay(order.resourceId(), order.supplyKg()), hub);
+        if (hub == null) return gradeFactor(order.resourceId(),
+                order.oreInventory().assay(order.resourceId(), order.supplyKg()), null);
+        return bidPrices(hub.activeOrders()).stockFactors.computeIfAbsent(new OrderIdentityKey(order), ignored -> gradeFactor(
+                order.resourceId(), order.oreInventory().assay(order.resourceId(), order.supplyKg()), hub));
     }
     public static double incomingBid(CommercialHub destination, MarketOrder source) {
         return bidPrice(destination, source.resourceId(), source.oreInventory().assay(source.resourceId(), source.supplyKg()));
     }
     /** Existing posted price is for the hub's blend. Incoming lots are priced for their own content. */
     public static double bidPrice(CommercialHub hub, String material, OreAssay incoming) {
+        return bidPrices(hub.activeOrders()).bids.computeIfAbsent(new BidPriceKey(material, incoming),
+                ignored -> calculateBidPrice(hub, material, incoming));
+    }
+
+    private static double calculateBidPrice(CommercialHub hub, String material, OreAssay incoming) {
         var order = hub.activeOrders().get(material);
         double posted = order == null ? MarketProcessor.basePricePerKg(material) : order.pricePerKg();
         double current = order == null ? 1 : stockFactor(order, hub);
-        double desired = gradeFactor(material, incoming, hub);
+        OreAssay standard = OreAssay.standard(material);
+        double desired = incoming == standard || incoming.sameComposition(standard)
+                ? 1 : gradeFactor(material, incoming, hub);
         if (current <= 1e-12) return MarketProcessor.basePricePerKg(material) * desired;
         return Math.max(0, posted * desired / current);
     }
+
+    private static OrderBookPrices bidPrices(Map<String, MarketOrder> orders) {
+        synchronized (BID_PRICES) {
+            OrderBookReference expired;
+            while ((expired = (OrderBookReference) EXPIRED_BID_BOOKS.poll()) != null) BID_PRICES.remove(expired);
+            var lookup = new OrderBookReference(orders, null);
+            OrderBookPrices cached = BID_PRICES.get(lookup);
+            if (cached != null) return cached;
+            var created = new OrderBookPrices();
+            BID_PRICES.put(new OrderBookReference(orders, EXPIRED_BID_BOOKS), created);
+            return created;
+        }
+    }
     public static double value(String material, OreAssay assay, CommercialHub hub) {
+        if (hub == null) return calculateValue(material, assay, null);
+        return bidPrices(hub.activeOrders()).values.computeIfAbsent(new AssayValueKey(material, assay),
+                ignored -> calculateValue(material, assay, hub));
+    }
+
+    private static double calculateValue(String material, OreAssay assay, CommercialHub hub) {
         double value = 0;
         for (var element : assay.massPercent().entrySet())
             value += element.getValue() / 100 * recoverableValue(material, element.getKey(), hub, new HashSet<>());

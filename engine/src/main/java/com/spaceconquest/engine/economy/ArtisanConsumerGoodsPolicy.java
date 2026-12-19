@@ -59,6 +59,14 @@ public record ArtisanConsumerGoodsPolicy(String outputMaterialId,
     }
 
     public static ArtisanConsumerGoodsPolicy load() {
+        return Loaded.VALUE;
+    }
+
+    private static final class Loaded {
+        private static final ArtisanConsumerGoodsPolicy VALUE = read();
+    }
+
+    private static ArtisanConsumerGoodsPolicy read() {
         try (var input = ArtisanConsumerGoodsPolicy.class.getResourceAsStream(
                 "/artisan_consumer_goods_policy.json")) {
             if (input == null) throw new IOException("Missing artisan consumer-goods policy");

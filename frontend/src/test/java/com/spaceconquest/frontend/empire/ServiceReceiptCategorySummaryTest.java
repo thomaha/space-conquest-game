@@ -1,7 +1,7 @@
 package com.spaceconquest.frontend.empire;
 
 import com.spaceconquest.engine.economy.ServiceCategoryReceipt;
-import com.spaceconquest.engine.economy.ServiceSectorAccount;
+import com.spaceconquest.engine.economy.ServiceDeliveryRecord;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -29,15 +29,15 @@ class ServiceReceiptCategorySummaryTest {
 
     @Test
     void reportsWhenNoCategoryBreakdownHasBeenRecorded() {
-        var summary = ServiceReceiptCategorySummary.from(List.of(ServiceSectorAccount.empty("earth")));
+        var summary = ServiceReceiptCategorySummary.from(List.of(ServiceDeliveryRecord.empty("earth")));
         assertFalse(summary.available());
         assertEquals(new ServiceCategoryReceipt(0, 0, 0), summary.basic());
         assertEquals(new ServiceCategoryReceipt(0, 0, 0), summary.skilled());
     }
 
-    private ServiceSectorAccount receiptAccount(String bodyId, ServiceCategoryReceipt basic,
+    private ServiceDeliveryRecord receiptAccount(String bodyId, ServiceCategoryReceipt basic,
             ServiceCategoryReceipt skilled, ServiceCategoryReceipt professional) {
-        return ServiceSectorAccount.empty(bodyId).receivePayments(
+        return ServiceDeliveryRecord.empty(bodyId).receivePayments(
                 basic.householdCredits() + skilled.householdCredits() + professional.householdCredits(),
                 basic.publicCredits() + skilled.publicCredits() + professional.publicCredits(),
                 basic.factoryCredits() + skilled.factoryCredits() + professional.factoryCredits(), Map.of(

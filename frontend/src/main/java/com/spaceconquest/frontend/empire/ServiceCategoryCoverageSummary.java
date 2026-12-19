@@ -1,7 +1,7 @@
 package com.spaceconquest.frontend.empire;
 
 import com.spaceconquest.engine.economy.ServiceCategoryResult;
-import com.spaceconquest.engine.economy.ServiceSectorAccount;
+import com.spaceconquest.engine.economy.ServiceDeliveryRecord;
 
 import java.util.Collection;
 import java.util.HashMap;
@@ -16,7 +16,7 @@ public record ServiceCategoryCoverageSummary(ServiceCategoryResult basic,
             throw new IllegalArgumentException("Service category coverage is required");
     }
 
-    public static ServiceCategoryCoverageSummary from(Collection<ServiceSectorAccount> accounts) {
+    public static ServiceCategoryCoverageSummary from(Collection<ServiceDeliveryRecord> accounts) {
         var totals = new HashMap<String, double[]>();
         boolean available = false;
         for (var account : accounts) {

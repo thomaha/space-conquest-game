@@ -20,6 +20,7 @@ public final class PrivateFacilityProfitDistribution {
         state.industrialFacilities().forEach(facility -> facilities.put(facility.id(), facility));
         var accounts = new ArrayList<IndustryAccount>();
         var ledger = state.financialDebtLedger();
+        var remittanceTransfers = new ArrayList<FinancialDebtLedger.CashTransfer>();
         for (IndustryAccount account : state.industryAccounts()) {
             IndustrialFacility facility = facilities.get(account.facilityId());
             Corporation owner = facility == null ? null : corporations.get(facility.ownerEntityId());
@@ -36,10 +37,11 @@ public final class PrivateFacilityProfitDistribution {
             }
             accounts.add(account.withOperatingCash(account.operatingCashCredits() - remittance));
             corporations.put(owner.id(), withCash(owner, owner.liquidCapitalReserves() + remittance));
-            ledger = ledger.recordCashTransfer("INDUSTRY_ACCOUNT", facility.id(), "OPERATING_CASH",
-                    "CORPORATION", owner.id(), "CASH", remittance, state.turn(),
-                    "PRIVATE_FACILITY_PROFIT_REMITTANCE", facility.id() + ":" + state.turn());
+            remittanceTransfers.add(new FinancialDebtLedger.CashTransfer("INDUSTRY_ACCOUNT", facility.id(),
+                    "OPERATING_CASH", "CORPORATION", owner.id(), "CASH", remittance, state.turn(),
+                    "PRIVATE_FACILITY_PROFIT_REMITTANCE", facility.id() + ":" + state.turn()));
         }
+        ledger = ledger.recordCashTransfers(remittanceTransfers);
         return state.toBuilder().industryAccounts(accounts)
                 .corporations(state.corporations().stream()
                         .map(corporation -> corporations.get(corporation.id())).toList())

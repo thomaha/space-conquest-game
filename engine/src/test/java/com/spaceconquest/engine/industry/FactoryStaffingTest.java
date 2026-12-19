@@ -19,10 +19,27 @@ class FactoryStaffingTest {
         assertEquals(0, FactoryStaffing.demandResponsiveOutputKg(0, 30_000, 30_000), 1e-9);
     }
 
-    @Test void farmingReplenishmentUsesRefillHorizonForStaggeredFields() {
+    @Test void farmingReplenishmentIncludesCropLeadAndMarketRefillHorizons() throws Exception {
         var recipe = IndustryRecipeCatalog.find("industrial_soil_cultivation");
-        assertEquals(com.spaceconquest.engine.market.MarketStockpilePolicy.refillHorizonDays(),
+        double horizon = com.spaceconquest.engine.market.MarketStockpilePolicy.refillHorizonDays()
+                + recipe.farming().growingDays();
+        assertEquals(horizon,
                 FactoryStaffing.replenishmentHorizonDays(recipe));
+
+        var state = com.spaceconquest.engine.economy.BusinessTestWorld.create("managed_pasture_forage");
+        var facility = state.industrialFacilities().stream()
+                .filter(value -> value.applicationId().equals("managed_pasture_forage")).findFirst().orElseThrow();
+        var hub = FacilityMarketAccess.hub(state, facility);
+        var order = hub.activeOrders().get("pasture_forage");
+        assertEquals(com.spaceconquest.engine.market.MarketStockpilePolicy.targetStockKg(order, horizon),
+                FactoryStaffing.replenishmentTargetKg(hub, IndustryRecipeCatalog.find(facility.applicationId()),
+                        "pasture_forage"), 1e-9);
+
+        var explicitTarget = hub.withStockTargets(Map.of("pasture_forage",
+                new com.spaceconquest.engine.market.HubStockTarget(500, 1000, false)));
+        assertEquals(1000 + order.demandKg() * recipe.farming().growingDays(),
+                FactoryStaffing.replenishmentTargetKg(explicitTarget,
+                        IndustryRecipeCatalog.find(facility.applicationId()), "pasture_forage"), 1e-9);
     }
 
     @Test void onlyHighValueSaleableByproductsCanDriveProductionWithoutPrimaryDemand() throws Exception {

@@ -239,7 +239,6 @@ public class GalaxyGenerator {
         initial = initial.withPlanetaryBalanceSheets(municipalProcessor.createOpeningBalanceSheets(initial, activeScenario));
         initial = new com.spaceconquest.engine.scenario.StartingResidentialHousingSeeder()
                 .seed(initial, activeScenario);
-        initial = new com.spaceconquest.engine.scenario.OpeningServiceSectorSeeder().seed(initial);
         return com.spaceconquest.engine.economy.OpeningPublicFacilityCapitalSeeder.seed(initial);
     }
 

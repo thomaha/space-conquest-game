@@ -72,7 +72,7 @@ class StartingEconomySetupTest {
         var dryHome = new Planet(earth.id(), earth.name(), earth.description(), earth.mass(), earth.gravity(),
                 earth.distance(), earth.inclination(), earth.diameter(), earth.type(), earth.atmosphere(), false, 0,
                 earth.resources().stream().filter(resource -> !resource.equals("water_ice")).toList(),
-                earth.moons(), earth.populations());
+                earth.moons(), smallColonyPopulation(earth));
         var owner = new Empire("owner", "Owner", "human", "Individualist", 100_000, 0,
                 java.util.List.of("sol"), java.util.List.of(), java.util.Map.of(),
                 GameStartScenario.PRE_SPACE_FLIGHT.startingTechnologies(), java.util.List.of());
@@ -91,7 +91,7 @@ class StartingEconomySetupTest {
         var dryIceHome = new Planet(earth.id(), earth.name(), earth.description(), earth.mass(), earth.gravity(),
                 earth.distance(), earth.inclination(), earth.diameter(), earth.type(), earth.atmosphere(), false, 0,
                 java.util.stream.Stream.concat(earth.resources().stream(), java.util.stream.Stream.of("water_ice")).distinct().toList(),
-                earth.moons(), earth.populations());
+                earth.moons(), smallColonyPopulation(earth));
         var owner = new Empire("owner", "Owner", "human", "Individualist", 100_000, 0,
                 java.util.List.of("sol"), java.util.List.of(), java.util.Map.of(),
                 GameStartScenario.PRE_SPACE_FLIGHT.startingTechnologies(), java.util.List.of());
@@ -114,8 +114,13 @@ class StartingEconomySetupTest {
         var assets = new StartingEconomySeeder(DataModelLoader.loadRaces()).createHomeAssets(
                 owner, earth, GameStartScenario.PRE_SPACE_FLIGHT);
 
-        assertTrue(assets.facilities().stream().anyMatch(f -> f.applicationId().equals("surface_water_treatment")));
+        assertTrue(assets.facilities().stream().anyMatch(f -> f.applicationId().equals("industrial_surface_water_treatment")));
         assertTrue(assets.facilities().stream().noneMatch(f -> f.applicationId().equals("ice_water_treatment")));
+    }
+
+    private java.util.List<com.spaceconquest.engine.Population> smallColonyPopulation(Planet referencePlanet) {
+        String raceId = referencePlanet.populations().getFirst().raceId();
+        return java.util.List.of(new com.spaceconquest.engine.Population(raceId, java.util.Map.of(30, 10_000L)));
     }
 
     @Test void everyStartingEraHasAUniqueConfiguredLineupAndCorporateOwners() {

@@ -30,7 +30,25 @@ final class CashAccumulationAudit {
                         closingBalances.getOrDefault(right, 0.0) - openingBalances.getOrDefault(right, 0.0),
                         closingBalances.getOrDefault(left, 0.0) - openingBalances.getOrDefault(left, 0.0)))
                 .forEach(category -> appendRow(report, category, openingBalances, closingBalances));
+        appendDividendSettlements(report, opening, closing);
         return report.toString();
+    }
+
+    private static void appendDividendSettlements(StringBuilder report, GameState opening, GameState closing) {
+        Map<Long, Double> paymentsByTurn = new TreeMap<>();
+        closing.financialDebtLedger().journal().stream()
+                .filter(batch -> "HOUSEHOLD_DIVIDEND".equals(batch.eventType()))
+                .filter(batch -> batch.turn() > opening.turn() && batch.turn() <= closing.turn())
+                .forEach(batch -> paymentsByTurn.merge(batch.turn(), batch.postings().stream()
+                        .filter(posting -> "HOUSEHOLD_COHORT".equals(posting.accountType())
+                                && "DIVIDEND_INCOME".equals(posting.accountClass()))
+                        .mapToDouble(FinancialPosting::creditCredits).sum(), Double::sum));
+        report.append("\n## Household dividend settlements\n\n")
+                .append("Cash dividends credited to household cohorts in the saved financial journal.\n\n")
+                .append("| Day | Dividend credits paid |\n| ---: | ---: |\n");
+        paymentsByTurn.forEach((turn, credits) -> report.append(String.format(Locale.ROOT,
+                "| %d | %.2f |%n", turn, credits)));
+        if (paymentsByTurn.isEmpty()) report.append("No dividend payment was recorded during this audit window.\n");
     }
 
     private static void appendRow(StringBuilder report, String category, Map<String, Double> opening,
@@ -62,7 +80,6 @@ final class CashAccumulationAudit {
         balances.put("Private facility operating cash", privateFacilityCash);
         balances.put("Municipal reserves", state.planetaryBalanceSheets().stream()
                 .filter(sheet -> bodyId.equals(sheet.planetId())).mapToDouble(PlanetaryBalanceSheet::uncollectedLocalCredits).sum());
-        balances.put("Service provider cash", state.businessLedger().serviceSectorAccount(bodyId).cashCredits());
         balances.put("Corporation reserves", state.corporations().stream().mapToDouble(Corporation::liquidCapitalReserves).sum());
         String systemId = state.solarSystems().stream().filter(system -> system.planets().stream()
                         .anyMatch(planet -> bodyId.equals(planet.id())))

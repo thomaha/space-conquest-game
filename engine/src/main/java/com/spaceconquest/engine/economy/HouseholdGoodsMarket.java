@@ -13,6 +13,12 @@ final class HouseholdGoodsMarket {
         var sale = LocalMaterialSales.sell(state, turn, body, goods.collected(), hubs, accounts);
         return new Sale(goods.afterSale(sale.remaining(), sale.credits()), sale.credits(), sale.hubPayments());
     }
+    static Sale sell(GameState state, long turn, String body, HouseholdDurables goods, Map<String, CommercialHub> hubs,
+                     Map<String, MarketAccount> accounts, Map<String, Double> demandBasketCreditsByHub) {
+        var sale = LocalMaterialSales.sell(state, turn, body, goods.collected(), hubs, accounts, false,
+                demandBasketCreditsByHub);
+        return new Sale(goods.afterSale(sale.remaining(), sale.credits()), sale.credits(), sale.hubPayments());
+    }
     static Sale sell(long turn, String body, HouseholdDurables goods, Map<String, CommercialHub> hubs,
                      Map<String, MarketAccount> accounts) {
         var sale = LocalMaterialSales.sell(turn, body, goods.collected(), hubs, accounts);

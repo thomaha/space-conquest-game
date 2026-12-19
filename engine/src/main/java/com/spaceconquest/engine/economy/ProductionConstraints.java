@@ -40,10 +40,11 @@ public final class ProductionConstraints {
         }
         var materialCatalog = MaterialGradePolicy.catalog();
         var marketStock = marketStockWithFacilityInventory(state, facility, hub, inputInventory);
-        var inputPlan = MaterialGradePolicy.planMarketInputs(recipe.inputsKg(), batches, marketStock, materialCatalog);
-        var shortfalls = MaterialGradePolicy.marketShortfallsKg(recipe.inputsKg(), batches, marketStock, materialCatalog);
+        var requiredInputs = recipe.requiredInputsKg();
+        var inputPlan = MaterialGradePolicy.planMarketInputs(requiredInputs, batches, marketStock, materialCatalog);
+        var shortfalls = MaterialGradePolicy.marketShortfallsKg(requiredInputs, batches, marketStock, materialCatalog);
         shortfalls.forEach((material, missing) -> add(result, "Material", material,
-                recipe.inputsKg().get(material) * batches, recipe.inputsKg().get(material) * batches - missing));
+                requiredInputs.get(material) * batches, requiredInputs.get(material) * batches - missing));
         double supportedBatches = Math.min(batches, inputPlan.batches());
         var deposits = ProcessInput.indexForState(state);
         for (var input : recipe.inputSources()) if (input.source() == ProcessInput.Source.DEPOSIT) {
@@ -76,13 +77,8 @@ public final class ProductionConstraints {
     private static Map<String, MaterialGradePolicy.MarketStock> marketStockWithFacilityInventory(
             GameState state, IndustrialFacility facility, com.spaceconquest.engine.CommercialHub hub,
             Map<String, Double> inventory) {
-        var available = new HashMap<>(MaterialGradePolicy.marketStock(state, facility, hub));
-        inventory.forEach((id, kg) -> {
-            var market = available.get(id);
-            available.put(id, new MaterialGradePolicy.MarketStock(Math.max(0, kg)
-                    + (market == null ? 0 : market.availableKg()), market == null ? 0 : market.pricePerKg()));
-        });
-        return available;
+        return MaterialGradePolicy.includeHeldStock(MaterialGradePolicy.marketStock(state, facility, hub),
+                inventory, (id, kg) -> 0);
     }
 
     private static double unstockedInputCost(MaterialGradePolicy.InputPlan plan, Map<String, Double> inventory,

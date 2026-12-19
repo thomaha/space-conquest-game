@@ -32,6 +32,61 @@ class MarketSettlementLedgerTest {
     }
 
     @Test
+    void batchedIndustrySettlementMatchesIndividualJournalEntries() {
+        var sale = new com.spaceconquest.engine.industry.IndustryMarketProcessor.SupplierPayment(
+                "factory", "CORPORATION", "owner", "CASH", "hub", 70, 30);
+        var delivery = new com.spaceconquest.engine.industry.IndustryMarketProcessor.ContractPayment(
+                "contract", "CORPORATION", "owner", "CASH", "hub", 42);
+        var refund = new com.spaceconquest.engine.industry.IndustryMarketProcessor.EscrowRefund(
+                "contract", "hub", 13, 8, 5);
+        var individual = FinancialDebtLedger.empty().recordFactoryMaterialSale(sale, 7)
+                .recordSupplyContractFulfillment(delivery, 7)
+                .recordSupplyContractRefund("hub", "contract", 13, 8, 5, 7);
+        var batched = FinancialDebtLedger.empty().recordIndustryMarketSettlement(
+                List.of(sale), List.of(delivery), List.of(refund), 7);
+
+        assertEquals(individual.journal(), batched.journal());
+        assertEquals(individual.nextPostingSequence(), batched.nextPostingSequence());
+    }
+
+    @Test
+    void batchedHouseholdSalesMatchIndividualJournalEntries() {
+        var first = new LocalMaterialSales.HubPayment("first-hub", 70, 30);
+        var second = new LocalMaterialSales.HubPayment("second-hub", 20, 0);
+        var individual = FinancialDebtLedger.empty()
+                .recordHouseholdMaterialSale("cohort", "reuse", first.hubId(),
+                        first.cashPaid(), first.supplierCreditIssued(), 4)
+                .recordHouseholdMaterialSale("cohort", "reuse", second.hubId(),
+                        second.cashPaid(), second.supplierCreditIssued(), 4);
+        var batched = FinancialDebtLedger.empty().recordHouseholdMaterialSales("cohort", "reuse",
+                List.of(first, second), 4);
+
+        assertEquals(individual.journal(), batched.journal());
+        assertEquals(individual.nextPostingSequence(), batched.nextPostingSequence());
+    }
+
+    @Test
+    void batchedCashTransfersMatchIndividualJournalEntries() {
+        var transfers = List.of(
+                new FinancialDebtLedger.CashTransfer("CORPORATION", "owner", "CASH",
+                        "SERVICE_WORKERS", "body", "DIRECT_PAYMENT", 12, 4,
+                        "FACTORY_SERVICE_PAYMENT", "factory-a"),
+                new FinancialDebtLedger.CashTransfer("INDUSTRY_ACCOUNT", "factory-b", "OPERATING_CASH",
+                        "MUNICIPAL_BALANCE_SHEET", "body", "CASH", 7, 4,
+                        "PUBLIC_FACILITY_SYSTEM_SURPLUS", "factory-b:4"));
+        var individual = FinancialDebtLedger.empty()
+                .recordCashTransfer("CORPORATION", "owner", "CASH", "SERVICE_WORKERS", "body",
+                        "DIRECT_PAYMENT", 12, 4, "FACTORY_SERVICE_PAYMENT", "factory-a")
+                .recordCashTransfer("INDUSTRY_ACCOUNT", "factory-b", "OPERATING_CASH",
+                        "MUNICIPAL_BALANCE_SHEET", "body", "CASH", 7, 4,
+                        "PUBLIC_FACILITY_SYSTEM_SURPLUS", "factory-b:4");
+        var batched = FinancialDebtLedger.empty().recordCashTransfers(transfers);
+
+        assertEquals(individual.journal(), batched.journal());
+        assertEquals(individual.nextPostingSequence(), batched.nextPostingSequence());
+    }
+
+    @Test
     void marketPaymentSplitsIntoHubProceedsAndGovernmentTariff() {
         var receipt = new MarketPurchaseQueue.Receipt(0, "purchase", "household/body/basic",
                 "hub", "steel", 121, 1, 121, 110, "government", 11);

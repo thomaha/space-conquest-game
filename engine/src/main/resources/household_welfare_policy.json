@@ -1,0 +1,6 @@
+{
+  "maximumMonthlyIncomeCreditsPerResident": 360.0,
+  "incomeDisregardFraction": 0.1,
+  "savingsDisregardMonthsAtMaximumIncome": 3.0,
+  "savingsIneligibleMonthsAtMaximumIncome": 12.0
+}

@@ -13,6 +13,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -22,19 +23,28 @@ import java.nio.charset.StandardCharsets;
 public class CorporateInvestmentProcessor {
     public static final double INFRASTRUCTURE_COST = 8000.0;
     public static final double SHIP_PROCUREMENT_COST = 12000.0;
-    private static final Map<String, List<IndustryRecipeCatalog.Recipe>> INVESTMENT_RECIPES_BY_OUTPUT =
+    private static final Map<String, Map<String, List<IndustryRecipeCatalog.Recipe>>> INVESTMENT_RECIPES_BY_OUTPUT_AND_ORIENTATION =
             indexInvestmentRecipes();
 
     private record InvestmentCandidate(MarketOrder order, String applicationId, double score) {}
 
-    private static Map<String, List<IndustryRecipeCatalog.Recipe>> indexInvestmentRecipes() {
-        Map<String, List<IndustryRecipeCatalog.Recipe>> recipes = new HashMap<>();
+    private static Map<String, Map<String, List<IndustryRecipeCatalog.Recipe>>> indexInvestmentRecipes() {
+        Map<String, Map<String, List<IndustryRecipeCatalog.Recipe>>> recipes = new HashMap<>();
         for (IndustryRecipeCatalog.Recipe recipe : IndustryRecipeCatalog.all()) {
             if (!infrastructureInvestmentCandidate(recipe)) continue;
+            var orientations = new java.util.HashSet<String>();
+            recipe.infrastructure().marketOrientations().forEach(orientation -> {
+                if (orientation != null) orientations.add(orientation.toUpperCase(Locale.ROOT));
+            });
             for (String output : recipe.outputsKg().keySet())
-                recipes.computeIfAbsent(output, ignored -> new ArrayList<>()).add(recipe);
+                for (String orientation : orientations)
+                    recipes.computeIfAbsent(output, ignored -> new HashMap<>())
+                            .computeIfAbsent(orientation, ignored -> new ArrayList<>()).add(recipe);
         }
-        recipes.replaceAll((output, values) -> List.copyOf(values));
+        recipes.replaceAll((output, byOrientation) -> {
+            byOrientation.replaceAll((orientation, values) -> List.copyOf(values));
+            return Map.copyOf(byOrientation);
+        });
         return Map.copyOf(recipes);
     }
 
@@ -43,10 +53,10 @@ public class CorporateInvestmentProcessor {
     }
 
     private List<IndustryRecipeCatalog.Recipe> candidatesFor(Corporation corporation, String resourceId) {
-        return INVESTMENT_RECIPES_BY_OUTPUT.getOrDefault(resourceId, List.of()).stream()
-                .filter(recipe -> recipe.infrastructure().marketOrientations().stream()
-                        .anyMatch(corporation.marketOrientation()::equalsIgnoreCase))
-                .toList();
+        String orientation = corporation.marketOrientation();
+        if (orientation == null) return List.of();
+        return INVESTMENT_RECIPES_BY_OUTPUT_AND_ORIENTATION.getOrDefault(resourceId, Map.of())
+                .getOrDefault(orientation.toUpperCase(Locale.ROOT), List.of());
     }
 
     public GameState processCorporateInvestments(GameState state, Map<String, Double> trustPenalties) {

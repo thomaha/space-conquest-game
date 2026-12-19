@@ -7,14 +7,19 @@ import java.io.IOException;
 public record HouseholdIncomeStratumPolicy(double basicMaximumPppDollarsPerResidentMonth,
                                            double comfortableMaximumPppDollarsPerResidentMonth,
                                            double creditsPerPppDollar,
-                                           int incomeWindowDays) {
+                                           int incomeWindowDays,
+                                           double wealthQualificationMonths,
+                                           double wealthRetentionMonths) {
     public HouseholdIncomeStratumPolicy {
         if (!Double.isFinite(basicMaximumPppDollarsPerResidentMonth)
                 || basicMaximumPppDollarsPerResidentMonth <= 0
                 || !Double.isFinite(comfortableMaximumPppDollarsPerResidentMonth)
                 || comfortableMaximumPppDollarsPerResidentMonth <= basicMaximumPppDollarsPerResidentMonth
                 || !Double.isFinite(creditsPerPppDollar) || creditsPerPppDollar <= 0
-                || incomeWindowDays < 1)
+                || incomeWindowDays < 1
+                || !Double.isFinite(wealthQualificationMonths) || wealthQualificationMonths <= 0
+                || !Double.isFinite(wealthRetentionMonths) || wealthRetentionMonths <= 0
+                || wealthRetentionMonths >= wealthQualificationMonths)
             throw new IllegalArgumentException("Invalid household income strata policy");
     }
 

@@ -48,8 +48,11 @@ public record ServiceCategoryPolicy(Map<String, Category> categories,
         }
 
         public double dailyUnitCostCredits() {
-            return referenceDailyWageCredits / unitsPerWorkerDay
-                    / (1.0 - consumerGoodsOperatingCostShare);
+            return referenceDailyWageCredits / unitsPerWorkerDay;
+        }
+
+        public double dailyCashWageCredits() {
+            return referenceDailyWageCredits * (1.0 - consumerGoodsOperatingCostShare);
         }
     }
 
@@ -146,7 +149,7 @@ public record ServiceCategoryPolicy(Map<String, Category> categories,
         return Map.copyOf(result);
     }
 
-    public double weightedFactoryCoverage(ServiceSectorAccount account, String applicationId) {
+    public double weightedFactoryCoverage(ServiceDeliveryRecord deliveryRecord, String applicationId) {
         ApplicationProfile profile = applicationId == null ? null : factoryApplications.get(applicationId);
         double weighted = 0;
         double totalWeight = 0;
@@ -154,10 +157,10 @@ public record ServiceCategoryPolicy(Map<String, Category> categories,
             double weight = profile == null ? entry.getValue().factoryEfficiencyWeight()
                     : profile.efficiencyWeights().getOrDefault(entry.getKey(),
                     entry.getValue().factoryEfficiencyWeight());
-            weighted += weight * account.categoryCoverageRatio(entry.getKey());
+            weighted += weight * deliveryRecord.categoryCoverageRatio(entry.getKey());
             totalWeight += weight;
         }
-        return totalWeight <= 0 ? account.coverageRatio() : weighted / totalWeight;
+        return totalWeight <= 0 ? deliveryRecord.coverageRatio() : weighted / totalWeight;
     }
 
     public Map<String, Double> splitPublicDemand(double totalUnits) {
@@ -180,7 +183,7 @@ public record ServiceCategoryPolicy(Map<String, Category> categories,
             if (!Double.isFinite(units) || units < 0) throw new IllegalArgumentException("Invalid category service need");
             long workers = (long) Math.ceil(units / entry.getValue().unitsPerWorkerDay());
             requiredWorkers.put(entry.getKey(), workers);
-            totalCost += workers * entry.getValue().referenceDailyWageCredits()
+            totalCost += workers * entry.getValue().dailyCashWageCredits()
                     + units * entry.getValue().dailyUnitCostCredits()
                     * entry.getValue().consumerGoodsOperatingCostShare();
         }

@@ -8,6 +8,16 @@ import java.util.TreeMap;
 /** Immutable tick-owned collection of creditor-aware debt contracts. */
 public record FinancialDebtLedger(List<DebtInstrument> instruments, List<FinancialPostingBatch> journal,
                                   long nextPostingSequence) {
+    public record CashTransfer(String payerType, String payerId, String payerAccountClass,
+            String recipientType, String recipientId, String recipientAccountClass, double amount,
+            long turn, String transactionType, String referenceId) {}
+    public record HouseholdMaterialSale(String householdId, String saleType,
+            List<LocalMaterialSales.HubPayment> payments) {
+        public HouseholdMaterialSale {
+            payments = payments == null ? List.of() : List.copyOf(payments);
+        }
+    }
+
     private static final int MAX_JOURNAL_BATCHES = 5_000;
     private static final int RETAINED_DETAIL_BATCHES = 4_000;
 
@@ -215,6 +225,86 @@ public record FinancialDebtLedger(List<DebtInstrument> instruments, List<Financi
         return append("FACTORY_MATERIAL_SALE", payment.facilityId() + ":" + payment.hubId(), turn, postings);
     }
 
+    /** Appends a day's factory sales, contract deliveries and refunds with one journal copy and validation pass. */
+    public FinancialDebtLedger recordIndustryMarketSettlement(
+            List<com.spaceconquest.engine.industry.IndustryMarketProcessor.SupplierPayment> sales,
+            List<com.spaceconquest.engine.industry.IndustryMarketProcessor.ContractPayment> deliveries,
+            List<com.spaceconquest.engine.industry.IndustryMarketProcessor.EscrowRefund> refunds, long turn) {
+        if ((sales == null || sales.isEmpty()) && (deliveries == null || deliveries.isEmpty())
+                && (refunds == null || refunds.isEmpty())) return this;
+        var additions = new java.util.ArrayList<FinancialPostingBatch>();
+        long sequence = nextPostingSequence;
+        if (sales != null) for (var payment : sales) {
+            var postings = factorySalePostings(payment);
+            if (postings.isEmpty()) continue;
+            additions.add(postingBatch(sequence++, turn, "FACTORY_MATERIAL_SALE",
+                    payment.facilityId() + ":" + payment.hubId(), postings));
+        }
+        if (deliveries != null) for (var payment : deliveries) {
+            var postings = contractDeliveryPostings(payment);
+            if (postings.isEmpty()) continue;
+            additions.add(postingBatch(sequence++, turn, "SUPPLY_CONTRACT_FULFILLMENT",
+                    payment.contractId(), postings));
+        }
+        if (refunds != null) for (var refund : refunds) {
+            var postings = contractRefundPostings(refund);
+            if (postings.isEmpty()) continue;
+            additions.add(postingBatch(sequence++, turn, "SUPPLY_CONTRACT_REFUND",
+                    refund.contractId(), postings));
+        }
+        return additions.isEmpty() ? this : appendBatches(additions, sequence);
+    }
+
+    private List<FinancialPosting> factorySalePostings(
+            com.spaceconquest.engine.industry.IndustryMarketProcessor.SupplierPayment payment) {
+        if (payment == null || blank(payment.supplierId()) || blank(payment.hubId())
+                || !nonnegativeFinite(payment.cashPaidCredits())
+                || !nonnegativeFinite(payment.creditIssuedCredits())) return List.of();
+        double total = payment.cashPaidCredits() + payment.creditIssuedCredits();
+        if (!positiveFinite(total)) return List.of();
+        var postings = new java.util.ArrayList<FinancialPosting>(5);
+        postings.add(FinancialPosting.debit(payment.supplierType(), payment.supplierId(),
+                payment.supplierCashAccount(), total));
+        postings.add(FinancialPosting.credit(payment.supplierType(), payment.supplierId(),
+                "FACTORY_SALE_REVENUE", total));
+        postings.add(FinancialPosting.debit("MARKET_HUB", payment.hubId(), "GOODS_PURCHASE_EXPENSE", total));
+        if (positiveFinite(payment.cashPaidCredits())) postings.add(FinancialPosting.credit(
+                "MARKET_HUB", payment.hubId(), "CASH", payment.cashPaidCredits()));
+        if (positiveFinite(payment.creditIssuedCredits())) postings.add(FinancialPosting.credit(
+                "MARKET_HUB", payment.hubId(), "SUPPLIER_CREDIT_LIABILITY", payment.creditIssuedCredits()));
+        return postings;
+    }
+
+    private List<FinancialPosting> contractDeliveryPostings(
+            com.spaceconquest.engine.industry.IndustryMarketProcessor.ContractPayment payment) {
+        if (payment == null || blank(payment.contractId()) || blank(payment.hubId())
+                || blank(payment.supplierId()) || !positiveFinite(payment.amountCredits())) return List.of();
+        return List.of(FinancialPosting.debit(payment.supplierType(), payment.supplierId(),
+                        payment.supplierCashAccount(), payment.amountCredits()),
+                FinancialPosting.credit(payment.supplierType(), payment.supplierId(),
+                        "SUPPLY_CONTRACT_SALE_REVENUE", payment.amountCredits()),
+                FinancialPosting.debit("MARKET_HUB", payment.hubId(), "GOODS_INVENTORY", payment.amountCredits()),
+                FinancialPosting.credit("MARKET_HUB", payment.hubId(), "SUPPLY_ESCROW_ASSET", payment.amountCredits()));
+    }
+
+    private List<FinancialPosting> contractRefundPostings(
+            com.spaceconquest.engine.industry.IndustryMarketProcessor.EscrowRefund refund) {
+        if (refund == null || blank(refund.hubId()) || blank(refund.contractId())
+                || !positiveFinite(refund.amountCredits()) || !nonnegativeFinite(refund.cashReturnedCredits())
+                || !nonnegativeFinite(refund.debtRepaidCredits())
+                || refund.cashReturnedCredits() + refund.debtRepaidCredits() <= 0.0
+                || Math.abs(refund.amountCredits() - refund.cashReturnedCredits() - refund.debtRepaidCredits())
+                > Math.max(1e-6, refund.amountCredits() * 1e-10)) return List.of();
+        var postings = new java.util.ArrayList<FinancialPosting>(3);
+        if (positiveFinite(refund.cashReturnedCredits())) postings.add(FinancialPosting.debit(
+                "MARKET_HUB", refund.hubId(), "CASH", refund.cashReturnedCredits()));
+        if (positiveFinite(refund.debtRepaidCredits())) postings.add(FinancialPosting.debit(
+                "MARKET_HUB", refund.hubId(), "SUPPLIER_CREDIT_LIABILITY", refund.debtRepaidCredits()));
+        postings.add(FinancialPosting.credit("MARKET_HUB", refund.hubId(), "SUPPLY_ESCROW_ASSET",
+                refund.amountCredits()));
+        return postings;
+    }
+
     public FinancialDebtLedger recordSupplyContractFunding(String hubId, String contractId,
                                                             double amount, long turn) {
         if (blank(hubId) || blank(contractId) || !positiveFinite(amount)) return this;
@@ -265,6 +355,39 @@ public record FinancialDebtLedger(List<DebtInstrument> instruments, List<Financi
                 "MARKET_HUB", hubId, "SUPPLIER_CREDIT_LIABILITY", supplierCreditIssued));
         return append("HOUSEHOLD_MATERIAL_SALE", saleType + ":" + householdId + ":" + hubId,
                 turn, postings);
+    }
+
+    public FinancialDebtLedger recordHouseholdMaterialSales(String householdId, String saleType,
+            List<LocalMaterialSales.HubPayment> payments, long turn) {
+        if (blank(householdId) || payments == null || payments.isEmpty()) return this;
+        return recordHouseholdMaterialSales(List.of(new HouseholdMaterialSale(householdId, saleType,
+                payments)), turn);
+    }
+
+    public FinancialDebtLedger recordHouseholdMaterialSales(List<HouseholdMaterialSale> sales, long turn) {
+        if (sales == null || sales.isEmpty()) return this;
+        var additions = new java.util.ArrayList<FinancialPostingBatch>();
+        long sequence = nextPostingSequence;
+        for (var sale : sales) {
+            if (sale == null || blank(sale.householdId()) || sale.payments().isEmpty()) continue;
+            for (var payment : sale.payments()) {
+                if (payment == null) continue;
+                double total = payment.cashPaid() + payment.supplierCreditIssued();
+                if (!positiveFinite(total) || !nonnegativeFinite(payment.cashPaid())
+                        || !nonnegativeFinite(payment.supplierCreditIssued())) continue;
+                var postings = new java.util.ArrayList<FinancialPosting>(5);
+                postings.add(FinancialPosting.debit("HOUSEHOLD", sale.householdId(), "CASH", total));
+                postings.add(FinancialPosting.credit("HOUSEHOLD", sale.householdId(), "RECYCLING_SALE_INCOME", total));
+                postings.add(FinancialPosting.debit("MARKET_HUB", payment.hubId(), "GOODS_PURCHASE_EXPENSE", total));
+                if (positiveFinite(payment.cashPaid())) postings.add(FinancialPosting.credit(
+                        "MARKET_HUB", payment.hubId(), "CASH", payment.cashPaid()));
+                if (positiveFinite(payment.supplierCreditIssued())) postings.add(FinancialPosting.credit(
+                        "MARKET_HUB", payment.hubId(), "SUPPLIER_CREDIT_LIABILITY", payment.supplierCreditIssued()));
+                additions.add(postingBatch(sequence++, turn, "HOUSEHOLD_MATERIAL_SALE",
+                        sale.saleType() + ":" + sale.householdId() + ":" + payment.hubId(), postings));
+            }
+        }
+        return additions.isEmpty() ? this : appendBatches(additions, sequence);
     }
 
     /** Records cash carried between profession accounts as household headcounts change locally. */
@@ -363,6 +486,23 @@ public record FinancialDebtLedger(List<DebtInstrument> instruments, List<Financi
                 FinancialPosting.credit(payerType, payerId, payerAccountClass, amount)));
     }
 
+    /** Appends ordered cash transfers with one journal copy and validation pass. */
+    public FinancialDebtLedger recordCashTransfers(List<CashTransfer> transfers) {
+        if (transfers == null || transfers.isEmpty()) return this;
+        var additions = new java.util.ArrayList<FinancialPostingBatch>(transfers.size());
+        long sequence = nextPostingSequence;
+        for (CashTransfer transfer : transfers) {
+            if (transfer == null || !positiveFinite(transfer.amount())) continue;
+            additions.add(postingBatch(sequence++, transfer.turn(), transfer.transactionType(),
+                    transfer.referenceId(), List.of(
+                            FinancialPosting.debit(transfer.recipientType(), transfer.recipientId(),
+                                    transfer.recipientAccountClass(), transfer.amount()),
+                            FinancialPosting.credit(transfer.payerType(), transfer.payerId(),
+                                    transfer.payerAccountClass(), transfer.amount()))));
+        }
+        return additions.isEmpty() ? this : appendBatches(additions, sequence);
+    }
+
     public FinancialDebtLedger recordLaunchPowerReservation(String providerType, String providerId,
             String cashAccountClass, double amount, long turn, String referenceId) {
         if (!positiveFinite(amount)) return this;
@@ -406,8 +546,8 @@ public record FinancialDebtLedger(List<DebtInstrument> instruments, List<Financi
         for (var entry : costsByBody.entrySet()) {
             double amount = entry.getValue() == null ? 0.0 : entry.getValue();
             if (!positiveFinite(amount)) continue;
-            addDebit(debits, "SERVICE_SECTOR", entry.getKey(), "ELECTRICITY_EXPENSE", amount);
-            addCredit(credits, "SERVICE_SECTOR", entry.getKey(), "TRANSPORT_RESERVE", amount);
+            addDebit(debits, "TRANSPORT_CUSTOMERS", entry.getKey(), "ELECTRICITY_EXPENSE", amount);
+            addCredit(credits, "TRANSPORT_CUSTOMERS", entry.getKey(), "DIRECT_PAYMENT", amount);
             total += amount;
         }
         return total;
@@ -728,8 +868,8 @@ public record FinancialDebtLedger(List<DebtInstrument> instruments, List<Financi
         });
         if (serviceWagesByBody != null) serviceWagesByBody.forEach((bodyId, amount) -> {
             if (!positiveFinite(amount)) return;
-            addDebit(debits, "SERVICE_SECTOR", bodyId, "WAGE_EXPENSE", amount);
-            addCredit(credits, "SERVICE_SECTOR", bodyId, "CASH", amount);
+            addDebit(debits, "SERVICE_CUSTOMERS", bodyId, "SERVICE_WAGE_EXPENSE", amount);
+            addCredit(credits, "SERVICE_CUSTOMERS", bodyId, "DIRECT_PAYMENT", amount);
         });
         Map<String, Double> gross = grossWagesByBody == null ? Map.of() : grossWagesByBody;
         Map<String, Double> publicWages = publicWagesByBody == null ? Map.of() : publicWagesByBody;
@@ -1127,15 +1267,27 @@ public record FinancialDebtLedger(List<DebtInstrument> instruments, List<Financi
     }
 
     private FinancialDebtLedger append(String type, String referenceId, long turn, List<FinancialPosting> postings) {
-        String id = "finance_posting_" + turn + "_" + nextPostingSequence;
-        var entries = new java.util.ArrayList<>(journal);
-        entries.add(new FinancialPostingBatch(id, turn, type, referenceId, postings));
+        return appendBatches(List.of(postingBatch(nextPostingSequence, turn, type, referenceId, postings)),
+                nextPostingSequence + 1);
+    }
+
+    private static FinancialPostingBatch postingBatch(long sequence, long turn, String type,
+            String referenceId, List<FinancialPosting> postings) {
+        return new FinancialPostingBatch("finance_posting_" + turn + "_" + sequence,
+                turn, type, referenceId, postings);
+    }
+
+    private FinancialDebtLedger appendBatches(List<FinancialPostingBatch> additions, long nextSequence) {
+        if (additions.isEmpty()) return this;
+        var entries = new java.util.ArrayList<FinancialPostingBatch>(journal.size() + additions.size());
+        entries.addAll(journal);
+        entries.addAll(additions);
         List<FinancialPostingBatch> compacted = compactIfNeeded(entries);
-        return new FinancialDebtLedger(instruments, compacted, nextPostingSequence + 1);
+        return new FinancialDebtLedger(instruments, compacted, nextSequence);
     }
 
     private List<FinancialPostingBatch> compactIfNeeded(List<FinancialPostingBatch> entries) {
-        if (entries.size() <= MAX_JOURNAL_BATCHES) return List.copyOf(entries);
+        if (entries.size() <= MAX_JOURNAL_BATCHES) return entries;
         int oldEntryCount = entries.size() - RETAINED_DETAIL_BATCHES;
         List<FinancialPostingBatch> oldEntries = entries.subList(0, oldEntryCount);
         FinancialPostingBatch lastCompacted = oldEntries.getLast();

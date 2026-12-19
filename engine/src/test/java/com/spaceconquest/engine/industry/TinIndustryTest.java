@@ -122,14 +122,14 @@ class TinIndustryTest {
         var owner = new Empire("owner", "Owner", "human", "Individualist", 1e12, 0, List.of("sol"), List.of(), Map.of(), known, List.of());
         var facility = ScenarioFactoryAssets.commission(new IndustrialFacility("factory", "earth", app, "owner", IndustrialFacility.PUBLIC_STATE,
                 1, 1000, recipe.work().equipment().operatorProfession(), false, 0));
-        var fullService = new com.spaceconquest.engine.economy.ServiceSectorAccount(
-                "earth", 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 0, 0, 0);
+        var fullService = com.spaceconquest.engine.economy.ServiceDeliveryRecord.empty("earth")
+                .settle(0, 0, 0, 0, 0, 1, 0, 0);
         var deposits = recipe.inputSources().stream().filter(i -> i.source() == ProcessInput.Source.DEPOSIT)
                 .map(i -> new GeologicalDeposit(i.materialId(), "earth", i.materialId(), i.kgPerBatch(), i.kgPerBatch(), 1, true, "owner")).toList();
         return GameState.builder().solarSystems(DataModelLoader.loadSolarSystems()).empires(List.of(owner)).industrialFacilities(List.of(facility))
                 .commercialHubs(List.of(new CommercialHub("hub", "earth", 0, 1e14, recipe.inputsKg().values().stream().mapToDouble(Double::doubleValue).sum(), 10, orders)))
                 .industryAccounts(List.of(IndustryAccount.empty("factory").withOperatingCash(1e12))).geologicalDeposits(deposits)
-                .businessLedger(com.spaceconquest.engine.economy.BusinessLedger.empty().withServiceSectorAccount("earth", fullService))
+                .businessLedger(com.spaceconquest.engine.economy.BusinessLedger.empty().withServiceDeliveryRecord("earth", fullService))
                 .marketAccounts(List.of(new MarketAccount("hub", 0))).build();
     }
 

@@ -26,44 +26,90 @@ public final class PublicOperatingCapital {
     private record LocalAllocation(GameState state, List<FundingRequest> requests) {}
 
     public static GameState prepare(GameState state) {
-        var requests = reserveRequests(state);
+        long tariffStart = com.spaceconquest.engine.market.MarketPerformanceDiagnostics.start();
+        var postedTariffs = com.spaceconquest.engine.industry.GridSupplyPricing.postedTariffs(state);
+        com.spaceconquest.engine.market.MarketPerformanceDiagnostics.finish(
+                "public_operating_capital_tariffs", postedTariffs.size(), tariffStart);
+        long requestStart = com.spaceconquest.engine.market.MarketPerformanceDiagnostics.start();
+        var requests = reserveRequests(state, postedTariffs);
+        com.spaceconquest.engine.market.MarketPerformanceDiagnostics.finish(
+                "public_operating_capital_requests", state.industrialFacilities().size(), requestStart);
         if (requests.isEmpty()) return state;
         for (int priority = 0; priority <= 1; priority++) {
             int currentPriority = priority;
             var group = requests.stream().filter(request -> request.priority() == currentPriority).toList();
+            long localStart = com.spaceconquest.engine.market.MarketPerformanceDiagnostics.start();
             var localAllocation = allocateLocal(state, group);
             state = localAllocation.state();
+            com.spaceconquest.engine.market.MarketPerformanceDiagnostics.finish(
+                    "public_operating_capital_local_allocation", group.size(), localStart);
+            long empireStart = com.spaceconquest.engine.market.MarketPerformanceDiagnostics.start();
             var fullyAllocated = allocateEmpire(state, localAllocation.requests());
+            com.spaceconquest.engine.market.MarketPerformanceDiagnostics.finish(
+                    "public_operating_capital_empire_allocation", fullyAllocated.size(), empireStart);
+            long fundingStart = com.spaceconquest.engine.market.MarketPerformanceDiagnostics.start();
             state = applyFunding(state, fullyAllocated);
+            com.spaceconquest.engine.market.MarketPerformanceDiagnostics.finish(
+                    "public_operating_capital_apply_funding", fullyAllocated.size(), fundingStart);
         }
         return state;
     }
 
-    private static List<FundingRequest> reserveRequests(GameState state) {
-        return state.industrialFacilities().stream()
-                .filter(f -> IndustrialFacility.PUBLIC_STATE.equals(f.ownershipType()))
-                .filter(f -> automaticallyFund(state, f, OperatingReservePolicy.forFacilityApplication(f.applicationId())))
-                .map(facility -> request(state, facility))
-                .filter(Objects::nonNull)
-                .sorted(Comparator.comparing((FundingRequest request) -> request.facility().planetId())
-                        .thenComparing(request -> request.facility().id()))
-                .toList();
+    private static List<FundingRequest> reserveRequests(GameState state, Map<String, Double> postedTariffs) {
+        var accounts = new HashMap<String, IndustryAccount>();
+        state.industryAccounts().forEach(account -> accounts.putIfAbsent(account.facilityId(), account));
+        var eligible = new ArrayList<IndustrialFacility>();
+        for (var facility : state.industrialFacilities()) {
+            if (IndustrialFacility.PUBLIC_STATE.equals(facility.ownershipType())
+                    && automaticallyFund(state, facility,
+                    OperatingReservePolicy.forFacilityApplication(facility.applicationId()))) eligible.add(facility);
+        }
+        boolean needsForecast = false;
+        for (var facility : eligible) {
+            if (observedDailyCost(accounts.getOrDefault(facility.id(), IndustryAccount.empty(facility.id()))) <= 0) {
+                needsForecast = true;
+                break;
+            }
+        }
+        var requests = new ArrayList<FundingRequest>();
+        long readinessStart = com.spaceconquest.engine.market.MarketPerformanceDiagnostics.start();
+        FacilityOperatingReadiness.Snapshot readiness = needsForecast
+                ? FacilityOperatingReadiness.snapshot(state) : null;
+        com.spaceconquest.engine.market.MarketPerformanceDiagnostics.finish(
+                "public_operating_capital_readiness_index", state.industrialFacilities().size(), readinessStart);
+        long readinessChecksStart = com.spaceconquest.engine.market.MarketPerformanceDiagnostics.start();
+        for (var facility : eligible) {
+            var account = accounts.getOrDefault(facility.id(), IndustryAccount.empty(facility.id()));
+            var request = request(state, facility, postedTariffs.getOrDefault(facility.planetId(), 0.0),
+                    readiness, account);
+            if (request != null) requests.add(request);
+        }
+        com.spaceconquest.engine.market.MarketPerformanceDiagnostics.finish(
+                "public_operating_capital_readiness_checks", state.industrialFacilities().size(), readinessChecksStart);
+        requests.sort(Comparator.comparing((FundingRequest request) -> request.facility().planetId())
+                .thenComparing(request -> request.facility().id()));
+        return List.copyOf(requests);
     }
 
-    private static FundingRequest request(GameState state, IndustrialFacility facility) {
+    private static FundingRequest request(GameState state, IndustrialFacility facility, double postedTariff,
+            FacilityOperatingReadiness.Snapshot readiness, IndustryAccount account) {
         var policy = OperatingReservePolicy.forFacilityApplication(facility.applicationId());
-        var quote = FacilityOperatingReadiness.inspect(state, facility.ownerEntityId(), facility.id());
-        var account = state.industryAccounts().stream().filter(a -> a.facilityId().equals(facility.id()))
-                .findFirst().orElse(IndustryAccount.empty(facility.id()));
-        double observedDailyCost = account.inputCostsCredits() + account.wageCostsCredits()
-                + account.tariffCredits() + account.powerCostsCredits() + account.maintenanceCostsCredits();
-        double dailyCost = Math.max(observedDailyCost, quote.dailyCostCredits());
+        double observedDailyCost = observedDailyCost(account);
+        double dailyCost = observedDailyCost;
+        if (dailyCost <= 0 && readiness != null)
+            dailyCost = readiness.inspectWithElectricityTariff(facility.ownerEntityId(), facility.id(),
+                    policy, postedTariff).dailyCostCredits();
         double reserveCap = policy.maximumCashCredits() * OperatingReservePolicy.capacityUnits(facility);
         double target = Math.min(reserveCap, dailyCost * policy.targetDays());
         double refillThreshold = Math.min(target, dailyCost * policy.refillBelowDays());
         if (!Double.isFinite(target) || target <= 0 || account.operatingCashCredits() >= refillThreshold) return null;
         double required = Math.max(0, target - account.operatingCashCredits());
         return required <= 0 ? null : new FundingRequest(facility, account, policy, required, 0, 0);
+    }
+
+    private static double observedDailyCost(IndustryAccount account) {
+        return account.inputCostsCredits() + account.wageCostsCredits() + account.tariffCredits()
+                + account.powerCostsCredits() + account.maintenanceCostsCredits();
     }
 
     private static LocalAllocation allocateLocal(GameState state, List<FundingRequest> requests) {

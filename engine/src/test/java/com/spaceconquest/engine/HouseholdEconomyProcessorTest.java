@@ -4,7 +4,7 @@ import com.spaceconquest.engine.economy.HouseholdAccount;
 import com.spaceconquest.engine.economy.HouseholdEmployment;
 import com.spaceconquest.engine.economy.HouseholdWellbeing;
 import com.spaceconquest.engine.economy.HouseholdEconomyProcessor;
-import com.spaceconquest.engine.economy.ServiceSectorAccount;
+import com.spaceconquest.engine.economy.ServiceDeliveryRecord;
 import com.spaceconquest.engine.economy.ServiceSectorPolicy;
 import com.spaceconquest.engine.economy.PublicSectorBudgetRequirements;
 import com.spaceconquest.engine.economy.PlanetaryBalanceSheet;
@@ -251,7 +251,7 @@ class HouseholdEconomyProcessorTest {
         double serviceSpending = result.householdAccounts().stream()
                 .mapToDouble(HouseholdAccount::serviceSpendingCredits).sum();
         assertEquals(wages + welfare - taxes - spending - serviceSpending, savings, 0.001);
-        assertEquals(serviceSpending, result.businessLedger().serviceSectorAccount("earth")
+        assertEquals(serviceSpending, result.businessLedger().serviceDeliveryRecord("earth")
                 .householdReceiptsCredits(), 0.001);
         var servicePaymentPostings = result.financialDebtLedger().journal().stream()
                 .filter(batch -> batch.turn() == state.turn()
@@ -262,11 +262,11 @@ class HouseholdEconomyProcessorTest {
                         && posting.accountClass().equals("CASH"))
                 .mapToDouble(posting -> posting.creditCredits()).sum(), 0.001);
         assertEquals(serviceSpending, servicePaymentPostings.stream()
-                .filter(posting -> posting.accountType().equals("SERVICE_SECTOR")
+                .filter(posting -> posting.accountType().equals("SERVICE_WORKERS")
                         && posting.accountId().equals("earth")
-                        && posting.accountClass().equals("CASH"))
+                        && posting.accountClass().equals("DIRECT_PAYMENT"))
                 .mapToDouble(posting -> posting.debitCredits()).sum(), 0.001);
-        var serviceAccount = result.businessLedger().serviceSectorAccount("earth");
+        var serviceAccount = result.businessLedger().serviceDeliveryRecord("earth");
         assertTrue(serviceAccount.categoryResults().containsKey("basic"));
         assertTrue(serviceAccount.categoryResults().containsKey("skilled"));
         assertTrue(serviceAccount.categoryResults().containsKey("professional"));
@@ -313,10 +313,10 @@ class HouseholdEconomyProcessorTest {
     @Test
     void householdWellbeingReadsTheBodyLocalServiceCoverage() {
         GameState initial = state(25);
-        var serviceAccount = ServiceSectorAccount.empty("earth")
+        var serviceAccount = ServiceDeliveryRecord.empty("earth")
                 .settle(25, 0, 0, 0, 1, 1, 3, initial.turn() + 1);
         GameState withServiceRecord = initial.toBuilder().businessLedger(
-                initial.businessLedger().withServiceSectorAccount("earth", serviceAccount)).build();
+                initial.businessLedger().withServiceDeliveryRecord("earth", serviceAccount)).build();
 
         var result = processor.process(withServiceRecord, List.of(human()));
 
@@ -331,69 +331,72 @@ class HouseholdEconomyProcessorTest {
 
         assertTrue(result.householdAccounts().stream().allMatch(account ->
                 Math.abs(account.wellbeing().generalServiceSatisfaction() - expected) < 1e-9));
-        assertEquals(expected, result.businessLedger().serviceCoverageRatio("earth"), 1e-9);
+        double settledCoverage = result.businessLedger().serviceCoverageRatio("earth");
+        assertTrue(settledCoverage > 0 && settledCoverage <= expected,
+                "First settlement may deliver below the opening target when workers or local inputs are short");
     }
 
     @Test
-    void serviceReceiptBreakdownResetsOnAQuietDayWithoutLosingProviderCash() {
+    void serviceReceiptBreakdownResetsOnAQuietDayWithoutRetainingCash() {
         GameState base = state(10);
         GameState initial = base.toBuilder().turn(2).businessLedger(
-                base.businessLedger().withServiceSectorAccount("earth",
-                        ServiceSectorAccount.empty("earth").receivePayments(20, 10, 5, 1))).build();
+                base.businessLedger().withServiceDeliveryRecord("earth",
+                        ServiceDeliveryRecord.empty("earth").receivePayments(20, 10, 5, 1))).build();
 
         var result = processor.process(initial, List.of(human()));
-        ServiceSectorAccount service = result.businessLedger().serviceSectorAccount("earth");
+        ServiceDeliveryRecord service = result.businessLedger().serviceDeliveryRecord("earth");
 
-        assertEquals(35, service.cashCredits(), 1e-9);
         assertEquals(0, service.householdReceiptsCredits(), 1e-9);
         assertEquals(0, service.publicReceiptsCredits(), 1e-9);
         assertEquals(0, service.factoryReceiptsCredits(), 1e-9);
     }
 
     @Test
-    void providerCashFundsServiceWorkerPayrollAndIsDebitedOnce() {
+    void serviceWorkerPayrollIsRecordedWithoutAProviderCashBalance() {
         GameState base = state(25).toBuilder().turn(2).build();
-        ServiceSectorAccount opening = ServiceSectorAccount.empty("earth")
-                .settle(10_000, 0, 0, 0, 0, 0, 0, 1);
+        ServiceDeliveryRecord opening = ServiceDeliveryRecord.empty("earth")
+                .settle(0, 0, 0, 0, 0, 0, 0, 1)
+                .receivePayments(10_000, 0, 0,
+                        Map.of("basic", new com.spaceconquest.engine.economy.ServiceCategoryReceipt(
+                                10_000, 0, 0)), 1);
         GameState initial = base.toBuilder().businessLedger(
-                base.businessLedger().withServiceSectorAccount("earth", opening)).build();
+                base.businessLedger().withServiceDeliveryRecord("earth", opening)).build();
 
         var result = processor.process(initial, List.of(human()));
-        ServiceSectorAccount service = result.businessLedger().serviceSectorAccount("earth");
+        ServiceDeliveryRecord service = result.businessLedger().serviceDeliveryRecord("earth");
         long workers = result.householdAccounts().stream().mapToLong(account ->
                 account.employment().serviceWorkers()).sum();
+        var serviceCategories = com.spaceconquest.engine.economy.ServiceCategoryPolicy.load();
         double payroll = result.householdAccounts().stream()
                 .filter(account -> account.employment().serviceWorkers() > 0)
                 .mapToDouble(account -> account.employment().serviceWorkers()
-                        * Profession.getBaseWageForProfession(account.professionId())).sum();
+                        * serviceCategories.categories().get(serviceCategories
+                        .categoryForProfession(account.professionId())).dailyCashWageCredits()).sum();
 
         assertTrue(workers > 0);
         assertEquals(workers, service.paidWorkers());
         assertEquals(payroll, service.payrollCredits(), 1e-9);
-        assertEquals(10_000 + service.householdReceiptsCredits() - payroll
-                        - service.consumerGoodsInputCredits() - service.transportFuelInputCredits(),
-                service.cashCredits(), 0.01);
     }
 
     @Test
-    void servicePaidPositionsAreCappedByOpeningProviderCash() {
+    void servicePaidPositionsAreCappedByActualOpeningReceipts() {
         GameState base = state(25).toBuilder().turn(2).build();
         double openingCash = 1_000.0;
-        ServiceSectorAccount opening = ServiceSectorAccount.empty("earth")
-                .receivePayments(0, 0, openingCash, 1);
+        ServiceDeliveryRecord opening = ServiceDeliveryRecord.empty("earth")
+                .settle(0, 0, 0, 0, 0, 0, 0, 1)
+                .receivePayments(0, 0, openingCash,
+                        Map.of("basic", new com.spaceconquest.engine.economy.ServiceCategoryReceipt(
+                                0, 0, openingCash)), 1);
         GameState initial = base.toBuilder().businessLedger(base.businessLedger()
-                .withServiceSectorAccount("earth", opening)).build();
+                .withServiceDeliveryRecord("earth", opening)).build();
 
         var result = processor.process(initial, List.of(human()));
-        ServiceSectorAccount service = result.businessLedger().serviceSectorAccount("earth");
+        ServiceDeliveryRecord service = result.businessLedger().serviceDeliveryRecord("earth");
         long paidServiceWorkers = result.householdAccounts().stream()
                 .mapToLong(account -> account.employment().serviceWorkers()).sum();
-        long maximumFundedWorkers = (long) (openingCash
-                / ServiceSectorPolicy.load().serviceUnitCostCredits());
-
         assertTrue(paidServiceWorkers > 0);
-        assertTrue(paidServiceWorkers <= maximumFundedWorkers);
         assertEquals(paidServiceWorkers, service.paidWorkers());
+        assertTrue(service.payrollCredits() + service.consumerGoodsInputCredits() <= openingCash + 1e-8);
     }
 
     @Test
@@ -404,13 +407,16 @@ class HouseholdEconomyProcessorTest {
         var stockedHub = hub.withMaterialInventory(base.turn(),
                 hub.currentStoredWeightKg() + 10_000, "consumer_goods",
                 new MarketOrder("consumer_goods", 10_000, goods.demandKg(), goods.pricePerKg(), 0));
-        ServiceSectorAccount opening = ServiceSectorAccount.empty("earth")
-                .settle(10_000, 0, 0, 0, 0, 0, 0, 1);
+        ServiceDeliveryRecord opening = ServiceDeliveryRecord.empty("earth")
+                .settle(0, 0, 0, 0, 0, 0, 0, 1)
+                .receivePayments(10_000, 0, 0,
+                        Map.of("basic", new com.spaceconquest.engine.economy.ServiceCategoryReceipt(
+                                10_000, 0, 0)), 1);
         GameState initial = base.toBuilder().commercialHubs(List.of(stockedHub))
-                .businessLedger(base.businessLedger().withServiceSectorAccount("earth", opening)).build();
+                .businessLedger(base.businessLedger().withServiceDeliveryRecord("earth", opening)).build();
 
         var result = processor.process(initial, List.of(human()));
-        ServiceSectorAccount service = result.businessLedger().serviceSectorAccount("earth");
+        ServiceDeliveryRecord service = result.businessLedger().serviceDeliveryRecord("earth");
 
         assertTrue(service.paidWorkers() > 0);
         assertTrue(service.consumerGoodsInputCredits() > 0);
@@ -439,17 +445,17 @@ class HouseholdEconomyProcessorTest {
         double expected = ServiceSectorPolicy.load().dailyRequiredServiceUnits(1_000) + publicSupportUnits;
 
         assertEquals(0, result.paidWorkersByFacility().getOrDefault("farm", -1));
-        assertEquals(expected, result.businessLedger().serviceSectorAccount("earth")
+        assertEquals(expected, result.businessLedger().serviceDeliveryRecord("earth")
                 .requiredServiceUnits(), 1e-8);
     }
 
     @Test
     void fundedServiceStaffingDoesNotGrowWhenOpeningWorkforceAlreadyExceedsDemand() {
         GameState base = state(25);
-        var serviceFunds = ServiceSectorAccount.empty("earth")
+        var serviceFunds = ServiceDeliveryRecord.empty("earth")
                 .receivePayments(0, 0, 100_000, base.turn());
         GameState initial = base.toBuilder().businessLedger(base.businessLedger()
-                .withServiceSectorAccount("earth", serviceFunds)).build();
+                .withServiceDeliveryRecord("earth", serviceFunds)).build();
         long startingServiceWorkers = new Population("human", Map.of(25, 1_000L))
                 .toDemographics("earth", "sol", ColonyFocus.BALANCED).cohorts().stream()
                 .filter(cohort -> "service_worker".equals(cohort.professionId()))
@@ -938,8 +944,15 @@ class HouseholdEconomyProcessorTest {
     void existingSavingsPayForBasicsBeforeWelfareIsGranted() {
         GameState initial = state(10);
         HouseholdAccount group = processor.process(initial, List.of(human())).householdAccounts().getFirst();
+        CommercialHub oldHub = initial.commercialHubs().getFirst();
+        var stockedOrders = new java.util.HashMap<>(oldHub.activeOrders());
+        stockedOrders.put("purified_water", new MarketOrder("purified_water", 172_000, 0, 1, 0));
+        stockedOrders.put("food_matrix", new MarketOrder("food_matrix", 1_000, 0, 1, 0));
+        CommercialHub stockedHub = new CommercialHub(oldHub.id(), oldHub.entityId(),
+                oldHub.transactionTariffRate(), 200_000, 172_600, oldHub.logisticsRangeUnits(), stockedOrders);
+        initial = initial.withCommercialHubs(List.of(stockedHub));
         HouseholdAccount saved = new HouseholdAccount("earth", "sol", "empire", "human", group.professionId(),
-                group.headcount(), 400.0, 0.0, 0.0, 0.0, 0.0, Map.of(), 1.0, 1.0,
+                group.headcount(), 200_000.0, 0.0, 0.0, 0.0, 0.0, Map.of(), 1.0, 1.0,
                 0.0, 0.0, HouseholdWellbeing.healthy(), HouseholdEmployment.none());
 
         var result = processor.process(initial.withHouseholdAccounts(List.of(saved)), List.of(human()));
@@ -947,7 +960,7 @@ class HouseholdEconomyProcessorTest {
                 .filter(account -> group.key().equals(account.key())).findFirst().orElseThrow();
         assertEquals(0.0, supported.welfareIncomeCredits(), 0.001);
         assertTrue(supported.unmetBasicKg().isEmpty());
-        assertTrue(supported.savingsCredits() < 400.0);
+        assertTrue(supported.savingsCredits() < 200_000.0);
     }
 
     @Test

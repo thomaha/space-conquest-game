@@ -53,7 +53,7 @@ class FoodImportCostAuditTest {
 
     @Test void surfaceExportAddsARealPaidLaunchBillToOrbitalFoodTransport() throws Exception {
         var out = new StringBuilder("# Food surface export cost audit\n\n");
-        out.append("Independent 2,500 kg export service probes use existing rocket cargo terminals, baseline RP-1 and oxygen prices and finite fuel. Each actually settles the launch service, consumes propellant and pays the service provider. This is a launch-service cost increment; the orbital food voyages are separate probes.\n\n| Surface | Propellant kg | Fuel credits | Service fee credits | Total credits/kg cargo |\n|---|---:|---:|---:|---:|\n");
+        out.append("Independent 2,500 kg export service probes use existing rocket cargo terminals, baseline RP-1 and oxygen prices and finite fuel. Each actually settles the launch service, consumes propellant and pays the launch contractor. This is a launch-service cost increment; the orbital food voyages are separate probes.\n\n| Surface | Propellant kg | Fuel credits | Service fee credits | Total credits/kg cargo |\n|---|---:|---:|---:|---:|\n");
         for (String body : List.of("earth", "moon", "mars")) {
             var state = world(new Scenario("mod_hydrolox_rocket", body));
             var orders = Map.of("rp1_kerosene", new MarketOrder("rp1_kerosene", 1e6, 0, 4, 0),

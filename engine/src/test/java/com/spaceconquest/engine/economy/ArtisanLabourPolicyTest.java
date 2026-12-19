@@ -3,6 +3,7 @@ package com.spaceconquest.engine.economy;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ArtisanLabourPolicyTest {
@@ -15,6 +16,9 @@ class ArtisanLabourPolicyTest {
         assertEquals(0.01, policy.dailyActivityEntryFraction(), 1e-9);
         assertEquals(0.05, policy.dailyActivityExitFraction(), 1e-9);
         assertEquals(0.15, policy.fullWelfareSupportParticipationReduction(), 1e-9);
+        assertEquals(14.0, policy.artisanExitMinimumWageCreditsPerTurn(), 1e-9);
+        assertTrue(policy.isBetterPaidArtisanOpportunity(35.0));
+        assertFalse(policy.isBetterPaidArtisanOpportunity(14.0));
     }
 
     @Test
@@ -45,11 +49,11 @@ class ArtisanLabourPolicyTest {
     }
 
     @Test
-    void existingParticipantsExitGraduallyAsWelfareSupportRises() {
+    void existingParticipantsStayWhenWelfareSupportRises() {
         var policy = policy();
 
         long remaining = policy.workersForNextDay(1_000, 1_000, 1_000, 1);
-        assertTrue(remaining >= 992 && remaining <= 993);
+        assertEquals(1_000, remaining);
     }
 
     @Test

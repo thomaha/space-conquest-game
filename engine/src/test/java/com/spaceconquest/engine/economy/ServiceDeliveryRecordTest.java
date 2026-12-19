@@ -5,13 +5,12 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
-class ServiceSectorAccountTest {
+class ServiceDeliveryRecordTest {
     @Test
-    void settlementCarriesOnlyUnspentFundedCash() {
-        var account = ServiceSectorAccount.empty("body")
+    void settlementRecordsReceiptsWithoutRetainingCash() {
+        var account = ServiceDeliveryRecord.empty("body")
                 .settle(100, 20, 15, 90, 4, 30, 10, 1);
 
-        assertEquals(15, account.cashCredits(), 1e-9);
         assertEquals(100, account.householdReceiptsCredits(), 1e-9);
         assertEquals(20, account.publicReceiptsCredits(), 1e-9);
         assertEquals(15, account.consumerGoodsInputCredits(), 1e-9);
@@ -22,25 +21,22 @@ class ServiceSectorAccountTest {
         assertEquals(0.75, account.coverage(), 1e-9);
 
         var next = account.settle(0, 0, 5, 10, 1, 4, 6, 2);
-        assertEquals(0, next.cashCredits(), 1e-9);
         assertEquals(0.4, next.coverage(), 1e-9);
-        assertEquals(1.0, ServiceSectorAccount.empty("quiet-body").coverage(), 1e-9);
+        assertEquals(1.0, ServiceDeliveryRecord.empty("quiet-body").coverage(), 1e-9);
     }
 
     @Test
-    void settlementCannotSpendUnfundedCreditsOrRepeatATurn() {
-        var account = ServiceSectorAccount.empty("body").settle(10, 5, 5, 5,
+    void settlementDoesNotUseAProviderWalletAndCannotRepeatATurn() {
+        var account = ServiceDeliveryRecord.empty("body").settle(10, 5, 5, 5,
                 1, 2, 0, 1);
 
-        assertThrows(IllegalArgumentException.class,
-                () -> account.settle(0, 0, 0, 6, 1, 1, 0, 2));
         assertThrows(IllegalArgumentException.class,
                 () -> account.settle(0, 0, 0, 0, 0, 0, 0, 1));
     }
 
     @Test
     void surplusDeliveryRetainsRatioForFacilityEfficiencyBonus() {
-        var account = ServiceSectorAccount.empty("body")
+        var account = ServiceDeliveryRecord.empty("body")
                 .settleAgainstRequirement(100, 0, 10, 90, 4, 4, 60, 40, 60, 1);
 
         assertEquals(60, account.requiredServiceUnits(), 1e-9);
@@ -54,7 +50,7 @@ class ServiceSectorAccountTest {
 
     @Test
     void categorizedSettlementPersistsSeparateServiceTierResults() {
-        var account = ServiceSectorAccount.empty("body").settleAgainstCategories(
+        var account = ServiceDeliveryRecord.empty("body").settleAgainstCategories(
                 100, 0, 0, 0, 0, 0, 100, 100, 50, 1,
                 java.util.Map.of("basic", 80.0, "skilled", 10.0, "professional", 10.0),
                 java.util.Map.of("basic", 45.0, "skilled", 0.0, "professional", 5.0));
@@ -72,44 +68,38 @@ class ServiceSectorAccountTest {
 
     @Test
     void factoryReceiptsAreRecordedSeparatelyAndSupportOnlySettledCosts() {
-        var account = ServiceSectorAccount.empty("body")
+        var account = ServiceDeliveryRecord.empty("body")
                 .settle(100, 20, 50, 15, 90, 4, 30, 10, 1);
 
         assertEquals(100, account.householdReceiptsCredits(), 1e-9);
         assertEquals(20, account.publicReceiptsCredits(), 1e-9);
         assertEquals(50, account.factoryReceiptsCredits(), 1e-9);
-        assertEquals(65, account.cashCredits(), 1e-9);
-        assertThrows(IllegalArgumentException.class,
-                () -> account.settle(0, 0, 0, 0, 126, 1, 1, 0, 2));
     }
 
     @Test
     void receiptsFromDifferentPayersAccumulateWithinTheTurnAndResetNextTurn() {
-        var account = ServiceSectorAccount.empty("body")
+        var account = ServiceDeliveryRecord.empty("body")
                 .receivePayments(100, 20, 0, 1)
                 .receiveFactoryPayment(50, 1);
 
         assertEquals(100, account.householdReceiptsCredits(), 1e-9);
         assertEquals(20, account.publicReceiptsCredits(), 1e-9);
         assertEquals(50, account.factoryReceiptsCredits(), 1e-9);
-        assertEquals(170, account.cashCredits(), 1e-9);
 
         var next = account.receivePayments(0, 30, 0, 2);
         assertEquals(0, next.householdReceiptsCredits(), 1e-9);
         assertEquals(30, next.publicReceiptsCredits(), 1e-9);
         assertEquals(0, next.factoryReceiptsCredits(), 1e-9);
-        assertEquals(200, next.cashCredits(), 1e-9);
     }
 
     @Test
     void receiptWindowResetsEvenWhenNoPayerPays() {
-        var account = ServiceSectorAccount.empty("body")
+        var account = ServiceDeliveryRecord.empty("body")
                 .receivePayments(100, 20, 10, 1)
                 .withPrivateTransportReceipt(7)
                 .withPublicTransportReceipt(9)
                 .beginReceiptTurn(2);
 
-        assertEquals(130, account.cashCredits(), 1e-9);
         assertEquals(0, account.householdReceiptsCredits(), 1e-9);
         assertEquals(0, account.publicReceiptsCredits(), 1e-9);
         assertEquals(0, account.factoryReceiptsCredits(), 1e-9);
@@ -118,12 +108,11 @@ class ServiceSectorAccountTest {
 
         var laterReceipt = account.receivePayments(5, 0, 0, 2);
         assertEquals(5, laterReceipt.householdReceiptsCredits(), 1e-9);
-        assertEquals(135, laterReceipt.cashCredits(), 1e-9);
     }
 
     @Test
     void categorizedReceiptsRetainPayerAndServiceCategory() {
-        var account = ServiceSectorAccount.empty("body").beginReceiptTurn(1)
+        var account = ServiceDeliveryRecord.empty("body").beginReceiptTurn(1)
                 .receivePayments(80, 0, 0, java.util.Map.of(
                         "basic", new ServiceCategoryReceipt(60, 0, 0),
                         "skilled", new ServiceCategoryReceipt(0, 0, 0),
@@ -142,21 +131,19 @@ class ServiceSectorAccountTest {
     }
 
     @Test
-    void servicePayrollIsPaidFromOpeningCash() {
-        var account = ServiceSectorAccount.empty("body")
+    void servicePayrollIsRecordedWithoutAnEmployerCashAccount() {
+        var account = ServiceDeliveryRecord.empty("body")
                 .settle(100, 0, 0, 0, 0, 0, 0, 1)
                 .settlePayroll(25, 1);
 
-        assertEquals(75, account.cashCredits(), 1e-9);
         assertEquals(25, account.payrollCredits(), 1e-9);
         assertEquals(1, account.paidWorkers());
     }
 
     @Test
     void transportElectricityCoverageSurvivesLaterDailyServiceAndFuelSettlements() {
-        var account = ServiceSectorAccount.empty("body")
+        var account = ServiceDeliveryRecord.empty("body")
                 .receivePayments(100, 0, 0, 1)
-                .withAdditionalTransportReserve(100)
                 .beginTransportEnergySettlement()
                 .withTransportElectricitySettlement(4, 200, 200)
                 .settleAgainstRequirement(0, 0, 0, 0, 0, 0, 10, 10, 1)
@@ -173,39 +160,31 @@ class ServiceSectorAccountTest {
     }
 
     @Test
-    void unusedTransportReceiptsReturnToServiceOperatingCashAfterDailyPurchases() {
-        var account = ServiceSectorAccount.empty("body")
+    void transportPaymentsDoNotCreateOrRetainProviderCash() {
+        var account = ServiceDeliveryRecord.empty("body")
                 .receivePayments(100, 0, 0, 1)
-                .withAdditionalTransportReserve(80)
                 .withTransportFuelSettlement(30, 1, java.util.Map.of("biofuel", 10.0),
                         java.util.Map.of("biofuel", 10.0));
 
-        var released = account.releaseUnusedTransportReserve();
-
-        assertEquals(0, released.transportReserveCredits(), 1e-9);
-        assertEquals(70, released.cashCredits(), 1e-9);
-        assertEquals(30, released.transportFuelInputCredits(), 1e-9);
-        assertEquals(1, released.transportFuelCoverage(), 1e-9);
+        assertEquals(30, account.transportFuelInputCredits(), 1e-9);
+        assertEquals(1, account.transportFuelCoverage(), 1e-9);
     }
 
     @Test
     void transportElectricitySettlementRejectsDeliveryAboveRequest() {
-        assertThrows(IllegalArgumentException.class, () -> ServiceSectorAccount.empty("body")
+        assertThrows(IllegalArgumentException.class, () -> ServiceDeliveryRecord.empty("body")
                 .withTransportElectricitySettlement(0, 10, 11));
     }
 
     @Test
-    void largeTransportFuelSettlementAllowsOnlyFloatingPointReserveRounding() {
-        double reserve = 11_459_439_044.627022;
-        var account = ServiceSectorAccount.empty("body")
-                .receivePayments(20_000_000_000.0, 0, 0, 1)
-                .withAdditionalTransportReserve(reserve);
+    void largeTransportFuelSettlementDoesNotDependOnAnOpeningReserve() {
+        double cost = 11_459_439_044.627022;
+        var account = ServiceDeliveryRecord.empty("body")
+                .receivePayments(1, 0, 0, 1);
 
-        var settled = account.withTransportFuelSettlement(reserve + 0.000002, 1,
+        var settled = account.withTransportFuelSettlement(cost, 1,
                 java.util.Map.of("biofuel", 1.0), java.util.Map.of("biofuel", 1.0));
 
-        assertEquals(20_000_000_000.0 - (reserve + 0.000002), settled.cashCredits(), 1e-5);
-        assertThrows(IllegalArgumentException.class, () -> account.withTransportFuelSettlement(reserve + 1.0, 1,
-                java.util.Map.of("biofuel", 1.0), java.util.Map.of("biofuel", 1.0)));
+        assertEquals(cost, settled.transportFuelInputCredits(), 1e-6);
     }
 }

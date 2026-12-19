@@ -12,7 +12,7 @@ public record BusinessLedger(Map<String, BusinessAccount> accounts, Map<String, 
                              double serviceClearingCredits, List<SupplyContract> contracts, long lastClosedTurn,
                              Map<String, BusinessOperatingPlan.Decision> operatingDecisions,
                              Map<String, ConstructionTeam> constructionTeams,
-                             Map<String, ServiceSectorAccount> serviceSectorsByBody,
+                             Map<String, ServiceDeliveryRecord> serviceDeliveryByBody,
                              Map<String, Double> unpaidPublicProfitTaxByFacility,
                              Map<String, String> publicProfitTaxOwnerByFacility,
                              Map<String, String> publicProfitTaxBodyByFacility,
@@ -23,7 +23,7 @@ public record BusinessLedger(Map<String, BusinessAccount> accounts, Map<String, 
         contracts = contracts == null ? List.of() : List.copyOf(contracts);
         operatingDecisions = operatingDecisions == null ? Map.of() : Map.copyOf(operatingDecisions);
         constructionTeams = constructionTeams == null ? Map.of() : Map.copyOf(constructionTeams);
-        serviceSectorsByBody = serviceSectorsByBody == null ? Map.of() : Map.copyOf(serviceSectorsByBody);
+        serviceDeliveryByBody = serviceDeliveryByBody == null ? Map.of() : Map.copyOf(serviceDeliveryByBody);
         unpaidPublicProfitTaxByFacility = unpaidPublicProfitTaxByFacility == null
                 ? Map.of() : Map.copyOf(unpaidPublicProfitTaxByFacility);
         publicProfitTaxOwnerByFacility = publicProfitTaxOwnerByFacility == null
@@ -42,9 +42,9 @@ public record BusinessLedger(Map<String, BusinessAccount> accounts, Map<String, 
         });
         if (contracts.stream().map(SupplyContract::id).distinct().count() != contracts.size())
             throw new IllegalArgumentException("Duplicate supply contract");
-        serviceSectorsByBody.forEach((bodyId, account) -> {
-            if (account == null || !bodyId.equals(account.bodyId()))
-                throw new IllegalArgumentException("Service account key does not match its body");
+        serviceDeliveryByBody.forEach((bodyId, deliveryRecord) -> {
+            if (deliveryRecord == null || !bodyId.equals(deliveryRecord.bodyId()))
+                throw new IllegalArgumentException("Service delivery key does not match its body");
         });
     }
 
@@ -52,10 +52,10 @@ public record BusinessLedger(Map<String, BusinessAccount> accounts, Map<String, 
                           double serviceClearingCredits, List<SupplyContract> contracts, long lastClosedTurn,
                           Map<String, BusinessOperatingPlan.Decision> operatingDecisions,
                           Map<String, ConstructionTeam> constructionTeams,
-                          Map<String, ServiceSectorAccount> serviceSectorsByBody,
+                          Map<String, ServiceDeliveryRecord> serviceDeliveryByBody,
                           Map<String, Double> unpaidPublicProfitTaxByFacility) {
         this(accounts, unpaidExpenses, serviceClearingCredits, contracts, lastClosedTurn,
-                operatingDecisions, constructionTeams, serviceSectorsByBody,
+                operatingDecisions, constructionTeams, serviceDeliveryByBody,
                 unpaidPublicProfitTaxByFacility, Map.of(), Map.of(), Map.of());
     }
 
@@ -63,12 +63,12 @@ public record BusinessLedger(Map<String, BusinessAccount> accounts, Map<String, 
                           double serviceClearingCredits, List<SupplyContract> contracts, long lastClosedTurn,
                           Map<String, BusinessOperatingPlan.Decision> operatingDecisions,
                           Map<String, ConstructionTeam> constructionTeams,
-                          Map<String, ServiceSectorAccount> serviceSectorsByBody,
+                          Map<String, ServiceDeliveryRecord> serviceDeliveryByBody,
                           Map<String, Double> unpaidPublicProfitTaxByFacility,
                           Map<String, String> publicProfitTaxOwnerByFacility,
                           Map<String, String> publicProfitTaxBodyByFacility) {
         this(accounts, unpaidExpenses, serviceClearingCredits, contracts, lastClosedTurn,
-                operatingDecisions, constructionTeams, serviceSectorsByBody,
+                operatingDecisions, constructionTeams, serviceDeliveryByBody,
                 unpaidPublicProfitTaxByFacility, publicProfitTaxOwnerByFacility,
                 publicProfitTaxBodyByFacility, Map.of());
     }
@@ -77,9 +77,9 @@ public record BusinessLedger(Map<String, BusinessAccount> accounts, Map<String, 
                           double serviceClearingCredits, List<SupplyContract> contracts, long lastClosedTurn,
                           Map<String, BusinessOperatingPlan.Decision> operatingDecisions,
                           Map<String, ConstructionTeam> constructionTeams,
-                          Map<String, ServiceSectorAccount> serviceSectorsByBody) {
+                          Map<String, ServiceDeliveryRecord> serviceDeliveryByBody) {
         this(accounts, unpaidExpenses, serviceClearingCredits, contracts, lastClosedTurn,
-                operatingDecisions, constructionTeams, serviceSectorsByBody, Map.of(), Map.of(), Map.of(), Map.of());
+                operatingDecisions, constructionTeams, serviceDeliveryByBody, Map.of(), Map.of(), Map.of(), Map.of());
     }
 
     public BusinessLedger(Map<String, BusinessAccount> accounts, Map<String, Double> unpaidExpenses,
@@ -105,22 +105,22 @@ public record BusinessLedger(Map<String, BusinessAccount> accounts, Map<String, 
 
     public static BusinessLedger empty() { return new BusinessLedger(Map.of(), Map.of(), 0, List.of(), -1); }
     public BusinessAccount account(String owner) { return accounts.getOrDefault(owner, BusinessAccount.empty()); }
-    public ServiceSectorAccount serviceSectorAccount(String bodyId) {
-        return serviceSectorsByBody.getOrDefault(bodyId, ServiceSectorAccount.empty(bodyId));
+    public ServiceDeliveryRecord serviceDeliveryRecord(String bodyId) {
+        return serviceDeliveryByBody.getOrDefault(bodyId, ServiceDeliveryRecord.empty(bodyId));
     }
     public double serviceCoverageRatio(String bodyId) {
         return serviceCoverageRatio(bodyId, null);
     }
     public double serviceCoverageRatio(String bodyId, String applicationId) {
-        ServiceSectorAccount account = serviceSectorsByBody.get(bodyId);
-        if (account == null || account.lastSettledTurn() < 0)
+        ServiceDeliveryRecord delivery = serviceDeliveryByBody.get(bodyId);
+        if (delivery == null || delivery.lastSettledTurn() < 0)
             return ServiceSectorPolicy.load().unobservedServiceCoverage();
-        return ServiceCategoryPolicy.load().weightedFactoryCoverage(account, applicationId);
+        return ServiceCategoryPolicy.load().weightedFactoryCoverage(delivery, applicationId);
     }
 
     public BusinessLedger withContracts(List<SupplyContract> value) {
         return copy(accounts, unpaidExpenses, serviceClearingCredits, value, lastClosedTurn,
-                operatingDecisions, constructionTeams, serviceSectorsByBody, unpaidPublicProfitTaxByFacility,
+                operatingDecisions, constructionTeams, serviceDeliveryByBody, unpaidPublicProfitTaxByFacility,
                 publicProfitTaxOwnerByFacility, publicProfitTaxBodyByFacility, unpaidExpenseCreditors);
     }
 
@@ -128,27 +128,27 @@ public record BusinessLedger(Map<String, BusinessAccount> accounts, Map<String, 
         var updated = new HashMap<>(accounts);
         updated.put(owner, account);
         return copy(updated, unpaidExpenses, serviceClearingCredits, contracts, lastClosedTurn,
-                operatingDecisions, constructionTeams, serviceSectorsByBody, unpaidPublicProfitTaxByFacility,
+                operatingDecisions, constructionTeams, serviceDeliveryByBody, unpaidPublicProfitTaxByFacility,
                 publicProfitTaxOwnerByFacility, publicProfitTaxBodyByFacility, unpaidExpenseCreditors);
     }
 
     public BusinessLedger withDecisions(Map<String, BusinessOperatingPlan.Decision> value) {
         return copy(accounts, unpaidExpenses, serviceClearingCredits, contracts, lastClosedTurn,
-                value, constructionTeams, serviceSectorsByBody, unpaidPublicProfitTaxByFacility,
+                value, constructionTeams, serviceDeliveryByBody, unpaidPublicProfitTaxByFacility,
                 publicProfitTaxOwnerByFacility, publicProfitTaxBodyByFacility, unpaidExpenseCreditors);
     }
 
     public BusinessLedger withConstructionTeams(Map<String, ConstructionTeam> value) {
         return copy(accounts, unpaidExpenses, serviceClearingCredits, contracts, lastClosedTurn,
-                operatingDecisions, value, serviceSectorsByBody, unpaidPublicProfitTaxByFacility,
+                operatingDecisions, value, serviceDeliveryByBody, unpaidPublicProfitTaxByFacility,
                 publicProfitTaxOwnerByFacility, publicProfitTaxBodyByFacility, unpaidExpenseCreditors);
     }
 
-    public BusinessLedger withServiceSectorAccount(String bodyId, ServiceSectorAccount account) {
-        if (bodyId == null || bodyId.isBlank() || account == null || !bodyId.equals(account.bodyId()))
-            throw new IllegalArgumentException("Service account must match its body");
-        var updated = new HashMap<>(serviceSectorsByBody);
-        updated.put(bodyId, account);
+    public BusinessLedger withServiceDeliveryRecord(String bodyId, ServiceDeliveryRecord delivery) {
+        if (bodyId == null || bodyId.isBlank() || delivery == null || !bodyId.equals(delivery.bodyId()))
+            throw new IllegalArgumentException("Service delivery must match its body");
+        var updated = new HashMap<>(serviceDeliveryByBody);
+        updated.put(bodyId, delivery);
         return copy(accounts, unpaidExpenses, serviceClearingCredits, contracts, lastClosedTurn,
                 operatingDecisions, constructionTeams, updated, unpaidPublicProfitTaxByFacility,
                 publicProfitTaxOwnerByFacility, publicProfitTaxBodyByFacility, unpaidExpenseCreditors);
@@ -156,20 +156,20 @@ public record BusinessLedger(Map<String, BusinessAccount> accounts, Map<String, 
 
     public BusinessLedger withUnpaidPublicProfitTaxByFacility(Map<String, Double> value) {
         return copy(accounts, unpaidExpenses, serviceClearingCredits, contracts, lastClosedTurn,
-                operatingDecisions, constructionTeams, serviceSectorsByBody, value,
+                operatingDecisions, constructionTeams, serviceDeliveryByBody, value,
                 publicProfitTaxOwnerByFacility, publicProfitTaxBodyByFacility, unpaidExpenseCreditors);
     }
 
     public BusinessLedger withPublicProfitTaxState(Map<String, Double> amounts,
             Map<String, String> owners, Map<String, String> bodies) {
         return copy(accounts, unpaidExpenses, serviceClearingCredits, contracts, lastClosedTurn,
-                operatingDecisions, constructionTeams, serviceSectorsByBody, amounts, owners, bodies,
+                operatingDecisions, constructionTeams, serviceDeliveryByBody, amounts, owners, bodies,
                 unpaidExpenseCreditors);
     }
 
     public BusinessLedger withUnpaidExpenseCreditors(Map<String, BusinessCreditor> value) {
         return copy(accounts, unpaidExpenses, serviceClearingCredits, contracts, lastClosedTurn,
-                operatingDecisions, constructionTeams, serviceSectorsByBody, unpaidPublicProfitTaxByFacility,
+                operatingDecisions, constructionTeams, serviceDeliveryByBody, unpaidPublicProfitTaxByFacility,
                 publicProfitTaxOwnerByFacility, publicProfitTaxBodyByFacility, value);
     }
 
@@ -180,7 +180,7 @@ public record BusinessLedger(Map<String, BusinessAccount> accounts, Map<String, 
                                  List<SupplyContract> nextContracts, long nextLastClosedTurn,
                                  Map<String, BusinessOperatingPlan.Decision> nextOperatingDecisions,
                                  Map<String, ConstructionTeam> nextConstructionTeams,
-                                 Map<String, ServiceSectorAccount> nextServiceSectors,
+                                 Map<String, ServiceDeliveryRecord> nextServiceSectors,
                                  Map<String, Double> nextUnpaidPublicProfitTax,
                                  Map<String, String> nextPublicProfitTaxOwners,
                                  Map<String, String> nextPublicProfitTaxBodies,

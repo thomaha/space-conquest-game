@@ -20,7 +20,7 @@ public final class BusinessCreditorResolver {
                 || assetBill.startsWith("factory-transport:")) {
             String facilityId = assetBill.substring(assetBill.indexOf(':') + 1);
             return state.industrialFacilities().stream().filter(facility -> facility.id().equals(facilityId))
-                    .map(facility -> new BusinessCreditor("SERVICE_SECTOR", facility.planetId())).findFirst();
+                    .map(facility -> new BusinessCreditor("SERVICE_WORKERS", facility.planetId())).findFirst();
         }
         if (assetBill.startsWith("ship:")) return shipPaymentCreditor(state,
                 assetBill.substring("ship:".length()));
@@ -34,7 +34,7 @@ public final class BusinessCreditorResolver {
                         && batch.referenceId().equals(shipId))
                 .flatMap(batch -> batch.postings().stream())
                 .filter(posting -> posting.debitCredits() > 0.0
-                        && (posting.accountType().equals("SERVICE_SECTOR")
+                        && (posting.accountType().equals("SERVICE_WORKERS")
                         || posting.accountType().equals("SERVICE_CLEARING")))
                 .map(posting -> new BusinessCreditor(posting.accountType(), posting.accountId()))
                 .findFirst();

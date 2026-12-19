@@ -2,6 +2,7 @@ package com.spaceconquest.engine.industry;
 
 import com.spaceconquest.engine.*;
 import com.spaceconquest.engine.market.MarketPurchaseQueue;
+import com.spaceconquest.engine.economy.BusinessLedger;
 import com.spaceconquest.engine.technology.DevelopmentKnowledge;
 import java.util.*;
 
@@ -91,6 +92,17 @@ public final class FactoryConstruction {
         return List.copyOf(jobs);
     }
 
+    /** Persists today's paid crew so the next tick can advance work without an IndustryAccount adapter. */
+    public static BusinessLedger recordPayroll(BusinessLedger ledger, Map<String, Integer> paidWorkers) {
+        if (ledger.constructionTeams().isEmpty()) return ledger;
+        var teams = new TreeMap<String, ConstructionTeam>();
+        ledger.constructionTeams().forEach((id, team) -> teams.put(id, new ConstructionTeam(team.id(),
+                team.owner(), team.body(), team.ownership(), team.profession(), team.workers(), team.equipmentKg(),
+                team.lastWorkedTurn(), Math.min(team.workers(), Math.max(0, paidWorkers.getOrDefault(id, 0))),
+                team.allocatedWork(), team.blocker())));
+        return ledger.withConstructionTeams(teams);
+    }
+
     /** Shares crew-days proportionally; equipment-starved projects do not consume another project's crew. */
     public static Allocation allocate(GameState state, Map<String, Integer> paidWorkers) {
         var requests = requests(state); var teams = new TreeMap<>(state.businessLedger().constructionTeams());
@@ -99,7 +111,8 @@ public final class FactoryConstruction {
             if (team.lastWorkedTurn() >= state.turn()) continue;
             var active = requests.stream().filter(r -> r.team().equals(team.id())).toList();
             if (active.isEmpty()) continue;
-            int paid = Math.min(team.workers(), Math.max(0, paidWorkers.getOrDefault(team.id(), 0)));
+            int paid = Math.min(team.workers(), Math.max(0,
+                    paidWorkers.getOrDefault(team.id(), team.paidWorkers())));
             if (IndustrialFacility.HIVE_GRID.equals(team.ownership())) {
                 String key = team.owner() + "/" + team.body();
                 long available = hiveAvailable.computeIfAbsent(key, ignored -> hiveWorkers(state, team));

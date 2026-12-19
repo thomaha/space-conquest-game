@@ -257,6 +257,7 @@ class EmploymentSectorCheckpointAuditTest {
             System.out.printf("Seed %d day 20 employed %d/%d: primary %d, secondary %d, services %d, public %d, unassigned %d%n",
                     seed, employment.employed(), employment.workingAge(), employment.primary(), employment.secondary(),
                     employment.services(), employment.publicJobs(), employment.noAssignedJob());
+            print(20, employment);
             printGlobalSectorReference(employment);
             printArtisanActivities(20, state, home);
             printService(20, state, home);
@@ -289,9 +290,9 @@ class EmploymentSectorCheckpointAuditTest {
                 printProfessionIncome(day, state, home);
                 printFoodAudit(day, state, home);
                 if (day == 1) {
-                    double coverage = state.businessLedger().serviceCoverageRatio(home);
+                    double coverage = state.businessLedger().serviceDeliveryRecord(home).coverageRatio();
                     assertTrue(coverage >= 0.7 && coverage <= 0.8,
-                            "Day-one service satisfaction should match the 75% opening target");
+                            "Day-one service-unit delivery should match the 75% opening target");
                 }
                 printFacilityAudit(day, state, home);
                 printCommercialCashAndDemand(day, state, home);
@@ -364,15 +365,28 @@ class EmploymentSectorCheckpointAuditTest {
     }
 
     private void printService(int day, GameState state, String home) {
-        var service = state.businessLedger().serviceSectorAccount(home);
+        var service = state.businessLedger().serviceDeliveryRecord(home);
         var categoryCoverage = new java.util.TreeMap<String, String>();
         service.categoryResults().forEach((category, result) -> categoryCoverage.put(category,
                 String.format(java.util.Locale.ROOT, "%.0f/%.0f (%.0f%%)", result.deliveredUnits(),
                         result.requiredUnits(), result.coverageRatio() * 100)));
+        var categoryWorkers = new java.util.TreeMap<String, Long>();
+        var serviceCategories = com.spaceconquest.engine.economy.ServiceCategoryPolicy.load();
+        state.householdAccounts().stream().filter(account -> home.equals(account.bodyId()))
+                .forEach(account -> {
+                    String category = serviceCategories.categoryForProfession(account.professionId());
+                    if (category != null) categoryWorkers.merge(category,
+                            (long) account.employment().serviceWorkers(), Long::sum);
+                });
         double receipts = service.householdReceiptsCredits() + service.publicReceiptsCredits()
                 + service.factoryReceiptsCredits();
-        double costs = service.payrollCredits() + service.consumerGoodsInputCredits()
-                + service.transportFuelInputCredits();
+        double serviceCosts = service.payrollCredits() + service.consumerGoodsInputCredits();
+        double transportReceipts = service.privateTransportReceiptsCredits()
+                + service.publicTransportReceiptsCredits();
+        double transportCosts = service.transportFuelInputCredits();
+        double serviceReceipts = Math.max(0, receipts - service.privateTransportReceiptsCredits());
+        double serviceNet = serviceReceipts - serviceCosts;
+        double transportNet = transportReceipts - transportCosts;
         double categorizedHousehold = service.categoryReceipts().values().stream()
                 .mapToDouble(com.spaceconquest.engine.economy.ServiceCategoryReceipt::householdCredits).sum();
         double categorizedPublic = service.categoryReceipts().values().stream()
@@ -385,20 +399,51 @@ class EmploymentSectorCheckpointAuditTest {
             return category == null ? 0 : entry.getValue().deliveredUnits() * category.dailyUnitCostCredits();
         }).sum();
         System.out.printf("Service day %d: workers %d, required %.0f, baseline %.0f, delivered %.0f, "
-                        + "categories %s, cash %.0f (transport reserved %.0f), "
-                        + "receipts household/public/factory %.0f/%.0f/%.0f, costs payroll/consumer-goods/fuel "
-                        + "%.0f/%.0f/%.0f, direct net excluding transport %.0f, "
+                        + "category workers %s, category coverage %s, direct receipts household/public/factory %.0f/%.0f/%.0f, "
+                        + "costs payroll/consumer-goods/transport-energy "
+                        + "%.0f/%.0f/%.0f, service receipts/net %.0f/%.0f, "
+                        + "transport receipts/cost/net %.0f/%.0f/%.0f, combined net %.0f, "
                         + "cumulative transport receipts private/public %.0f/%.0f, categorized receipts H/P/F %.0f/%.0f/%.0f, "
                         + "delivered service value %.0f, "
                         + "settled turn %d, service-unit coverage %.0f%%, satisfaction coverage %.0f%%%n",
                 day, service.paidWorkers(), service.requiredServiceUnits(), service.baselineServiceUnits(),
-                service.deliveredServiceUnits(), categoryCoverage, service.cashCredits(), service.transportReserveCredits(), service.householdReceiptsCredits(),
+                service.deliveredServiceUnits(), categoryWorkers, categoryCoverage, service.householdReceiptsCredits(),
                 service.publicReceiptsCredits(), service.factoryReceiptsCredits(), service.payrollCredits(),
-                service.consumerGoodsInputCredits(), service.transportFuelInputCredits(), receipts - costs,
+                service.consumerGoodsInputCredits(), transportCosts, serviceReceipts, serviceNet,
+                transportReceipts, transportCosts, transportNet, serviceNet + transportNet,
                 service.privateTransportReceiptsCredits(), service.publicTransportReceiptsCredits(),
                 categorizedHousehold, categorizedPublic, categorizedFactory, deliveredValue,
                 service.lastSettledTurn(), 100 * service.coverageRatio(),
                 100 * state.businessLedger().serviceCoverageRatio(home));
+        printHouseholdServiceAffordability(state, home, serviceCategories);
+    }
+
+    private void printHouseholdServiceAffordability(GameState state, String home,
+            com.spaceconquest.engine.economy.ServiceCategoryPolicy categories) {
+        String systemId = state.solarSystems().stream()
+                .filter(system -> system.planets().stream().anyMatch(planet -> home.equals(planet.id())))
+                .map(com.spaceconquest.engine.SolarSystem::id).findFirst().orElse("");
+        var economy = state.systemEconomies().stream().filter(value -> systemId.equals(value.systemId()))
+                .findFirst().orElse(null);
+        double householdShare = economy == null
+                ? com.spaceconquest.engine.economy.ServiceSectorPolicy.load().householdServiceRequirementShare()
+                : economy.householdServiceRequirementShare();
+        var byStratum = new java.util.TreeMap<String, double[]>();
+        state.householdAccounts().stream().filter(account -> home.equals(account.bodyId()))
+                .forEach(account -> {
+                    double[] amounts = byStratum.computeIfAbsent(account.incomeStratum(), ignored -> new double[3]);
+                    amounts[0] += account.headcount();
+                    amounts[1] += categories.residentRequirementCredits(account.headcount(), account.incomeStratum())
+                            * householdShare;
+                    amounts[2] += Math.max(0, account.serviceSpendingCredits()
+                            - account.transportSpendingCredits());
+                });
+        var summary = new java.util.TreeMap<String, String>();
+        byStratum.forEach((stratum, amounts) -> summary.put(stratum, String.format(java.util.Locale.ROOT,
+                "people=%.2fB, expected=%.2fB, paid=%.2fB, coverage=%.0f%%", amounts[0] / 1e9,
+                amounts[1] / 1e9, amounts[2] / 1e9,
+                amounts[1] <= 0 ? 100 : 100 * amounts[2] / amounts[1])));
+        System.out.println("Household service affordability: " + summary);
     }
 
 
@@ -675,11 +720,10 @@ class EmploymentSectorCheckpointAuditTest {
                 .mapToDouble(IndustryAccount::operatingCashCredits).sum();
         double ownerReserve = state.businessLedger().accounts().values().stream()
                 .mapToDouble(account -> account.replacementReserveCredits()).sum();
-        var service = state.businessLedger().serviceSectorAccount(home);
         System.out.printf("Cash %s: households %.0f, market %.0f, firms %.0f, facility accounts %.0f, "
-                        + "owner reserves %.0f, service account %.0f, local public %.0f, empire %.0f, "
+                        + "owner reserves %.0f, local public %.0f, empire %.0f, "
                         + "service clearing %.0f%n",
-                label, household, market, corporation, facility, ownerReserve, service.cashCredits(),
+                label, household, market, corporation, facility, ownerReserve,
                 localTreasury, empire, state.businessLedger().serviceClearingCredits());
     }
 

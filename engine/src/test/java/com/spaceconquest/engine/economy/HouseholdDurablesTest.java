@@ -13,21 +13,22 @@ class HouseholdDurablesTest {
 
     @Test void purchasesBecomeOwnedLotsInsteadOfVanishingAndNewPurchasesCannotImmediatelyRetire() throws Exception {
         var state = world(); var hub = state.commercialHubs().getFirst(); var orders = new HashMap<>(hub.activeOrders());
+        orders.put("consumer_goods", orders.get("consumer_goods").withInventory(new OreInventory(List.of(
+                new OreLot("consumer_goods", "actual:standard", 10_000, OreAssay.standard("consumer_goods"))))));
         orders.put("luxury_goods", orders.get("luxury_goods").withInventory(new OreInventory(List.of(
                 new OreLot("luxury_goods", "actual:atypical", 10_000, new OreAssay(Map.of("Au", 1.0, "Cu", 99.0)))))));
         state = state.withCommercialHubs(List.of(hub.withInventory(1, hub.currentStoredWeightKg(), orders)));
-        var before = durableElements(state);
+        var beforeLuxuryGoods = materialElements(state, "luxury_goods");
         var result = new HouseholdEconomyProcessor().process(state, DataModelLoader.loadRaces());
-        var account = result.householdAccounts().getFirst(); var goods = account.durables();
-        assertTrue(goods.assets().massKg("consumer_goods") > 0);
-        assertTrue(goods.assets().massKg("luxury_goods") > 0);
-        assertTrue(goods.collected().lots().isEmpty());
-        assertTrue(goods.wasteElementsKg().isEmpty());
+        var accounts = result.householdAccounts();
+        assertTrue(accounts.stream().mapToDouble(a -> a.durables().assets().massKg("consumer_goods")).sum() > 0);
+        assertTrue(accounts.stream().mapToDouble(a -> a.durables().assets().massKg("luxury_goods")).sum() > 0);
+        assertTrue(accounts.stream().allMatch(a -> a.durables().collected().lots().isEmpty()));
+        assertTrue(accounts.stream().allMatch(a -> a.durables().wasteElementsKg().isEmpty()));
         var after = state.withHouseholdAccounts(result.householdAccounts()).withCommercialHubs(result.commercialHubs());
-        assertElements(before, durableElements(after));
-        assertEquals(100_000_000, account.savingsCredits() + account.serviceSpendingCredits()
-                + result.marketAccounts().stream().mapToDouble(MarketAccount::unsettledSalesCredits).sum(), 1e-8);
-        assertSame(goods, goods.retire(state.turn(), account.professionId()));
+        assertElements(beforeLuxuryGoods, materialElements(after, "luxury_goods"));
+        long turn = state.turn();
+        accounts.forEach(a -> assertSame(a.durables(), a.durables().retire(turn, a.professionId())));
     }
 
     @Test void retirementIsFiniteConservesActualAssaysAndCannotRepeatInTheSameTurn() {
@@ -46,7 +47,7 @@ class HouseholdDurablesTest {
         assertEquals(40_000, retired.retiredKg().get("luxury_goods"), 1e-9);
         assertEquals(8_789, retired.collected().massKg("discarded_luxury_goods"), 1e-9);
         assertEquals(2, retired.collected().massKg("discarded_ndfeb_magnet_assemblies"), 1e-9);
-        assertEquals(31_210, retired.wasteElementsKg().values().stream().mapToDouble(Double::doubleValue).sum(), 1e-9);
+        assertEquals(31_209, retired.wasteElementsKg().values().stream().mapToDouble(Double::doubleValue).sum(), 1e-9);
         assertSame(retired, retired.retire(1, "scientist"));
         assertSame(retired, retired.retire(0, "scientist"));
         assertElementsRounded(elements(original), elements(retired));
@@ -62,16 +63,21 @@ class HouseholdDurablesTest {
 
     @Test void replacementAndGrowthDemandUseOwnedAssetsAndShrinkageDoesNotDestroyPossessions() {
         var policy = HouseholdDemandPolicy.load();
-        var owned = new HouseholdDurables(0, stock("consumer_goods", 365_000).plus(stock("luxury_goods", 3_285)),
+        double consumerTarget = policy.stockTargetKg("consumer_goods", policy.needs("scientist", 1_000).consumerKg());
+        double luxuryTarget = policy.stockTargetKg("luxury_goods", policy.needs("scientist", 1_000).luxuryKg());
+        var owned = new HouseholdDurables(0, stock("consumer_goods", consumerTarget).plus(stock("luxury_goods", luxuryTarget)),
                 null, Map.of(), Map.of(), 0).retire(1, "scientist");
         var replacement = policy.purchases("scientist", 1_000, owned);
-        double consumerReplacement = PhysicalUnitRounding.kilograms(500 * 730 / 1_826.25);
+        double consumerReplacement = PhysicalUnitRounding.kilograms(consumerTarget
+                / policy.serviceLifeDays("consumer_goods", "scientist"));
+        double luxuryReplacement = PhysicalUnitRounding.kilograms(luxuryTarget
+                / policy.serviceLifeDays("luxury_goods", "scientist"));
         assertEquals(consumerReplacement, replacement.consumerKg(), 1e-8);
-        assertEquals(3, replacement.luxuryKg(), 1e-8);
+        assertEquals(luxuryReplacement, replacement.luxuryKg(), 1e-8);
         assertTrue(policy.purchases("scientist", 2_000, owned).consumerKg() > replacement.consumerKg());
         assertEquals(0, policy.purchases("scientist", 500, owned).consumerKg());
         assertEquals(0, policy.purchases("scientist", 500, owned).luxuryKg());
-        assertEquals(365_000 - consumerReplacement, owned.assets().massKg("consumer_goods"), 1e-8);
+        assertEquals(consumerTarget - consumerReplacement, owned.assets().massKg("consumer_goods"), 1e-8);
         assertTrue(policy.purchases("scientist", 1_000, HouseholdDurables.empty().retire(1, "scientist")).consumerKg() > replacement.consumerKg());
     }
 
@@ -149,6 +155,19 @@ class HouseholdDurablesTest {
         }));
         return result;
     }
+    private Map<String, Double> materialElements(GameState state, String materialId) {
+        var result = new TreeMap<String, Double>();
+        state.householdAccounts().forEach(account -> account.durables().assets().lots().stream()
+                .filter(lot -> materialId.equals(lot.materialId()))
+                .forEach(lot -> lot.assay().elementsKg(lot.massKg())
+                        .forEach((element, kg) -> result.merge(element, kg, Double::sum))));
+        state.commercialHubs().forEach(hub -> {
+            var order = hub.activeOrders().get(materialId);
+            if (order != null) order.oreInventory().elementsKg(materialId, order.supplyKg())
+                    .forEach((element, kg) -> result.merge(element, kg, Double::sum));
+        });
+        return result;
+    }
     private void assertElements(Map<String, Double> before, Map<String, Double> after) {
         var elements = new HashSet<>(before.keySet()); elements.addAll(after.keySet());
         elements.forEach(e -> assertEquals(before.getOrDefault(e, 0.0), after.getOrDefault(e, 0.0), 1e-7, e));
@@ -164,7 +183,7 @@ class HouseholdDurablesTest {
         var owner = new Empire("owner", "Owner", "human", "Individualist", 1_000, 0, List.of("sol"), List.of(), Map.of(), List.of(), List.of());
         var hub = new CommercialHub("hub", "earth", 0, 100_000, 40_000, 10, Map.of(
                 "food_matrix", new MarketOrder("food_matrix", 10_000, 0, 4, 0),
-                "purified_water", new MarketOrder("purified_water", 10_000, 0, 1, 0),
+                "purified_water", new MarketOrder("purified_water", 250_000, 0, 1, 0),
                 "consumer_goods", new MarketOrder("consumer_goods", 10_000, 0, 12, 0),
                 "luxury_goods", new MarketOrder("luxury_goods", 10_000, 0, 24, 0)));
         return GameState.builder().turn(1).solarSystems(List.of(system)).empires(List.of(owner))

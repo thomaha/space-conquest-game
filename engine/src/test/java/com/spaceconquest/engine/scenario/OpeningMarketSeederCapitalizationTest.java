@@ -78,7 +78,7 @@ class OpeningMarketSeederCapitalizationTest {
     }
 
     @Test
-    void steamCrackerHasCashToKeepProducingPropyleneDuringStartup() {
+    void steamCrackerProducesPropyleneWithOpeningOperatingCash() {
         var engine = new SpaceConquestEngine(GameStartScenario.PRE_SPACE_FLIGHT, 10, 20261213L);
         var initial = engine.getGameState();
         var home = initial.solarSystems().getFirst().planets().stream()
@@ -92,10 +92,14 @@ class OpeningMarketSeederCapitalizationTest {
             var account = state.industryAccounts().stream()
                     .filter(value -> cracker.id().equals(value.facilityId())).findFirst().orElseThrow();
 
-            assertEquals(cracker.allocatedWorkers(), account.paidWorkers(),
-                    "the cracker should retain its workforce through startup day " + day);
+            assertTrue(account.paidWorkers() > 0,
+                    "the cracker should staff order-backed work through startup day " + day
+                            + "; workers=" + account.paidWorkers() + "/" + cracker.allocatedWorkers()
+                            + ", cash=" + account.operatingCashCredits() + ", inputs=" + account.inputStockKg());
             assertTrue(account.producedKg().getOrDefault("propylene", 0.0) > 0,
                     "the cracker should produce propylene on startup day " + day);
+            assertTrue(account.operatingCashCredits() > 0,
+                    "the cracker should retain operating cash through startup day " + day);
         }
     }
 

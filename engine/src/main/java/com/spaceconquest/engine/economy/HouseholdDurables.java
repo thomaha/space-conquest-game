@@ -26,24 +26,58 @@ public record HouseholdDurables(long lastRetirementTurn, OreInventory assets, Or
     }
 
     public HouseholdDurables retire(long turn, String profession, Map<String, Integer> applicationLevels) {
+        return retireForStratum(turn, HouseholdDemandPolicy.load().stratum(profession), applicationLevels);
+    }
+
+    public HouseholdDurables retireForStratum(long turn, String stratum,
+                                               Map<String, Integer> applicationLevels) {
         if (turn <= lastRetirementTurn) return this;
         var retained = new ArrayList<OreLot>(); var discarded = collected;
         var waste = new TreeMap<>(wasteElementsKg); var retired = new TreeMap<String, Double>();
         for (var lot : assets.lots()) {
             var rule = HouseholdDemandPolicy.load().durables().get(lot.materialId());
             if (rule == null) { retained.add(lot); continue; }
-            double wear = 1 / HouseholdDemandPolicy.load().serviceLifeDays(lot.materialId(), profession);
-            if (wear < 1) retained.add(lot.scale(1 - wear));
-            double kg = lot.massKg() * wear;
+            double wear = 1 / HouseholdDemandPolicy.load().serviceLifeDaysForStratum(lot.materialId(), stratum);
+            double kg = Math.min(lot.massKg(), PhysicalUnitRounding.kilograms(lot.massKg() * wear));
+            double remainingKg = lot.massKg() - kg;
+            if (remainingKg >= 1) retained.add(new OreLot(lot.materialId(), lot.originId(), remainingKg, lot.assay()));
             retired.merge(lot.materialId(), kg, Double::sum);
             var recovered = collectedLots(lot, kg, rule, applicationLevels);
             if (!recovered.lots().isEmpty()) discarded = discarded.plus(recovered);
             var unrecovered = new TreeMap<>(lot.assay().elementsKg(kg));
             recovered.lots().forEach(recoveredLot -> recoveredLot.assay().elementsKg(recoveredLot.massKg())
                     .forEach((element, amount) -> unrecovered.merge(element, -amount, Double::sum)));
-            unrecovered.forEach((element, amount) -> waste.merge(element, Math.max(0, amount), Double::sum));
+            double recoveredMassKg = recovered.lots().stream().mapToDouble(OreLot::massKg).sum();
+            double unrecoveredMassKg = Math.max(0, kg - recoveredMassKg);
+            quantizeElementMass(unrecovered, unrecoveredMassKg)
+                    .forEach((element, amount) -> waste.merge(element, amount, Double::sum));
         }
         return new HouseholdDurables(turn, new OreInventory(retained), discarded, waste, retired, 0);
+    }
+
+    private static Map<String, Double> quantizeElementMass(Map<String, Double> elementMassKg, double totalMassKg) {
+        long targetKg = Math.round(PhysicalUnitRounding.kilograms(totalMassKg));
+        if (targetKg <= 0 || elementMassKg.isEmpty()) return Map.of();
+        double exactTotal = elementMassKg.values().stream().mapToDouble(Double::doubleValue)
+                .map(value -> Math.max(0, value)).sum();
+        if (exactTotal <= 0) return Map.of();
+        double scale = totalMassKg / exactTotal;
+        var result = new TreeMap<String, Double>();
+        var fractionalRemainders = new ArrayList<Map.Entry<String, Double>>();
+        long allocated = 0;
+        for (var entry : elementMassKg.entrySet()) {
+            double scaled = Math.max(0, entry.getValue()) * scale;
+            long whole = (long) Math.floor(scaled);
+            if (whole > 0) result.put(entry.getKey(), (double) whole);
+            allocated += whole;
+            fractionalRemainders.add(Map.entry(entry.getKey(), scaled - whole));
+        }
+        fractionalRemainders.sort(Map.Entry.<String, Double>comparingByValue().reversed()
+                .thenComparing(Map.Entry.comparingByKey()));
+        long remaining = Math.max(0, targetKg - allocated);
+        for (int index = 0; index < remaining && index < fractionalRemainders.size(); index++)
+            result.merge(fractionalRemainders.get(index).getKey(), 1.0, Double::sum);
+        return result;
     }
     private static OreInventory collectedLots(OreLot lot, double retiredKg, HouseholdDemandPolicy.DurableRule rule,
                                               Map<String, Integer> applicationLevels) {

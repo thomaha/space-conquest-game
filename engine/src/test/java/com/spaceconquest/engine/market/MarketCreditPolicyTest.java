@@ -8,25 +8,27 @@ import org.junit.jupiter.api.Test;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class MarketCreditPolicyTest {
     @Test
-    void creditOnlyCoversCertifiedDemandNotAlreadyMetByStock() {
+    void creditCanRefillMultiDayInventoryUntilTarget() {
         var order = new MarketOrder("steel", 20, 100, 5, 0);
         var hub = new CommercialHub("hub", "earth", 0, 10_000, 20, 10, Map.of("steel", order));
+        double expected = (MarketStockpilePolicy.targetStockKg(order) - order.supplyKg()) * 4;
 
-        assertEquals(320, MarketCreditPolicy.availableSupplierCredit(hub,
+        assertEquals(expected, MarketCreditPolicy.availableSupplierCredit(hub,
                 new MarketAccount("hub", 0), "steel", 4), 1e-9);
-        assertEquals(320, MarketCreditPolicy.availableSupplierCredit(hub,
+        assertEquals(expected, MarketCreditPolicy.availableSupplierCredit(hub,
                 new MarketAccount("hub", 0, 300), "steel", 4), 1e-9);
-        assertEquals(320, MarketCreditPolicy.availableSupplierCredit(hub,
+        assertEquals(expected, MarketCreditPolicy.availableSupplierCredit(hub,
                 new MarketAccount("hub", 0, 400), "steel", 4), 1e-9);
     }
 
     @Test
-    void creditFallsToZeroWhenCurrentStockMeetsCertifiedDemand() {
-        var order = new MarketOrder("steel", 100, 100, 5, 0);
-        var hub = new CommercialHub("hub", "earth", 0, 10_000, 100, 10, Map.of("steel", order));
+    void creditStopsWhenInventoryMeetsStockpileTarget() {
+        var order = new MarketOrder("steel", 3_000, 100, 5, 0);
+        var hub = new CommercialHub("hub", "earth", 0, 10_000, 3_000, 10, Map.of("steel", order));
 
         assertEquals(0, MarketCreditPolicy.availableDemandBasketCredit(hub,
                 new MarketAccount("hub", 0)), 1e-9);
@@ -37,15 +39,15 @@ class MarketCreditPolicyTest {
     @Test
     void creditCapacityShrinksAsSupplierDeliveriesCoverDemand() {
         var partiallyStocked = new MarketOrder("steel", 20, 100, 5, 0);
-        var mostlyStocked = new MarketOrder("steel", 60, 100, 5, 0);
+        var mostlyStocked = new MarketOrder("steel", 3_000, 100, 5, 0);
         var partialHub = new CommercialHub("hub", "earth", 0, 10_000, 20, 10,
                 Map.of("steel", partiallyStocked));
         var fullerHub = new CommercialHub("hub", "earth", 0, 10_000, 60, 10,
                 Map.of("steel", mostlyStocked));
 
-        assertEquals(320, MarketCreditPolicy.availableSupplierCredit(partialHub,
-                new MarketAccount("hub", 0), "steel", 4), 1e-9);
-        assertEquals(160, MarketCreditPolicy.availableSupplierCredit(fullerHub,
+        assertTrue(MarketCreditPolicy.availableSupplierCredit(partialHub,
+                new MarketAccount("hub", 0), "steel", 4) > 0);
+        assertEquals(0, MarketCreditPolicy.availableSupplierCredit(fullerHub,
                 new MarketAccount("hub", 0), "steel", 4), 1e-9);
     }
 
@@ -78,8 +80,24 @@ class MarketCreditPolicyTest {
                 Map.of("food_matrix", order));
         var indebted = new MarketAccount("hub", 0, 10_000);
 
-        assertEquals(400, MarketCreditPolicy.availableDemandBasketCredit(hub, indebted), 1e-9);
-        assertEquals(400, MarketCreditPolicy.availableSupplierCredit(hub, indebted,
+        double expected = (MarketStockpilePolicy.targetStockKg(order) - order.supplyKg()) * 4;
+        assertEquals(expected, MarketCreditPolicy.availableDemandBasketCredit(hub, indebted), 1e-9);
+        assertEquals(expected, MarketCreditPolicy.availableSupplierCredit(hub, indebted,
                 "food_matrix", 4), 1e-9);
+    }
+
+    @Test
+    void cachedDemandBasketMatchesCurrentOrderValues() {
+        var steel = new MarketOrder("steel", 20, 100, 5, 0);
+        var food = new MarketOrder("food_matrix", 10, 40, 2, 0);
+        var hub = new CommercialHub("hub", "earth", 0, 10_000, 30, 10,
+                Map.of("steel", steel, "food_matrix", food));
+        double basket = MarketCreditPolicy.demandBasketContribution(steel)
+                + MarketCreditPolicy.demandBasketContribution(food);
+
+        assertEquals(MarketCreditPolicy.availableDemandBasketCredit(hub, new MarketAccount("hub", 0)), basket, 1e-9);
+        double expectedSteel = (MarketStockpilePolicy.targetStockKg(steel) - steel.supplyKg()) * 4;
+        assertEquals(expectedSteel, MarketCreditPolicy.availableSupplierCredit(hub, new MarketAccount("hub", 0),
+                "steel", 4, basket), 1e-9);
     }
 }

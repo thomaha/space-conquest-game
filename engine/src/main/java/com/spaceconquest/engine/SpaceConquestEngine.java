@@ -508,17 +508,20 @@ public class SpaceConquestEngine implements GameEngine {
     private Map<String, Double> updateIndustryAndPower(IndustryPayrollSnapshot payroll,
                                         com.spaceconquest.engine.market.MarketPurchaseQueue marketPurchases,
                                         Map<String, Double> dailyPowerTariffs) {
+        long industryStepStart = EngineTickPerformanceDiagnostics.start();
         List<Empire> beforeConstruction = empires;
         GameState construction = industryProcessor.processIndustrialProduction(getGameState(),
                 payroll.paidWorkersByFacility(), marketPurchases);
         industrialFacilities = construction.industrialFacilities();
         expansionProjects = construction.expansionProjects();
+        businessLedger = construction.businessLedger();
         shipyardLedger = construction.shipyardLedger(); shipConstructionOrders = construction.shipConstructionOrders(); fleets = construction.fleets(); auxiliaryForces = construction.auxiliaryForces();
         empires = construction.empires();
         corporations = construction.corporations();
         commercialHubs = construction.commercialHubs();
         marketAccounts = construction.marketAccounts();
         imperialFinance.recordTreasuryChanges(beforeConstruction, empires);
+        industryStepStart = finishEconomyStep("factory_and_ship_construction", industryStepStart);
         List<Empire> beforeFuel = empires;
         PowerGenerationProcessor.Result power = powerGenerationProcessor.process(getGameState(),
                 payroll.paidWorkersByFacility(), payroll.wagesByFacility(), true, marketPurchases);
@@ -528,8 +531,10 @@ public class SpaceConquestEngine implements GameEngine {
         marketAccounts = power.marketAccounts();
         industryAccounts = power.industryAccounts();
         imperialFinance.recordTreasuryChanges(beforeFuel, empires);
+        industryStepStart = finishEconomyStep("power_generation", industryStepStart);
         PowerProcessor.DayResult balance = powerProcessor.balanceDay(getGameState(),
                 power.generationKw(), payroll.paidWorkersByFacility());
+        industryStepStart = finishEconomyStep("power_dispatch", industryStepStart);
         List<Empire> beforeLaunchPowerSettlement = empires;
         GameState beforePowerBilling = getGameState();
         PowerBillingProcessor.Result billing = new PowerBillingProcessor().process(getGameState(),
@@ -545,6 +550,7 @@ public class SpaceConquestEngine implements GameEngine {
         launchActivities = new ArrayList<>();
         imperialFinance.recordTreasuryChanges(beforeLaunchPowerSettlement, empires);
         imperialFinance.recordIndustryFlows(billing.imperialReceipts(), billing.imperialExpenses());
+        industryStepStart = finishEconomyStep("power_billing", industryStepStart);
         IndustryMarketProcessor.TurnResult marketResult = industryMarketProcessor.process(
                 getGameState(), billing.poweredWorkers(), payroll.wagesByFacility(),
                 payroll.paidWorkersByFacility(), billing.productionEnergy(),
@@ -554,15 +560,11 @@ public class SpaceConquestEngine implements GameEngine {
         marketAccounts = marketResult.marketAccounts();
         geologicalDeposits = marketResult.deposits();
         wildResourceStocks = marketResult.wildResourceStocks();
-        for (var payment : marketResult.supplierPayments())
-            financialDebtLedger = financialDebtLedger.recordFactoryMaterialSale(payment, turn);
-        for (var payment : marketResult.contractPayments())
-            financialDebtLedger = financialDebtLedger.recordSupplyContractFulfillment(payment, turn);
-        for (var refund : marketResult.escrowRefunds())
-            financialDebtLedger = financialDebtLedger.recordSupplyContractRefund(refund.hubId(), refund.contractId(),
-                    refund.amountCredits(), refund.cashReturnedCredits(), refund.debtRepaidCredits(), turn);
+        financialDebtLedger = financialDebtLedger.recordIndustryMarketSettlement(
+                marketResult.supplierPayments(), marketResult.contractPayments(), marketResult.escrowRefunds(), turn);
         powerGrids = com.spaceconquest.engine.industry.ProductionWork.settleGrids(beforePowerBilling,
                 billing.grids(), billing.productionEnergy(), marketResult.productionEnergyKwh());
+        industryStepStart = finishEconomyStep("factory_production", industryStepStart);
         Map<String, IndustryAccount> accounts = new LinkedHashMap<>();
         for (IndustryAccount account : marketResult.industryAccounts()) accounts.put(account.facilityId(),
                 account.withPowerCost(billing.facilityPowerCosts().getOrDefault(account.facilityId(), 0.0)));
@@ -578,6 +580,7 @@ public class SpaceConquestEngine implements GameEngine {
         commercialHubs = recovery.commercialHubs();
         industryAccounts = recovery.industryAccounts();
         imperialFinance.recordIndustryFlows(marketResult.imperialReceipts(), marketResult.imperialExpenses());
+        finishEconomyStep("factory_settlement_and_recovery", industryStepStart);
         return billing.households().stream().collect(java.util.stream.Collectors.toMap(
                 HouseholdAccount::key, HouseholdAccount::unmetBasicElectricityKwh, (left, right) -> right));
     }
@@ -733,6 +736,7 @@ public class SpaceConquestEngine implements GameEngine {
     }
 
     private void updateMarketsAndEconomy() {
+        long economyStepStart = EngineTickPerformanceDiagnostics.start();
         asteroidMiningBases = asteroidMiningBases.stream().map(base -> {
             var remaining = com.spaceconquest.engine.industry.ConstructionMaterialMaintenance.consumeAvailable(
                     base.storedMaterialsKg(), com.spaceconquest.engine.industry.ConstructionMaterialMaintenance
@@ -747,13 +751,15 @@ public class SpaceConquestEngine implements GameEngine {
         orbitalStations = storedOrbitalCargo.orbitalStations();
         commercialHubs = storedOrbitalCargo.commercialHubs();
         GameState marketOpening = getGameState();
-        List<CommercialHub> repricedHubs = marketProcessor.updateCommercialHubs(marketOpening,
-                marketDemandProcessor.refresh(marketOpening, races));
-        commercialHubs = marketDemandProcessor.refresh(marketOpening.withCommercialHubs(repricedHubs), races);
+        List<CommercialHub> demandedHubs = marketDemandProcessor.refresh(marketOpening, races);
+        // Demand responds to the previous posted price; one daily pass avoids repeating all facility recipe plans.
+        commercialHubs = marketProcessor.updateCommercialHubs(marketOpening, demandedHubs);
         ensureMarketAccounts();
+        economyStepStart = finishEconomyStep("market_refresh", economyStepStart);
         GameState procurement = com.spaceconquest.engine.market.SupplyProcurement.prepare(getGameState()); businessLedger = procurement.businessLedger(); marketAccounts = procurement.marketAccounts();
         Map<String, Double> trustPenalties = activeCorporateTrustPenalties();
         GameState invested = corporateInvestmentProcessor.processCorporateInvestments(getGameState(), trustPenalties);
+        financialDebtLedger = invested.financialDebtLedger();
         corporations = invested.corporations();
         industrialFacilities = invested.industrialFacilities();
         expansionProjects = invested.expansionProjects();
@@ -761,6 +767,7 @@ public class SpaceConquestEngine implements GameEngine {
         fleets = invested.fleets();
         marketPurchasesForTurn = com.spaceconquest.engine.market.MarketPurchaseQueue.openFor(getGameState());
         var marketPurchases = marketPurchasesForTurn;
+        economyStepStart = finishEconomyStep("procurement_and_investment", economyStepStart);
 
         // 4. Automated Trade & Logistics Routes
         LogisticsProcessor.FreightResult logisticsResult =
@@ -778,6 +785,7 @@ public class SpaceConquestEngine implements GameEngine {
         empires = logisticsState.empires();
         imperialFinance.recordTreasuryChanges(beforeTreasuries, empires);
         corporations = logisticsState.corporations();
+        economyStepStart = finishEconomyStep("trade_logistics", economyStepStart);
 
         GameState reactorFuel = com.spaceconquest.engine.macrostructure.OrbitalReactorFuelResupply
                 .transferDeliveredFuel(getGameState(), turn);
@@ -788,6 +796,7 @@ public class SpaceConquestEngine implements GameEngine {
         SystemEconomyProcessor.SystemEconomyTurnResult economyResult = systemEconomyProcessor.processSystemEconomies(getGameState());
         systemEconomies = economyResult.updatedEconomies();
         empires = economyResult.updatedEmpires();
+        economyStepStart = finishEconomyStep("system_economy", economyStepStart);
 
         GameState householdOpening = com.spaceconquest.engine.industry.FactoryConstruction
                 .prepare(getGameState(), marketPurchases);
@@ -795,11 +804,14 @@ public class SpaceConquestEngine implements GameEngine {
         GameState operatingPlan = com.spaceconquest.engine.economy.BusinessOperatingPlan
                 .prepare(householdOpening, operatingForecast);
         businessLedger = operatingPlan.businessLedger();
+        economyStepStart = finishEconomyStep("grid_forecast_and_business_plan", economyStepStart);
         Map<String, Double> powerShortfalls = updateIndustryAndPower(previousIndustryPayroll(),
                 marketPurchases, operatingForecast.tariffs());
+        economyStepStart = finishEconomyStep("industry_and_power", economyStepStart);
         HouseholdEconomyProcessor.TurnResult householdResult = householdEconomyProcessor.processPrepared(
                 getGameState(), races, gameClock.beginsNewMonthAtTurn(turn), marketPurchases,
                 operatingForecast.tariffs());
+        economyStepStart = finishEconomyStep("household_cohorts", economyStepStart);
         householdAccounts = householdResult.householdAccounts().stream()
                 .map(account -> account.withUnmetBasicElectricityKwh(
                         powerShortfalls.getOrDefault(account.key(), account.unmetBasicElectricityKwh())))
@@ -831,6 +843,7 @@ public class SpaceConquestEngine implements GameEngine {
         List<Empire> beforeInputRestock = empires;
         empires = householdResult.empires();
         imperialFinance.recordTreasuryChanges(beforeInputRestock, empires);
+        economyStepStart = finishEconomyStep("household_settlement", economyStepStart);
         var inputRestock = industryMarketProcessor.replenishInputs(getGameState(),
                 householdResult.paidWorkersByFacility(), marketPurchases);
         empires = inputRestock.empires();
@@ -842,6 +855,7 @@ public class SpaceConquestEngine implements GameEngine {
         for (var payment : inputRestock.supplierPayments())
             financialDebtLedger = financialDebtLedger.recordFactoryMaterialSale(payment, turn);
         imperialFinance.recordIndustryFlows(inputRestock.imperialReceipts(), inputRestock.imperialExpenses());
+        economyStepStart = finishEconomyStep("input_restock", economyStepStart);
         GameState recoveredStationWater = new com.spaceconquest.engine.macrostructure.OrbitalHouseholdWaterRecoveryProcessor()
                 .process(getGameState());
         householdAccounts = recoveredStationWater.householdAccounts();
@@ -865,6 +879,7 @@ public class SpaceConquestEngine implements GameEngine {
         financialDebtLedger = profitTax.state().financialDebtLedger(); imperialFinance.recordTreasuryChanges(beforeOperatingCapital, empires);
         GameState piracy = new com.spaceconquest.engine.espionage.CorporatePiracyProcessor().process(getGameState());
         corporations = piracy.corporations(); pirateBases = piracy.pirateBases();
+        economyStepStart = finishEconomyStep("daily_closing", economyStepStart);
         List<PlanetaryBalanceSheet> openingMunicipalSheets = planetaryBalanceSheets;
         PlanetaryMunicipalProcessor.MunicipalTurnResult municipalResult =
                 planetaryMunicipalProcessor.processMunicipalFinances(getGameState(), householdResult,
@@ -876,21 +891,22 @@ public class SpaceConquestEngine implements GameEngine {
                     payment.getValue(), com.spaceconquest.engine.economy.ServiceCategoryPolicy.load()
                             .valueWeightedDemand(publicDemand),
                     com.spaceconquest.engine.economy.ServiceReceiptAllocation.Payer.PUBLIC);
-            var account = businessLedger.serviceSectorAccount(payment.getKey())
+            var deliveryRecord = businessLedger.serviceDeliveryRecord(payment.getKey())
                     .receivePayments(0, payment.getValue(), 0, categorizedReceipt, turn);
-            businessLedger = businessLedger.withServiceSectorAccount(payment.getKey(), account);
+            businessLedger = businessLedger.withServiceDeliveryRecord(payment.getKey(), deliveryRecord);
             financialDebtLedger = financialDebtLedger.recordCashTransfer("MUNICIPAL_BALANCE_SHEET",
-                    payment.getKey(), "SERVICE_SECTOR", payment.getKey(), payment.getValue(), turn,
+                    payment.getKey(), "CASH", "SERVICE_WORKERS", payment.getKey(), "DIRECT_PAYMENT",
+                    payment.getValue(), turn,
                     "PUBLIC_SERVICE_FUNDING", payment.getKey());
         }
         for (var payment : municipalResult.publicTransportPaymentsByBody().entrySet()) {
-            var account = businessLedger.serviceSectorAccount(payment.getKey())
+            var deliveryRecord = businessLedger.serviceDeliveryRecord(payment.getKey())
                     .receivePayments(0, payment.getValue(), 0, turn)
-                    .withAdditionalTransportReserve(payment.getValue())
                     .withPublicTransportReceipt(payment.getValue());
-            businessLedger = businessLedger.withServiceSectorAccount(payment.getKey(), account);
+            businessLedger = businessLedger.withServiceDeliveryRecord(payment.getKey(), deliveryRecord);
             financialDebtLedger = financialDebtLedger.recordCashTransfer("MUNICIPAL_BALANCE_SHEET",
-                    payment.getKey(), "SERVICE_SECTOR", payment.getKey(), payment.getValue(), turn,
+                    payment.getKey(), "CASH", "SERVICE_WORKERS", payment.getKey(), "DIRECT_PAYMENT",
+                    payment.getValue(), turn,
                     "PUBLIC_TRANSPORT_FUNDING", payment.getKey());
         }
         industryAccounts = municipalResult.industryAccounts();
@@ -928,6 +944,12 @@ public class SpaceConquestEngine implements GameEngine {
         CrimeProcessor.CrimeResult crimeResult = crimeProcessor.processCrime(currentState);
         empires = crimeResult.empires();
         shadowSyndicates = crimeResult.shadowSyndicates();
+        finishEconomyStep("municipal_and_final_settlement", economyStepStart);
+    }
+
+    private long finishEconomyStep(String step, long startedAt) {
+        EngineTickPerformanceDiagnostics.finish(turn, "economy_" + step, solarSystems.size(), startedAt);
+        return EngineTickPerformanceDiagnostics.start();
     }
     private Planet updatePlanet(Planet p, String empireId) {
         return new Planet(
