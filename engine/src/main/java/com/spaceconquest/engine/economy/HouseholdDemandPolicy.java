@@ -282,13 +282,15 @@ public record HouseholdDemandPolicy(String defaultStratum, Map<String, Rates> st
         accounts.forEach(a -> previous.put(a.key(), a));
         var cohorts = new HouseholdJobMobility().populationCohorts(bodyId, systemId, populations, previous);
         var counts = new TreeMap<String, Long>();
-        cohorts.forEach(c -> counts.merge(bodyId + "/" + c.raceId() + "/" + c.professionId(), c.headcount(), Long::sum));
+        cohorts.forEach(c -> counts.merge(HouseholdAccount.key(bodyId, c.raceId(), c.professionId(),
+                c.incomeStratumId()), c.headcount(), Long::sum));
         var custody = HouseholdDurableCustody.allocate(bodyId, counts, previous);
         Needs total = new Needs(0, 0);
         for (var entry : counts.entrySet()) {
-            String profession = entry.getKey().substring(entry.getKey().lastIndexOf('/') + 1);
+            String[] keyParts = entry.getKey().split("/", 4);
+            String profession = keyParts[2];
             HouseholdAccount account = previous.get(entry.getKey());
-            String incomeStratum = account == null ? stratum(profession) : account.incomeStratum();
+            String incomeStratum = account == null ? keyParts[3] : account.incomeStratum();
             var goods = custody.getOrDefault(entry.getKey(), HouseholdDurables.empty());
             total = total.plus(purchasesAfterDailyWearForProfessionAndStratum(
                     profession, incomeStratum, entry.getValue(), goods));

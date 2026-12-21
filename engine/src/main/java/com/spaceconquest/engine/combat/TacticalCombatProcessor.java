@@ -588,7 +588,7 @@ public class TacticalCombatProcessor {
             WeaponFiringReport.append(ship, design, result, firing, separationMeters, threats, eventLogs, actions);
             incoming.intercept(result.pointDefenseShots(), defendedFleet, eventLogs, actions);
             if (result.requestedWeaponKwh() > 0)
-                eventLogs.add(String.format("%s: weapon salvos funded %.3f / %.3f kWh", ship.id(),
+                eventLogs.add(String.format("%s: weapon salvos funded %.2f / %.2f kWh", ship.id(),
                         result.paidWeaponKwh(), result.requestedWeaponKwh()));
             if (result.paidPointDefenseKwh() > 0) eventLogs.add(ship.id() + ": point defense paid " + result.paidPointDefenseKwh() + " kWh.");
             results.add(result);

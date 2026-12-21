@@ -50,7 +50,8 @@ class MunicipalMaterialProcessorTest {
         assertElements(elements(charged), elements(apply(charged, result)));
         var repeated = processor.process(apply(charged, result));
         assertEquals(result, repeated);
-        var empty = world(false, 1); var emptyFinance = municipal(empty); var unavailable = processor.process(emptyFinance);
+        var empty = world(false, 1); var emptyFinance = municipal(empty);
+        var unavailable = processor.process(emptyFinance);
         assertEquals(0, unavailable.balanceSheets().getFirst().municipalMaterials().purchaseCredits());
         var unavailableSheet = unavailable.balanceSheets().getFirst();
         double unspentMaterials = unavailableSheet.municipalMaterials().serviceCoverage().values().stream()
@@ -61,8 +62,24 @@ class MunicipalMaterialProcessorTest {
                 unavailableSheet.uncollectedLocalCredits(), 1e-8);
         assertTrue(unavailable.commercialHubs().stream().filter(h -> h.entityId().equals("earth"))
                 .flatMap(h -> h.activeOrders().values().stream()).anyMatch(o -> o.demandKg() > 0));
-        var indebted = charged.withPlanetaryBalanceSheets(List.of(charged.planetaryBalanceSheets().getFirst().withOutstandingDebt(10000)));
-        assertEquals(0, processor.process(indebted).balanceSheets().getFirst().municipalMaterials().purchaseCredits());
+    }
+
+    @Test void debtBlockedReplacementFundingIsRefunded() {
+        var financed = municipal(world(false, 1));
+        var startingSheet = financed.planetaryBalanceSheets().getFirst();
+        double desiredMaterialFunding = Math.max(0, startingSheet.publicSectorFundingCredits()
+                - startingSheet.publicIndustrySubsidiesCredits());
+        var indebtedSheet = startingSheet.withOutstandingDebt(
+                Math.max(startingSheet.outstandingDebtCredits(), desiredMaterialFunding));
+        var indebted = financed.withPlanetaryBalanceSheets(List.of(indebtedSheet));
+
+        var settled = processor.process(indebted).balanceSheets().getFirst();
+
+        assertEquals(0, settled.municipalMaterials().purchaseCredits(), 1e-8);
+        assertEquals(startingSheet.publicIndustrySubsidiesCredits(), settled.publicSectorFundingCredits(), 1e-8,
+                "Funding blocked by municipal debt must be returned instead of recorded as spent.");
+        assertEquals(startingSheet.totalExpenditureCredits() - desiredMaterialFunding,
+                settled.totalExpenditureCredits(), 1e-8);
     }
 
     @Test void infrastructureReplacementRestoresWearWithoutGrowingTheAssetBase() {

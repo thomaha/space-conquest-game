@@ -17,8 +17,10 @@ class IntegratedSteelRouteTest {
                 "electric_arc_steelmaking", "graphite_electrode_manufacturing", "steel_casting_rolling");
         var owner = new Empire("owner", "Owner", "human", "Individualist", 1e12, 0, List.of("sol"),
                 List.of(), Map.of(), java.util.stream.Stream.concat(java.util.stream.Stream.of("industrial_production", "electricity"), apps.stream()).toList(), List.of());
-        var hub = new CommercialHub("hub", "earth", 0, 1e12, 1e12, 10,
-                Map.of("metalworking_tools_l0", new MarketOrder("metalworking_tools_l0", 1e12, 0, 1, 0)));
+        var constructionStock = Map.of(
+                "machinery", new MarketOrder("machinery", 1e12, 0, 1, 0),
+                "metalworking_tools_l0", new MarketOrder("metalworking_tools_l0", 1e12, 0, 1, 0));
+        var hub = new CommercialHub("hub", "earth", 0, 2e12, 2e12, 10, constructionStock);
         var state = GameState.builder().empires(List.of(owner)).solarSystems(DataModelLoader.loadSolarSystems())
                 .commercialHubs(List.of(hub)).build();
         for (String app : apps) {
@@ -65,7 +67,7 @@ class IntegratedSteelRouteTest {
         var stock = new HashMap<String, Double>();
         stock.put("metallurgical_coal", IndustryRecipeCatalog.find("metallurgical_coal_mining").outputsKg().get("metallurgical_coal"));
         stock.put("limestone", IndustryRecipeCatalog.find("limestone_quarrying").outputsKg().get("limestone"));
-        stock.put("iron_ore", 1370000.0); stock.put("steel_scrap", 125000.0);
+        stock.put("iron_ore", 1370000.0); stock.put("steel_scrap", 125000.0); stock.put("crude_steel", 40000.0);
         stock.put("oxygen_gas", IndustryRecipeCatalog.find("alloy_steel").inputsKg().get("oxygen_gas"));
         var processor = new RefinementProcessor();
         for (String app : List.of("coke_production", "pyro_iron_smelting", "alloy_steel", "steel_casting_rolling")) {
@@ -79,8 +81,8 @@ class IntegratedSteelRouteTest {
             result.producedOutputsKg().forEach((id, kg) -> stock.merge(id, kg, Double::sum));
             result.producedByproductsKg().forEach((id, kg) -> stock.merge(id, kg, Double::sum));
         }
-        assertEquals(980000, stock.get("steel"), 1e-8);
-        assertEquals(20000, stock.get("steel_scrap"), 1e-8);
+        assertEquals(1000000, stock.get("steel"), 1e-8);
+        assertEquals(35000, stock.get("steel_scrap"), 1e-8);
         assertEquals(0, stock.get("metallurgical_coke"), 1e-8);
         assertEquals(0, stock.get("pig_iron"), 1e-8);
         assertEquals(0, stock.get("limestone"), 1e-8);

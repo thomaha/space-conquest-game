@@ -45,7 +45,7 @@ public final class TradeSupplyPricing {
         operating += days * (capital * policy.transportMaintenanceDailyFraction() + policy.transportOperatingCreditsPerDay());
         double reserve = days * capital / policy.capitalRecoveryDays();
         double tax = SupplyPricingPolicy.taxRate(state, fleet.ownerEntityId());
-        double receipts = policy.requiredReceipts(operating, reserve, tax);
+        double receipts = policy.costCoveringReceipts(operating, reserve, tax);
         double tariff = com.spaceconquest.engine.market.MarketTariffPolicy
                 .tariffRate(state, target, fleet.ownerEntityId());
         double netReceiptRate = IndustryMarketProcessor.WHOLESALE_SHARE

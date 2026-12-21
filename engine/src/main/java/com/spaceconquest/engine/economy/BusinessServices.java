@@ -26,9 +26,10 @@ public final class BusinessServices {
         var financialTransfers = new ArrayList<FinancialDebtLedger.CashTransfer>();
         var accounts = new LinkedHashMap<String, IndustryAccount>();
         state.industryAccounts().forEach(a -> accounts.put(a.facilityId(), a));
+        var privateUtilityRevenueRequirements = new HashMap<String, Double>();
+        var utilityPolicy = PrivateUtilitySubscriptionPolicy.load();
         Map<String, Double> inputCostsByBody = inputCostsByBody(state, accounts);
-        Map<String, Double> electricityPrices = GridSupplyPricing.postedTariffs(state);
-        Set<String> planetarySurfaceBodies = PlanetaryTransportPolicy.planetarySurfaceBodyIds(state.solarSystems());
+        Map<String, Double> freightRatesByBody = FactoryFreightPolicy.ratesByBody(state, inputCostsByBody);
         double clearing = state.businessLedger().serviceClearingCredits();
         var financialJournal = state.financialDebtLedger();
         for (var facility : state.industrialFacilities()) {
@@ -81,8 +82,7 @@ public final class BusinessServices {
                     + optionalServiceUnits * categoryPolicy.requirementCredits(categoryDemand)
                     / Math.max(1e-9, requiredServiceUnits);
             double freightCost = due.getOrDefault(factoryFreightBill, 0.0)
-                    + freightInvoice(state, facility, account, inputCostsByBody, planetarySurfaceBodies,
-                    electricityPrices);
+                    + freightInvoice(facility, account, freightRatesByBody);
             double factoryAvailable = privateOwner ? Math.max(0, EconomicOwnership.cash(state, facility.ownerEntityId()))
                     : Math.max(0, account.operatingCashCredits());
             double servicePayment = Math.min(factoryAvailable, serviceInvoice);
@@ -119,6 +119,12 @@ public final class BusinessServices {
             BusinessCreditor serviceCreditor = new BusinessCreditor("SERVICE_WORKERS", facility.planetId());
             dueCreditors.put(factoryBill, serviceCreditor);
             dueCreditors.put(factoryFreightBill, serviceCreditor);
+            if (privateOwner && utilityPolicy.isProvider(facility.applicationId())) {
+                double maintenanceUnpaid = Math.max(0, invoice - payment);
+                double operatingResult = accounts.getOrDefault(facility.id(), account).realizedResultCredits();
+                double requiredRevenue = Math.max(0, serviceInvoice + freightCost + maintenanceUnpaid - operatingResult);
+                if (requiredRevenue > 0) privateUtilityRevenueRequirements.put(facility.id(), requiredRevenue);
+            }
         }
         var policy = SupplyPricingPolicy.current();
         for (var fleet : state.fleets()) {
@@ -149,6 +155,19 @@ public final class BusinessServices {
                 paidByOwner.merge(fleet.ownerEntityId(), payment, Double::sum);
                 transport.merge(fleet.ownerEntityId(), payment, Double::sum);
             }
+        }
+        if (!privateUtilityRevenueRequirements.isEmpty()) {
+            GameState utilityInput = state.toBuilder().industryAccounts(List.copyOf(accounts.values())).build();
+            var utility = PrivateUtilitySubscriptionSettlement.settle(utilityInput, accounts,
+                    privateUtilityRevenueRequirements);
+            state = utility.state();
+            accounts.clear();
+            accounts.putAll(utility.industryAccounts());
+            utility.industryPaymentsByOwner().forEach((owner, amount) -> {
+                paidByOwner.merge(owner, amount, Double::sum);
+                transport.merge(owner, amount, Double::sum);
+            });
+            financialTransfers.addAll(utility.transfers());
         }
         due.entrySet().removeIf(e -> e.getValue() <= 1e-9);
         dueCreditors.keySet().retainAll(due.keySet());
@@ -212,22 +231,10 @@ public final class BusinessServices {
         return totals;
     }
 
-    private static double freightInvoice(GameState state, IndustrialFacility facility, IndustryAccount account,
-                                         Map<String, Double> inputCostsByBody, Set<String> planetarySurfaceBodies,
-                                         Map<String, Double> electricityPrices) {
-        if (!planetarySurfaceBodies.contains(facility.planetId())) return 0.0;
-        double bodyInputs = inputCostsByBody.getOrDefault(facility.planetId(), 0.0);
-        if (bodyInputs <= 0 || account.inputCostsCredits() <= 0) return 0;
-        double bodyFreightCost = com.spaceconquest.engine.economy.PlanetaryTransportPolicy
-                .bodyPopulation(state, facility.planetId())
-                * com.spaceconquest.engine.economy.PlanetaryTransportPolicy.dailyTransportCostPerResident(
-                com.spaceconquest.engine.economy.PlanetaryTransportPolicy.GOODS, facility.planetId(),
-                state.commercialHubs(), com.spaceconquest.engine.economy.PlanetaryTransportPolicy
-                        .biofuelShare(state, facility.planetId()),
-                electricityPrices.getOrDefault(facility.planetId(), 0.0))
-                * com.spaceconquest.engine.economy.PlanetaryTransportPolicy.privateTransportShare(
-                state, facility.planetId());
-        return bodyFreightCost * account.inputCostsCredits() / bodyInputs;
+    private static double freightInvoice(IndustrialFacility facility, IndustryAccount account,
+                                         Map<String, Double> freightRatesByBody) {
+        return Math.max(0, account.inputCostsCredits())
+                * freightRatesByBody.getOrDefault(facility.planetId(), 0.0);
     }
 
     private static FinancialDebtLedger.CashTransfer factoryPaymentTransfer(GameState state,

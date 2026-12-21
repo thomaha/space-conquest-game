@@ -26,9 +26,9 @@ The immutable business ledger saves accumulated operating results, tax payments,
 
 ## Private operating decisions
 
-Before hiring, each private process compares full, half and quarter allocated staffing against available inputs, electricity, buyer cash, spot demand and funded contracts. A viable smaller operation requests fewer workers. Otherwise the process pauses hiring and production while retaining its allocated equipment and staffing settings. Existing inventory can still sell. Standing maintenance continues during a pause.
+Before hiring, each private process compares available line-capacity points against inputs, electricity, buyer cash, spot demand and funded contracts. After its first operating decision, it moves by at most one capacity point per day toward the current funded level, provided that intermediate capacity still covers cost. It can stop when no operating point is funded. Existing inventory can still sell. Standing maintenance continues during a pause.
 
-Accepted funded contracts continue to guide production when prices rise and the target margin is lost, provided physical inputs, working capital and power remain available. Contract escrow is buyer money for delivery rather than a producer advance. It cannot buy missing inputs for the supplier. Public operation retains explicit funding policy. These forecasts do not guarantee profitability, continuous supply or fulfillment.
+Accepted funded contracts continue to guide production when market prices move, provided physical inputs, working capital and power remain available. Contract escrow is buyer money for delivery rather than a producer advance. It cannot buy missing inputs for the supplier. Public operation retains explicit funding policy. These forecasts do not guarantee continuous supply or fulfillment.
 
 ## State industry policy
 

@@ -58,6 +58,7 @@ public final class PublicOperatingCapital {
     private static List<FundingRequest> reserveRequests(GameState state, Map<String, Double> postedTariffs) {
         var accounts = new HashMap<String, IndustryAccount>();
         state.industryAccounts().forEach(account -> accounts.putIfAbsent(account.facilityId(), account));
+        var freightRates = FactoryFreightPolicy.ratesByBody(state);
         var eligible = new ArrayList<IndustrialFacility>();
         for (var facility : state.industrialFacilities()) {
             if (IndustrialFacility.PUBLIC_STATE.equals(facility.ownershipType())
@@ -66,7 +67,8 @@ public final class PublicOperatingCapital {
         }
         boolean needsForecast = false;
         for (var facility : eligible) {
-            if (observedDailyCost(accounts.getOrDefault(facility.id(), IndustryAccount.empty(facility.id()))) <= 0) {
+            if (observedDailyCost(accounts.getOrDefault(facility.id(), IndustryAccount.empty(facility.id())),
+                    freightRates.getOrDefault(facility.planetId(), 0.0)) <= 0) {
                 needsForecast = true;
                 break;
             }
@@ -81,7 +83,7 @@ public final class PublicOperatingCapital {
         for (var facility : eligible) {
             var account = accounts.getOrDefault(facility.id(), IndustryAccount.empty(facility.id()));
             var request = request(state, facility, postedTariffs.getOrDefault(facility.planetId(), 0.0),
-                    readiness, account);
+                    readiness, account, freightRates.getOrDefault(facility.planetId(), 0.0));
             if (request != null) requests.add(request);
         }
         com.spaceconquest.engine.market.MarketPerformanceDiagnostics.finish(
@@ -92,9 +94,9 @@ public final class PublicOperatingCapital {
     }
 
     private static FundingRequest request(GameState state, IndustrialFacility facility, double postedTariff,
-            FacilityOperatingReadiness.Snapshot readiness, IndustryAccount account) {
+            FacilityOperatingReadiness.Snapshot readiness, IndustryAccount account, double freightRate) {
         var policy = OperatingReservePolicy.forFacilityApplication(facility.applicationId());
-        double observedDailyCost = observedDailyCost(account);
+        double observedDailyCost = observedDailyCost(account, freightRate);
         double dailyCost = observedDailyCost;
         if (dailyCost <= 0 && readiness != null)
             dailyCost = readiness.inspectWithElectricityTariff(facility.ownerEntityId(), facility.id(),
@@ -107,8 +109,8 @@ public final class PublicOperatingCapital {
         return required <= 0 ? null : new FundingRequest(facility, account, policy, required, 0, 0);
     }
 
-    private static double observedDailyCost(IndustryAccount account) {
-        return account.inputCostsCredits() + account.wageCostsCredits() + account.tariffCredits()
+    private static double observedDailyCost(IndustryAccount account, double freightRate) {
+        return account.inputCostsCredits() * (1 + freightRate) + account.wageCostsCredits() + account.tariffCredits()
                 + account.powerCostsCredits() + account.maintenanceCostsCredits();
     }
 

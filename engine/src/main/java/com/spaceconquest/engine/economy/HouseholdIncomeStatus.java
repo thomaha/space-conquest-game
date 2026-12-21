@@ -54,6 +54,17 @@ public record HouseholdIncomeStatus(String stratumId, List<Double> recentDailyIn
         return new HouseholdIncomeStatus(HouseholdDemandPolicy.load().stratum(professionId), List.of(), List.of(), -1, 0);
     }
 
+    public static HouseholdIncomeStatus starting(String professionId, String stratumId) {
+        return new HouseholdIncomeStatus("artisan".equals(professionId) ? "artisan" : stratumId,
+                List.of(), List.of(), -1, 0);
+    }
+
+    public HouseholdIncomeStatus withStratum(String value) {
+        return new HouseholdIncomeStatus(value, recentDailyIncomePerResidentCredits,
+                recentDailyTaxableArtisanIncomePerResidentCredits, recentDailyPreWelfareIncomePerResidentCredits,
+                lastRecordedTurn, dividendIncomeCredits);
+    }
+
     public int observedDays() { return recentDailyIncomePerResidentCredits.size(); }
 
     public double observedThirtyDayIncomeRunRateCredits() {
@@ -151,7 +162,8 @@ public record HouseholdIncomeStatus(String stratumId, List<Double> recentDailyIn
         append(taxableObservations, taxableArtisanIncomePerResidentCredits, policy.incomeWindowDays());
         append(preWelfareObservations, dailyPreWelfareIncomePerResidentCredits, policy.incomeWindowDays());
         String updatedStratum = stratumId;
-        if (turn % policy.incomeWindowDays() == 0 && observations.size() >= policy.incomeWindowDays()) {
+        if (!"artisan".equals(stratumId) && turn % policy.incomeWindowDays() == 0
+                && observations.size() >= policy.incomeWindowDays()) {
             double observedIncome = observations.stream().mapToDouble(Double::doubleValue).sum();
             double thirtyDayEquivalent = observedIncome * 30.0 / policy.incomeWindowDays();
             updatedStratum = classify(thirtyDayEquivalent, savingsPerResidentCredits, stratumId, policy);
@@ -178,7 +190,11 @@ public record HouseholdIncomeStatus(String stratumId, List<Double> recentDailyIn
                     ? 1 : 0;
             default -> 0;
         };
-        return switch (Math.max(Math.max(incomeRank, wealthRank), retainedRank)) {
+        return stratum(Math.max(Math.max(incomeRank, wealthRank), retainedRank));
+    }
+
+    private static String stratum(int rank) {
+        return switch (rank) {
             case 2 -> "affluent";
             case 1 -> "comfortable";
             default -> "basic";

@@ -5,13 +5,13 @@ import com.spaceconquest.engine.*;
 import java.io.IOException;
 
 /** Shared economic assumptions, independent of named facilities or commodities. */
-public record SupplyPricingPolicy(double targetNetMargin, double capitalRecoveryDays,
+public record SupplyPricingPolicy(double investmentTargetNetMargin, double capitalRecoveryDays,
                                   double transportOperatingCreditsPerDay, double transportMaintenanceDailyFraction,
                                   int maximumImportCandidates, double dailyPriceAdjustmentFraction,
                                   double minimumSpotPriceMultiplier, double maximumSpotPriceMultiplier) {
     private static final SupplyPricingPolicy CURRENT = load();
     public SupplyPricingPolicy {
-        if (!Double.isFinite(targetNetMargin) || targetNetMargin < 0 || targetNetMargin >= 1
+        if (!Double.isFinite(investmentTargetNetMargin) || investmentTargetNetMargin < 0 || investmentTargetNetMargin >= 1
                 || !Double.isFinite(capitalRecoveryDays) || capitalRecoveryDays <= 0
                 || !Double.isFinite(transportOperatingCreditsPerDay) || transportOperatingCreditsPerDay < 0
                 || !Double.isFinite(transportMaintenanceDailyFraction) || transportMaintenanceDailyFraction < 0
@@ -52,11 +52,24 @@ public record SupplyPricingPolicy(double targetNetMargin, double capitalRecovery
         }
         return java.util.Map.copyOf(rates);
     }
-    /** Capital reserves are not deductions in the current realized corporate profit-tax ledger. */
-    public double requiredReceipts(double operatingCosts, double capitalReserve, double taxRate) {
-        double denominator = 1 - taxRate - targetNetMargin;
-        if (!Double.isFinite(operatingCosts) || operatingCosts < 0 || !Double.isFinite(capitalReserve) || capitalReserve < 0
-                || !Double.isFinite(taxRate) || taxRate < 0 || taxRate > 1) return Double.POSITIVE_INFINITY;
+    /** Cost-cover floor after tax; the capital reserve is funded from after-tax cash. */
+    public double costCoveringReceipts(double operatingCosts, double capitalReserve, double taxRate) {
+        if (!validCosts(operatingCosts, capitalReserve, taxRate)) return Double.POSITIVE_INFINITY;
+        double afterTaxShare = 1 - taxRate;
+        if (afterTaxShare <= 0) return capitalReserve <= 0 ? operatingCosts : Double.POSITIVE_INFINITY;
+        return operatingCosts + capitalReserve / afterTaxShare;
+    }
+
+    /** Receipts needed for the investment appraisal margin; never used to set market prices. */
+    public double targetMarginReceipts(double operatingCosts, double capitalReserve, double taxRate) {
+        double denominator = 1 - taxRate - investmentTargetNetMargin;
+        if (!validCosts(operatingCosts, capitalReserve, taxRate)) return Double.POSITIVE_INFINITY;
         return denominator <= 0 ? Double.POSITIVE_INFINITY : ((1 - taxRate) * operatingCosts + capitalReserve) / denominator;
+    }
+
+    private boolean validCosts(double operatingCosts, double capitalReserve, double taxRate) {
+        return Double.isFinite(operatingCosts) && operatingCosts >= 0
+                && Double.isFinite(capitalReserve) && capitalReserve >= 0
+                && Double.isFinite(taxRate) && taxRate >= 0 && taxRate <= 1;
     }
 }

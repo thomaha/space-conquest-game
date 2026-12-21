@@ -25,7 +25,7 @@ class HouseholdSavingsCustodyTest {
     void artisanEntrantsReceiveOnlyConfiguredShareOfTransferredSavings() {
         HouseholdAccount farmers = household("farmer", 100, 1_000);
         Map<String, HouseholdAccount> previous = Map.of(farmers.key(), farmers);
-        String artisans = "earth/human/artisan";
+        String artisans = HouseholdAccount.key("earth", "human", "artisan", "artisan");
 
         Map<String, Double> moved = HouseholdSavingsCustody.allocate("earth",
                 Map.of(farmers.key(), 50L, artisans, 50L), previous, 0.10);

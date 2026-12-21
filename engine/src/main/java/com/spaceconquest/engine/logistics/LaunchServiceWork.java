@@ -47,7 +47,7 @@ public final class LaunchServiceWork {
         var quote = quote(state, facility);
         if (quote.capacityKg() <= 0) return Double.POSITIVE_INFINITY;
         double share = payloadKg / quote.capacityKg();
-        return Math.max(floor, SupplyPricingPolicy.current().requiredReceipts(
+        return Math.max(floor, SupplyPricingPolicy.current().costCoveringReceipts(
                 (quote.payrollCredits() + quote.maintenanceCredits()) * share + powerCost,
                 quote.capitalReserveCredits() * share, SupplyPricingPolicy.taxRate(state, facility.ownerEntityId())));
     }

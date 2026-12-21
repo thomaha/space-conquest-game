@@ -35,6 +35,9 @@ class FarmingApplicationDataTest {
         var recipe = IndustryRecipeCatalog.find("industrial_soil_cultivation");
         assertEquals(600, recipe.inputsKg().get("field_crop_seed_stock"), 1e-9);
         assertEquals(600, recipe.outputsKg().get("field_crop_seed_stock"), 1e-9);
+        assertEquals(3600, recipe.outputsKg().get("food_matrix"), 1e-9);
+        assertTrue(recipe.infrastructure().byproductMaterialIds().contains("food_matrix"));
+        assertEquals(14400, recipe.outputsKg().get("harvested_crops"), 1e-9);
         assertTrue(recipe.inputSources().stream().anyMatch(input ->
                 input.source() == ProcessInput.Source.MARKET && input.materialId().equals("field_crop_seed_stock")
                         && Math.abs(input.kgPerBatch() - 600) < 1e-9));

@@ -50,7 +50,7 @@ final class FacilityOperatingStatus {
                     : LocalizationCatalog.format("ui.industry.status.paid_workers", account.paidWorkers(), facility.allocatedWorkers()));
             if (account.farmingState().cultivatedBatches() > 0)
                 detail.add(LocalizationCatalog.format("ui.industry.status.growing_crop",
-                        String.format(Locale.getDefault(), "%,.3f", account.farmingState().cultivatedBatches()), account.farmingState().lastWorkedTurn()));
+                        String.format(Locale.getDefault(), "%,.2f", account.farmingState().cultivatedBatches()), account.farmingState().lastWorkedTurn()));
         }
         if (decision != null) detail.add(LocalizationCatalog.format("ui.industry.status.decision",
                 OperatingDecisionText.reason(decision.reason()), decision.requestedWorkers()));

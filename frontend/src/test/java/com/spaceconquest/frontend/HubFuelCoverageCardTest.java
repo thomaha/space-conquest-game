@@ -50,10 +50,10 @@ class HubFuelCoverageCardTest {
         pending.getFirst().run();
         var preview = fx(() -> {
             var text = ((Label) card.lookup("#hub-fuel-coverage-details")).getText();
-            assertTrue(text.contains("Usable on hand: 100.000 kg | With paid inbound: 100.000 kg"));
+            assertTrue(text.contains("Usable on hand: 100.00 kg | With paid inbound: 100.00 kg"));
             assertTrue(text.contains("Limiting ingredients on hand: " + MaterialDisplayNames.name("liquid_hydrogen")));
-            assertTrue(text.contains("Reorder 34.000 kg | Target 51.000 kg"));
-            assertTrue(text.contains("Outstanding request 34.000 kg"));
+            assertTrue(text.contains("Reorder 34.00 kg | Target 51.00 kg"));
+            assertTrue(text.contains("Outstanding request 34.00 kg"));
             assertTrue(text.contains("No completed demand history"));
             var warnings = ((Label) card.lookup("#hub-fuel-coverage-warnings")).getText();
             assertTrue(warnings.contains("No stock at an accessible source hub: " + MaterialDisplayNames.name("liquid_hydrogen")));
@@ -92,7 +92,7 @@ class HubFuelCoverageCardTest {
         pending.getLast().run();
         var latest = fx(() -> ((Label) card.lookup("#hub-fuel-coverage-details")).getText());
         assertTrue(latest.contains(MaterialDisplayNames.name("rp1_kerosene")));
-        assertTrue(latest.contains("Usable on hand: 0.000 kg"));
+        assertTrue(latest.contains("Usable on hand: 0.00 kg"));
         pending.getFirst().run();
         assertEquals(latest, fx(() -> ((Label) card.lookup("#hub-fuel-coverage-details")).getText()));
     }
@@ -111,7 +111,7 @@ class HubFuelCoverageCardTest {
         pending.getFirst().run();
         fx(() -> {
             var details = ((Label) card.lookup("#hub-fuel-coverage-details")).getText();
-            assertTrue(details.contains("Rolling withdrawals 8.500 kg/day | Deliveries 8.500 kg/day | 2 observed days | 2 stockout days"));
+            assertTrue(details.contains("Rolling withdrawals 8.50 kg/day | Deliveries 8.50 kg/day | 2 observed days | 2 stockout days"));
             assertTrue(details.contains("last 30 completed days"));
             assertTrue(((Label) card.lookup("#hub-fuel-coverage-warnings")).getText().contains("may understate demand"));
             return null;

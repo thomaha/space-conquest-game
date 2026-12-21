@@ -346,7 +346,9 @@ public record RefineryProcess(List<String> feedstocks, String defaultFeedstock, 
         if (outputs.isEmpty()) { if (blocker.isEmpty()) blocker = "No recoverable products"; maximum = 0; }
         if (maximum <= 0 && blocker.isEmpty()) blocker = "Tailings storage full";
         var recipe = new IndustryRecipeCatalog.Recipe(template.applicationId(), template.requiredTechnologies(), template.improvements(),
-                inputs, outputs, template.workersPerBatch(), template.minTier(), profile.work().energyKwhPerBatch() / 24, false, process,
+                inputs, outputs, template.workersPerBatch(), template.minTier(),
+                com.spaceconquest.engine.PhysicalUnitRounding.kilowatts(profile.work().energyKwhPerBatch() / 24),
+                false, process,
                 profile.work(), template.factory(), plannedInputSources(inputs, ambient));
         return new Plan(recipe, profile, inventory, intake, residue, maximum, blocker,
                 outputAssays(process, profile, familyFeedAssay, outputs, template.applicationId()));

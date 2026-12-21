@@ -16,7 +16,7 @@ public final class WeaponImpactResolver {
         public Impact { disabledMounts = List.copyOf(disabledMounts); }
         public String description() {
             return String.format(java.util.Locale.ROOT,
-                    "shields absorbed %.3f; shield bypass %.3f; armor prevented %.3f; hull damage %.3f; electronics damage %.3f%s",
+                    "shields absorbed %.2f; shield bypass %.2f; armor prevented %.2f; hull damage %.2f; electronics damage %.2f%s",
                     shieldAbsorbed, shieldBypass, armorPrevented, hullDamage, electronicsDamage,
                     disabledMounts.isEmpty() ? "" : "; disabled mounts " + disabledMounts);
         }
@@ -54,7 +54,7 @@ public final class WeaponImpactResolver {
             double accuracy = hit.accuracy(acceleration(design, ship));
             if (accuracy <= 0 || accuracy < 1 && random.nextDouble() >= accuracy) {
                 actions.add(new TacticalCombatProcessor.CombatActionReport("WEAPON_MISS", String.format(java.util.Locale.ROOT,
-                        "%s missed: accuracy %.1f%% at %.3f km; target acceleration %.3f m/s²",
+                        "%s missed: accuracy %.1f%% at %.2f km; target acceleration %.2f m/s²",
                         hit.weapon().name(), accuracy * 100, hit.separationMeters() / 1000, acceleration(design, ship)), 0, ship.id()));
                 continue;
             }

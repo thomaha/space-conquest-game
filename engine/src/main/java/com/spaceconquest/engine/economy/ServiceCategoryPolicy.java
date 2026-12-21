@@ -44,7 +44,8 @@ public record ServiceCategoryPolicy(Map<String, Category> categories,
 
         public double residentUnits(long residents, String stratum) {
             if (residents < 0) throw new IllegalArgumentException("Negative resident count");
-            return residents * householdUnitsPerResidentDay.getOrDefault(stratum, 0.0);
+            return residents * householdUnitsPerResidentDay.getOrDefault(stratum,
+                    householdUnitsPerResidentDay.getOrDefault("basic", 0.0));
         }
 
         public double dailyUnitCostCredits() {

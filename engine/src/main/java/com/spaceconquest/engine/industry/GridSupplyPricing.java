@@ -52,10 +52,8 @@ public final class GridSupplyPricing {
         var workers = new HashMap<String, Integer>(); var wages = new HashMap<String, Double>();
         var cashByFacility = FacilitySupplyPricing.cashByFacility(state);
         state.industrialFacilities().forEach(f -> {
-            double wage = Profession.getBaseWageForProfession(f.workerProfessionId());
-            int paid = Math.min(f.allocatedWorkers(), wage <= 0 ? f.allocatedWorkers() : (int) Math.min(Integer.MAX_VALUE,
-                    cashByFacility.getOrDefault(f.id(), 0.0) / wage));
-            workers.put(f.id(), paid); wages.put(f.id(), paid * wage);
+            int paid = FacilityPayroll.affordableWorkers(f, cashByFacility.getOrDefault(f.id(), 0.0));
+            workers.put(f.id(), paid); wages.put(f.id(), FacilityPayroll.dailyCostCredits(f, paid));
         });
         MarketPerformanceDiagnostics.finish("grid_payroll", state.industrialFacilities().size(), payrollTimingStart);
         long generationTimingStart = MarketPerformanceDiagnostics.start();
@@ -184,7 +182,7 @@ public final class GridSupplyPricing {
             Map<String, Double> generationByOwner, Map<String, Double> taxRateByOwner) {
         double price = 0.0;
         for (var owner : costsByOwner.keySet()) {
-            double receipts = SupplyPricingPolicy.current().requiredReceipts(costsByOwner.get(owner),
+            double receipts = SupplyPricingPolicy.current().costCoveringReceipts(costsByOwner.get(owner),
                     reservesByOwner.get(owner), taxRateByOwner.getOrDefault(owner, 0.0));
             double required = receipts / generationByOwner.get(owner);
             if (Double.isFinite(required)) price = Math.max(price, required);

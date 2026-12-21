@@ -168,7 +168,8 @@ public final class OpeningIndustrySeeder {
         var requested = new TreeMap<String, Double>();
         for (var facility : additions) {
             var generation = DevelopmentKnowledge.definition(facility.applicationId()).generation(1);
-            double daily = facility.allocatedWorkers() * Profession.getBaseWageForProfession(facility.workerProfessionId());
+            double daily = com.spaceconquest.engine.industry.FacilityPayroll.dailyCostCredits(facility,
+                    facility.allocatedWorkers());
             if (generation.recipe() != null) {
                 double batches = plan.plannedBatchesPerDay.getOrDefault(facility.applicationId(),
                         plan.baseBatches(facility.applicationId()) * plan.units.get(facility.applicationId()));
@@ -218,8 +219,8 @@ public final class OpeningIndustrySeeder {
                     .withPublicSubsidy(policy != null && policy.infrastructureFundingShare() > 0);
             double operatingCapital = cash - inputCost;
             int openingPaidWorkers = openingPaidWorkers(facility, operatingCapital);
-            double openingWages = openingPaidWorkers
-                    * Profession.getBaseWageForProfession(facility.workerProfessionId());
+            double openingWages = com.spaceconquest.engine.industry.FacilityPayroll.dailyCostCredits(facility,
+                    openingPaidWorkers);
             boolean privateFacility = IndustrialFacility.PRIVATE_CORPORATE.equals(facility.ownershipType());
             account = account.withOperatingCash(privateFacility ? 0.0 : operatingCapital)
                     .withDailyPayroll(openingPaidWorkers, openingWages);
@@ -316,9 +317,7 @@ public final class OpeningIndustrySeeder {
     }
 
     private static int openingPaidWorkers(IndustrialFacility facility, double operatingCapital) {
-        double wage = Profession.getBaseWageForProfession(facility.workerProfessionId());
-        if (wage <= 0.0) return facility.allocatedWorkers();
-        return (int) Math.min(facility.allocatedWorkers(), Math.floor(operatingCapital / wage));
+        return com.spaceconquest.engine.industry.FacilityPayroll.affordableWorkers(facility, operatingCapital);
     }
 
     private static double openingInputCost(GameState state, String hubId, String facilityId,

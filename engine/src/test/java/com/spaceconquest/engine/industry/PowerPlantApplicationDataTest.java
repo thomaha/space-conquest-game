@@ -76,9 +76,9 @@ class PowerPlantApplicationDataTest {
             previousFuelRate = plant.fuelKgPerTierDay();
             previousTimberBill = plant.constructionMaterialsKg().get("sawn_timber");
         }
-        assertEquals(6750, application.powerPlant().fuelKgPerTierDay(), 1e-9);
-        assertEquals(4500, application.development().generation(7).powerPlant().fuelKgPerTierDay(), 1e-9);
-        assertEquals(3375, application.development().generation(10).powerPlant().fuelKgPerTierDay(), 1e-9);
+        assertEquals(4500, application.powerPlant().fuelKgPerTierDay(), 1e-9);
+        assertEquals(3000, application.development().generation(7).powerPlant().fuelKgPerTierDay(), 1e-9);
+        assertEquals(2250, application.development().generation(10).powerPlant().fuelKgPerTierDay(), 1e-9);
     }
 
     @Test void timberCanUseTheExistingLocalWoodChipPreparationRoute() {
@@ -177,7 +177,7 @@ class PowerPlantApplicationDataTest {
                 .industryAccounts(List.of(IndustryAccount.empty("plant").withOperatingCash(100000))).build();
         var result = new PowerGenerationProcessor().process(state, Map.of("plant", 25), Map.of("plant", 0.0), false);
         assertEquals(250, result.generationKw().get("world"), 1e-9);
-        assertEquals(750, result.hubs().getFirst().activeOrders().get("wood_chips").supplyKg(), 1e-9);
+        assertEquals(3000, result.hubs().getFirst().activeOrders().get("wood_chips").supplyKg(), 1e-9);
         double consumedKg = order.supplyKg() - result.hubs().getFirst().activeOrders().get("wood_chips").supplyKg();
         assertEquals(consumedKg * com.spaceconquest.engine.market.MarketHubPricing.buyerPrice(hub, order.pricePerKg()),
                 result.accounts().getFirst().inputCostsCredits(), 1e-9);
@@ -212,7 +212,8 @@ class PowerPlantApplicationDataTest {
 
             assertEquals(50000, plant.kwPerTier());
             if (level == 1) assertEquals(1.0, plant.fuelKgPerTierDay());
-            else assertEquals(previousFuelRate / 1.05, plant.fuelKgPerTierDay(), 1e-9);
+            else assertEquals(com.spaceconquest.engine.PhysicalUnitRounding.kilograms(previousFuelRate / 1.05),
+                    plant.fuelKgPerTierDay(), 1e-9);
             assertEquals(level, MaterialGradePolicy.minimumGrade(electronics, materials));
             assertEquals(level, MaterialGradePolicy.minimumGrade(computers, materials));
             assertTrue(bill.containsKey(electronics));
@@ -244,7 +245,7 @@ class PowerPlantApplicationDataTest {
             double previousResearchCost = 0;
             for (int level = 1; level <= 10; level++) {
                 var generation = application.development().generation(level);
-                assertTrue(generation.powerPlant().fuelKgPerTierDay() < previousFuelRate, application.id());
+                assertTrue(generation.powerPlant().fuelKgPerTierDay() <= previousFuelRate, application.id());
                 assertTrue(generation.researchPoints() > previousResearchCost, application.id());
                 assertEquals(level - 1, generation.sizes().get(1).equipment().getFirst().minimumLevel());
                 if (level > 1) {

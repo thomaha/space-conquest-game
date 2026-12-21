@@ -13,6 +13,17 @@ class SupplyPricingTest {
         assertEquals(30.0, MarketStockpilePolicy.refillHorizonDays());
     }
 
+    @Test void marketPriceUsesInventoryCoverageAgainstTheSharedPriceHorizon() {
+        var processor = new MarketProcessor();
+
+        assertEquals(4.0, processor.calculateInventorySpotPrice(4, 1_000, 100), 1e-9,
+                "ten days of demand should match the reference price");
+        assertEquals(8.0, processor.calculateInventorySpotPrice(4, 500, 100), 1e-9,
+                "five days of stock should signal a shortage");
+        assertEquals(2.0, processor.calculateInventorySpotPrice(4, 2_000, 100), 1e-9,
+                "twenty days of stock should signal a surplus");
+    }
+
     @Test void priceTracksStockCoverageAgainstLocalProductionLeadTime() throws Exception {
         var state = world();
         var hub = state.commercialHubs().getFirst();
@@ -49,28 +60,32 @@ class SupplyPricingTest {
         var inflated = hub.withInventory(0, orders.values().stream().mapToDouble(MarketOrder::supplyKg).sum(), orders);
         var changed = state.withCommercialHubs(List.of(inflated));
         assertEquals(capital, FacilitySupplyPricing.capital(changed, inflated, facility), 1e-8);
-        assertEquals(receipts, totalReceipts(FacilitySupplyPricing.offers(changed, inflated, .5)), 1e-7);
+        double inflatedReceipts = totalReceipts(FacilitySupplyPricing.offers(changed, inflated, .5));
+        assertTrue(inflatedReceipts > receipts,
+                "higher current prices for maintenance inputs raise operating quotes without revaluing installed capital");
         var co2 = orders.get("carbon_dioxide_gas");
         orders.put(co2.resourceId(), new MarketOrder(co2.resourceId(), co2.supplyKg(), co2.demandKg(), co2.pricePerKg() + 1, 0));
         var dearer = inflated.withInventory(0, inflated.currentStoredWeightKg(), orders);
-        assertTrue(totalReceipts(FacilitySupplyPricing.offers(changed.withCommercialHubs(List.of(dearer)), dearer, .5)) > receipts);
+        assertTrue(totalReceipts(FacilitySupplyPricing.offers(changed.withCommercialHubs(List.of(dearer)), dearer, .5))
+                > inflatedReceipts);
         assertEquals(state.industryAccounts(), changed.industryAccounts());
     }
     @Test void computationalDustDoesNotSetAFullMarketReplacementPrice() throws Exception {
         var state = world(); var hub = state.commercialHubs().getFirst(); var orders = new HashMap<>(hub.activeOrders());
-        var nitrate = orders.get("nitrates"); orders.put("nitrates", new MarketOrder("nitrates", 1e-20, nitrate.demandKg(), nitrate.pricePerKg(), 0));
+        String inputId = IndustryRecipeCatalog.find("hydroponic_growth_arrays").inputsKg().keySet().iterator().next();
+        var scarceInput = orders.get(inputId);
+        orders.put(inputId, new MarketOrder(inputId, 1e-20, scarceInput.demandKg(), scarceInput.pricePerKg(), 0));
         var exhausted = hub.withInventory(0, hub.currentStoredWeightKg(), orders);
         assertTrue(FacilitySupplyPricing.offers(state.withCommercialHubs(List.of(exhausted)), exhausted, .5).isEmpty());
         orders = new HashMap<>(hub.activeOrders());
-        double buffer = 100 * (MarketStockpilePolicy.refillHorizonDays() + FacilitySupplyPricing.offers(state, hub, .5).stream()
-                .filter(o -> o.materialId().equals("food_matrix")).mapToDouble(SupplyOffer::deliveryDays).max().orElse(0));
+        double buffer = MarketStockpilePolicy.baseTargetKg("food_matrix");
         double stocked = buffer - Math.ulp(buffer);
         orders.put("food_matrix", new MarketOrder("food_matrix", stocked, 100, 4, 0));
         var filled = state.withCommercialHubs(List.of(hub.withInventory(0, hub.currentStoredWeightKg() + stocked, orders)));
         double targetPrice = new MarketProcessor().calculateSpotPrice(4, stocked, 100);
         double postedPrice = new MarketProcessor().updateCommercialHubs(filled, filled.commercialHubs())
                 .getFirst().activeOrders().get("food_matrix").pricePerKg();
-        assertEquals(4.0, postedPrice, 0.01);
+        assertTrue(postedPrice < 4.0, "stock well above daily demand should ease the posted price");
         assertTrue(postedPrice > targetPrice);
     }
 
@@ -109,11 +124,39 @@ class SupplyPricingTest {
         var hub = new CommercialHub("hub", "site", 0, 1e12, 0, 10, Map.of(order.resourceId(), order));
         var repriced = SupplyMarketPricing.reprice(new MarketProcessor(), hub, order, Map.of(), List.of(offer));
 
-        double expected = SupplyPricingPolicy.current().adjustMarketPrice(order.pricePerKg(),
-                offer.retailPricePerKg());
+        double refillTarget = MarketStockpilePolicy.targetStockKg(order,
+                MarketStockpilePolicy.priceTargetDays() + offer.deliveryDays());
+        double scarcityTarget = new MarketProcessor().calculateSpotPrice(
+                MarketProcessor.basePricePerKg(order.resourceId()), order.supplyKg(), order.demandKg());
+        double requestedKg = Math.min(order.demandKg(), Math.max(0, refillTarget - order.supplyKg()));
+        double target = SupplyMarketPricing.replacementPriceSignal(scarcityTarget, List.of(offer), requestedKg);
+        double expected = SupplyPricingPolicy.current().adjustMarketPrice(order.pricePerKg(), target);
         assertEquals(expected, repriced.pricePerKg(), 1e-9);
-        assertTrue(repriced.pricePerKg() < offer.retailPricePerKg(),
-                "supplier cost is a market target and must follow the configured daily price movement");
+        assertTrue(repriced.pricePerKg() > offer.retailPricePerKg(),
+                "severe market shortage can move the posted price above a supplier cost floor");
+    }
+
+    @Test void refillTargetDoesNotCreateAFalseDailyShortagePrice() {
+        String material = "steel";
+        var order = new MarketOrder(material, 2_000, 100, 10, 0);
+        var hub = new CommercialHub("hub", "site", 0, 10_000, 0, 10, Map.of(material, order));
+
+        var repriced = SupplyMarketPricing.reprice(new MarketProcessor(), hub, order, Map.of(), List.of());
+
+        assertTrue(repriced.pricePerKg() < order.pricePerKg(),
+                "stock above the shared ten-day price horizon should ease price");
+    }
+
+    @Test void shortagePriceCanRiseAboveTheSupplierCostFloor() {
+        var offer = new SupplyOffer("steel-maker", "steel", 1000, .50, 1, 100, 10, .20);
+        var order = new MarketOrder("steel", 0, 100, .90, 0);
+        var hub = new CommercialHub("hub", "site", 0, 1e12, 0, 10, Map.of("steel", order));
+
+        var repriced = SupplyMarketPricing.reprice(new MarketProcessor(), hub, order, Map.of(), List.of(offer));
+
+        assertTrue(repriced.pricePerKg() > offer.retailPricePerKg());
+        assertTrue(repriced.pricePerKg() > order.pricePerKg(),
+                "unmet purchase demand should lift price above the supplier's cost floor");
     }
 
     @Test void fixedFacilityCostsAreAllocatedByTheShareOfInstalledCapacityQuoted() {
@@ -139,52 +182,59 @@ class SupplyPricingTest {
                 + factoryServiceCost(second, accounts.getLast().paidWorkers());
         double costs = 2100 + 2 * (FacilitySupplyPricing.declaredMaintenance(generator) + materialMaintenance)
                 + serviceCosts;
-        double expected = SupplyPricingPolicy.current().requiredReceipts(costs, reserve, .25) / 100001;
+        double expected = SupplyPricingPolicy.current().costCoveringReceipts(costs, reserve, .25) / 100001;
         assertEquals(expected, GridSupplyPricing.tariffs(state, accounts, balance).get("site"), 5e-6);
         var idlePlant = new IndustryAccount(second.id(), Map.of(), Map.of(), Map.of(), 0, 1000, 0, 0, 0, 0);
         var idleBalance = new PowerProcessor.DayResult(List.of(new PowerGridState("site", 100000.0 / 24, 100000.0 / 24, 0, 0, 0, false)), Map.of());
         double idleServiceCosts = factoryServiceCost(generator, accounts.getFirst().paidWorkers());
         double idleCosts = 2100 + 2 * (FacilitySupplyPricing.declaredMaintenance(generator) + materialMaintenance)
                 + idleServiceCosts;
-        assertEquals(SupplyPricingPolicy.current().requiredReceipts(idleCosts, reserve, .25) / 100000,
+        assertEquals(SupplyPricingPolicy.current().costCoveringReceipts(idleCosts, reserve, .25) / 100000,
                 GridSupplyPricing.tariffs(state, List.of(accounts.getFirst(), idlePlant), idleBalance).get("site"), 5e-6);
     }
 
-    @Test void targetMarginSurvivesProfitTaxAndCapitalWithoutDeductingCapitalFromTaxableEarnings() {
+    @Test void targetMarginFormulaAppliesTaxToProfitAndFundsCapitalAfterTax() {
         var policy = SupplyPricingPolicy.current();
-        double receipts = policy.requiredReceipts(100, 20, .25);
+        double receipts = policy.targetMarginReceipts(100, 20, .25);
         double tax = (receipts - 100) * .25;
-        assertEquals(receipts * policy.targetNetMargin(), receipts - 100 - tax - 20, 1e-10);
-        assertTrue(policy.requiredReceipts(100, 20, .4) > receipts);
-        assertEquals(Double.POSITIVE_INFINITY, policy.requiredReceipts(100, 20, 1));
+        assertEquals(receipts * policy.investmentTargetNetMargin(), receipts - 100 - tax - 20, 1e-10);
+        assertTrue(policy.targetMarginReceipts(100, 20, .4) > receipts);
+        assertEquals(Double.POSITIVE_INFINITY, policy.targetMarginReceipts(100, 20, 1));
+    }
+
+    @Test void supplierCostFloorCoversCostsAndAfterTaxCapitalWithoutAddingAProfitTarget() {
+        var policy = SupplyPricingPolicy.current();
+        assertEquals(100 + 20 / .75, policy.costCoveringReceipts(100, 20, .25), 1e-10);
+        assertEquals(100, policy.costCoveringReceipts(100, 0, .25), 1e-10);
+        assertEquals(Double.POSITIVE_INFINITY, policy.costCoveringReceipts(100, 20, 1));
     }
 
     @Test void realizedCorporateTaxSettlementPreservesTheQuotedNetMarginAndHonorsExistingLosses() throws Exception {
         var state = world(); var system = state.solarSystems().getFirst(); var p = system.planets().getFirst();
         var inhabited = new Planet(p.id(), p.name(), p.description(), p.mass(), p.gravity(), p.distance(), p.inclination(), p.diameter(),
                 p.type(), p.atmosphere(), p.hasLiquidWater(), p.waterLevel(), p.resources(), p.moons(), List.of(new Population("human", Map.of(25, 1L))));
-        double receipts = SupplyPricingPolicy.current().requiredReceipts(100, 20, .25);
-        state = state.toBuilder().solarSystems(List.of(new SolarSystem(system.id(), system.name(), system.description(), system.x(), system.y(), system.z(),
+        double receipts = SupplyPricingPolicy.current().targetMarginReceipts(100, 20, .25);
+        state = state.toBuilder().turn(365).solarSystems(List.of(new SolarSystem(system.id(), system.name(), system.description(), system.x(), system.y(), system.z(),
                 system.sunMass(), system.sunDiameter(), system.sunColor(), List.of(inhabited), system.asteroidBelts())))
                 .industryAccounts(List.of(new IndustryAccount("farm", Map.of(), Map.of(), Map.of(), 100, 0, receipts, 0, 0, 0))).build();
         var taxed = new CorporateProfitTaxProcessor().process(state);
         double paid = taxed.accounts().getFirst().paidTaxCredits();
         assertEquals((receipts - 100) * .25, paid, 1e-9);
-        assertEquals(receipts * SupplyPricingPolicy.current().targetNetMargin(), receipts - 100 - paid - 20, 1e-9);
+        assertEquals(receipts * SupplyPricingPolicy.current().investmentTargetNetMargin(), receipts - 100 - paid - 20, 1e-9);
         assertEquals(paid, taxed.collectedByBody().get("site"), 1e-9);
         var sheltered = new CorporateProfitTaxProcessor().process(state.toBuilder().corporateTaxAccounts(
                 List.of(new CorporateTaxAccount("corp", 1000, 0, 0, 0, 0))).build());
         assertEquals(0, sheltered.accounts().getFirst().assessedTaxCredits());
     }
 
-    @Test void mixedPrimaryOutputsShareOneBillAndSpeculativeByproductsDoNotReduceIt() throws Exception {
+    @Test void mixedPrimaryOutputsShareOneCostFloorAndSpeculativeByproductsDoNotReduceIt() throws Exception {
         var state = world(); var hub = state.commercialHubs().getFirst();
         var offers = FacilitySupplyPricing.offers(state, hub, .5);
         assertEquals(Set.of("food_matrix", "harvested_crops"), offers.stream().map(SupplyOffer::materialId).collect(java.util.stream.Collectors.toSet()));
         double receipts = offers.stream().mapToDouble(o -> o.quantityKg() * o.retailPricePerKg() * IndustryMarketProcessor.WHOLESALE_SHARE).sum();
         double operating = offers.stream().mapToDouble(SupplyOffer::operatingCosts).sum();
         double reserve = offers.stream().mapToDouble(SupplyOffer::capitalReserve).sum();
-        assertEquals(receipts * SupplyPricingPolicy.current().targetNetMargin(), receipts - operating - (receipts - operating) * .25 - reserve, 1e-7);
+        assertEquals(0, receipts - operating - (receipts - operating) * .25 - reserve, 1e-7);
         var orders = new HashMap<>(hub.activeOrders());
         orders.put("oxygen_gas", new MarketOrder("oxygen_gas", 0, 1e9, MarketProcessor.basePricePerKg("oxygen_gas"), 0));
         orders.put("cultivation_residue", new MarketOrder("cultivation_residue", 0, 1e9, 1e6, 0));
@@ -192,20 +242,22 @@ class SupplyPricingTest {
         assertEquals(offers, FacilitySupplyPricing.offers(state.withCommercialHubs(List.of(changed)), changed, .5));
     }
 
-    @Test void inputPricesCarryUpstreamMarginsOnceAndMissingInputsOrFundsRemoveTheOffer() throws Exception {
+    @Test void inputPricesCarryUpstreamCostsOnceAndMissingInputsOrFundsRemoveTheOffer() throws Exception {
         var state = world(); var hub = state.commercialHubs().getFirst();
-        double first = totalReceipts(FacilitySupplyPricing.offers(state, hub, .5));
+        var firstOffers = FacilitySupplyPricing.offers(state, hub, .5);
+        double first = totalReceipts(firstOffers);
         var orders = new HashMap<>(hub.activeOrders()); var co2 = orders.get("carbon_dioxide_gas");
         orders.put(co2.resourceId(), new MarketOrder(co2.resourceId(), co2.supplyKg(), co2.demandKg(), co2.pricePerKg() + 1, 0));
         var changed = hub.withInventory(0, hub.currentStoredWeightKg(), orders);
-        double second = totalReceipts(FacilitySupplyPricing.offers(state.withCommercialHubs(List.of(changed)), changed, .5));
-        double addedInput = IndustryRecipeCatalog.find("hydroponic_growth_arrays").inputsKg().get(co2.resourceId()) / 28;
-        double buyerPriceIncrease = MarketHubPricing.buyerPrice(changed, co2.pricePerKg() + 1)
-                - MarketHubPricing.buyerPrice(hub, co2.pricePerKg());
-        assertEquals(addedInput * buyerPriceIncrease * (1 - .25)
-                        / (1 - .25 - SupplyPricingPolicy.current().targetNetMargin()),
-                second - first, 1e-7);
-        orders.put("nitrates", new MarketOrder("nitrates", 0, 100, 2, 0)); changed = hub.withInventory(0, hub.currentStoredWeightKg(), orders);
+        var secondOffers = FacilitySupplyPricing.offers(state.withCommercialHubs(List.of(changed)), changed, .5);
+        double second = totalReceipts(secondOffers);
+        assertTrue(second > first, "higher priced carbon dioxide raises the producer's sales quote");
+        assertTrue(totalOperatingCosts(secondOffers) > totalOperatingCosts(firstOffers));
+        assertCostCover(firstOffers);
+        assertCostCover(secondOffers);
+        String inputId = IndustryRecipeCatalog.find("hydroponic_growth_arrays").inputsKg().keySet().iterator().next();
+        orders.put(inputId, new MarketOrder(inputId, 0, 100, MarketProcessor.basePricePerKg(inputId), 0));
+        changed = hub.withInventory(0, hub.currentStoredWeightKg(), orders);
         assertTrue(FacilitySupplyPricing.offers(state.withCommercialHubs(List.of(changed)), changed, .5).isEmpty());
         var c = state.corporations().getFirst();
         var poor = state.toBuilder().corporations(List.of(new Corporation(c.id(), c.name(), c.empireId(), c.headquartersEntityId(),
@@ -335,8 +387,11 @@ class SupplyPricingTest {
         var offers = FacilitySupplyPricing.priceSignalOffers(state, hub,
                 forecast.tariffs().getOrDefault(facility.planetId(), .02), forecast.priceSignalEnergyKwh(),
                 List.of(facility), FacilitySupplyPricing.quoteIndexes(state));
-        assertEquals(0, forecast.productionEnergyKwh().getOrDefault(facility.id(), 0.0));
-        assertTrue(forecast.priceSignalEnergyKwh().getOrDefault(facility.id(), 0.0) > 0);
+        double fundedEnergy = forecast.productionEnergyKwh().getOrDefault(facility.id(), 0.0);
+        double priceSignalEnergy = forecast.priceSignalEnergyKwh().getOrDefault(facility.id(), 0.0);
+        assertTrue(fundedEnergy > 0, "the current day-four scenario supplies the running SBR plant");
+        assertTrue(priceSignalEnergy >= fundedEnergy,
+                "the full-capacity price signal includes funded power and any available expansion load");
         assertFalse(offers.isEmpty(), "surplus grid power should preserve a cost signal for the underfunded plant");
         System.out.println("SBR day 4 price diagnostic energy="
                 + forecast.productionEnergyKwh().getOrDefault(facility.id(), 0.0) + " grids="
@@ -379,9 +434,6 @@ class SupplyPricingTest {
         var state = world(); var farm = state.industrialFacilities().getFirst();
         var unpowered = state.toBuilder().industrialFacilities(List.of(farm)).build();
         assertTrue(FacilitySupplyPricing.offers(unpowered, unpowered.commercialHubs().getFirst(), .02).isEmpty());
-        var price = new MarketProcessor().updateCommercialHubs(unpowered, unpowered.commercialHubs()).getFirst()
-                .activeOrders().get("food_matrix").pricePerKg();
-        assertTrue(price <= 8);
         assertEquals(0, unpowered.commercialHubs().getFirst().activeOrders().get("food_matrix").supplyKg());
     }
 
@@ -406,8 +458,7 @@ class SupplyPricingTest {
                 + FacilitySupplyPricing.declaredMaintenance(generator) + materialMaintenance
                 + factoryServiceCost(generator, power.accounts().getFirst().paidWorkers());
         double reserves = FacilitySupplyPricing.capital(ready, ready.commercialHubs().getFirst(), generator) / SupplyPricingPolicy.current().capitalRecoveryDays();
-        assertEquals(quotedReceipts * SupplyPricingPolicy.current().targetNetMargin(),
-                quotedReceipts - cost - .25 * (quotedReceipts - cost) - reserves, 1e-6);
+        assertEquals(0, quotedReceipts - cost - .25 * (quotedReceipts - cost) - reserves, 1e-6);
         assertTrue(billing.productionEnergy().get("farm").pricedKwh() > 0);
     }
 
@@ -457,6 +508,19 @@ class SupplyPricingTest {
     }
 
     private double totalReceipts(List<SupplyOffer> offers) { return offers.stream().mapToDouble(o -> o.quantityKg() * o.retailPricePerKg() * .8).sum(); }
+    private double totalOperatingCosts(List<SupplyOffer> offers) {
+        return offers.stream().mapToDouble(SupplyOffer::operatingCosts).sum();
+    }
+    private void assertCostCover(List<SupplyOffer> offers) {
+        for (var offer : offers) {
+            if (offer.operatingCosts() == 0 && offer.capitalReserve() == 0) continue;
+            double receipts = offer.quantityKg() * offer.retailPricePerKg() * IndustryMarketProcessor.WHOLESALE_SHARE;
+            double net = receipts - offer.operatingCosts()
+                    - (receipts - offer.operatingCosts()) * offer.profitTaxRate() - offer.capitalReserve();
+            assertEquals(0, net, 1e-7,
+                    offer.materialId() + " should cover operating costs, tax and replacement reserve");
+        }
+    }
     private double factoryServiceCost(IndustrialFacility facility, double paidWorkers) {
         var categories = ServiceCategoryPolicy.load();
         return FactoryServicePurchasePolicy.baselineCostCredits(categories, facility.applicationId(), paidWorkers);

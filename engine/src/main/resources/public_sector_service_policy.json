@@ -4,7 +4,7 @@
     "law": {"basic": 0.035, "skilled": 0.01, "professional": 0.005},
     "health": {"basic": 0.025, "skilled": 0.015, "professional": 0.01},
     "welfare": {"basic": 0.0, "skilled": 0.0, "professional": 0.0},
-    "services": {"basic": 0.0, "skilled": 0.0, "professional": 0.0},
+    "services": {"basic": 0.035, "skilled": 0.01, "professional": 0.005},
     "infrastructure": {"basic": 0.035, "skilled": 0.01, "professional": 0.005},
     "militia": {"basic": 0.035, "skilled": 0.01, "professional": 0.005}
   },
@@ -15,6 +15,7 @@
     "medical_worker": "health",
     "engineer": "infrastructure",
     "technician": "infrastructure",
-    "soldier": "militia"
+    "soldier": "militia",
+    "bureaucrat": "services"
   }
 }

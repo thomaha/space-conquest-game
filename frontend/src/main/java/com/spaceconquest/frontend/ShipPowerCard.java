@@ -65,7 +65,7 @@ final class ShipPowerCard {
         if (profile.solarKw() > 0) {
             box.getChildren().add(label(LocalizationCatalog.format("ui.ship.power.solar",
                     String.format("%.1f", ShipPowerProcessor.solarKw(profile, power, environment)),
-                    String.format("%.3f", environment.fluxRelativeToEarth()),
+                    String.format("%.2f", environment.fluxRelativeToEarth()),
                     ShipSolarEnvironmentDisplayText.description(environment))));
             Button arrays = new Button(LocalizationCatalog.text(power.arraysDeployed()
                     ? "ui.ship.power.stow_arrays" : "ui.ship.power.deploy_arrays"));
@@ -178,7 +178,7 @@ final class ShipPowerCard {
                     String.format("%.1f", fleet.location().localFlight().motion().velocityMps()))));
             if (!fleet.location().inTransit() && fleet.flightMotion() != null && fleet.interstellarDistanceMeters() > 0)
                 box.getChildren().add(label(LocalizationCatalog.format("ui.ship.power.recovery.coasting",
-                        String.format("%.3f", fleet.flightMotion().positionMeters() / 1000),
+                        String.format("%.2f", fleet.flightMotion().positionMeters() / 1000),
                         String.format("%.1f", fleet.flightMotion().velocityMps()))));
             var command = new RecoverFleetTravelCommand(fleet.id());
             var paused = command.pausedPreview(state);

@@ -336,8 +336,9 @@ public class PowerGenerationProcessor {
 
         private double[] buyFuel(IndustrialFacility facility, String material, double requestedKg) {
             requestedKg = com.spaceconquest.engine.PhysicalUnitRounding.kilograms(requestedKg);
+            if (requestedKg <= 0.0) return new double[]{1.0, 0.0};
             CommercialHub hub = marketHub(facility);
-            if (hub == null || requestedKg <= 0.0) return new double[]{0.0, 0.0};
+            if (hub == null) return new double[]{0.0, 0.0};
             MarketOrder order = hub.activeOrders().get(material);
             if (order == null || order.supplyKg() <= 0.0) return new double[]{0.0, 0.0};
             var quote = com.spaceconquest.engine.market.MarketTariffPolicy.quote(state, hub,

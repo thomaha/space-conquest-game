@@ -1,0 +1,59 @@
+{
+  "fallback": {
+    "societyStructure": "Individualist",
+    "publicIndustryFacilityShare": 0.25,
+    "publicServiceDeliveryShare": 0.40,
+    "publicEducationFundingShare": 0.35,
+    "publicHealthFundingShare": 0.30,
+    "publicWelfareFundingShare": 0.10,
+    "privateIndustryCorporationRole": "manufacturing"
+  },
+  "publicOnlyApplications": [],
+  "profiles": [
+    {
+      "societyStructure": "Individualist",
+      "publicIndustryFacilityShare": 0.25,
+      "publicServiceDeliveryShare": 0.40,
+      "publicEducationFundingShare": 0.35,
+      "publicHealthFundingShare": 0.30,
+      "publicWelfareFundingShare": 0.10,
+      "privateIndustryCorporationRole": "manufacturing"
+    },
+    {
+      "societyStructure": "Collectivist",
+      "publicIndustryFacilityShare": 0.70,
+      "publicServiceDeliveryShare": 0.70,
+      "publicEducationFundingShare": 0.95,
+      "publicHealthFundingShare": 0.95,
+      "publicWelfareFundingShare": 0.90,
+      "privateIndustryCorporationRole": "manufacturing"
+    },
+    {
+      "societyStructure": "Authoritarian",
+      "publicIndustryFacilityShare": 0.60,
+      "publicServiceDeliveryShare": 0.65,
+      "publicEducationFundingShare": 0.70,
+      "publicHealthFundingShare": 0.70,
+      "publicWelfareFundingShare": 0.35,
+      "privateIndustryCorporationRole": "manufacturing"
+    },
+    {
+      "societyStructure": "Corporate Oligarchy",
+      "publicIndustryFacilityShare": 0.10,
+      "publicServiceDeliveryShare": 0.15,
+      "publicEducationFundingShare": 0.40,
+      "publicHealthFundingShare": 0.30,
+      "publicWelfareFundingShare": 0.05,
+      "privateIndustryCorporationRole": "manufacturing"
+    },
+    {
+      "societyStructure": "Hive Mind",
+      "publicIndustryFacilityShare": 1.0,
+      "publicServiceDeliveryShare": 1.0,
+      "publicEducationFundingShare": 1.0,
+      "publicHealthFundingShare": 1.0,
+      "publicWelfareFundingShare": 1.0,
+      "privateIndustryCorporationRole": "manufacturing"
+    }
+  ]
+}

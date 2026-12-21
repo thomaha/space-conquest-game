@@ -6,7 +6,7 @@ import com.spaceconquest.engine.ship.*;
 import com.spaceconquest.engine.market.*;
 import java.util.*;
 
-/** Surplus after actual route costs, tax, capital/operating reserves and the target net margin. */
+/** Surplus after actual route costs, tax and capital/operating reserves. */
 public final class TradeOperatingProfit {
     private TradeOperatingProfit() {}
     public static double estimate(LogisticsProcessor.ShipmentPreview preview, CommercialHub source, CommercialHub target) {
@@ -43,6 +43,6 @@ public final class TradeOperatingProfit {
         double reserve = (outgoing.days() + back.days()) * capital / policy.capitalRecoveryDays();
         double tariff = MarketTariffPolicy.tariffRate(state, target, ready.ownerEntityId());
         return revenue - taxableValue * tariff
-                - policy.requiredReceipts(replacement, reserve, SupplyPricingPolicy.taxRate(state, ready.ownerEntityId()));
+                - policy.costCoveringReceipts(replacement, reserve, SupplyPricingPolicy.taxRate(state, ready.ownerEntityId()));
     }
 }

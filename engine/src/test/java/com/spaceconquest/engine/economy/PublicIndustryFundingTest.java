@@ -12,7 +12,8 @@ class PublicIndustryFundingTest {
         var state = world(1e6); var economy = state.systemEconomies().getFirst();
         assertEquals(economy.sectorBudget(state, "infrastructure") * .75,
                 PublicIndustryFunding.reserved(state, economy), 1e-9);
-        assertEquals(0, PublicIndustryFunding.request(state, state.industrialFacilities().getFirst(), state.industryAccounts().getFirst()));
+        assertEquals(0, PublicIndustryFunding.request(state, state.industrialFacilities().getFirst(),
+                state.industryAccounts().getFirst(), FactoryFreightPolicy.ratesByBody(state)));
         var disabled = state.withIndustryAccounts(List.of(state.industryAccounts().getFirst().withPublicSubsidy(false)));
         assertEquals(0, PublicIndustryFunding.reserved(disabled, economy));
         assertEquals(0, PublicIndustryFunding.reserved(state, SystemEconomy.createDefault("remote", "owner", 100)));
@@ -20,7 +21,8 @@ class PublicIndustryFundingTest {
 
     @Test void actualOperatingSupportCannotExceedTheExistingInfrastructureAppropriation() throws Exception {
         var state = world(0); var facility = state.industrialFacilities().getFirst();
-        assertTrue(PublicIndustryFunding.request(state, facility, state.industryAccounts().getFirst()) > 0);
+        assertTrue(PublicIndustryFunding.request(state, facility, state.industryAccounts().getFirst(),
+                FactoryFreightPolicy.ratesByBody(state)) > 0);
         var result = new PlanetaryMunicipalProcessor().processMunicipalFinances(state);
         var account = result.industryAccounts().stream().filter(a -> a.facilityId().equals(facility.id())).findFirst().orElseThrow();
         var economy = state.systemEconomies().getFirst();
@@ -28,6 +30,13 @@ class PublicIndustryFundingTest {
         assertTrue(account.subsidyCredits() <= economy.sectorBudget(state, "infrastructure"));
         assertEquals(account.subsidyCredits(), account.operatingCashCredits(), 1e-9);
         assertEquals(state.empires(), result.updatedEmpires());
+    }
+
+    @Test void freightMarkupCannotExplodeWhenDailyFactoryPurchasesTemporarilyCollapse() throws Exception {
+        var state = world(1e6);
+        double rate = FactoryFreightPolicy.ratesByBody(state, Map.of("earth", 1.0)).get("earth");
+
+        assertEquals(0.25, rate, 1e-12);
     }
 
     private GameState world(double cash) throws Exception {

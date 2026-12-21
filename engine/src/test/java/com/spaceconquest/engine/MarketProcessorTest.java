@@ -28,7 +28,7 @@ public class MarketProcessorTest {
         // Surplus (high supply, low demand) -> price goes down
         double priceSurplus = marketProcessor.calculateSpotPrice(10.0, 200.0, 10.0);
         assertTrue(priceSurplus < 10.0, "Surplus price should be lower than base price");
-        assertEquals(20.0, marketProcessor.calculateSpotPrice(10.0, 0.0, 1.0e12), 0.01);
+        assertEquals(200.0, marketProcessor.calculateSpotPrice(10.0, 0.0, 1.0e12), 0.01);
         assertEquals(4.0, marketProcessor.calculateSpotPrice(10.0, 1.0e12, 0.0), 0.01);
     }
 
@@ -37,9 +37,18 @@ public class MarketProcessorTest {
         double smallTrade = marketProcessor.calculateSpotPrice(10.0, 0.5, 1.0);
         double largeTrade = marketProcessor.calculateSpotPrice(10.0, 500.0, 1_000.0);
 
-        assertEquals(13.33, smallTrade, 0.01);
+        assertEquals(20.0, smallTrade, 0.01);
         assertEquals(smallTrade, largeTrade, 1e-9);
         assertEquals(10.0, marketProcessor.calculateSpotPrice(10.0, 0.0, 0.0), 0.01);
+    }
+
+    @Test
+    void severeShortageCanPriceAboveTwoTimesReference() {
+        double reference = 10;
+
+        double price = marketProcessor.calculateSpotPrice(reference, 1, 10);
+
+        assertEquals(reference * 10, price, 0.01);
     }
 
     @Test
@@ -100,7 +109,7 @@ public class MarketProcessorTest {
         assertEquals(30.0, MarketProcessor.basePricePerKg("silver_ore"), 1e-9);
         assertEquals(0.03, MarketProcessor.basePricePerKg("limestone"), 1e-9);
         assertEquals(0.10, MarketProcessor.basePricePerKg("nitrogen_gas"), 1e-9);
-        assertEquals(0.10, MarketProcessor.basePricePerKg("oxygen_gas"), 1e-9);
+        assertEquals(0.065, MarketProcessor.basePricePerKg("oxygen_gas"), 1e-9);
         assertEquals(0.1, MarketProcessor.basePricePerKg("unlisted_ore"), 1e-9);
         assertEquals(1.0, MarketProcessor.basePricePerKg("unlisted_commodity"), 1e-9);
     }

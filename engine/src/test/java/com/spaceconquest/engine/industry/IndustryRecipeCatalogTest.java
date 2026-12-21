@@ -396,7 +396,7 @@ class IndustryRecipeCatalogTest {
         assertTrue(orbital.factory().permitsGravity(0));
         assertFalse(orbital.factory().permitsGravity(0.1));
         assertEquals(50000.0, orbital.work().energyKwhPerBatch());
-        assertEquals(2083.3333333333335, orbital.powerDrawKw());
+        assertEquals(2083, orbital.powerDrawKw());
     }
 
     @Test
@@ -464,7 +464,7 @@ class IndustryRecipeCatalogTest {
         assertTrue(orbital.factory().permitsGravity(0));
         assertFalse(orbital.factory().permitsGravity(0.1));
         assertEquals(808333.3333333333, orbital.work().energyKwhPerBatch(), 1e-6);
-        assertEquals(33680.55555555555, orbital.powerDrawKw(), 1e-6);
+        assertEquals(33681, orbital.powerDrawKw());
     }
 
     @Test

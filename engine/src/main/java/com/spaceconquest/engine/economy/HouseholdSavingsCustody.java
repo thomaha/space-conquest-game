@@ -122,12 +122,12 @@ public final class HouseholdSavingsCustody {
     }
 
     private static boolean isArtisanKey(String key) {
-        return key.endsWith("/artisan");
+        return key.contains("/artisan/");
     }
 
     private static String raceFromKey(String body, String key) {
         int start = body.length() + 1;
-        int end = key.lastIndexOf('/');
+        int end = key.indexOf('/', start);
         if (!key.startsWith(body + "/") || end <= start)
             throw new IllegalArgumentException("Household key does not match body: " + key);
         return key.substring(start, end);

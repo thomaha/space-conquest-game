@@ -10,7 +10,7 @@ package com.spaceconquest.engine.industry;
  * @param ownershipType           PUBLIC_STATE, PRIVATE_CORPORATE, or HIVE_GRID
  * @param tier                    scaling tier (1 to 4+)
  * @param allocatedWorkers        workforce headcount assigned
- * @param workerProfessionId      profession required to operate the facility
+ * @param workerProfessionId      primary or legacy profession; the captured production equipment holds the full crew mix
  * @param isUndergoingExpansion   true if currently undergoing tier upgrade
  * @param expansionProgress       normalized progress toward next tier (0.0 to 1.0)
  * @param productionEquipment     captured typed process capacity and operator proficiency, or legacy production

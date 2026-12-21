@@ -108,6 +108,7 @@ public class DataModelLoader {
             loaded = technologies;
             if (loaded == null) {
                 List<JsonNode> definitions = load("technologies.json", new TypeReference<>() {});
+                com.spaceconquest.engine.technology.TechnologyDataCompression.expand(definitions);
                 var combined = new java.util.ArrayList<>(definitions.stream()
                         .map(DataModelLoader::flattenApplications).toList());
                 combined.addAll(load("ship_equipment_technologies.json", new TypeReference<>() {}));

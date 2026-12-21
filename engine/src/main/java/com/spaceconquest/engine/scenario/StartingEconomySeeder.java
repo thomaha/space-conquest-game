@@ -63,8 +63,9 @@ public class StartingEconomySeeder {
         String corporatePrefix = setup.corporationIdPrefix() + empire.id() + "_";
 
         List<IndustrialFacility> plannedFacilities = new ArrayList<>(lineup.stream()
-                .map(spec -> facility(prefix + spec.id(), home, spec.application(), ownerFor(spec.ownerRole(), empire.id(),
-                        corporatePrefix, setup), spec.ownership(), tier,
+                .map(spec -> facility(prefix + spec.id(), home, spec.application(), ownerFor(
+                        openingOwnerRole(spec, empire), empire.id(), corporatePrefix, setup),
+                        openingOwnership(spec, empire), tier,
                         spec.workerCount(jobs), spec.profession()))
                 .toList());
         List<IndustrialFacility> facilities = commissionOpeningIndustry(
@@ -105,6 +106,22 @@ public class StartingEconomySeeder {
         if (setup.corporationGroups().stream().noneMatch(group -> group.role().equals(role)))
             throw new IllegalArgumentException("Unknown starting facility owner role: " + role);
         return corporationId(role, corporatePrefix);
+    }
+
+    private String openingOwnerRole(StartingEconomySetup.Facility facility, Empire empire) {
+        if (isHive(empire, StartingEconomySetup.load())) return StartingEconomySetup.load().publicOwnerRole();
+        if (openingOwnership(facility, empire).equals(IndustrialFacility.PUBLIC_STATE))
+            return StartingEconomySetup.load().publicOwnerRole();
+        String publicRole = StartingEconomySetup.load().publicOwnerRole();
+        return facility.ownerRole().equals(publicRole)
+                ? SocietalEconomicOwnershipPolicy.load().forSociety(empire.societyStructure())
+                .privateIndustryCorporationRole() : facility.ownerRole();
+    }
+
+    private String openingOwnership(StartingEconomySetup.Facility facility, Empire empire) {
+        if (isHive(empire, StartingEconomySetup.load())) return IndustrialFacility.HIVE_GRID;
+        return SocietalEconomicOwnershipPolicy.load().isPublicIndustry(empire.societyStructure(), facility.application())
+                ? IndustrialFacility.PUBLIC_STATE : IndustrialFacility.PRIVATE_CORPORATE;
     }
 
     private boolean isHive(Empire empire, StartingEconomySetup setup) {
@@ -370,7 +387,9 @@ public class StartingEconomySeeder {
         var servicePolicy = com.spaceconquest.engine.economy.ServiceSectorPolicy.load();
         double residentServiceCost = serviceCategories.residentRequirementCredits(headcount,
                 HouseholdDemandPolicy.load().stratum(profession));
-        dailyBasketCost += residentServiceCost * servicePolicy.householdServiceRequirementShare();
+        double householdServiceShare = race == null ? servicePolicy.householdServiceRequirementShare()
+                : SocietalEconomicOwnershipPolicy.load().householdServiceRequirementShare(race.societyStructure());
+        dailyBasketCost += residentServiceCost * householdServiceShare;
         double householdKwh = com.spaceconquest.engine.industry.PowerBillingProcessor
                 .householdDemandKwh(knowledge, hive, headcount);
         dailyBasketCost += householdKwh * com.spaceconquest.engine.industry.ElectricityPricingPolicy.current()

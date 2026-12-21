@@ -80,9 +80,11 @@ class MarketCreditPolicyTest {
                 Map.of("food_matrix", order));
         var indebted = new MarketAccount("hub", 0, 10_000);
 
-        double expected = (MarketStockpilePolicy.targetStockKg(order) - order.supplyKg()) * 4;
-        assertEquals(expected, MarketCreditPolicy.availableDemandBasketCredit(hub, indebted), 1e-9);
-        assertEquals(expected, MarketCreditPolicy.availableSupplierCredit(hub, indebted,
+        double gap = MarketStockpilePolicy.targetStockKg(order) - order.supplyKg();
+        double expectedBasket = gap * order.pricePerKg() * MarketCreditPolicy.WHOLESALE_SHARE;
+        double expectedSupplier = Math.min(expectedBasket, gap * 4);
+        assertEquals(expectedBasket, MarketCreditPolicy.availableDemandBasketCredit(hub, indebted), 1e-9);
+        assertEquals(expectedSupplier, MarketCreditPolicy.availableSupplierCredit(hub, indebted,
                 "food_matrix", 4), 1e-9);
     }
 

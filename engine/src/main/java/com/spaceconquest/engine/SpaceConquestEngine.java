@@ -1362,7 +1362,17 @@ public class SpaceConquestEngine implements GameEngine {
                         }
                     }
                 }
-                list.add(SystemEconomy.createDefault(sys.id(), ownerEmpireId, totalPop));
+                String systemOwnerEmpireId = ownerEmpireId;
+                String society = empiresList == null ? null : empiresList.stream()
+                        .filter(empire -> empire.id().equals(systemOwnerEmpireId))
+                        .map(Empire::societyStructure).findFirst().orElse(null);
+                var societalPolicy = com.spaceconquest.engine.scenario.SocietalEconomicOwnershipPolicy.load();
+                var societyProfile = societalPolicy.forSociety(society);
+                double householdServiceShare = societalPolicy.householdServiceRequirementShare(society);
+                list.add(SystemEconomy.createDefault(sys.id(), systemOwnerEmpireId, totalPop, householdServiceShare)
+                        .withSocietalFundingShares(societyProfile.publicEducationFundingShare(),
+                                societyProfile.publicHealthFundingShare(),
+                                societyProfile.publicWelfareFundingShare(), totalPop));
             }
         }
         return list;

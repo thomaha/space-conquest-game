@@ -24,6 +24,12 @@ public final class PersonalIncomeTax {
         return monthlyTaxPerResident * residents / bands.incomeWindowDays();
     }
 
+    static double limitToAvailableFunds(double assessedTax, double availableCredits) {
+        if (!Double.isFinite(assessedTax) || !Double.isFinite(availableCredits))
+            throw new IllegalArgumentException("Invalid household tax collection amount");
+        return Math.min(Math.max(0, assessedTax), Math.max(0, availableCredits));
+    }
+
     private static boolean validRates(double basic, double middle, double high) {
         return Double.isFinite(basic) && Double.isFinite(middle) && Double.isFinite(high)
                 && basic >= 0 && basic <= middle && middle <= high && high <= 0.5;

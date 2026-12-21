@@ -32,17 +32,18 @@ public final class FactoryStaffing {
     /** Estimates how long current output stock can satisfy demand before this line needs to restart. */
     public static double expectedIdleDays(GameState state, IndustrialFacility facility,
             IndustryRecipeCatalog.Recipe recipe, com.spaceconquest.engine.CommercialHub hub) {
-        if (hub == null || recipe == null || replenishmentBatches(state, facility, recipe, hub) > 0)
-            return Double.NaN;
+        if (hub == null || recipe == null) return Double.NaN;
         var byproducts = recipe.infrastructure() == null ? java.util.Set.<String>of()
                 : java.util.Set.copyOf(recipe.infrastructure().byproductMaterialIds());
         boolean hasPrimary = recipe.outputsKg().keySet().stream().anyMatch(id -> !byproducts.contains(id));
         boolean valuableByproducts = hasPrimary && byproductsCanDriveProduction(state, facility, recipe, hub, byproducts);
         double earliestNeed = Double.POSITIVE_INFINITY;
+        boolean hasOutputDemand = false;
         for (var output : recipe.outputsKg().entrySet()) {
             if (hasPrimary && !valuableByproducts && byproducts.contains(output.getKey())) continue;
             var order = hub.activeOrders().get(output.getKey());
             if (order == null || order.demandKg() <= 0) continue;
+            hasOutputDemand = true;
             double target = replenishmentTargetKg(hub, recipe, output.getKey());
             var account = state.industryAccounts().stream()
                     .filter(value -> value.facilityId().equals(facility.id())).findFirst().orElse(null);
@@ -53,7 +54,7 @@ public final class FactoryStaffing {
             earliestNeed = Math.min(earliestNeed,
                     Math.max(0, order.supplyKg() + heldOutput - target) / order.demandKg());
         }
-        return earliestNeed;
+        return hasOutputDemand && earliestNeed <= 0 ? Double.NaN : earliestNeed;
     }
     public static IndustrialFacility forAvailableWork(GameState state, IndustrialFacility facility, double availableKwh) {
         return forAvailableWork(state, facility, availableKwh, null);
@@ -95,6 +96,21 @@ public final class FactoryStaffing {
     public static double replenishmentBatches(GameState state, IndustrialFacility facility,
             IndustryRecipeCatalog.Recipe recipe, com.spaceconquest.engine.CommercialHub hub) {
         return replenishmentBatches(state, facility, recipe, hub, null);
+    }
+
+    /** Tiny demand pauses a line only while its output stock is already above target. */
+    public static boolean belowMinimumCrewDemandWithSurplus(GameState state, IndustrialFacility facility,
+            IndustryRecipeCatalog.Recipe recipe, com.spaceconquest.engine.CommercialHub hub, double batches) {
+        if (Double.isFinite(batches) && batches > 0
+                && demandSupportsMinimumCrew(state, facility, batches)) return false;
+        double idleDays = expectedIdleDays(state, facility, recipe, hub);
+        return Double.isFinite(idleDays) && idleDays > 0;
+    }
+
+    private static boolean demandSupportsMinimumCrew(GameState state, IndustrialFacility facility, double batches) {
+        if (!Double.isFinite(batches) || batches <= 0) return false;
+        double oneWorkerCapacity = ProductionWork.quote(state, facility, 1).batchesPerDay();
+        return batches + Math.max(1e-9, oneWorkerCapacity * 1e-9) >= oneWorkerCapacity;
     }
 
     private static double marketInputBatches(GameState state, IndustrialFacility facility,
@@ -145,7 +161,6 @@ public final class FactoryStaffing {
             primaryMass += output.getValue();
             primaryValue += output.getValue() * price;
         }
-        double saleableByproductMass = 0;
         double saleableByproductValue = 0;
         for (var output : recipe.outputsKg().entrySet()) {
             if (!byproducts.contains(output.getKey())) continue;
@@ -155,11 +170,10 @@ public final class FactoryStaffing {
             double price = com.spaceconquest.engine.market.OrePricing.bidPrice(hub, output.getKey(),
                     OreAssay.standard(output.getKey()))
                     * MarketCreditPolicy.WHOLESALE_SHARE;
-            saleableByproductMass += saleableKg;
             saleableByproductValue += saleableKg * price;
         }
-        return saleableByproductMass > 0 && primaryMass > 0
-                && saleableByproductValue / saleableByproductMass > primaryValue / primaryMass;
+        // A small, expensive residue must not win on unit price alone and pull a bulk line.
+        return saleableByproductValue > 0 && primaryMass > 0 && saleableByproductValue > primaryValue;
     }
     public static double replenishmentKg(GameState state, IndustrialFacility facility, IndustryRecipeCatalog.Recipe recipe,
             com.spaceconquest.engine.CommercialHub hub, String id, String requestedMaterial) {

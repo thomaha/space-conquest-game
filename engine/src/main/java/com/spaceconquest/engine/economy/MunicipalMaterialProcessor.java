@@ -72,7 +72,10 @@ public final class MunicipalMaterialProcessor {
             ledger.sellRecovered();
             publicSales.addAll(ledger.publicSales());
             ledger.purchase(economy, funded);
-            sheets.add(sheet.withMunicipalMaterials(ledger.snapshot(), ledger.sales, Math.max(0, ledger.purchaseBudget - ledger.spent)));
+            // Return the part withheld by municipal debt as well as funded money that found no local supply.
+            double unspentFunding = Math.max(0, desired - funded)
+                    + Math.max(0, ledger.purchaseBudget - ledger.spent);
+            sheets.add(sheet.withMunicipalMaterials(ledger.snapshot(), ledger.sales, unspentFunding));
         }
         return new Result(List.copyOf(sheets), List.copyOf(hubs.values()), List.copyOf(accounts.values()),
                 List.copyOf(publicSales));

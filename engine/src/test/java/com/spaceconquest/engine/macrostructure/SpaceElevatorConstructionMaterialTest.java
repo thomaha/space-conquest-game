@@ -41,7 +41,7 @@ class SpaceElevatorConstructionMaterialTest {
 
         assertEquals(actualSources, elevator.constructionMaterialSourcesKg());
         assertEquals(actualSources.keySet(), upkeep.keySet());
-        actualSources.forEach((material, massKg) -> assertEquals(massKg * ConstructionMaterialMaintenance.annualReplacementFraction() / ConstructionMaterialMaintenance.daysPerYear(),
+        actualSources.forEach((material, massKg) -> assertEquals(massKg * ConstructionMaterialMaintenance.structuralAnnualReplacementFraction() / ConstructionMaterialMaintenance.daysPerYear(),
                 upkeep.get(material), 1e-9));
         assertEquals(actualSources, restored.constructionMaterialSourcesKg());
     }

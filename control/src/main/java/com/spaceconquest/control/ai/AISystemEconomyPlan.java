@@ -26,14 +26,14 @@ public record AISystemEconomyPlan(SetSystemEconomyBudgetCommand expected, SetSys
         var existing = state.systemEconomies().stream().filter(value -> systemId.equals(value.systemId())).findFirst().orElse(null);
         var current = existing == null ? SystemEconomy.createDefault(systemId, empireId, population) : existing;
         var context = context(state, empireId, systemId);
-        var weights = allocations(state, empire, system, current, context, policy);
+        double currentBudget = current.budget(state);
         var need = PublicSectorBudgetRequirements.forSystem(state, systemId, empireId, population,
-                current.householdServiceRequirementShare());
+                current.householdServiceRequirementShare(), current.publicTransportShare(), current.transportBiofuelShare());
+        var weights = allocations(state, empire, system, current, context, policy, need, currentBudget);
         double budget = need.education() * weights[0] + need.lawAndOrder() * weights[1]
                 + need.healthServices() * weights[2] + need.welfare() * weights[3]
                 + need.publicServices() * weights[4] + need.infrastructure() * weights[5]
                 + need.planetaryMilitias() * weights[6];
-        double currentBudget = current.budget(state);
         double taxTarget = taxTarget(current, currentBudget, budget, context, policy);
         double tax = Math.clamp(step(current.taxRate(), taxTarget, policy.taxStep()), policy.minimumTaxRate(), policy.maximumTaxRate());
         double taxChange = tax - current.taxRate();
@@ -63,7 +63,9 @@ public record AISystemEconomyPlan(SetSystemEconomyBudgetCommand expected, SetSys
                         : account.incomeStatus().estimatedDailyTaxableArtisanIncomePerResidentCredits()
                                 * account.headcount())).sum());
     }
-    private static double[] allocations(GameState state, Empire empire, SolarSystem system, SystemEconomy current, Context context, EconomicPolicy policy) {
+    private static double[] allocations(GameState state, Empire empire, SolarSystem system,
+            SystemEconomy current, Context context, EconomicPolicy policy,
+            PublicSectorBudgetRequirements need, double currentBudget) {
         boolean war = state.diplomaticRelations().stream().anyMatch(relation -> "TOTAL_WAR".equals(relation.tier())
                 && (empire.id().equals(relation.empireAId()) || empire.id().equals(relation.empireBId())));
         var bodies = new HashSet<String>(); system.planets().forEach(planet -> { bodies.add(planet.id()); planet.moons().forEach(moon -> bodies.add(moon.id())); });
@@ -87,6 +89,18 @@ public record AISystemEconomyPlan(SetSystemEconomyBudgetCommand expected, SetSys
         double[] target = new double[7];
         for (int i = 0; i < 7; i++) target[i] = Math.clamp(
                 policy.baseWeights().get(sectors.get(i)) + policy.needWeights().get(sectors.get(i)) * needs[i], 0, 1);
+        double fullRequirement = need.total();
+        if (fiscalStress(context, currentBudget, policy)) {
+            double spendingCut = Math.max(0, -context.net()) * policy.deficitSpendingShare()
+                    + context.debt() / policy.debtRepaymentHorizonDays();
+            double minimumBudget = fullRequirement * policy.minimumBudgetCoverage();
+            double fiscalCeiling = Math.min(currentBudget, Math.max(minimumBudget, currentBudget - spendingCut));
+            double targetBudget = weightedBudget(need, target);
+            if (targetBudget > fiscalCeiling && targetBudget > 0) {
+                double scale = fiscalCeiling / targetBudget;
+                for (int i = 0; i < target.length; i++) target[i] *= scale;
+            }
+        }
         double[] source = {current.educationAllocation(), current.lawAndOrderAllocation(), current.healthAndWelfareAllocation(),
                 current.welfareAllocation(), current.publicServicesAllocation(), current.infrastructureAllocation(),
                 current.planetaryMilitiasAllocation()};
@@ -96,18 +110,31 @@ public record AISystemEconomyPlan(SetSystemEconomyBudgetCommand expected, SetSys
         for (int i = 0; i < 7; i++) target[i] = source[i] + (target[i] - source[i]) * fraction;
         return target;
     }
+    private static double weightedBudget(PublicSectorBudgetRequirements need, double[] weights) {
+        return need.education() * weights[0] + need.lawAndOrder() * weights[1]
+                + need.healthServices() * weights[2] + need.welfare() * weights[3]
+                + need.publicServices() * weights[4] + need.infrastructure() * weights[5]
+                + need.planetaryMilitias() * weights[6];
+    }
     private static double taxTarget(SystemEconomy current, double currentBudget, double budget,
                                     Context context, EconomicPolicy policy) {
-        if (context.hardship() < policy.hardshipCoverageThreshold()) return policy.minimumTaxRate();
+        boolean fiscalStress = fiscalStress(context, currentBudget, policy);
+        if (context.hardship() < policy.hardshipCoverageThreshold() && !fiscalStress)
+            return policy.minimumTaxRate();
         if (context.sheets().isEmpty()) return policy.baselineTaxRate();
-        if (Math.abs(context.net()) <= currentBudget * policy.fiscalDeadbandFraction()) return current.taxRate();
+        double debtRepayment = context.debt() / policy.debtRepaymentHorizonDays();
+        if (!fiscalStress && Math.abs(context.net()) <= currentBudget * policy.fiscalDeadbandFraction())
+            return current.taxRate();
+        double budgetChange = budget - currentBudget;
+        double requiredRevenueChange = debtRepayment - context.net() + budgetChange;
         if (context.taxableIncome() > 0)
-            return capAwareTaxTarget(current, budget - currentBudget - context.net(), context, policy);
+            return capAwareTaxTarget(current, requiredRevenueChange, context, policy);
         double incomeTax = context.sheets().stream().mapToDouble(PlanetaryBalanceSheet::incomeTaxRevenue).sum();
         double taxableIncome = context.taxableIncome();
         if (taxableIncome <= 0 && current.taxRate() > 0) taxableIncome = incomeTax / current.taxRate();
-        if (taxableIncome <= 0) return context.net() < 0 ? policy.maximumTaxRate() : policy.minimumTaxRate();
-        return Math.clamp(current.taxRate() + (budget - currentBudget - context.net()) / taxableIncome,
+        if (taxableIncome <= 0) return context.net() < 0 || context.debt() > 0
+                ? policy.maximumTaxRate() : policy.minimumTaxRate();
+        return Math.clamp(current.taxRate() + requiredRevenueChange / taxableIncome,
                 policy.minimumTaxRate(), policy.maximumTaxRate());
     }
 
@@ -155,11 +182,14 @@ public record AISystemEconomyPlan(SetSystemEconomyBudgetCommand expected, SetSys
         double affordableRate = Math.min(policy.maximumTransferRate(), Math.max(0, empire.treasuryCredits() - policy.treasuryReserveCredits())
                 * share / (policy.subsidyCashHorizonDays() * Math.max(1, budget)));
         double target = 0;
-        if (!context.sheets().isEmpty() && (context.net() < 0 || context.debt() > 0))
+        if (!context.sheets().isEmpty() && fiscalStress(context, currentBudget, policy))
             target = -Math.min(affordableRate, (Math.max(0, -context.net()) + context.debt() / policy.localReserveDays()) / Math.max(1, budget));
         else if (!context.sheets().isEmpty() && context.localCash() > currentBudget * policy.localReserveDays())
             target = Math.min(policy.maximumTransferRate(), (context.localCash() - currentBudget * policy.localReserveDays()) / (Math.max(1, currentBudget) * policy.localReserveDays()));
         return Math.clamp(step(current.empireContributionRate(), target, policy.transferStep()), Math.min(0, target), Math.max(0, target));
+    }
+    private static boolean fiscalStress(Context context, double currentBudget, EconomicPolicy policy) {
+        return context.debt() > 0 || context.net() < -Math.max(1, currentBudget) * policy.fiscalDeadbandFraction();
     }
     private static double step(double source, double target, double amount) { return source + Math.clamp(target - source, -amount, amount); }
 }

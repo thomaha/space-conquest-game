@@ -1,0 +1,10 @@
+{
+  "householdPayerShare": 0.75,
+  "providerApplicationIds": [
+    "surface_water_treatment",
+    "industrial_surface_water_treatment",
+    "household_sewage_containment",
+    "household_wastewater_treatment",
+    "household_water_polishing"
+  ]
+}

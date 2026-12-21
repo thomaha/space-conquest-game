@@ -40,7 +40,7 @@ final class WeaponFiringReport {
                 reasons.add("hardware disabled or ship destroyed");
             else if (!defense && !firing) reasons.add("fleet firing order or live targeting holds fire");
             else if (!defense && meters > stats.getOrDefault("weaponRangeMeters", 0.0))
-                reasons.add(String.format(Locale.ROOT, "out of range: %.3f km exceeds %.3f km", meters / 1000,
+                reasons.add(String.format(Locale.ROOT, "out of range: %.2f km exceeds %.2f km", meters / 1000,
                         stats.getOrDefault("weaponRangeMeters", 0.0) / 1000));
             else if (defense && eligible == 0)
                 reasons.add("no unassigned detected eligible incoming projectile in defensive range");

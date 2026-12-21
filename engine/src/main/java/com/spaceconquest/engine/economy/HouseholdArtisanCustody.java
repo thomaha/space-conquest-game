@@ -62,7 +62,8 @@ final class HouseholdArtisanCustody {
 
         private void moveEntrantShare(HouseholdAccount account) {
             if (!bodyId.equals(account.bodyId()) || "artisan".equals(account.professionId())) return;
-            long entrantsForGroup = entrants.getOrDefault(account.raceId() + "/" + account.professionId(), 0L);
+            long entrantsForGroup = entrants.getOrDefault(account.raceId() + "/" + account.professionId()
+                    + "/" + account.incomeStratum(), 0L);
             long activeArtisans = activityTotal(account);
             if (entrantsForGroup <= 0 || activeArtisans <= 0) return;
             double share = Math.clamp((double) entrantsForGroup / activeArtisans, 0.0, 1.0);
@@ -88,9 +89,11 @@ final class HouseholdArtisanCustody {
         private void moveExitShare(HouseholdAccount account) {
             if (!bodyId.equals(account.bodyId()) || !"artisan".equals(account.professionId())) return;
             String raceId = account.raceId();
+            String sourcePrefix = raceId + "/" + account.incomeStratum() + "/";
             Map<String, Long> raceExits = exits.entrySet().stream()
-                    .filter(entry -> entry.getKey().startsWith(raceId + "/"))
-                    .collect(java.util.stream.Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
+                    .filter(entry -> entry.getKey().startsWith(sourcePrefix))
+                    .collect(java.util.stream.Collectors.toMap(entry -> exitDestination(entry.getKey()),
+                            Map.Entry::getValue, Long::sum));
             long totalExits = raceExits.values().stream().mapToLong(Long::longValue).sum();
             if (totalExits <= 0 || account.employment().workingAge() <= 0) return;
             double share = Math.clamp((double) totalExits / account.employment().workingAge(), 0.0, 1.0);
@@ -103,6 +106,12 @@ final class HouseholdArtisanCustody {
                     remainder(account.artisanInventory().stockKg(), movedInputs),
                     account.artisanInventory().farmlandHectares() * (1.0 - share)));
             sourceFood.put(account.key(), new HouseholdFoodPantry(remainder(account.foodPantry().stockKg(), movedFood)));
+        }
+
+        private String exitDestination(String exitKey) {
+            String[] parts = exitKey.split("/", 4);
+            if (parts.length != 4) return exitKey;
+            return parts[0] + "/" + parts[2] + "/" + parts[3];
         }
 
         private void distributeExitMaterials(Map<String, Long> raceExits, long totalExits,

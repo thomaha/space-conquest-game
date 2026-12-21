@@ -5,6 +5,7 @@ import com.spaceconquest.engine.GameState;
 import com.spaceconquest.engine.MarketOrder;
 import com.spaceconquest.engine.Profession;
 import com.spaceconquest.engine.economy.FactoryServicePurchasePolicy;
+import com.spaceconquest.engine.economy.FactoryFreightPolicy;
 import com.spaceconquest.engine.economy.ServiceCategoryPolicy;
 import com.spaceconquest.engine.market.MarketProcessor;
 import com.spaceconquest.engine.market.MarketTariffPolicy;
@@ -46,6 +47,7 @@ final class IndustryOperatingCashReserve {
         var powerPrices = new HashMap<String, Double>();
         state.powerGrids().forEach(grid -> powerPrices.putIfAbsent(grid.entityId(),
                 grid.electricityTariffCreditsPerKwh()));
+        var freightRates = FactoryFreightPolicy.ratesByBody(state);
         var protectedCash = new HashMap<String, Double>();
         var minimumCash = new HashMap<String, Double>();
         for (var facility : state.industrialFacilities()) {
@@ -56,7 +58,8 @@ final class IndustryOperatingCashReserve {
                     paidWorkers.getOrDefault(facility.id(), account.paidWorkers())));
             FacilityPlanContext context = plans.get(facility.id());
             ReserveAmounts amounts = reserveAmounts(state, facility, account, workers,
-                    powerPrices.getOrDefault(facility.planetId(), 0.0), context);
+                    powerPrices.getOrDefault(facility.planetId(), 0.0),
+                    freightRates.getOrDefault(facility.planetId(), 0.0), context);
             String purchaseAccount = com.spaceconquest.engine.market.MarketPurchaseQueue.purchaseAccountId(facility);
             if (amounts.protectedCash() > 0)
                 protectedCash.merge(purchaseAccount, amounts.protectedCash(), Double::sum);
@@ -67,7 +70,8 @@ final class IndustryOperatingCashReserve {
     }
 
     private static ReserveAmounts reserveAmounts(GameState state, IndustrialFacility facility,
-            IndustryAccount account, int workers, double postedPowerPrice, FacilityPlanContext context) {
+            IndustryAccount account, int workers, double postedPowerPrice, double freightRate,
+            FacilityPlanContext context) {
         var policy = OperatingReservePolicy.forFacilityApplication(facility.applicationId());
         if (policy == null || context == null) return new ReserveAmounts(0, 0, 0);
         var plan = context.plan();
@@ -79,24 +83,24 @@ final class IndustryOperatingCashReserve {
         var work = ProductionWork.definition(plan);
         double inputCost = recipe == null || hub == null ? 0
                 : dailyInputCost(state, facility, hub, recipe, batches);
+        double freightCost = inputCost * freightRate;
         double powerCost = work == null ? account.powerCostsCredits()
                 : batches * work.energyKwhPerBatch() * Math.max(postedPowerPrice,
                 ElectricityPricingPolicy.current().openingReserveEstimateCreditsPerKwh());
-        double wageCost = Math.max(account.wageCostsCredits(), workers
-                * Profession.getBaseWageForProfession(facility.workerProfessionId()));
+        double wageCost = Math.max(account.wageCostsCredits(), FacilityPayroll.dailyCostCredits(facility, workers));
         double serviceCost = FactoryServicePurchasePolicy.baselineCostCredits(ServiceCategoryPolicy.load(),
                 facility.applicationId(), workers);
         double maintenance = Math.max(account.maintenanceCostsCredits(),
                 OperatingReservePolicy.maintenance(facility)
                         + FacilityMaintenancePolicy.dailyMaterialCostCredits(state, facility, hub));
-        double dailyCost = inputCost + powerCost + wageCost + account.tariffCredits()
+        double dailyCost = inputCost + freightCost + powerCost + wageCost + account.tariffCredits()
                 + serviceCost + maintenance;
         if (!Double.isFinite(dailyCost) || dailyCost <= 0) return new ReserveAmounts(0, 0, 0);
         double cap = policy.maximumCashCredits() * OperatingReservePolicy.capacityUnits(facility);
         double reserveTarget = Math.min(cap, dailyCost * policy.targetDays());
-        double inputReserve = Math.min(reserveTarget, inputCost * policy.targetDays());
+        double inputReserve = Math.min(reserveTarget, (inputCost + freightCost) * policy.targetDays());
         double stockedInputs = inputInventoryReserveValue(state, facility, hub, recipe, batches,
-                account.inputStockKg(), policy.targetDays());
+                account.inputStockKg(), policy.targetDays()) * (1 + freightRate);
         return new ReserveAmounts(reserveTarget, inputReserve, stockedInputs);
     }
 

@@ -3,6 +3,7 @@ package com.spaceconquest.engine.demographics;
 import com.spaceconquest.engine.Population;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.spaceconquest.engine.economy.PublicAdministrationCapacity;
 import com.spaceconquest.engine.economy.SystemEconomy;
 
 import java.io.IOException;
@@ -19,12 +20,6 @@ import java.util.Map;
  * staffing requirements, administrative bureaucrat allocations, and upward social mobility retraining.
  */
 public class CohortFragmentationProcessor {
-
-    public static final double ALPHA_EDUCATION = 0.005;
-    public static final double ALPHA_LAW = 0.008;
-    public static final double ALPHA_HEALTH = 0.006;
-    public static final double ALPHA_INFRASTRUCTURE = 0.004;
-    public static final double ALPHA_MILITARY = 0.005;
 
     public static final double DEFAULT_BASE_MOBILITY_RATE = 0.02;
 
@@ -179,9 +174,8 @@ public class CohortFragmentationProcessor {
     }
 
     /**
-     * Calculates administrative bureaucrat demand across the 5 public sectors and assigns available bureaucrats.
-     * Formula: D_admin,i = ceil(P_total * alpha_i * E_base,i)
-     * Effective efficiency: E_eff,i = E_base,i * (0.35 + 0.65 * A_i)
+     * Calculates administrative bureaucrat demand from the public staffing policy and assigns available workers.
+     * Sector demand follows the relative public workforce targets. Efficiency follows the configured staffing floor.
      */
     public BureaucratAllocationResult calculateAdministrativeBureaucratAllocation(
             ColonyDemographics demographics,
@@ -200,12 +194,8 @@ public class CohortFragmentationProcessor {
         double infraBase = systemEconomy != null ? systemEconomy.infrastructureLevel() : 1.0;
         double milBase = systemEconomy != null ? systemEconomy.planetaryMilitiaLevel() : 1.0;
 
-        Map<String, Long> demand = new LinkedHashMap<>();
-        demand.put("education", (long) Math.ceil(pop * ALPHA_EDUCATION * eduBase));
-        demand.put("law_and_order", (long) Math.ceil(pop * ALPHA_LAW * lawBase));
-        demand.put("health_and_welfare", (long) Math.ceil(pop * ALPHA_HEALTH * healthBase));
-        demand.put("infrastructure", (long) Math.ceil(pop * ALPHA_INFRASTRUCTURE * infraBase));
-        demand.put("military", (long) Math.ceil(pop * ALPHA_MILITARY * milBase));
+        Map<String, Long> demand = new LinkedHashMap<>(
+                PublicAdministrationCapacity.demandBySector(pop, systemEconomy));
 
         long totalDemand = demand.values().stream().mapToLong(Long::longValue).sum();
         boolean bottlenecked = availableBureaucrats < totalDemand;
@@ -238,7 +228,7 @@ public class CohortFragmentationProcessor {
             double ratio = secDemand > 0
                     ? Math.clamp((double) secAssigned / secDemand, 0.0, 1.0) : 1.0;
             double baseEff = baseLevels.getOrDefault(sector, 1.0);
-            double effectiveEff = baseEff * (0.35 + 0.65 * ratio);
+            double effectiveEff = baseEff * PublicAdministrationCapacity.efficiencyMultiplierForCoverage(ratio);
 
             assigned.put(sector, secAssigned);
             ratios.put(sector, ratio);

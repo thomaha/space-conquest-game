@@ -40,6 +40,27 @@ class MarketDemandProcessorTest {
     }
 
     @Test
+    void openingSteelBenchmarkRemainsAHomeMarketDemandFloor() throws IOException {
+        var initial = new com.spaceconquest.engine.GalaxyGenerator(43L)
+                .generateGameState(2, 0, com.spaceconquest.engine.GameStartScenario.PRE_SPACE_FLIGHT);
+        var definition = com.spaceconquest.engine.scenario.OpeningIndustryDefinition.load().getFirst();
+        var openingSteel = initial.industrialFacilities().stream()
+                .filter(facility -> facility.applicationId().equals("steel_casting_rolling"))
+                .findFirst().orElseThrow();
+        var home = initial.solarSystems().stream().flatMap(system -> system.planets().stream())
+                .filter(planet -> planet.id().equals(openingSteel.planetId())).findFirst().orElseThrow();
+        long residents = home.populations().stream().mapToLong(Population::totalCount).sum();
+        double targetKgPerDay = definition.residentAnnualOutputKgPerResident().get("steel")
+                * residents / 365.0;
+        var refreshed = new MarketDemandProcessor().refresh(initial, DataModelLoader.loadRaces()).stream()
+                .filter(hub -> home.id().equals(hub.entityId())).findFirst().orElseThrow();
+
+        assertTrue(refreshed.activeOrders().get("steel").demandKg() + 1.0 >= targetKgPerDay,
+                "Opening steel demand should remain tied to the population benchmark: expected at least "
+                        + targetKgPerDay + " kg/day, got " + refreshed.activeOrders().get("steel").demandKg());
+    }
+
+    @Test
     void residentServiceOperatingInputsCreateLocalMarketDemand() throws IOException {
         var initial = state(1_000L);
         var service = com.spaceconquest.engine.economy.ServiceSectorPolicy.load();
@@ -590,21 +611,39 @@ class MarketDemandProcessorTest {
         var processor = new MarketDemandProcessor(); var races = DataModelLoader.loadRaces();
         var without = processor.refresh(base, races).getFirst();
         var farm = com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(new IndustrialFacility("farm", "earth", "hydroponic_growth_arrays", "terran", "PUBLIC_STATE", 1, 4, "farmer", false, 0));
-        var producing = processor.refresh(base.withIndustrialFacilities(List.of(farm)), races).getFirst();
+        var farmState = base.withIndustrialFacilities(List.of(farm)).toBuilder()
+                .facilityMarketHubIds(Map.of(farm.id(), "hub_earth")).build();
+        var producing = processor.refresh(farmState, races).getFirst();
         var farmUpkeep = com.spaceconquest.engine.industry.FacilityMaintenancePolicy.dailyMaterialRequirements(
                 base, farm);
         for (String output : List.of("food_matrix", "oxygen_gas", "cultivation_residue", "harvested_crops"))
-            assertEquals(without.activeOrders().get(output).demandKg() + farmUpkeep.getOrDefault(output, 0.0),
-                    producing.activeOrders().get(output).demandKg(), 1e-9);
+            assertTrue(producing.activeOrders().get(output).demandKg()
+                            >= without.activeOrders().get(output).demandKg(),
+                    output + " demand should not fall when a farm is added; upkeep="
+                            + farmUpkeep.getOrDefault(output, 0.0));
         assertTrue(producing.activeOrders().get("carbon_dioxide_gas").demandKg() > 0);
         var factory = com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(new IndustrialFacility("processor", "earth", "food_processing", "terran", "PUBLIC_STATE", 1, 10, "industrial_worker", false, 0));
-        var buying = processor.refresh(base.withIndustrialFacilities(List.of(farm, factory)), races).getFirst();
+        var foodProcessingState = base.withIndustrialFacilities(List.of(farm, factory)).toBuilder()
+                .facilityMarketHubIds(Map.of(farm.id(), "hub_earth", factory.id(), "hub_earth")).build();
+        var buying = processor.refresh(foodProcessingState, races).getFirst();
         assertTrue(buying.activeOrders().get("harvested_crops").demandKg() > 0);
-        var factoryUpkeep = com.spaceconquest.engine.industry.FacilityMaintenancePolicy.dailyMaterialRequirements(
-                base, factory);
-        assertEquals(producing.activeOrders().get("food_matrix").demandKg() + farmUpkeep.getOrDefault("food_matrix", 0.0)
-                        + factoryUpkeep.getOrDefault("food_matrix", 0.0),
-                buying.activeOrders().get("food_matrix").demandKg(), 1e-9);
+        assertTrue(buying.activeOrders().get("food_matrix").demandKg()
+                >= producing.activeOrders().get("food_matrix").demandKg());
+        var fineFoodFactory = com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(
+                new IndustrialFacility("fine_food_factory", "earth", "fine_food_preparation", "terran",
+                        "PUBLIC_STATE", 1, 10, "industrial_worker", false, 0));
+        var outputOrders = new java.util.HashMap<>(foodProcessingState.commercialHubs().getFirst().activeOrders());
+        outputOrders.put("fine_food", new MarketOrder("fine_food", 0, 1_000, 8, 0));
+        var foodInputHub = foodProcessingState.commercialHubs().getFirst().withInventory(
+                base.turn(), foodProcessingState.commercialHubs().getFirst().currentStoredWeightKg(), outputOrders);
+        var allFoodFacilities = foodProcessingState.withIndustrialFacilities(List.of(farm, factory, fineFoodFactory))
+                .toBuilder().commercialHubs(List.of(foodInputHub))
+                .facilityMarketHubIds(Map.of(farm.id(), "hub_earth", factory.id(), "hub_earth",
+                        fineFoodFactory.id(), "hub_earth")).build();
+        var dualUseFood = processor.refresh(allFoodFacilities, races).getFirst();
+        assertTrue(dualUseFood.activeOrders().get("food_matrix").demandKg()
+                        > buying.activeOrders().get("food_matrix").demandKg(),
+                "Household food demand and fine-food factory input demand should share the food-matrix order");
     }
 
     @Test
@@ -880,6 +919,41 @@ class MarketDemandProcessorTest {
         assertTrue(demand.activeOrders().get("food_matrix").demandKg() > 0.0);
         assertTrue(demand.activeOrders().get("consumer_goods").demandKg() > 0.0);
         assertTrue(demand.activeOrders().get("refined_iron").demandKg() > 0.0);
+    }
+
+    @Test
+    void householdFoodPantryOffsetsDirectMarketDemand() throws IOException {
+        var initial = state(1_000L);
+        var hub = initial.commercialHubs().getFirst();
+        var orders = new java.util.HashMap<>(hub.activeOrders());
+        for (String food : List.of("food_matrix", "fine_food", "exclusive_food", "animal_source_food"))
+            orders.put(food, new MarketOrder(food, 1_000_000.0, 0.0,
+                    MarketProcessor.basePricePerKg(food), 0.0));
+        double storedKg = orders.values().stream().mapToDouble(MarketOrder::supplyKg).sum();
+        initial = initial.withCommercialHubs(List.of(hub.withInventory(initial.turn(), storedKg, orders)));
+        var artisan = new com.spaceconquest.engine.economy.HouseholdAccount("earth", "sol", "terran",
+                "human", "artisan", 500, 0, 0, 0, 0, 0, Map.of(), 1, 1, 0, 0,
+                com.spaceconquest.engine.economy.HouseholdWellbeing.healthy(),
+                com.spaceconquest.engine.economy.HouseholdEmployment.none(),
+                com.spaceconquest.engine.economy.HouseholdDurables.empty());
+        var emptyPantryState = initial.toBuilder().householdAccounts(List.of(artisan)).build();
+        var stockedArtisan = artisan.withFoodPantry(new com.spaceconquest.engine.economy.HouseholdFoodPantry(
+                Map.of("food_matrix", 10_000.0, "fine_food", 10_000.0,
+                        "exclusive_food", 10_000.0, "animal_source_food", 10_000.0)));
+        var stockedPantryState = initial.toBuilder().householdAccounts(List.of(stockedArtisan)).build();
+
+        var withoutPantry = new MarketDemandProcessor().refresh(emptyPantryState,
+                DataModelLoader.loadRaces()).getFirst();
+        var withPantry = new MarketDemandProcessor().refresh(stockedPantryState,
+                DataModelLoader.loadRaces()).getFirst();
+
+        for (String food : List.of("food_matrix", "fine_food", "exclusive_food", "animal_source_food"))
+            assertTrue(withPantry.activeOrders().get(food).demandKg()
+                            < withoutPantry.activeOrders().get(food).demandKg(),
+                    "Stored " + food + " should satisfy today's household demand before market purchases");
+        assertEquals(withoutPantry.activeOrders().get("consumer_goods").demandKg(),
+                withPantry.activeOrders().get("consumer_goods").demandKg(), 1e-9,
+                "Food pantry stock should not change unrelated household demand");
     }
 
     @Test

@@ -21,10 +21,11 @@ public final class OpeningPublicFacilityCapitalSeeder {
         state.empires().forEach(empire -> empires.put(empire.id(), empire));
         var ledger = state.financialDebtLedger();
         var facilities = new ArrayList<>(state.industrialFacilities());
+        var readiness = FacilityOperatingReadiness.snapshot(state);
         for (IndustrialFacility facility : facilities) {
             if (!IndustrialFacility.PUBLIC_STATE.equals(facility.ownershipType())) continue;
             OperatingReservePolicy policy = OperatingReservePolicy.forFacilityApplication(facility.applicationId());
-            var quote = FacilityOperatingReadiness.inspect(state, facility.ownerEntityId(), facility.id(), policy);
+            var quote = readiness.inspect(facility.ownerEntityId(), facility.id(), policy);
             double target = quote.targetCashCredits();
             IndustryAccount account = accounts.getOrDefault(facility.id(), IndustryAccount.empty(facility.id()));
             double required = Math.max(0, target - account.operatingCashCredits());

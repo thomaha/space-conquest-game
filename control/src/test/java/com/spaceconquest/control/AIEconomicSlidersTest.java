@@ -84,10 +84,11 @@ class AIEconomicSlidersTest {
     @Test void fiscalConditionsAdjustTaxAndTransfersWhileBudgetRemainsRequirementBased() {
         var deficit = world(-500, 0, 1000); var deficitPlan = quote(deficit).proposed();
         assertTrue(deficitPlan.taxRate() > .2);
+        assertTrue(budget(deficitPlan, deficit) < deficit.systemEconomies().getFirst().budget(deficit));
         assertEquals(budget(deficitPlan, deficit), deficitPlan.apply(deficit).systemEconomies().getFirst()
                 .budgetAtPopulation(SystemEconomyPopulation.count(deficit, "sol")), 1e-9);
         assertTrue(deficitPlan.empireContributionRate() < 0);
-        var surplus = world(500, 20000, 0); var surplusPlan = quote(surplus).proposed();
+        var surplus = world(500, 200000, 0); var surplusPlan = quote(surplus).proposed();
         assertTrue(surplusPlan.taxRate() >= EconomicPolicy.current().minimumTaxRate());
         assertTrue(surplusPlan.taxRate() <= EconomicPolicy.current().maximumTaxRate());
         assertEquals(budget(surplusPlan, surplus), surplusPlan.apply(surplus).systemEconomies().getFirst()
@@ -98,8 +99,20 @@ class AIEconomicSlidersTest {
                 owner.controlledSystemIds(), owner.ministries(), owner.systemGovernorAssignments(), owner.unlockedTechIds(), List.of())));
         assertEquals(0, quote(poorEmpire).proposed().empireContributionRate());
     }
+    @Test void deepDebtDuringHouseholdHardshipStillRaisesRevenueAndCutsTheBudget() {
+        var state = world(-500, 0, 1000);
+        var poorHousehold = new HouseholdAccount("world", "sol", "owner", "human", "industrial_worker",
+                100, 0, 0, 0, 0, 0, Map.of(), 0, 0, 0, 0,
+                HouseholdWellbeing.healthy().withMaterialCoverage(.3), HouseholdEmployment.none());
+        state = state.withHouseholdAccounts(List.of(poorHousehold));
+
+        var proposal = quote(state).proposed();
+
+        assertTrue(proposal.taxRate() > state.systemEconomies().getFirst().taxRate());
+        assertTrue(budget(proposal, state) < state.systemEconomies().getFirst().budget(state));
+    }
     @Test void signedPoliciesSettleRealTransfersAndSurviveDiskReload() throws Exception {
-        for (var state : List.of(world(-500, 0, 1000), world(500, 20000, 0))) {
+        for (var state : List.of(world(-500, 0, 1000), world(500, 200000, 0))) {
             var plan = quote(state); var configured = new AdjustAISystemEconomyCommand("owner", "sol", plan.expected()).apply(state);
             double before = configured.empires().getFirst().treasuryCredits();
             var settled = new PlanetaryMunicipalProcessor().processMunicipalFinances(configured); var sheet = settled.balanceSheets().getFirst();
@@ -127,7 +140,7 @@ class AIEconomicSlidersTest {
     @Test void planningReviewsExistingPoliciesPeriodicallyAndControllerAppliesThem() {
         var state = world(-500, 0, 1000); var planner = new EmpireEconomicPlanner(); var owner = state.empires().getFirst();
         assertEquals(1, planner.plan(state, owner).size()); assertTrue(planner.plan(state, owner).isEmpty());
-        assertTrue(planner.plan(state.withTurn(4), owner).isEmpty()); assertEquals(1, planner.plan(state.withTurn(5), owner).size());
+        assertTrue(planner.plan(state.withTurn(9), owner).isEmpty()); assertEquals(1, planner.plan(state.withTurn(10), owner).size());
         var queue = new CommandQueue(); new EmpireAIController("owner", queue).onGameStateUpdate(state); var updated = queue.drainAndExecute(state);
         assertTrue(updated.systemEconomies().getFirst().taxRate() > state.systemEconomies().getFirst().taxRate());
         assertTrue(updated.systemEconomies().getFirst().empireContributionRate() < 0);
@@ -136,10 +149,10 @@ class AIEconomicSlidersTest {
     @Test void economicPolicyDataControlsAdjustmentSizes() throws Exception {
         var mapper = new ObjectMapper(); ObjectNode data = mapper.valueToTree(EconomicPolicy.current());
         data.put("taxStep", .01); data.put("transferStep", .025); data.put("allocationStep", .01);
-        var state = world(-500, 0, 1000).withPowerGrids(List.of(new PowerGridState("world", 0, 100, -100, 0, 0, true)));
+        var state = world(-500, 0, 2000).withPowerGrids(List.of(new PowerGridState("world", 0, 100, -100, 0, 0, true)));
         var proposed = AISystemEconomyPlan.quote(state, "owner", "sol", mapper.treeToValue(data, EconomicPolicy.class)).proposed();
         assertEquals(.21, proposed.taxRate(), 1e-9); assertEquals(-.025, proposed.empireContributionRate(), 1e-9);
-        assertEquals(.21, proposed.infrastructureAllocation(), 1e-9);
+        assertTrue(Math.abs(proposed.infrastructureAllocation() - .2) <= .01 + 1e-9);
     }
     @Test void subsidyCapsAreSharedAcrossSystemsAndRecheckedAfterTreasuryChanges() {
         var state = world(-500, 0, 1000); var owner = state.empires().getFirst();

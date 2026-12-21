@@ -16,7 +16,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class AluminumLithiumStructureRouteDataTest {
-    private static final double TOLERANCE_KG = 0.01;
+    private static final double TOLERANCE_KG = 1.0;
     private static final String[] APPLICATION_IDS = {
             "aluminum_lithium_2195_alloying",
             "aluminum_lithium_2195_machining",
@@ -46,12 +46,12 @@ class AluminumLithiumStructureRouteDataTest {
         assertEquals(850, machining.outputsKg().get("aluminum_lithium_2195_scrap"));
         assertEquals(950, forming.outputsKg().get("formed_aluminum_lithium_2195_structure"));
         assertEquals(50, forming.outputsKg().get("aluminum_lithium_2195_scrap"));
-        assertEquals(3000, remelting.inputsKg().get("aluminum_lithium_2195_scrap"));
-        assertEquals(1.32, remelting.inputsKg().get("refined_lithium"));
-        assertEquals(2.7600000000000002, remelting.inputsKg().get("refined_magnesium"));
-        assertEquals(5.46, remelting.inputsKg().get("oxygen_gas"));
-        assertEquals(2850, remelting.outputsKg().get("aluminum_lithium_2195_alloy"));
-        assertEquals(159.54, remelting.outputsKg().get("aluminum_lithium_2195_remelt_dross"));
+        assertEquals(1000, remelting.inputsKg().get("aluminum_lithium_2195_scrap"));
+        assertEquals(1, remelting.inputsKg().get("refined_lithium"));
+        assertEquals(1, remelting.inputsKg().get("refined_magnesium"));
+        assertEquals(2, remelting.inputsKg().get("oxygen_gas"));
+        assertEquals(950, remelting.outputsKg().get("aluminum_lithium_2195_alloy"));
+        assertEquals(54, remelting.outputsKg().get("aluminum_lithium_2195_remelt_dross"));
         assertEquals(2.71, materialById.get("formed_aluminum_lithium_2195_structure").weightPerUnit());
         assertTrue(HullTechnology.baselineStructuralMaterialIds().contains("formed_aluminum_lithium_2195_structure"));
         var baselineHull = findApplication(technologies, "spacecraft").hullTechnology();

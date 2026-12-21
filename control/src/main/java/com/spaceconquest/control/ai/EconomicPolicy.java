@@ -9,17 +9,21 @@ public record EconomicPolicy(int reviewIntervalTurns, double allocationStep, dou
         double minimumTaxRate, double maximumTaxRate, double baselineTaxRate,
         double maximumTransferRate, double transferStep, double localReserveDays,
         double treasuryReserveCredits, double subsidyCashHorizonDays, double hardshipCoverageThreshold, double fiscalDeadbandFraction,
+        double deficitSpendingShare, int debtRepaymentHorizonDays, double minimumBudgetCoverage,
         Map<String, Double> baseWeights, Map<String, Double> needWeights) {
     public EconomicPolicy {
         baseWeights = Map.copyOf(baseWeights); needWeights = Map.copyOf(needWeights);
         for (double value : new double[]{allocationStep, taxStep, minimumTaxRate, maximumTaxRate, baselineTaxRate,
                 maximumTransferRate, transferStep,
-                localReserveDays, treasuryReserveCredits, subsidyCashHorizonDays, hardshipCoverageThreshold, fiscalDeadbandFraction})
+                localReserveDays, treasuryReserveCredits, subsidyCashHorizonDays, hardshipCoverageThreshold, fiscalDeadbandFraction,
+                deficitSpendingShare, minimumBudgetCoverage})
             if (!Double.isFinite(value) || value < 0) throw new IllegalArgumentException("Invalid economic policy");
         if (reviewIntervalTurns < 1 || allocationStep <= 0 || allocationStep > 1 || taxStep <= 0 || taxStep > .5
                 || minimumTaxRate > baselineTaxRate || baselineTaxRate > maximumTaxRate || maximumTaxRate > .5
                 || maximumTransferRate > 1 || transferStep <= 0 || transferStep > 1 || localReserveDays < 1
-                || subsidyCashHorizonDays < 1 || hardshipCoverageThreshold > 1 || fiscalDeadbandFraction > 1) throw new IllegalArgumentException("Invalid economic policy bounds");
+                || subsidyCashHorizonDays < 1 || hardshipCoverageThreshold > 1 || fiscalDeadbandFraction > 1
+                || deficitSpendingShare > 1 || debtRepaymentHorizonDays < 1 || minimumBudgetCoverage > 1)
+            throw new IllegalArgumentException("Invalid economic policy bounds");
         for (String sector : List.of("education", "law", "health", "welfare", "services", "infrastructure", "militia"))
             if (!baseWeights.containsKey(sector) || !needWeights.containsKey(sector)
                     || !Double.isFinite(baseWeights.get(sector)) || baseWeights.get(sector) <= 0

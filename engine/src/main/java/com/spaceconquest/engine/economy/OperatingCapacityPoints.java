@@ -12,7 +12,7 @@ final class OperatingCapacityPoints {
         if (maximumWorkers <= 0) return 0;
         ProductionEquipment equipment = facility.productionEquipment();
         if (equipment == null) return Math.min(ProductionEquipment.STANDARD_LINE_SIZE_MAX, maximumWorkers);
-        long linePoints = Math.min(ProductionEquipment.STANDARD_LINE_SIZE_MAX, equipment.lineSize());
+        long linePoints = (long) ProductionEquipment.STANDARD_LINE_SIZE_MAX * equipment.parallelLines();
         return (int) Math.max(1, Math.min(maximumWorkers, linePoints));
     }
 
@@ -44,5 +44,19 @@ final class OperatingCapacityPoints {
         double share = Math.clamp((double) point / points, 0, 1);
         int workers = (int) Math.ceil(maximumWorkers * share - 1e-9);
         return Math.max(1, Math.min(maximumWorkers, workers));
+    }
+
+    static int pointAtOrBelowWorkers(int maximumWorkers, int workers, int points) {
+        if (maximumWorkers <= 0 || workers <= 0 || points <= 0) return 0;
+        long boundedWorkers = Math.min(maximumWorkers, workers);
+        return (int) Math.min(points, boundedWorkers * points / maximumWorkers);
+    }
+
+    static int stepToward(int currentPoint, int desiredPoint) {
+        int current = Math.max(0, currentPoint);
+        int desired = Math.max(0, desiredPoint);
+        if (current < desired) return current + 1;
+        if (current > desired) return current - 1;
+        return current;
     }
 }

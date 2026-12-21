@@ -18,9 +18,10 @@ public record EducationStaffing(Positions funded, Positions paid, boolean payrol
     }
 
     public static Positions fundedPositions(SystemEconomy economy) {
-        double allocation = Math.clamp(economy.educationAllocation(), 0.0, 1.0);
-        return new Positions(Math.round(Math.max(0, economy.employedTeachers()) * allocation),
-                Math.round(Math.max(0, economy.employedScientists()) * allocation));
+        // SystemEconomyProcessor has already applied the education allocation and
+        // administrative efficiency when it calculates these public job targets.
+        return new Positions(Math.max(0, economy.employedTeachers()),
+                Math.max(0, economy.employedScientists()));
     }
 
     public static Positions fundedPositions(SystemEconomy economy, long population) {

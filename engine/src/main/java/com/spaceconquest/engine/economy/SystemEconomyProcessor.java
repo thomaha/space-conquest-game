@@ -93,34 +93,13 @@ public class SystemEconomyProcessor {
         double healthIndex = current.healthAndWelfareAllocation();
         double infraIndex = current.infrastructureAllocation();
         double militiaIndex = current.planetaryMilitiasAllocation();
-
-        if (availableBureaucrats >= 0 && systemPopulation > 0) {
-            long dEdu = (long) Math.ceil(systemPopulation * 0.005 * eduIndex);
-            long dLaw = (long) Math.ceil(systemPopulation * 0.008 * lawIndex);
-            long dHealth = (long) Math.ceil(systemPopulation * 0.006 * healthIndex);
-            long dInfra = (long) Math.ceil(systemPopulation * 0.004 * infraIndex);
-            long dMil = (long) Math.ceil(systemPopulation * 0.005 * militiaIndex);
-            long totalD = dEdu + dLaw + dHealth + dInfra + dMil;
-
-            if (totalD > 0 && availableBureaucrats < totalD) {
-                double aEdu = Math.clamp((double) Math.round(availableBureaucrats
-                        * ((double) dEdu / totalD)) / Math.max(1, dEdu), 0.0, 1.0);
-                double aLaw = Math.clamp((double) Math.round(availableBureaucrats
-                        * ((double) dLaw / totalD)) / Math.max(1, dLaw), 0.0, 1.0);
-                double aHealth = Math.clamp((double) Math.round(availableBureaucrats
-                        * ((double) dHealth / totalD)) / Math.max(1, dHealth), 0.0, 1.0);
-                double aInfra = Math.clamp((double) Math.round(availableBureaucrats
-                        * ((double) dInfra / totalD)) / Math.max(1, dInfra), 0.0, 1.0);
-                double aMil = Math.clamp((double) Math.round(availableBureaucrats
-                        * ((double) dMil / totalD)) / Math.max(1, dMil), 0.0, 1.0);
-
-                eduIndex *= (0.35 + 0.65 * aEdu);
-                lawIndex *= (0.35 + 0.65 * aLaw);
-                healthIndex *= (0.35 + 0.65 * aHealth);
-                infraIndex *= (0.35 + 0.65 * aInfra);
-                militiaIndex *= (0.35 + 0.65 * aMil);
-            }
-        }
+        double adminEfficiency = PublicAdministrationCapacity.efficiencyMultiplier(availableBureaucrats,
+                PublicAdministrationCapacity.targetWorkers(systemPopulation, current));
+        eduIndex *= adminEfficiency;
+        lawIndex *= adminEfficiency;
+        healthIndex *= adminEfficiency;
+        infraIndex *= adminEfficiency;
+        militiaIndex *= adminEfficiency;
 
         double turnMilitiaSpending = current.sectorBudgetAtPopulation(systemPopulation, "militia");
         double updatedMilitiaInvestment = (current.accumulatedMilitiaInvestment() * MILITIA_INVESTMENT_DECAY) + turnMilitiaSpending;
@@ -225,6 +204,15 @@ public class SystemEconomyProcessor {
         for (Empire emp : state.empires()) {
             empireMap.put(emp.id(), emp);
         }
+        Map<SystemEmpireKey, Long> bureaucratsBySystem = new HashMap<>();
+        Map<SystemEmpireKey, Boolean> householdRecordsBySystem = new HashMap<>();
+        for (var account : state.householdAccounts()) {
+            SystemEmpireKey key = new SystemEmpireKey(account.systemId(), account.empireId());
+            householdRecordsBySystem.put(key, true);
+            if ("bureaucrat".equals(account.professionId()) && account.employment() != null) {
+                bureaucratsBySystem.merge(key, account.employment().publicWorkers(), Long::sum);
+            }
+        }
 
         List<SystemEconomy> updatedEconomies = new ArrayList<>();
         Map<String, Double> happinessBySystem = new HashMap<>();
@@ -234,7 +222,10 @@ public class SystemEconomyProcessor {
             Empire emp = empireMap.get(economy.empireId());
             boolean isHiveMind = emp != null && ("Hive Mind".equalsIgnoreCase(emp.societyStructure()) || "Hive mind".equalsIgnoreCase(emp.societyStructure()));
 
-            SystemEconomy updated = processSystemEconomy(economy, pop, isHiveMind);
+            SystemEmpireKey key = new SystemEmpireKey(economy.systemId(), economy.empireId());
+            long availableBureaucrats = householdRecordsBySystem.containsKey(key)
+                    ? bureaucratsBySystem.getOrDefault(key, 0L) : -1L;
+            SystemEconomy updated = processSystemEconomy(economy, pop, availableBureaucrats, isHiveMind);
             if (!isHiveMind) updated = updated.withCurrentBudget(state);
             if (!isHiveMind) updated = updated.withAccumulatedMilitiaInvestment(
                     economy.accumulatedMilitiaInvestment() * MILITIA_INVESTMENT_DECAY
@@ -250,6 +241,8 @@ public class SystemEconomyProcessor {
     private long population(List<Population> populations) {
         return populations == null ? 0 : populations.stream().mapToLong(Population::totalCount).sum();
     }
+
+    private record SystemEmpireKey(String systemId, String empireId) {}
 
     public record SystemEconomyTurnResult(
             List<SystemEconomy> updatedEconomies,

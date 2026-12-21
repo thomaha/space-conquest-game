@@ -11,7 +11,7 @@ class ConstructionMaterialMaintenanceTest {
     void appliesAnnualReplacementToEveryEmbodiedMaterialAndConsumesAvailableStock() {
         var constructionBill = Map.of("steel", 1_000.0, "refined_copper", 400.0,
                 "photovoltaic_panel_stock", 100_000.0);
-        var stock = Map.of("steel", 100.0, "refined_copper", 40.0, "photovoltaic_panel_stock", 10.0,
+        var stock = Map.of("steel", 100.0, "refined_copper", 40.0, "photovoltaic_panel_stock", 20.0,
                 "nickel_ore", 900.0);
 
         var requirements = ConstructionMaterialMaintenance.dailyReplacementRequirements(constructionBill);
@@ -24,7 +24,7 @@ class ConstructionMaterialMaintenanceTest {
                 requirements.get(material), 1e-12));
         assertEquals(100 - requirements.get("steel"), remaining.get("steel"), 1e-12);
         assertEquals(40 - requirements.get("refined_copper"), remaining.get("refined_copper"), 1e-12);
-        assertEquals(10 - requirements.get("photovoltaic_panel_stock"),
+        assertEquals(20 - requirements.get("photovoltaic_panel_stock"),
                 remaining.get("photovoltaic_panel_stock"), 1e-12);
         assertEquals(900, remaining.get("nickel_ore"), 1e-12);
     }
@@ -44,7 +44,7 @@ class ConstructionMaterialMaintenanceTest {
         for (int day = 0; day < (int) ConstructionMaterialMaintenance.daysPerYear(); day++)
             condition = ConstructionMaterialMaintenance.conditionAfterDailyCoverage(condition, 0.2);
 
-        assertEquals(1.0 - ConstructionMaterialMaintenance.annualReplacementFraction() * 0.8
+        assertEquals(1.0 - ConstructionMaterialMaintenance.equipmentAnnualReplacementFraction() * 0.8
                         * Math.floor(ConstructionMaterialMaintenance.daysPerYear())
                         / ConstructionMaterialMaintenance.daysPerYear(),
                 condition, 1e-12);

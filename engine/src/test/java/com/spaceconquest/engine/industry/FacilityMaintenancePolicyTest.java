@@ -10,7 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class FacilityMaintenancePolicyTest {
     @Test
-    void everyConstructionMaterialHasTheSameAnnualReplacementFraction() {
+    void standaloneConstructionMaterialsUseTheConfiguredReplacementFraction() {
         var installed = Map.of("steel", 10_000.0, "refined_copper", 2_000.0,
                 "photovoltaic_panel_stock", 100_000.0, "electronics", 35.0);
 
@@ -29,7 +29,7 @@ class FacilityMaintenancePolicyTest {
 
         var daily = FacilityMaintenancePolicy.dailyMaterialRequirements(GameState.builder().build(), facility);
 
-        construction.forEach((material, massKg) -> assertEquals(massKg * ConstructionMaterialMaintenance.annualReplacementFraction() / ConstructionMaterialMaintenance.daysPerYear(),
+        construction.forEach((material, massKg) -> assertEquals(massKg * ConstructionMaterialMaintenance.structuralAnnualReplacementFraction() / ConstructionMaterialMaintenance.daysPerYear(),
                 daily.get(material), 1e-9));
         var equipment = com.spaceconquest.engine.technology.DevelopmentKnowledge
                 .definition(facility.applicationId()).generation(1).size(1).equipment();
@@ -41,7 +41,8 @@ class FacilityMaintenancePolicyTest {
                     .min(java.util.Comparator.comparingInt(candidate -> candidate.equipment().level())).orElseThrow();
             double installedKg = required.quantityKg() * facility.tier()
                     * ConstructionMaterialCatalog.installedLines(facility);
-            assertEquals(installedKg * ConstructionMaterialMaintenance.annualReplacementFraction() / ConstructionMaterialMaintenance.daysPerYear(), daily.get(material.id()), 1e-9);
+            assertEquals(installedKg * ConstructionMaterialMaintenance.equipmentAnnualReplacementFraction()
+                            / ConstructionMaterialMaintenance.daysPerYear(), daily.get(material.id()), 1e-9);
         }
         assertEquals(construction.size() + equipment.size(), daily.size());
     }
@@ -64,7 +65,7 @@ class FacilityMaintenancePolicyTest {
 
         var daily = FacilityMaintenancePolicy.dailyMaterialRequirements(state, facility);
 
-        assertEquals(toolRequirement.quantityKg() * ConstructionMaterialMaintenance.annualReplacementFraction()
+        assertEquals(toolRequirement.quantityKg() * ConstructionMaterialMaintenance.equipmentAnnualReplacementFraction()
                         / ConstructionMaterialMaintenance.daysPerYear(),
                 daily.get(toolMaterial.id()), 1e-9);
     }
@@ -82,9 +83,22 @@ class FacilityMaintenancePolicyTest {
 
         var daily = FacilityMaintenancePolicy.dailyMaterialRequirements(GameState.builder().build(), facility);
 
-        assertEquals(2_000 * ConstructionMaterialMaintenance.annualReplacementFraction() / ConstructionMaterialMaintenance.daysPerYear(), daily.get("steel"), 1e-9);
-        assertEquals(400 * ConstructionMaterialMaintenance.annualReplacementFraction() / ConstructionMaterialMaintenance.daysPerYear(), daily.get("refined_copper"), 1e-9);
-        assertEquals(600 * ConstructionMaterialMaintenance.annualReplacementFraction() / ConstructionMaterialMaintenance.daysPerYear(), daily.get("machine_tools_l3"), 1e-9);
+        assertEquals(2_000 * ConstructionMaterialMaintenance.structuralAnnualReplacementFraction() / ConstructionMaterialMaintenance.daysPerYear(), daily.get("steel"), 1e-9);
+        assertEquals(400 * ConstructionMaterialMaintenance.structuralAnnualReplacementFraction() / ConstructionMaterialMaintenance.daysPerYear(), daily.get("refined_copper"), 1e-9);
+        assertEquals(600 * ConstructionMaterialMaintenance.equipmentAnnualReplacementFraction()
+                / ConstructionMaterialMaintenance.daysPerYear(), daily.get("machine_tools_l3"), 1e-9);
+    }
+
+    @Test
+    void shellAndMachineryUseTheirSeparateAnnualReplacementRates() {
+        double daysPerYear = ConstructionMaterialMaintenance.daysPerYear();
+        var shell = ConstructionMaterialMaintenance.dailyStructuralReplacementRequirements(
+                Map.of("refined_iron", 20_000_000.0));
+        var machinery = ConstructionMaterialMaintenance.dailyEquipmentReplacementRequirements(
+                Map.of("metalworking_tools", 15_000_000.0));
+
+        assertEquals(200_000.0 / daysPerYear, shell.get("refined_iron"), 1e-9);
+        assertEquals(750_000.0 / daysPerYear, machinery.get("metalworking_tools"), 1e-9);
     }
 
     @Test
@@ -99,7 +113,7 @@ class FacilityMaintenancePolicyTest {
         var daily = FacilityMaintenancePolicy.dailyMaterialRequirements(state, facility);
 
         assertEquals(materials.keySet(), daily.keySet());
-        materials.forEach((material, massKg) -> assertEquals(massKg * ConstructionMaterialMaintenance.annualReplacementFraction() / ConstructionMaterialMaintenance.daysPerYear(),
+        materials.forEach((material, massKg) -> assertEquals(massKg * ConstructionMaterialMaintenance.structuralAnnualReplacementFraction() / ConstructionMaterialMaintenance.daysPerYear(),
                 daily.get(material), 1e-9));
     }
 }

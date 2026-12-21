@@ -54,10 +54,10 @@ class PowerGenerationProcessorTest {
         var solar = plant("solar", "solar_power");
         var gas = plant("gas", "natural_gas_power");
         var hydro = plant("hydro", "hydropower");
-        var hub = new CommercialHub("hub", "earth", 0.05, 100_000, 17_210, 10,
-                Map.of("natural_gas", new MarketOrder("natural_gas", 17_200, 0, 0.001, 0),
+        var hub = new CommercialHub("hub", "earth", 0.05, 100_000, 15_130, 10,
+                Map.of("natural_gas", new MarketOrder("natural_gas", 15_120, 0, 0.001, 0),
                         "refined_uranium", new MarketOrder("refined_uranium", 10, 0, 2, 0)));
-        var population = new com.spaceconquest.engine.Population("human", Map.of(20, 30_000L));
+        var population = new com.spaceconquest.engine.Population("human", Map.of(20, 100_000L));
         var earth = new Planet("earth", "Earth", "", 1, 1, 149_600_000, 0, 12_742,
                 "terrestrial", "nitrogen_oxygen", true, 0.7, List.of(), List.of(), List.of(population));
         var system = new SolarSystem("sol", "Sol", "", 0, 0, 0, 1.989e30, 1.0,
@@ -69,7 +69,7 @@ class PowerGenerationProcessorTest {
                         IndustryAccount.empty(hydro.id()).withOperatingCash(100_000)))
                 .commercialHubs(List.of(hub)).marketAccounts(List.of(new MarketAccount("hub", 0)))
                 .solarSystems(List.of(system))
-                .powerGrids(List.of(new PowerGridState("earth", 0, 11_000, -11_000, 0, 0, false))).build();
+                .powerGrids(List.of(new PowerGridState("earth", 0, 20_000, -20_000, 0, 0, false))).build();
 
         var workers = Map.of(reactor.id(), 100, solar.id(), 100, "gas", 100, "hydro", 100);
         var full = generator.process(state, workers, Map.of(), false);
@@ -188,7 +188,7 @@ class PowerGenerationProcessorTest {
                 .solarSystems(List.of(system)).build();
 
         var output = generator.process(built, Map.of(plant.id(), 100), Map.of(), false);
-        assertEquals(4_500.0, output.generationKw().get("earth"), 0.001);
+        assertEquals(5_000.0, output.generationKw().get("earth"), 0.001);
 
         var volcanicallyActiveEarth = planetWithGeothermalIndex(1.0, true);
         var activeVolcanismState = built.toBuilder().solarSystems(List.of(new SolarSystem(
@@ -204,7 +204,7 @@ class PowerGenerationProcessorTest {
                 .solarSystems(List.of(new SolarSystem("sol", "Sol", "", 0, 0, 0, 1.989e30, 1.0,
                         "Yellow", List.of(planetWithGeothermalIndex(2.0)), List.of()))).build();
         var higherOutput = generator.process(highPotential, Map.of(plant.id(), 100), Map.of(), false);
-        assertEquals(9_000.0, higherOutput.generationKw().get("earth"), 0.001);
+        assertEquals(10_000.0, higherOutput.generationKw().get("earth"), 0.001);
 
         var largerPlant = com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(
                 new IndustrialFacility(plant.id(), plant.planetId(), plant.applicationId(), plant.ownerEntityId(),
@@ -213,7 +213,7 @@ class PowerGenerationProcessorTest {
         var largerPlantState = built.toBuilder().industrialFacilities(List.of(largerPlant))
                 .industryAccounts(List.of(IndustryAccount.empty(largerPlant.id()).withOperatingCash(100_000))).build();
         var largerPlantOutput = generator.process(largerPlantState, Map.of(largerPlant.id(), 100), Map.of(), false);
-        assertEquals(4_500.0 * com.spaceconquest.engine.industry.FactorySizing.multiplier(2),
+        assertEquals(5_000.0 * com.spaceconquest.engine.industry.FactorySizing.multiplier(2),
                 largerPlantOutput.generationKw().get("earth"), 0.001,
                 "a size-two plant should scale output with its installed capacity multiplier");
 
@@ -244,7 +244,7 @@ class PowerGenerationProcessorTest {
 
         var output = generator.process(orbitalState, Map.of(plant.id(), 100), Map.of(), false);
 
-        assertEquals(6_750.0, output.generationKw().get("moon"), 0.001);
+        assertEquals(7_500.0, output.generationKw().get("moon"), 0.001);
     }
 
     private Planet planetWithGeothermalIndex(double index) {
@@ -264,11 +264,11 @@ class PowerGenerationProcessorTest {
 
         assertEquals(10_000.0, result.generationKw().get("earth"), 0.001);
         assertEquals(240_000.0, result.accounts().getFirst().generatedKwh(), 0.001);
-        assertEquals(20.1, result.accounts().getFirst().inputCostsCredits(), 0.001);
+        assertEquals(2.01, result.accounts().getFirst().inputCostsCredits(), 0.001);
         assertEquals(500.0, result.empires().getFirst().treasuryCredits(), 0.001);
-        assertEquals(479.9, result.industryAccounts().getFirst().operatingCashCredits(), 0.001);
-        assertEquals(0.0, result.hubs().getFirst().activeOrders().get("refined_uranium").supplyKg(), 0.001);
-        assertEquals(20.1, result.marketAccounts().getFirst().unsettledSalesCredits(), 0.001);
+        assertEquals(497.99, result.industryAccounts().getFirst().operatingCashCredits(), 0.001);
+        assertEquals(9.0, result.hubs().getFirst().activeOrders().get("refined_uranium").supplyKg(), 0.001);
+        assertEquals(2.01, result.marketAccounts().getFirst().unsettledSalesCredits(), 0.001);
 
         GameState fueled = state.toBuilder().empires(result.empires()).commercialHubs(result.hubs())
                 .marketAccounts(result.marketAccounts()).build();
@@ -287,7 +287,8 @@ class PowerGenerationProcessorTest {
 
         assertEquals(4_000.0, result.generationKw().get("earth"), 0.001);
         assertEquals(96_000.0, result.accounts().getFirst().generatedKwh(), 0.001);
-        assertEquals(8.04, result.accounts().getFirst().inputCostsCredits(), 0.001);
+        assertEquals(0.0, result.accounts().getFirst().inputCostsCredits(), 0.001,
+                "the 0.4 kg/day draw rounds to zero at whole-kilogram resolution");
     }
 
     @Test
@@ -299,8 +300,8 @@ class PowerGenerationProcessorTest {
         var result = generator.process(state, Map.of("reactor", 100), Map.of("reactor", 40.0), false);
 
         assertEquals(10_000.0, result.generationKw().get("earth"), 0.001);
-        assertEquals(22.0, result.accounts().getFirst().inputCostsCredits(), 0.001);
-        assertEquals(22.0, result.marketAccounts().getFirst().unsettledSalesCredits(), 0.001);
+        assertEquals(2.2, result.accounts().getFirst().inputCostsCredits(), 0.001);
+        assertEquals(2.2, result.marketAccounts().getFirst().unsettledSalesCredits(), 0.001);
     }
 
     @Test
@@ -350,8 +351,8 @@ class PowerGenerationProcessorTest {
         var noCoal = generator.process(unfueled, Map.of(coalPlant.id(), 100), Map.of(), false);
         assertEquals(0.0, noCoal.generationKw().get("earth"), 0.001);
 
-        var coalHub = new CommercialHub("hub", "earth", 0.05, 100_000.0, 52_500.0, 10.0,
-                Map.of("thermal_coal", new MarketOrder("thermal_coal", 52_500.0, 0.0, 0.001, 0.0)));
+        var coalHub = new CommercialHub("hub", "earth", 0.05, 100_000.0, 43_200.0, 10.0,
+                Map.of("thermal_coal", new MarketOrder("thermal_coal", 43_200.0, 0.0, 0.001, 0.0)));
         var fueled = unfueled.toBuilder().commercialHubs(List.of(coalHub)).build();
         var generation = generator.process(fueled, Map.of(coalPlant.id(), 100), Map.of(), false);
         assertEquals(4_500.0, generation.generationKw().get("earth"), 0.001);
@@ -371,8 +372,8 @@ class PowerGenerationProcessorTest {
         var absentFuel = generator.process(setup, Map.of(plant.id(), 100), Map.of(), false);
         assertEquals(0.0, absentFuel.generationKw().get("earth"), 0.001);
 
-        var gasHub = new CommercialHub("hub", "earth", 0.05, 100_000.0, 17_200.0, 10.0,
-                Map.of("natural_gas", new MarketOrder("natural_gas", 17_200.0, 0.0, 0.001, 0.0)));
+        var gasHub = new CommercialHub("hub", "earth", 0.05, 100_000.0, 15_120.0, 10.0,
+                Map.of("natural_gas", new MarketOrder("natural_gas", 15_120.0, 0.0, 0.001, 0.0)));
         var fueled = setup.toBuilder().commercialHubs(List.of(gasHub)).build();
         var generation = generator.process(fueled, Map.of(plant.id(), 100), Map.of(), false);
         assertEquals(4_500.0, generation.generationKw().get("earth"), 0.001);
@@ -456,8 +457,9 @@ class PowerGenerationProcessorTest {
         var state = state(List.of("electricity", "nuclear_fission"), 10, 500).toBuilder()
                 .powerGrids(List.of(new PowerGridState("earth", 0, 0, 0, 2000, 0, false))).build();
         var result = generator.process(state, Map.of("reactor", 100), Map.of());
-        assertEquals(2000, result.accounts().getFirst().generatedKwh(), 1e-8);
-        assertEquals(10.0 * 2000 / 240000 * 2 * 1.005, result.accounts().getFirst().inputCostsCredits(), 1e-8);
+        assertEquals(1992, result.accounts().getFirst().generatedKwh(), 1e-8);
+        assertEquals(0.0, result.accounts().getFirst().inputCostsCredits(), 1e-8,
+                "sub-kilogram nuclear fuel demand rounds to zero");
         var full = state.toBuilder().powerGrids(List.of(new PowerGridState("earth", 0, 0, 0, 2000, 2000, false))).build();
         var idle = generator.process(full, Map.of("reactor", 100), Map.of());
         assertEquals(0, idle.accounts().getFirst().generatedKwh());
@@ -494,7 +496,8 @@ class PowerGenerationProcessorTest {
                 "the protected water load must be forecast even before it has paid, powered workers: "
                         + result.generationKw() + " / " + result.accounts());
         assertTrue(result.accounts().getFirst().generatedKwh() > 0.0);
-        assertTrue(result.accounts().getFirst().inputCostsCredits() > 0.0);
+        assertEquals(0.0, result.accounts().getFirst().inputCostsCredits(), 1e-8,
+                "the protected low-load request needs less than one kilogram of fuel");
     }
 
     @Test void anUnfueledPlantDoesNotCurtailAnotherPlantsAvailableOutput() {
@@ -506,7 +509,7 @@ class PowerGenerationProcessorTest {
                 .industryAccounts(List.of(IndustryAccount.empty("reactor").withOperatingCash(500), IndustryAccount.empty("burner").withOperatingCash(500)))
                 .powerGrids(List.of(new PowerGridState("earth", 0, 0, 0, 1000, 0, false))).build();
         var result = generator.process(state, Map.of("reactor", 100, "burner", 100), Map.of());
-        assertEquals(1000, result.accounts().stream().mapToDouble(IndustryAccount::generatedKwh).sum(), 1e-8);
+        assertEquals(1008, result.accounts().stream().mapToDouble(IndustryAccount::generatedKwh).sum(), 1e-8);
         assertEquals(0, result.accounts().getFirst().generatedKwh());
     }
 

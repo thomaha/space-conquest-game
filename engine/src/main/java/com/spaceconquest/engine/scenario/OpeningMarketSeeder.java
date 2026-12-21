@@ -78,12 +78,10 @@ public final class OpeningMarketSeeder {
     }
 
     private CommercialHub alignHome(GameState state, CommercialHub hub) {
-        var setup = StartingEconomySetup.load();
         Map<String, MarketOrder> orders = new HashMap<>(hub.activeOrders());
         for (var entry : hub.activeOrders().entrySet()) {
-            if (!setup.liveChainMaterials().contains(entry.getKey())) continue;
             MarketOrder old = entry.getValue();
-            orders.put(entry.getKey(), stableOpeningOrder(state, hub, entry.getKey(), old, setup));
+            orders.put(entry.getKey(), stableOpeningOrder(state, hub, entry.getKey(), old));
         }
         double stored = orders.values().stream().mapToDouble(MarketOrder::supplyKg).sum();
         return new CommercialHub(hub.id(), hub.entityId(), hub.transactionTariffRate(),
@@ -93,27 +91,26 @@ public final class OpeningMarketSeeder {
     }
 
     private MarketOrder stableOpeningOrder(GameState state, CommercialHub hub, String materialId,
-                                           MarketOrder order, StartingEconomySetup setup) {
+                                           MarketOrder order) {
         double targetStock = MarketStockpilePolicy.targetStockKg(order);
         boolean replenishedAtOpening = !"purified_water".equals(materialId)
                 || !com.spaceconquest.engine.market.MarketStoragePolicy
                 .surfaceWaterOnDemand(state, hub.entityId());
         double dailyUse = replenishedAtOpening ? demandWithoutOpeningRefill(order, targetStock)
                 : order.demandKg();
-        double openingStock = openingStock(materialId, order, targetStock, dailyUse, setup);
+        double openingStock = openingStock(order, targetStock, dailyUse);
         MarketOrder stocked = order.withSupply(openingStock);
         return new MarketOrder(materialId, openingStock, dailyUse,
                 MarketProcessor.basePricePerKg(materialId), 0, stocked.oreInventory());
     }
 
-    private double openingStock(String materialId, MarketOrder order, double targetStock,
-                                double dailyUse, StartingEconomySetup setup) {
-        Integer reserveDays = setup.materialReserveDays().get(materialId);
-        if (reserveDays != null)
-            return Math.max(order.supplyKg(), minimumReserve(dailyUse, reserveDays));
-        double settledTarget = Math.max(MarketStockpilePolicy.baseTargetKg(materialId),
+    private double openingStock(MarketOrder order, double targetStock, double dailyUse) {
+        double settledTarget = Math.max(MarketStockpilePolicy.baseTargetKg(order.resourceId()),
                 dailyUse * MarketStockpilePolicy.refillHorizonDays());
-        return Math.max(order.supplyKg(), Math.max(targetStock, settledTarget));
+        // Opening setup can replace or resize factories after an earlier market pass.
+        // Seed from the final demand snapshot instead of preserving stock sized for
+        // those temporary pre-replacement factories.
+        return Math.max(targetStock, settledTarget);
     }
 
     private double demandWithoutOpeningRefill(MarketOrder order, double targetStockKg) {
@@ -121,9 +118,4 @@ public final class OpeningMarketSeeder {
                 / MarketStockpilePolicy.refillHorizonDays();
         return Math.max(0, order.demandKg() - refill);
     }
-
-    private double minimumReserve(double dailyDemandKg, int days) {
-        return Math.max(0, dailyDemandKg * days);
-    }
-
 }

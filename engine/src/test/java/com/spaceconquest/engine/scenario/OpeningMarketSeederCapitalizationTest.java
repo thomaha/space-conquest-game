@@ -50,12 +50,39 @@ class OpeningMarketSeederCapitalizationTest {
         for (String material : List.of("consumer_goods", "fine_food", "exclusive_food")) {
             var order = hub.activeOrders().get(material);
             assertNotNull(order, material);
-            assertTrue(order.supplyKg() + 10 >= order.demandKg()
-                    * MarketStockpilePolicy.refillHorizonDays(), material + " should start buffered: supply="
+            assertTrue(order.supplyKg() + 10 >= MarketStockpilePolicy.targetStockKg(order),
+                    material + " should start buffered at its mature target: supply="
                     + order.supplyKg() + ", demand=" + order.demandKg() + ", target="
                     + MarketStockpilePolicy.targetStockKg(order));
             assertEquals(0, order.shortcomingScore(), 1e-9, material + " should not inherit a startup shortage");
         }
+    }
+
+    @Test
+    void matureHomeMarketsOpenAtTheirConfiguredRefillTargets() {
+        var engine = new SpaceConquestEngine(GameStartScenario.PRE_SPACE_FLIGHT, 10, 20261213L);
+        var state = engine.getGameState();
+        var home = state.solarSystems().getFirst().planets().stream()
+                .filter(planet -> !planet.populations().isEmpty()).findFirst().orElseThrow();
+        var hub = state.commercialHubs().stream().filter(value -> home.id().equals(value.entityId()))
+                .findFirst().orElseThrow();
+        for (var order : hub.activeOrders().values()) {
+            assertTrue(order.supplyKg() + 10 >= MarketStockpilePolicy.targetStockKg(order),
+                    order.resourceId() + " should open at its mature stock target: stock="
+                            + order.supplyKg() + ", target=" + MarketStockpilePolicy.targetStockKg(order));
+            assertEquals(0, order.shortcomingScore(), 1e-9,
+                    order.resourceId() + " should not inherit an opening shortage");
+        }
+        for (String material : List.of("crude_steel", "pig_iron", "limestone", "machinery")) {
+            var order = hub.activeOrders().get(material);
+            assertNotNull(order, material);
+            assertEquals(MarketStockpilePolicy.targetStockKg(order), order.supplyKg(), 10.0,
+                    material + " should open at its mature stock target without surplus");
+        }
+
+        var machinery = hub.activeOrders().get("machinery");
+        assertNotNull(machinery, "the machinery market must exist at game start");
+        assertTrue(machinery.supplyKg() > 0, "mature industrial demand should not start with empty machinery stock");
     }
 
     @Test

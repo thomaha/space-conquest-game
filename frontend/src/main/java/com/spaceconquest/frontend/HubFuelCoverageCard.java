@@ -123,7 +123,7 @@ final class HubFuelCoverageCard {
                 .collect(java.util.stream.Collectors.joining(LocalizationCatalog.text("ui.hub_fuel_coverage.list_separator")));
     }
 
-    private static String format(double value) { return String.format(Locale.getDefault(), "%,.3f", value); }
+    private static String format(double value) { return String.format(Locale.getDefault(), "%,.2f", value); }
 
     private static Label label(String text) {
         var label = new Label(text);

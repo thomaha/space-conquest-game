@@ -1,4 +1,6 @@
 {
+  "bureaucratsPerResident": 0.02,
+  "administrativeEfficiencyFloor": 0.35,
   "policePerResident": 0.0008,
   "engineersPerResident": 0.01,
   "techniciansPerResident": 0.02,

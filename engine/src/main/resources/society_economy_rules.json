@@ -1,5 +1,7 @@
 [
   { "societyStructure": "Individualist", "corporationsAllowed": true },
   { "societyStructure": "Collectivist", "corporationsAllowed": true },
+  { "societyStructure": "Authoritarian", "corporationsAllowed": true },
+  { "societyStructure": "Corporate Oligarchy", "corporationsAllowed": true },
   { "societyStructure": "Hive Mind", "corporationsAllowed": false }
 ]

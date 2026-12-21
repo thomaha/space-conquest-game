@@ -30,8 +30,11 @@ class MachineryGradeProgressionTest {
 
             assertMagnetOptions(recipe);
 
-            assertEquals(1000, recipe.outputsKg().get(productId), 1e-9);
-            assertEquals(1000, recipe.inputsKg().values().stream().mapToDouble(Double::doubleValue).sum(), 1e-9);
+            assertEquals(250000, recipe.outputsKg().get(productId), 1e-9);
+            assertEquals(30000, recipe.outputsKg().get("machinery_scrap"), 1e-9);
+            assertEquals(280000, recipe.inputsKg().values().stream().mapToDouble(Double::doubleValue).sum(), 1e-9);
+            assertEquals(650, recipe.workersPerBatch());
+            assertEquals(450000, recipe.work().energyKwhPerBatch());
             assertFalse(recipe.inputsKg().keySet().stream().anyMatch(id -> id.startsWith("electronic_computers")));
             assertEquals(grade - 1, generation.equipment().getFirst().minimumLevel());
             assertEquals(grade, MaterialGradePolicy.minimumGrade(productId, materials));
@@ -55,6 +58,17 @@ class MachineryGradeProgressionTest {
         for (int grade = 1; grade <= 10; grade++) {
             assertLowerCostAndEnergyPerKg(application.development().generation(grade).recipe(), machineTools);
         }
+    }
+
+    @Test
+    void baselineMachineToolLaborMatchesGlobalOutputAndWorkforceReference() {
+        var recipe = IndustryRecipeCatalog.find("machine_tool_manufacturing");
+        double annualTonnesPerWorker = recipe.outputsKg().get("metalworking_tools_l1")
+                * 365.0 / recipe.workersPerBatch() / 1000.0;
+
+        assertEquals(2000, recipe.workersPerBatch());
+        assertEquals(2000, recipe.work().equipment().referenceCrew());
+        assertEquals(3.65, annualTonnesPerWorker, 1e-9);
     }
 
     private void assertLowerCostAndEnergyPerKg(IndustryRecipeCatalog.Recipe machinery,
@@ -84,11 +98,11 @@ class MachineryGradeProgressionTest {
                 .filter(option -> option.id().equals("ferrite_motor_drive")).findFirst().orElseThrow();
         var ndfeb = recipe.inputOptions().stream()
                 .filter(option -> option.id().equals("ndfeb_motor_drive")).findFirst().orElseThrow();
-        assertEquals(1000, ferrite.materialsKg().values().stream().mapToDouble(Double::doubleValue).sum(), 1e-9);
-        assertEquals(1000, ndfeb.materialsKg().values().stream().mapToDouble(Double::doubleValue).sum(), 1e-9);
-        assertEquals(6, ferrite.materialsKg().get("ferrite_magnets"), 1e-9);
-        assertEquals(1, ndfeb.materialsKg().get("ndfeb_magnets"), 1e-9);
-        String outputId = recipe.outputsKg().keySet().iterator().next();
+        assertEquals(280000, ferrite.materialsKg().values().stream().mapToDouble(Double::doubleValue).sum(), 1e-9);
+        assertEquals(280000, ndfeb.materialsKg().values().stream().mapToDouble(Double::doubleValue).sum(), 1e-9);
+        assertEquals(1500, ferrite.materialsKg().get("ferrite_magnets"), 1e-9);
+        assertEquals(250, ndfeb.materialsKg().get("ndfeb_magnets"), 1e-9);
+        String outputId = recipe.outputsKg().keySet().stream().filter(id -> !id.equals("machinery_scrap")).findFirst().orElseThrow();
         var ferriteAssay = ferrite.outputAssays().get(outputId);
         var ndfebAssay = ndfeb.outputAssays().get(outputId);
         assertTrue(ferriteAssay.containsKey("Ba"));

@@ -49,9 +49,9 @@ class HubStockTargetCardTest {
             assertEquals(1, controller.getCommandQueue().size());
             assertTrue(state.commercialHubs().getFirst().stockTargets().isEmpty());
             var targets = controller.getCommandQueue().drainAndExecute(state).commercialHubs().getFirst().stockTargets();
-            assertEquals(25.5, targets.get("liquid_hydrogen").reorderThresholdKg(), 1e-6);
-            assertEquals(42.5, targets.get("liquid_hydrogen").targetStockKg(), 1e-6);
-            assertEquals(207.5, targets.get("liquid_oxygen").targetStockKg(), 1e-6);
+            assertEquals(26, targets.get("liquid_hydrogen").reorderThresholdKg(), 1e-6);
+            assertEquals(43, targets.get("liquid_hydrogen").targetStockKg(), 1e-6);
+            assertEquals(208, targets.get("liquid_oxygen").targetStockKg(), 1e-6);
             return null;
         });
     }
@@ -92,7 +92,7 @@ class HubStockTargetCardTest {
         });
         assertTrue(completed.await(10, TimeUnit.SECONDS));
         fx(() -> {
-            assertEquals("0.0", ((TextField) card.lookup("#hub-fuel-plan-cycle")).getText());
+            assertEquals("0.00", ((TextField) card.lookup("#hub-fuel-plan-cycle")).getText());
             assertTrue(((Button) card.lookup("#hub-fuel-plan-apply")).isDisabled());
             String estimate = ((Label) card.lookup("#hub-fuel-plan-details")).getText();
             assertTrue(estimate.contains("Liquid hydrogen"));

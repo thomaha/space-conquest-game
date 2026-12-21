@@ -18,9 +18,25 @@ final class MultiSystemEconomyWorld {
             systems.add(new SolarSystem(id, id, "", 0, 0, 0, SolarRadiation.SOLAR_MASS_KG, 1392700, "Yellow", List.of(body), List.of()));
             var orders = new HashMap<String, MarketOrder>();
             for (String material : List.of("food_matrix", "purified_water", "oxygen_gas", "consumer_goods", "luxury_goods"))
-                orders.put(material, new MarketOrder(material, 5000000, 0, 2, 0));
-            for (String material : List.of("refined_iron", "refined_aluminum", "refined_copper", "silicon", "carbon", "steel", "hydrocarbons", "metalworking_tools_l0"))
-                orders.put(material, new MarketOrder(material, id.equals("poor") && material.equals("steel") ? 0 : 600000, 0, 2, 0));
+                orders.put(material, new MarketOrder(material, 5000000, 0,
+                        material.equals("oxygen_gas") ? .065 : 2, 0));
+            for (String material : List.of("refined_iron", "refined_aluminum", "refined_copper", "silicon", "carbon",
+                    "steel", "crude_steel", "pig_iron", "steel_scrap", "limestone", "hydrocarbons",
+                    "photovoltaic_panel_stock", "electronics", "machinery", "metalworking_tools_l0")) {
+                double price = switch (material) {
+                    case "pig_iron" -> .42;
+                    case "steel_scrap" -> .395;
+                    case "oxygen_gas" -> .065;
+                    case "limestone" -> .03;
+                    case "crude_steel" -> .60;
+                    case "steel" -> .85;
+                    case "machinery" -> 14;
+                    case "hydrocarbons" -> .50;
+                    default -> 2;
+                };
+                double openingSupply = id.equals("poor") && material.equals("steel") ? 0 : 600000;
+                orders.put(material, new MarketOrder(material, openingSupply, 0, price, 0));
+            }
             orders.put("cannon_round", new MarketOrder("cannon_round", 0, 5000, 100, 1));
             double stored = orders.values().stream().mapToDouble(MarketOrder::supplyKg).sum();
             hubs.add(new CommercialHub("hub-" + id, body.id(), 0, 100000000, stored, 10, orders,
@@ -32,18 +48,22 @@ final class MultiSystemEconomyWorld {
                         0, 0, 0, 0, Map.of(), 1, 1, 0, 0, HouseholdWellbeing.healthy(), new HouseholdEmployment(cohort.headcount(), 0, 0, 0)));
         }
         var empire = new Empire("owner", "Owner", "human", "Individualist", 1500000, 0, List.of("rich", "poor"), List.of(), Map.of(),
-                List.of("electricity", "solar_power", "industrial_production", "pyro_iron_smelting", "alloy_steel", "ship_cannons", "cannon_ammunition_mfg", PlanetaryMunicipalProcessor.TECH_SUBSPACE_BANKING), List.of());
+                List.of("electricity", "solar_power", "solar_panel_manufacturing", "electronics", "industrial_production",
+                        "pyro_iron_smelting", "alloy_steel", "steel_casting_rolling", "ship_cannons",
+                        "cannon_ammunition_mfg", PlanetaryMunicipalProcessor.TECH_SUBSPACE_BANKING), List.of());
         var facilities = List.of(facility("rich-solar", "rich", "solar_power", "owner", 100, "technician", true),
                 facility("poor-solar", "poor", "solar_power", "owner", 100, "technician", true),
                 facility("rich-industry", "rich", "cannon_ammunition_mfg", "business", 1000, "industrial_worker", false),
-                facility("poor-steel", "poor", "alloy_steel", "business", 10, "industrial_worker", false),
+                facility("poor-alloy", "poor", "alloy_steel", "business", 10, "industrial_worker", false),
+                facility("poor-steel", "poor", "steel_casting_rolling", "business", 80, "industrial_worker", false),
                 facility("poor-ammo", "poor", "cannon_ammunition_mfg", "owner", 1, "industrial_worker", true));
         double unpoweredHouseholdsKw = PowerBillingProcessor.householdDemandKwh(empire, 20000) / 24;
         return GameState.builder().empires(List.of(empire)).solarSystems(systems).commercialHubs(hubs).householdAccounts(households).marketAccounts(market)
                 .corporations(List.of(new Corporation("business", "Business", "owner", "rich-world", "TRANSPORT", 20000000,
-                        List.of("rich-industry", "poor-steel"), List.of(), List.of())))
+                        List.of("rich-industry", "poor-alloy", "poor-steel"), List.of(), List.of())))
                 .industrialFacilities(facilities).industryAccounts(List.of(IndustryAccount.empty("rich-solar").withOperatingCash(50000),
-                        IndustryAccount.empty("poor-solar"), IndustryAccount.empty("poor-ammo").withOperatingCash(5000)))
+                        IndustryAccount.empty("poor-solar"), IndustryAccount.empty("poor-alloy"),
+                        IndustryAccount.empty("poor-steel"), IndustryAccount.empty("poor-ammo").withOperatingCash(5000)))
                 .systemEconomies(List.of(economy("rich", 1000), economy("poor", 4000)))
                 .planetaryBalanceSheets(List.of(sheet("rich", 3000, 20000, 0), sheet("poor", -4000, 0, 3000)))
                 .powerGrids(List.of(new PowerGridState("poor-world", 0, unpoweredHouseholdsKw, -unpoweredHouseholdsKw, 0, 0, true))).build();

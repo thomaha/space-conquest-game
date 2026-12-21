@@ -47,8 +47,8 @@ final class HubStockTargetCard {
         status.setStyle("-fx-text-fill: lightcyan;");
         Runnable selectMaterial = () -> {
             var setting = hub.stockTargets().get(material.getValue());
-            threshold.setText(setting == null ? "0" : Double.toString(setting.reorderThresholdKg()));
-            target.setText(setting == null ? "0" : Double.toString(setting.targetStockKg()));
+            threshold.setText(setting == null ? "0" : format(setting.reorderThresholdKg()));
+            target.setText(setting == null ? "0" : format(setting.targetStockKg()));
             status.setText(LocalizationCatalog.text(setting == null ? "ui.hub_stock.automatic_policy"
                     : setting.refillRequested() ? "ui.hub_stock.refill_requested" : "ui.hub_stock.waiting_threshold"));
         };
@@ -84,5 +84,9 @@ final class HubStockTargetCard {
                 new HBox(6, reorderLabel, threshold, targetLabel, target, save));
         box.getChildren().add(HubFuelStockSuggestionCard.create(state, hub, empireId, controller, feedback));
         return box;
+    }
+
+    private static String format(double value) {
+        return String.format(java.util.Locale.getDefault(), "%.2f", value);
     }
 }

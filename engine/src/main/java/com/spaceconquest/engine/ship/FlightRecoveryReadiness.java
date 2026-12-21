@@ -52,7 +52,7 @@ public final class FlightRecoveryReadiness {
             double exhaust = drive.exhaustVelocityMps() * (reactor == null ? 1 : reactor.exhaustMultiplier());
             double brakingKg = mass * -Math.expm1(-motion.velocityMps() / exhaust);
             if (ship.currentFuelKg() > 0 && ship.currentFuelKg() + .000001 < brakingKg)
-                blockers.add(String.format(Locale.ROOT, "%s: braking alone needs at least %.3f kg propellant; %.3f kg aboard.",
+                blockers.add(String.format(Locale.ROOT, "%s: braking alone needs at least %.2f kg propellant; %.2f kg aboard.",
                         ship.id(), brakingKg, ship.currentFuelKg()));
         }
         var plan = FlightRecovery.plan(state, fleet);

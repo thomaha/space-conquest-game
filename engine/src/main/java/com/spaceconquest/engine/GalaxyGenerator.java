@@ -172,7 +172,9 @@ public class GalaxyGenerator {
         }
 
         // 3. Setup Economies for all controlled systems
+        var societalPolicy = com.spaceconquest.engine.scenario.SocietalEconomicOwnershipPolicy.load();
         for (Empire emp : allEmpires) {
+            var societyProfile = societalPolicy.forSociety(emp.societyStructure());
             for (String sysId : emp.controlledSystemIds()) {
                 SolarSystem sys = systems.stream().filter(s -> s.id().equals(sysId)).findFirst().orElse(null);
                 if (sys == null) continue;
@@ -190,8 +192,11 @@ public class GalaxyGenerator {
                     for (Population pop : belt.populations()) sysPop += pop.totalCount();
                 if (sysPop > 0) {
                     allEconomies.add(com.spaceconquest.engine.economy.SystemEconomy.createDefault(
-                            sys.id(), emp.id(), sysPop
-                    ));
+                            sys.id(), emp.id(), sysPop,
+                            societalPolicy.householdServiceRequirementShare(emp.societyStructure()))
+                            .withSocietalFundingShares(societyProfile.publicEducationFundingShare(),
+                                    societyProfile.publicHealthFundingShare(),
+                                    societyProfile.publicWelfareFundingShare(), sysPop));
                 }
             }
         }
@@ -269,19 +274,19 @@ public class GalaxyGenerator {
             if (empireIndex < 0 && corporationIndex < 0) continue;
             double available = empireIndex >= 0 ? empires.get(empireIndex).treasuryCredits()
                     : corporations.get(corporationIndex).liquidCapitalReserves();
-            double wage = Profession.getBaseWageForProfession(facility.workerProfessionId());
-            double desiredPayroll = facility.allocatedWorkers() * wage;
+            double desiredPayroll = com.spaceconquest.engine.industry.FacilityPayroll.dailyCostCredits(facility,
+                    facility.allocatedWorkers());
             double cap = 50_000.0 * (com.spaceconquest.engine.industry.PowerPlantCatalog.find(facility.applicationId()) == null
                     ? 1 : com.spaceconquest.engine.industry.GenerationCapacity.units(facility));
             double capital = Math.clamp(Math.min(desiredPayroll, cap), 0.0, Math.max(0.0, available));
             var reservePolicy = com.spaceconquest.engine.industry.OperatingReservePolicy.forApplication(facility.applicationId());
             IndustryAccount account = IndustryAccount.empty(facility.id()).withOperatingCash(capital)
                     .withPublicSubsidy(reservePolicy != null && reservePolicy.infrastructureFundingShare() > 0);
-            int paidWorkers = wage <= 0.0 ? facility.allocatedWorkers()
-                    : (int) Math.min(facility.allocatedWorkers(), Math.floor(capital / wage));
+            int paidWorkers = com.spaceconquest.engine.industry.FacilityPayroll.affordableWorkers(facility, capital);
             if (com.spaceconquest.engine.logistics.InfrastructureService.find(facility.applicationId()) != null)
                 paidWorkers = facility.allocatedWorkers();
-            accounts.add(account.withDailyPayroll(paidWorkers, paidWorkers * wage));
+            accounts.add(account.withDailyPayroll(paidWorkers,
+                    com.spaceconquest.engine.industry.FacilityPayroll.dailyCostCredits(facility, paidWorkers)));
             if (empireIndex >= 0) {
                 Empire owner = empires.get(empireIndex);
                 empires.set(empireIndex, new Empire(owner.id(), owner.name(), owner.raceId(),

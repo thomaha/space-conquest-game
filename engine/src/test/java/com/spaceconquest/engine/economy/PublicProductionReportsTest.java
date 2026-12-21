@@ -49,7 +49,7 @@ class PublicProductionReportsTest {
                 "owner", "state_industry_operation", "profitability_first")));
         var decision = BusinessOperatingPlan.prepare(restrictive).businessLedger().operatingDecisions().get(facility.id());
         assertFalse(decision.operate());
-        assertEquals("No funded profitable demand or available inputs", decision.reason());
+        assertEquals("No funded cost-covering demand or available inputs", decision.reason());
     }
 
     @Test void theSamePhysicalChecksApplyAcrossOwnershipWhileHiveFacilitiesHaveNoCashLimits() throws Exception {

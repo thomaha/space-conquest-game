@@ -5,6 +5,7 @@ import com.spaceconquest.engine.GameState;
 import java.util.Map;
 import java.util.TreeMap;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Assertions for assay-dependent output composition using the current local feed assay. */
 final class AssayProductionTestAssertions {
@@ -66,14 +67,14 @@ final class AssayProductionTestAssertions {
             lot.assay().elementsKg(lot.massKg() * batches)
                     .forEach((element, kg) -> plannedElements.merge(element, kg, Double::sum));
             double retained = account.unsoldStockKg().getOrDefault(lot.materialId(), 0.0);
-            assertEquals(retained, account.oreInventory().massKg(lot.materialId()), 1e-3,
+            assertRoundedKg(retained, account.oreInventory().massKg(lot.materialId()),
                     baseRecipe.applicationId() + "/retained assay stock " + lot.materialId());
             if (retained <= 1e-9) return;
             lot.assay().elementsKg(retained)
                     .forEach((element, kg) -> plannedRetainedElements.merge(element, kg, Double::sum));
             account.oreInventory().assay(lot.materialId(), retained).elementsKg(retained)
                     .forEach((element, kg) -> outputElements.merge(element, kg, Double::sum));
-            assertEquals(lot.massKg() * batches, produced, 1e-3,
+            assertRoundedKg(lot.massKg() * batches, produced,
                     baseRecipe.applicationId() + "/" + lot.materialId() + " planned="
                             + plan.recipe().outputsKg() + " actual=" + account.producedKg());
         });
@@ -82,18 +83,23 @@ final class AssayProductionTestAssertions {
                     .forEach((element, kg) -> outputElements.merge(element, kg, Double::sum));
         var elements = new java.util.TreeSet<>(inputElements.keySet());
         elements.addAll(plannedElements.keySet());
-        elements.forEach(element -> assertEquals(inputElements.getOrDefault(element, 0.0),
-                plannedElements.getOrDefault(element, 0.0), 1e-3,
+        elements.forEach(element -> assertRoundedKg(inputElements.getOrDefault(element, 0.0),
+                plannedElements.getOrDefault(element, 0.0),
                 baseRecipe.applicationId() + "/planned " + element + " inputs=" + inputElements
                         + " planned=" + plannedElements));
         elements.clear();
         elements.addAll(plannedRetainedElements.keySet());
         elements.addAll(outputElements.keySet());
-        elements.forEach(element -> assertEquals(plannedRetainedElements.getOrDefault(element, 0.0),
-                outputElements.getOrDefault(element, 0.0), 1e-3, baseRecipe.applicationId() + "/" + element
+        elements.forEach(element -> assertRoundedKg(plannedRetainedElements.getOrDefault(element, 0.0),
+                outputElements.getOrDefault(element, 0.0), baseRecipe.applicationId() + "/" + element
                         + " inputs=" + inputElements + " outputs=" + outputElements
                         + " plannedLots=" + plan.outputsPerBatch().lots()
                         + " actualLots=" + account.oreInventory().lots()));
+    }
+
+    private static void assertRoundedKg(double expected, double actual, String context) {
+        assertTrue(Math.abs(Math.round(expected) - Math.round(actual)) <= 1,
+                context + " expected=" + expected + " actual=" + actual);
     }
 
     private static String accountFacilityBody(GameState state, String facilityId) {

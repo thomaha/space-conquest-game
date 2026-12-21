@@ -139,14 +139,24 @@ class OpeningDemandAuditTest {
                 .append("Paid service workers, demand, delivery and direct buyer receipts are observed simulation data. No workforce quota is inferred from the global employment reference.\n\n")
                 .append("| Day | Resident need | Baseline need | Total need | Delivered | Coverage | Paid service workers | Household receipts | Public receipts | Factory receipts | Payroll | Input costs |\n")
                 .append("| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n");
+        var serviceCategoryReport = new StringBuilder(ServiceCategoryAudit.header());
         var strata = new StringBuilder("\n## Daily household results by stratum\n\n")
                 .append("Coverage and ownership are weighted by residents. Minimum subsistence and exposure counters identify shortages hidden by aggregate averages. Net wages are after tax; artisans are self-employed and their cash income comes from realized sales. ‘No recorded job’ includes both estimated unemployed workers and people outside the labor force. Unpaid domestic work and other inactive statuses are estimates from the global participation reference, not separately simulated activities. Service coverage excludes passenger transport because the service-need benchmark excludes it too.\n\n")
-                .append("| Day | Stratum | Residents | Working age | Public workers | Industry workers | Service workers | Artisan workers | Assigned workers | No recorded job | Est. unemployed | Outside labor force | Est. unpaid domestic | Other outside labor force | Unemployment pressure | Minimum subsistence | Food met | Water met | Animal-source food met | Finer food met | Exclusive food met | Ordinary ownership | Luxury ownership | Savings | Net wages | Artisan income | Welfare | Market spending | Household services | Transport | Electricity | Total spending | Service need | Service paid | Service paid / need | Maximum food shortage days | Maximum water shortage days | Deaths |\n")
+                .append("| Day | Household class | Residents | Working age | Public workers | Industry workers | Service workers | Artisan workers | Assigned workers | No recorded job | Est. unemployed | Outside labor force | Est. unpaid domestic | Other outside labor force | Unemployment pressure | Minimum subsistence | Food met | Water met | Animal-source food met | Finer food met | Exclusive food met | Ordinary ownership | Luxury ownership | Savings | Net wages | Artisan income | Welfare | Market spending | Household services | Transport | Electricity | Total spending | Service need | Service paid | Service paid / need | Maximum food shortage days | Maximum water shortage days | Deaths |\n")
                 .append("| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n");
+        var durableStockReport = new StringBuilder("\n## Household durable stock versus target\n\n")
+                .append("Raw held mass is compared with the current stratum target before the satisfaction value is clamped. Ratios above 1 show how much stock can suppress replacement purchases.\n\n")
+                .append("| Day | Household class | Residents | Consumer goods held kg | Consumer target kg | Held / target | Luxury goods held kg | Luxury target kg | Held / target |\n")
+                .append("| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n");
+        appendDurableStockCheckpoint(durableStockReport, 0, initial, body);
         var incomeStrata = new StringBuilder("\n## Household income classification observations\n\n")
-                .append("The run rate extrapolates observed disposable income to 30 days; sample days show how much history supports it. Stratum changes only after a complete monthly window.\n\n")
-                .append("| Day | Stratum | Residents in stratum | Residents with income samples | Weighted 30-day income run rate, credits per resident | Weighted observed sample days |\n")
+                .append("The run rate extrapolates observed disposable income to 30 days; sample days show how much history supports it. Normal income tiers change only after a complete monthly window; artisans remain in their separate class.\n\n")
+                .append("| Day | Household class | Residents in class | Residents with income samples | Weighted 30-day income run rate, credits per resident | Weighted observed sample days |\n")
                 .append("| ---: | --- | ---: | ---: | ---: | ---: |\n");
+        var professionStrata = new StringBuilder("\n## Household profession and income-tier checkpoints\n\n")
+                .append("This shows whether a profession's residents remain separated by income tier through job changes and monthly reviews.\n\n")
+                .append("| Day | Profession | Income tier | Residents | Observed days | 30-day income run rate per resident | Last recorded turn |\n")
+                .append("| ---: | --- | --- | ---: | ---: | ---: | ---: |\n");
         var idle = new TreeMap<String, Integer>(); var reasons = new TreeMap<String, Integer>();
         var continuityAudit = new ProductionContinuityAudit();
         var unmet = new TreeMap<String, Double>(); double purchasedWater = 0; double collectionReceipts = 0;
@@ -172,6 +182,8 @@ class OpeningDemandAuditTest {
                     appendCashObservation(cashReport, day, state, body);
                 }
                 var accounts = state.householdAccounts().stream().filter(a -> body.equals(a.bodyId())).toList();
+                if (day == 1 || day == 40 || day == 100 || day == DAYS)
+                    appendDurableStockCheckpoint(durableStockReport, day, state, body);
                 var municipal = state.planetaryBalanceSheets().stream()
                         .filter(sheet -> body.equals(sheet.planetId())).findFirst().orElseThrow();
                 assertNoUnorderedMunicipalExpansion(openingMunicipalAssetMass, municipal);
@@ -181,6 +193,8 @@ class OpeningDemandAuditTest {
                         "Municipal income-tax revenue must match household withholding");
                 recordStrata(strata, day, state.turn(), accounts, state.systemEconomies());
                 recordIncomeStrata(incomeStrata, day, accounts);
+                if (List.of(1, 2, 20, 30, 40, DAYS).contains(day))
+                    recordProfessionStrata(professionStrata, day, accounts);
                 double publicBudget = state.systemEconomies().stream()
                         .filter(value -> value.systemId().equals(municipal.systemId())
                                 && value.empireId().equals(municipal.empireId()))
@@ -247,6 +261,7 @@ class OpeningDemandAuditTest {
                 var service = state.businessLedger().serviceDeliveryRecord(body);
                 var consumerGoods = hub(state, body).activeOrders().get("consumer_goods");
                 appendServiceObservation(serviceReport, day, home.populations(), service);
+                serviceCategoryReport.append(ServiceCategoryAudit.render(day, accounts, service));
                 var consumerFactory = state.industrialFacilities().stream().filter(f -> body.equals(f.planetId())
                         && f.applicationId().equals("consumer_goods_mfg")).findFirst().orElseThrow();
                 if (List.of(56, 57, 60, DAYS).contains(day))
@@ -285,11 +300,14 @@ class OpeningDemandAuditTest {
         appendLargestCashHolders(report, closing, body);
         report.append(EmpireTreasuryFlowAudit.render(closing));
         report.append(serviceReport);
+        report.append(serviceCategoryReport);
         report.append(copperReport).append(copperLineReport);
         report.append("\nCumulative unmet basic kg: `").append(unmet).append("`. Purchased household water: ")
                 .append(String.format(Locale.ROOT, "%.2f kg. Collection receipts: %.2f credits.%n", purchasedWater, collectionReceipts));
         report.append(strata);
+        report.append(durableStockReport);
         report.append(incomeStrata);
+        report.append(professionStrata);
         stocks(report, initial, closing, body, production, sales);
         appendMaintenanceSupplyAudit(report, initial, closing, body, production);
         appendMaintenanceProducerReadiness(report, closing, body);
@@ -335,7 +353,7 @@ class OpeningDemandAuditTest {
         var serviceShareBySystem = systemEconomies.stream().collect(java.util.stream.Collectors.toMap(
                 economy -> economy.systemId() + "/" + economy.empireId(),
                 SystemEconomy::householdServiceRequirementShare, (left, right) -> left));
-        for (String stratum : List.of("basic", "comfortable", "affluent")) {
+        for (String stratum : List.of("artisan", "basic", "comfortable", "affluent")) {
             var groups = accounts.stream().filter(a -> a.incomeStratum().equals(stratum)).toList();
             long workingAge = groups.stream().mapToLong(account -> account.employment().workingAge()).sum();
             double householdShare = groups.stream().mapToDouble(account -> serviceShareBySystem
@@ -398,8 +416,10 @@ class OpeningDemandAuditTest {
                             food.animalSourceFood().materialId(), 1.0)),
                     weighted(groups, a -> a.wellbeing().foodFulfillment().getOrDefault(food.basicFood().materialId(), 1.0)),
                     weighted(groups, a -> a.wellbeing().foodFulfillment().getOrDefault(food.luxuryFood().materialId(), 1.0)),
-                    weighted(groups, a -> policy.fulfillment("consumer_goods", policy.needsForStratum(a.incomeStratum(), a.headcount()).consumerKg(), a.durables())),
-                    weighted(groups, a -> policy.fulfillment("luxury_goods", policy.needsForStratum(a.incomeStratum(), a.headcount()).luxuryKg(), a.durables())),
+                    weighted(groups, a -> policy.fulfillment("consumer_goods", policy.needsForProfessionAndStratum(
+                            a.professionId(), a.incomeStratum(), a.headcount()).consumerKg(), a.durables())),
+                    weighted(groups, a -> policy.fulfillment("luxury_goods", policy.needsForProfessionAndStratum(
+                            a.professionId(), a.incomeStratum(), a.headcount()).luxuryKg(), a.durables())),
                     groups.stream().mapToDouble(HouseholdAccount::savingsCredits).sum(),
                     groups.stream().mapToDouble(a -> a.wageIncomeCredits() - a.incomeTaxPaidCredits()).sum(),
                     groups.stream().mapToDouble(HouseholdAccount::selfEmploymentIncomeCredits).sum(),
@@ -421,8 +441,31 @@ class OpeningDemandAuditTest {
         return account.headcount() + account.wellbeing().subsistence().deathsToday();
     }
 
+    private void appendDurableStockCheckpoint(StringBuilder report, int day, GameState state, String body) {
+        var policy = HouseholdDemandPolicy.load();
+        var totals = new TreeMap<String, double[]>();
+        for (var account : state.householdAccounts()) {
+            if (!body.equals(account.bodyId()) || account.headcount() <= 0) continue;
+            double[] stock = totals.computeIfAbsent(account.incomeStratum(), ignored -> new double[5]);
+            var needs = policy.needsForProfessionAndStratum(account.professionId(), account.incomeStratum(),
+                    account.headcount());
+            stock[0] += account.headcount();
+            stock[1] += account.durables().assets().massKg("consumer_goods");
+            stock[2] += policy.stockTargetKg("consumer_goods", needs.consumerKg());
+            stock[3] += account.durables().assets().massKg("luxury_goods");
+            stock[4] += policy.stockTargetKg("luxury_goods", needs.luxuryKg());
+        }
+        for (String stratum : List.of("artisan", "basic", "comfortable", "affluent")) {
+            double[] stock = totals.getOrDefault(stratum, new double[5]);
+            report.append(String.format(Locale.ROOT,
+                    "| %d | %s | %.0f | %.0f | %.0f | %.4f | %.0f | %.0f | %.4f |%n",
+                    day, stratum, stock[0], stock[1], stock[2], stock[2] <= 0 ? 1.0 : stock[1] / stock[2],
+                    stock[3], stock[4], stock[4] <= 0 ? 1.0 : stock[3] / stock[4]));
+        }
+    }
+
     private void recordIncomeStrata(StringBuilder report, int day, List<HouseholdAccount> accounts) {
-        for (String stratum : List.of("basic", "comfortable", "affluent")) {
+        for (String stratum : List.of("artisan", "basic", "comfortable", "affluent")) {
             var groups = accounts.stream().filter(a -> a.incomeStratum().equals(stratum)
                     && a.headcount() > 0).toList();
             var sampled = groups.stream().filter(a -> a.incomeStatus().observedDays() > 0).toList();
@@ -435,6 +478,27 @@ class OpeningDemandAuditTest {
             report.append(String.format(Locale.ROOT, "| %d | %s | %d | %d | %.2f | %.2f |%n",
                     day, stratum, residents, sampledResidents, income, sampleDays));
         }
+    }
+
+    private void recordProfessionStrata(StringBuilder report, int day, List<HouseholdAccount> accounts) {
+        var groups = accounts.stream().filter(account -> account.headcount() > 0)
+                .collect(java.util.stream.Collectors.groupingBy(account -> account.professionId()
+                        + "/" + account.incomeStratum(), TreeMap::new,
+                        java.util.stream.Collectors.toList()));
+        groups.forEach((professionTier, members) -> {
+            var sampled = members.stream().filter(account -> account.incomeStatus().observedDays() > 0).toList();
+            long residents = members.stream().mapToLong(HouseholdAccount::headcount).sum();
+            long sampledResidents = sampled.stream().mapToLong(HouseholdAccount::headcount).sum();
+            double income = sampledResidents == 0 ? 0 : weighted(sampled,
+                    account -> account.incomeStatus().observedThirtyDayIncomeRunRateCredits());
+            double days = sampledResidents == 0 ? 0 : weighted(sampled,
+                    account -> account.incomeStatus().observedDays());
+            long lastTurn = members.stream().mapToLong(account -> account.incomeStatus().lastRecordedTurn())
+                    .max().orElse(-1);
+            String[] parts = professionTier.split("/", 2);
+            report.append(String.format(Locale.ROOT, "| %d | %s | %s | %d | %.2f | %.2f | %d |%n",
+                    day, parts[0], parts[1], residents, days, income, lastTurn));
+        });
     }
 
     private void appendServiceObservation(StringBuilder report, int day, List<Population> populations,

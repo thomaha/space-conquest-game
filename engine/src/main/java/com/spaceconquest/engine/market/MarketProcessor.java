@@ -61,12 +61,20 @@ public class MarketProcessor {
         if (basePrice < 0) {
             basePrice = CommodityReferencePrices.forMaterial(null);
         }
-        double totalTrade = supplyKg + demandKg;
-        double ratio = totalTrade <= 0.0 ? 0.0 : (demandKg - supplyKg) / totalTrade;
+        if (supplyKg <= 0 && demandKg <= 0) return Math.round(basePrice * 100.0) / 100.0;
         var policy = SupplyPricingPolicy.current();
-        double multiplier = Math.clamp(1.0 + ratio, policy.minimumSpotPriceMultiplier(),
-                policy.maximumSpotPriceMultiplier());
+        double multiplier = supplyKg <= 0 ? policy.maximumSpotPriceMultiplier()
+                : demandKg <= 0 ? policy.minimumSpotPriceMultiplier()
+                : Math.clamp(demandKg / supplyKg, policy.minimumSpotPriceMultiplier(),
+                        policy.maximumSpotPriceMultiplier());
         return Math.round(basePrice * multiplier * 100.0) / 100.0;
+    }
+
+    /** Prices market inventory against a shared day-of-demand horizon. */
+    double calculateInventorySpotPrice(double basePrice, double inventoryKg, double dailyDemandKg) {
+        double horizonDays = MarketStockpilePolicy.priceTargetDays();
+        double horizonSupplyKg = Math.max(0.0, inventoryKg) / horizonDays;
+        return calculateSpotPrice(basePrice, horizonSupplyKg, dailyDemandKg);
     }
 
     /** Baseline local prices in credits per kilogram before supply and demand adjustment. */
@@ -326,7 +334,8 @@ public class MarketProcessor {
             MarketOrder order = entry.getValue();
             double basePrice = basePricePerKg(resourceId);
             double grade = OrePricing.stockFactor(order, hub);
-            double targetPrice = grade == 0 ? 0 : calculateSpotPrice(basePrice * grade, order.supplyKg(), order.demandKg());
+            double targetPrice = grade == 0 ? 0 : calculateInventorySpotPrice(
+                    basePrice * grade, order.supplyKg(), order.demandKg());
             double spotPrice = SupplyPricingPolicy.current().adjustMarketPrice(order.pricePerKg(), targetPrice);
             spotPrice = applyMarketPriceCeiling(resourceId, spotPrice);
             double priceModifier = basePrice == 0 ? 0 : spotPrice / basePrice;

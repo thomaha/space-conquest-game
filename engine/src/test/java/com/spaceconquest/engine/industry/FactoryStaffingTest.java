@@ -62,6 +62,12 @@ class FactoryStaffingTest {
         assertEquals(0, FactoryStaffing.replenishmentBatches(state, facility, recipe, adjustedHub));
 
         orders.put("agricultural_biomass", new MarketOrder("agricultural_biomass", 0,
+                biomass.demandKg(), staple.pricePerKg() * 2, biomass.shortcomingScore()));
+        var higherUnitPriceLowValue = adjustedHub.withInventory(state.turn(), adjustedHub.currentStoredWeightKg(), orders);
+        assertEquals(0, FactoryStaffing.replenishmentBatches(state, facility, recipe, higherUnitPriceLowValue),
+                "A smaller byproduct should not drive the whole process on unit price alone");
+
+        orders.put("agricultural_biomass", new MarketOrder("agricultural_biomass", 0,
                 biomass.demandKg(), 1000, biomass.shortcomingScore()));
         var valuableByproductHub = adjustedHub.withInventory(state.turn(), adjustedHub.currentStoredWeightKg(), orders);
         assertTrue(FactoryStaffing.replenishmentBatches(state, facility, recipe, valuableByproductHub) > 0);
@@ -77,7 +83,7 @@ class FactoryStaffingTest {
         var state = world(); var facility = state.industrialFacilities().getFirst();
         var recipe = IndustryRecipeCatalog.find(facility.applicationId());
         var preview = FactoryStaffing.forAvailableWork(state, facility, recipe.work().energyKwhPerBatch());
-        assertEquals(11, preview.allocatedWorkers());
+        assertEquals(10, preview.allocatedWorkers());
         assertEquals(1000, facility.allocatedWorkers());
         assertSame(facility.productionEquipment(), preview.productionEquipment());
         assertTrue(ProductionWork.quote(state, preview, preview.allocatedWorkers()).batchesPerDay() >= 1);
@@ -120,13 +126,13 @@ class FactoryStaffingTest {
                 .commercialHubs(List.of(hub.withInventory(0, 31000, orders))).build();
         var power = new GridSupplyPricing.Forecast(Map.of("earth", .02), Map.of(factory.id(), 60000.0));
         var steady = BusinessOperatingPlan.prepare(state, power);
-        assertEquals(11, steady.businessLedger().operatingDecisions().get(factory.id()).requestedWorkers());
+        assertEquals(10, steady.businessLedger().operatingDecisions().get(factory.id()).requestedWorkers());
         var payroll = new HouseholdEconomyProcessor().process(steady, DataModelLoader.loadRaces());
-        assertEquals(11, payroll.paidWorkersByFacility().getOrDefault(factory.id(), 0));
+        assertEquals(10, payroll.paidWorkersByFacility().getOrDefault(factory.id(), 0));
         assertTrue(payroll.industryAccounts().getFirst().operatingCashCredits() < 1e6);
         orders.put("consumer_goods", new MarketOrder("consumer_goods", 29000, 1000, 100, 0));
         var depleted = state.withCommercialHubs(List.of(hub.withInventory(0, 30000, orders)));
-        assertEquals(11, FactoryStaffing.forAvailableWork(depleted, factory, 60000).allocatedWorkers());
+        assertEquals(10, FactoryStaffing.forAvailableWork(depleted, factory, 60000).allocatedWorkers());
         assertEquals(1000, factory.allocatedWorkers());
         var held = IndustryAccount.empty(factory.id()).withOperatingCash(1e6)
                 .withPendingProduction(List.of(new PendingProduction(factory.applicationId(), 5, 1, Map.of("consumer_goods", 1000.0), null)));
@@ -166,20 +172,45 @@ class FactoryStaffingTest {
         assertEquals(0, blockedPlan.requestedWorkers());
     }
 
-    @Test void operatingPlanAndSupplyQuoteUseTheSameSmallCrewAndStillPayForTheWholeInstalledCapital() throws Exception {
+    @Test void publicFactoryCanPlanWorkersAgainstGridSurplusBeforeItIsActuallyDispatched() throws Exception {
+        var state = world(); var original = state.industrialFacilities().getFirst();
+        var factory = new IndustrialFacility(original.id(), original.planetId(), original.applicationId(), "owner",
+                IndustrialFacility.PUBLIC_STATE, original.tier(), original.allocatedWorkers(), original.workerProfessionId(),
+                false, 0, original.productionEquipment());
+        var hub = state.commercialHubs().getFirst();
+        state = state.toBuilder().industrialFacilities(List.of(factory))
+                .industryAccounts(List.of(IndustryAccount.empty(factory.id()).withOperatingCash(1e9)))
+                .commercialHubs(List.of(hub)).build();
+        var forecast = new GridSupplyPricing.Forecast(Map.of("site", .02), Map.of(factory.id(), 0.0),
+                Map.of(factory.id(), 60_000.0));
+
+        var decision = BusinessOperatingPlan.prepare(state, forecast).businessLedger()
+                .operatingDecisions().get(factory.id());
+
+        assertNotNull(decision);
+        assertTrue(decision.requestedWorkers() > 0,
+                "surplus grid capacity must allow an idle production line to request enough workers to use it");
+    }
+
+    @Test void operatingPlanAndSupplyQuoteUseTheSameSmallCrewAndAllocateInstalledCapital() throws Exception {
         var state = world(); var facility = state.industrialFacilities().getFirst(); var hub = state.commercialHubs().getFirst();
         var power = new GridSupplyPricing.Forecast(Map.of("earth", .02), Map.of("factory", 60000.0));
         var planned = BusinessOperatingPlan.prepare(state, power);
         var decision = planned.businessLedger().operatingDecisions().get(facility.id());
-        assertTrue(decision.operate()); assertEquals(11, decision.requestedWorkers());
+        assertTrue(decision.operate()); assertEquals(10, decision.requestedWorkers());
         var offer = com.spaceconquest.engine.market.FacilitySupplyPricing.offers(state, hub, .02,
                 Map.of("factory", 60000.0)).getFirst();
-        assertTrue(offer.operatingCosts() > 11 * Profession.getBaseWageForProfession("industrial_worker") + 80 + 60000 * .02);
-        assertEquals(com.spaceconquest.engine.market.FacilitySupplyPricing.capital(state, hub, facility)
-                / com.spaceconquest.engine.market.SupplyPricingPolicy.current().capitalRecoveryDays(), offer.capitalReserve(), 1e-7);
+        assertTrue(offer.operatingCosts() > 10 * Profession.getBaseWageForProfession("industrial_worker") + 80);
+        double fullCapitalReserve = com.spaceconquest.engine.market.FacilitySupplyPricing.capital(state, hub, facility)
+                / com.spaceconquest.engine.market.SupplyPricingPolicy.current().capitalRecoveryDays();
+        double quotedBatches = offer.quantityKg()
+                / IndustryRecipeCatalog.find(facility.applicationId()).outputsKg().get(offer.materialId());
+        double installedBatches = ProductionWork.quote(state, facility, facility.allocatedWorkers()).batchesPerDay();
+        double capitalShare = Math.clamp(quotedBatches / installedBatches, 0, 1);
+        assertEquals(fullCapitalReserve * capitalShare, offer.capitalReserve(), 1e-7);
         var payroll = new HouseholdEconomyProcessor().process(planned, DataModelLoader.loadRaces());
-        assertEquals(11, payroll.paidWorkersByFacility().get(facility.id()));
-        assertEquals(11 * Profession.getBaseWageForProfession("industrial_worker"), payroll.wagesByFacility().get(facility.id()), 1e-8);
+        assertEquals(10, payroll.paidWorkersByFacility().get(facility.id()));
+        assertEquals(10 * Profession.getBaseWageForProfession("industrial_worker"), payroll.wagesByFacility().get(facility.id()), 1e-8);
         assertEquals(state.corporations().getFirst().liquidCapitalReserves() - payroll.wagesByFacility().get(facility.id()),
                 payroll.corporations().getFirst().liquidCapitalReserves(), 1e-7);
     }

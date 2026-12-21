@@ -23,7 +23,9 @@ class HouseholdJobMobilityTest {
         cohorts.forEach(cohort -> countsByEmploymentAge.merge(cohort.ageBracket(), cohort.headcount(), Long::sum));
 
         assertEquals(Map.of(0, 200L, 18, 400L, 65, 100L), countsByEmploymentAge);
-        assertTrue(cohorts.size() <= 39); // Distribution can omit a zero-size profession-age fragment.
+        assertEquals(cohorts.size(), cohorts.stream()
+                .map(cohort -> cohort.professionId() + "/" + cohort.ageBracket())
+                .distinct().count(), "Each profession should have at most one cohort per employment age band");
     }
 
     @Test
@@ -180,9 +182,10 @@ class HouseholdJobMobilityTest {
                 HouseholdWellbeing.healthy(), employment, HouseholdDurables.empty(), HouseholdWater.empty(),
                 new HouseholdSkills(0.4, 0.6));
 
-        var cohorts = mobility.distribute("earth", "sol",
+        var distribution = mobility.distributeWithTransitions("earth", "sol",
                 List.of(new Population("human", Map.of(10, 500L, 30, 500L, 70, 500L))),
-                Map.of(industrial.key(), industrial), Map.of(), List.of());
+                Map.of(industrial.key(), industrial), Map.of(), List.of(), null, 0, 1);
+        var cohorts = distribution.cohorts();
 
         assertEquals(1_500L, cohorts.stream().mapToLong(CitizenCohort::headcount).sum());
         assertEquals(25L, cohortCount(cohorts, "artisan", 18));
@@ -191,6 +194,12 @@ class HouseholdJobMobilityTest {
         assertEquals(475L, cohortCount(cohorts, "industrial_worker", 18));
         assertEquals(475L, cohortCount(cohorts, "industrial_worker", 0));
         assertEquals(475L, cohortCount(cohorts, "industrial_worker", 65));
+        assertEquals(75L, distribution.sourceProfessionsByTarget().get("human/artisan/artisan")
+                .get("industrial_worker|comfortable"));
+        assertTrue(cohorts.stream().filter(cohort -> "artisan".equals(cohort.professionId()))
+                .allMatch(cohort -> "artisan".equals(cohort.incomeStratumId())));
+        assertEquals(1_425L, distribution.sourceProfessionsByTarget().get("human/industrial_worker/comfortable")
+                .get("industrial_worker|comfortable"));
         assertEquals(new HouseholdSkills(0.4, 0.6), cohorts.stream()
                 .filter(cohort -> "artisan".equals(cohort.professionId()) && cohort.ageBracket() != 18)
                 .findFirst().orElseThrow().skills());

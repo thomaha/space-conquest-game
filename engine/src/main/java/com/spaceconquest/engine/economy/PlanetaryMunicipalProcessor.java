@@ -12,6 +12,7 @@ import com.spaceconquest.engine.Population;
 import com.spaceconquest.engine.Profession;
 import com.spaceconquest.engine.SolarSystem;
 import com.spaceconquest.engine.industry.IndustrialFacility;
+import com.spaceconquest.engine.industry.FacilityPayroll;
 import com.spaceconquest.engine.industry.IndustryAccount;
 import com.spaceconquest.engine.industry.PowerGridState;
 
@@ -122,6 +123,7 @@ public class PlanetaryMunicipalProcessor {
         Map<String, Double> treasuryDeltas = new HashMap<>();
         Map<String, IndustryAccount> industryAccounts = new HashMap<>();
         for (IndustryAccount account : state.industryAccounts()) industryAccounts.put(account.facilityId(), account);
+        Map<String, Double> freightRatesByBody = FactoryFreightPolicy.ratesByBody(state);
 
         List<PlanetaryBalanceSheet> balanceSheets = new ArrayList<>();
         List<CourierShip> dispatchedCouriers = new ArrayList<>();
@@ -149,7 +151,7 @@ public class PlanetaryMunicipalProcessor {
                         Math.max(0.0, sysEconomy.sectorBudget(state, "infrastructure")
                                 - infrastructureWagesBySystem.getOrDefault(sys.id(), 0.0)));
                 double industrySubsidy = subsidizePublicIndustry(sys, systemEmpire.id(), state.industrialFacilities(),
-                        industryAccounts, available, state, publicIndustrySubsidiesByBody);
+                        industryAccounts, available, state, freightRatesByBody, publicIndustrySubsidiesByBody);
                 remainingPublicBudget = Math.max(0.0, remainingPublicBudget - industrySubsidy);
             }
             double systemSubsidy = isHiveMind || totalSystemPopulation <= 0 ? 0.0
@@ -296,6 +298,7 @@ public class PlanetaryMunicipalProcessor {
     private double subsidizePublicIndustry(SolarSystem system, String empireId,
                                          List<IndustrialFacility> facilities,
                                          Map<String, IndustryAccount> accounts, double available, GameState state,
+                                         Map<String, Double> freightRatesByBody,
                                          Map<String, Double> subsidyByBody) {
         if (available <= 0.0) return 0.0;
         Set<String> bodyIds = new HashSet<>();
@@ -312,11 +315,10 @@ public class PlanetaryMunicipalProcessor {
                     || !IndustrialFacility.PUBLIC_STATE.equals(facility.ownershipType())) continue;
             IndustryAccount account = accounts.get(facility.id());
             if (account == null || !account.publicSubsidyEnabled()) continue;
-            double nextPayroll = Math.max(0, facility.allocatedWorkers())
-                    * Profession.getBaseWageForProfession(facility.workerProfessionId());
+            double nextPayroll = FacilityPayroll.dailyCostCredits(facility, facility.allocatedWorkers());
             double request = Math.max(Math.max(0.0, -account.realizedResultCredits()),
                     Math.max(0.0, nextPayroll - account.operatingCashCredits()));
-            request = Math.max(request, PublicIndustryFunding.request(state, facility, account));
+            request = Math.max(request, PublicIndustryFunding.request(state, facility, account, freightRatesByBody));
             if (request > 0.0) requests.put(facility.id(), request);
         }
         double requested = requests.values().stream().mapToDouble(Double::doubleValue).sum();

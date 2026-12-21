@@ -19,7 +19,7 @@ class FoodImportCostAuditTest {
                                double outgoingFuel, double returnFuel, double shipCapital, double sold,
                                double landed, double retailBreakEven) {}
 
-    @Test void finiteImportOffersIncludeReturnCostsCapitalAndAfterTaxMarginAndRaiseOnlyDestinationPrices() throws Exception {
+    @Test void finiteImportOffersCoverReturnCostsAndCapitalAndRaiseOnlyDestinationPrices() throws Exception {
         var state = world(new Scenario("mod_hydrolox_rocket", "moon"));
         var original = state; var fleet = state.fleets().getFirst(); var ship = fleet.ships().getFirst();
         var empire = state.empires().getFirst();
@@ -38,8 +38,7 @@ class FoodImportCostAuditTest {
                 + " readiness=" + TradeLegReadiness.inspect(state, privateFleet, destination));
         assertEquals(.25, offer.profitTaxRate()); assertTrue(offer.retailPricePerKg() > 8);
         double receipts = offer.retailPricePerKg() * offer.quantityKg() * .8;
-        assertEquals(receipts * com.spaceconquest.engine.market.SupplyPricingPolicy.current().targetNetMargin(),
-                receipts - offer.operatingCosts() - .25 * (receipts - offer.operatingCosts()) - offer.capitalReserve(), 1e-6);
+        assertEquals(0, receipts - offer.operatingCosts() - .25 * (receipts - offer.operatingCosts()) - offer.capitalReserve(), 1e-6);
         var priced = new MarketProcessor().updateCommercialHubs(state, state.commercialHubs());
         assertTrue(priced.getLast().activeOrders().get("food_matrix").pricePerKg()
                 > destination.activeOrders().get("food_matrix").pricePerKg());

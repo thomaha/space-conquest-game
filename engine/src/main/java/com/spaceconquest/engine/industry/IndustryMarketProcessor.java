@@ -175,7 +175,8 @@ public class IndustryMarketProcessor {
             if (restarting && !publicRestartForDemand) continue;
             double demandedBatches = publicRestartForDemand
                     ? FactoryStaffing.replenishmentBatches(state, facility, recipe, hub) : Double.POSITIVE_INFINITY;
-            if (publicRestartForDemand && demandedBatches <= 0) continue;
+            if (publicRestartForDemand && FactoryStaffing.belowMinimumCrewDemandWithSurplus(
+                    state, facility, recipe, hub, demandedBatches)) continue;
             int paid = paidWorkers.getOrDefault(facility.id(), 0);
             int plannedWorkers = paid > 0 ? paid
                     : publicRestartForDemand ? facility.allocatedWorkers() : 0;

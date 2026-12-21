@@ -30,10 +30,14 @@ class BusinessOperatingPlanTest {
 
         int points = OperatingCapacityPoints.forFacility(facility, facility.allocatedWorkers());
 
-        assertEquals(75, points);
-        assertEquals(1_334, OperatingCapacityPoints.workersAtPoint(100_000, 1, points));
-        assertEquals(33_334, OperatingCapacityPoints.workersAtPoint(100_000, 25, points));
+        assertEquals(400, points);
+        assertEquals(250, OperatingCapacityPoints.workersAtPoint(100_000, 1, points));
+        assertEquals(6_250, OperatingCapacityPoints.workersAtPoint(100_000, 25, points));
         assertEquals(100_000, OperatingCapacityPoints.workersAtPoint(100_000, points, points));
+        assertEquals(25, OperatingCapacityPoints.pointAtOrBelowWorkers(100_000,
+                OperatingCapacityPoints.workersAtPoint(100_000, 25, points), points));
+        assertEquals(26, OperatingCapacityPoints.stepToward(25, 80));
+        assertEquals(24, OperatingCapacityPoints.stepToward(25, 10));
         assertEquals(3, OperatingCapacityPoints.forFacility(facility, 3),
                 "Small crews retain worker-level resolution instead of repeated capacity points");
         assertEquals(70, OperatingCapacityPoints.largestFundedPoint(100, point -> point >= 20 && point <= 70),
@@ -98,7 +102,8 @@ class BusinessOperatingPlanTest {
         orders.put("food_matrix", new MarketOrder("food_matrix", 0, 100, 4, 0));
         var depleted = state.withCommercialHubs(List.of(hub.withInventory(0, hub.currentStoredWeightKg() - 14_000, orders)));
         var restart = BusinessOperatingPlan.prepare(depleted, forecast);
-        assertEquals(10, restart.businessLedger().operatingDecisions().get(processor.id()).requestedWorkers());
+        assertEquals(2, restart.businessLedger().operatingDecisions().get(processor.id()).requestedWorkers(),
+                "A small local deficit should restart only the minimum crew needed to serve it");
     }
 
     @Test
@@ -263,6 +268,43 @@ class BusinessOperatingPlanTest {
         assertTrue(decision.operate(), decision.reason());
         assertTrue(decision.expectedReceipts() > 0);
         assertEquals(0, plan.marketAccounts().getFirst().unsettledSalesCredits(), 0);
+    }
+
+    @Test
+    void privateFactoryMovesOneFundedCapacityPointTowardHigherDemandPerDay() throws Exception {
+        var state = BusinessTestWorld.create("industrial_soil_cultivation");
+        var facility = state.industrialFacilities().stream().filter(candidate -> candidate.id().equals("producer"))
+                .findFirst().orElseThrow();
+        var hub = state.commercialHubs().getFirst();
+        var orders = new java.util.HashMap<>(hub.activeOrders());
+        orders.put("food_matrix", new MarketOrder("food_matrix", 0, 100_000, 100, 0));
+        var fundedHub = new com.spaceconquest.engine.CommercialHub(hub.id(), hub.entityId(),
+                hub.transactionTariffRate(), hub.storageCapacityKg(), 0, hub.logisticsRangeUnits(), orders);
+        state = state.toBuilder().commercialHubs(List.of(fundedHub))
+                .marketAccounts(List.of(new MarketAccount(hub.id(), 0, 0))).build();
+        var forecast = new GridSupplyPricing.Forecast(Map.of(hub.entityId(), .02),
+                Map.of(facility.id(), 1_000_000.0));
+        var desired = BusinessOperatingPlan.prepare(state, forecast).businessLedger().operatingDecisions()
+                .get(facility.id());
+        assertTrue(desired.operate(), desired.reason());
+
+        int points = OperatingCapacityPoints.forFacility(facility, facility.allocatedWorkers());
+        int desiredPoint = OperatingCapacityPoints.pointAtOrBelowWorkers(facility.allocatedWorkers(),
+                desired.requestedWorkers(), points);
+        int previousPoint = Math.max(0, desiredPoint - 2);
+        int previousWorkers = OperatingCapacityPoints.workersAtPoint(facility.allocatedWorkers(), previousPoint, points);
+        var previous = new BusinessOperatingPlan.Decision(previousWorkers, previousPoint > 0,
+                "previous operating level", 1, 1);
+        state = state.toBuilder().businessLedger(state.businessLedger().withDecisions(
+                Map.of(facility.id(), previous))).build();
+
+        var smoothed = BusinessOperatingPlan.prepare(state, forecast).businessLedger().operatingDecisions()
+                .get(facility.id());
+
+        int expectedPoint = OperatingCapacityPoints.stepToward(previousPoint, desiredPoint);
+        assertEquals(OperatingCapacityPoints.workersAtPoint(facility.allocatedWorkers(), expectedPoint, points),
+                smoothed.requestedWorkers());
+        assertTrue(smoothed.operate());
     }
 
     @Test

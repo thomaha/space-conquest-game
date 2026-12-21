@@ -28,7 +28,8 @@ public final class PublicIndustryFunding {
         return Math.max(0, budget)
                 * Math.min(1, shares.values().stream().mapToDouble(Double::doubleValue).sum());
     }
-    static double request(GameState state, IndustrialFacility facility, IndustryAccount account) {
+    static double request(GameState state, IndustrialFacility facility, IndustryAccount account,
+            Map<String, Double> freightRatesByBody) {
         var policy = OperatingReservePolicy.forFacilityApplication(facility.applicationId());
         if (policy == null || policy.infrastructureFundingShare() <= 0) return 0;
         var recipe = IndustryRecipeCatalog.forFacility(state, facility); if (recipe == null) return 0;
@@ -45,7 +46,9 @@ public final class PublicIndustryFunding {
         double power = account.powerCostsCredits();
         double services = FactoryServicePurchasePolicy.baselineCostCredits(ServiceCategoryPolicy.load(),
                 facility.applicationId(), facility.allocatedWorkers());
-        double daily = inputs + power + facility.allocatedWorkers() * Profession.getBaseWageForProfession(facility.workerProfessionId())
+        double freight = inputs * freightRatesByBody.getOrDefault(facility.planetId(), 0.0);
+        double daily = inputs + freight + power
+                + FacilityPayroll.dailyCostCredits(facility, facility.allocatedWorkers())
                 + services + OperatingReservePolicy.maintenance(facility);
         return Math.max(0, Math.min(policy.maximumCashCredits(), daily * policy.targetDays()) - account.operatingCashCredits());
     }

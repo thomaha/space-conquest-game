@@ -370,21 +370,29 @@ class DevelopmentDefinitionTest {
     }
 
     @Test void allTenSizesScalePhysicalRequirementsProductionPowerAndCrewTogether() throws Exception {
-        var state = world(); var generation = DevelopmentKnowledge.definition(APP).generation(1);
+        var state = world().toBuilder().commercialHubs(List.of(new CommercialHub("hub", "earth", 0, 1e6, 100, 10,
+                Map.of("metalworking_tools_l2", new MarketOrder("metalworking_tools_l2", 1e12, 0, 1, 0),
+                        "metalworking_tools_l0", new MarketOrder("metalworking_tools_l0", 1e12, 0, 1, 0),
+                        "machinery", new MarketOrder("machinery", 1e12, 0, 1, 0))))).build();
+        var generation = DevelopmentKnowledge.definition(APP).generation(1);
+        double serviceEfficiency = com.spaceconquest.engine.economy.ServiceSectorPolicy.load()
+                .efficiencyMultiplier(state.businessLedger().serviceCoverageRatio("earth", APP));
         for (int size = 1; size <= 10; size++) {
             double scale = Math.pow(1.9, size - 1);
-            assertEquals(10000000 * scale, generation.size(size).materialsKg().get("steel"), 1e-5);
-            assertEquals(5000000 * scale, generation.size(size).equipment().getFirst().quantityKg(), 1e-5);
+            assertEquals(Math.round(10000000 * scale), generation.size(size).materialsKg().get("steel"), 1e-5);
+            double expectedInstalledEquipmentKg = Math.round(1250000 * scale) + Math.round(3750000 * scale);
+            assertEquals(expectedInstalledEquipmentKg, generation.size(size).equipment().stream()
+                    .mapToDouble(DevelopmentDefinition.EquipmentNeed::quantityKg).sum(), 1e-5);
             var industrial = DevelopedFactory.quote(state, "owner", "earth", APP, 1, size, null);
             assertTrue(industrial.valid(), industrial.blocker());
             int industrialCrew = (int) industrial.equipment().referenceCrew();
-            assertEquals((int) Math.ceil(1000 * scale), industrialCrew);
+            assertEquals((int) Math.ceil(2000 * scale), industrialCrew);
             var plant = new IndustrialFacility("plant", "earth", APP, "owner", IndustrialFacility.PUBLIC_STATE,
                     1, industrialCrew, "industrial_worker", false, 0, industrial.equipment());
             var industrialProduction = ProductionWork.quote(state, plant, industrialCrew);
-            assertEquals(20000 * scale, industrialProduction.batchesPerDay()
+            assertEquals(20000 * scale * serviceEfficiency, industrialProduction.batchesPerDay()
                     * generation.recipe().outputsKg().get("metalworking_tools_l1"), 1e-5, industrialProduction.blocker());
-            assertEquals(240000 * scale, industrialProduction.energyKwh(), 1e-5);
+            assertEquals(240000 * scale * serviceEfficiency, industrialProduction.energyKwh(), 1e-5);
             var quote = DevelopedFactory.quote(state, "owner", "earth", APP, 0, size, null);
             assertTrue(quote.valid(), quote.blocker());
             assertEquals(200 * scale, quote.work(), 1e-8);
@@ -392,8 +400,8 @@ class DevelopmentDefinitionTest {
             var facility = new IndustrialFacility("workshop", "earth", APP, "owner", IndustrialFacility.PUBLIC_STATE,
                     1, crew, equipment.operatorProfession(), false, 0, equipment);
             var production = ProductionWork.quote(state, facility, crew);
-            assertEquals(scale, production.batchesPerDay(), 1e-8, production.blocker());
-            assertEquals(24 * scale, production.energyKwh(), 1e-8);
+            assertEquals(scale * serviceEfficiency, production.batchesPerDay(), 1e-8, production.blocker());
+            assertEquals(24 * scale * serviceEfficiency, production.energyKwh(), 1e-8);
             assertEquals(100 * scale, equipment.ratedWorkPerDay(), 1e-8);
             assertEquals((long) Math.ceil(10 * scale), equipment.referenceCrew());
         }

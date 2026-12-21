@@ -40,7 +40,9 @@ public record PublicSectorBudgetRequirements(double education, double lawAndOrde
                 + serviceSupport.get("law");
         double health = payroll(people, HEALTH.requiredWorkersPerResident(), "medical_worker")
                 + serviceSupport.get("health");
-        double publicServices = residentPublicServiceRequirement(null, "", residents, householdServiceShare);
+        double publicServices = payroll(people, STAFFING.bureaucratsPerResident(), "bureaucrat")
+                + serviceSupport.get("services")
+                + residentPublicServiceRequirement(null, "", residents, householdServiceShare);
         double infrastructure = payroll(people, STAFFING.engineersPerResident(), "engineer")
                 + payroll(people, STAFFING.techniciansPerResident(), "technician")
                 + serviceSupport.get("infrastructure")
@@ -58,12 +60,13 @@ public record PublicSectorBudgetRequirements(double education, double lawAndOrde
                 + WorkforceSkillPolicy.scientistTargetPerResident());
         double infrastructureWorkers = people * (STAFFING.engineersPerResident()
                 + STAFFING.techniciansPerResident());
+        double bureaucratWorkers = people * STAFFING.bureaucratsPerResident();
         return Map.of(
                 "education", SERVICE_SUPPORT.dailyCostCredits("education", educationWorkers),
                 "law", SERVICE_SUPPORT.dailyCostCredits("law", people * STAFFING.policePerResident()),
                 "health", SERVICE_SUPPORT.dailyCostCredits("health", people * HEALTH.requiredWorkersPerResident()),
                 "welfare", SERVICE_SUPPORT.dailyCostCredits("welfare", 0),
-                "services", SERVICE_SUPPORT.dailyCostCredits("services", 0),
+                "services", SERVICE_SUPPORT.dailyCostCredits("services", bureaucratWorkers),
                 "infrastructure", SERVICE_SUPPORT.dailyCostCredits("infrastructure", infrastructureWorkers),
                 "militia", SERVICE_SUPPORT.dailyCostCredits("militia", people * STAFFING.soldiersPerResident()));
     }
@@ -95,7 +98,8 @@ public record PublicSectorBudgetRequirements(double education, double lawAndOrde
         infrastructure += surfaceResidents * PlanetaryTransportPolicy.publicTransportCostPerResidentDay(null,
                 List.of(), publicTransportShare, transportBiofuelShare);
         double education = base.education(), law = base.lawAndOrder(), health = base.healthServices();
-        double publicServices = 0.0;
+        double publicServices = base.publicServices() - residentPublicServiceRequirement(null, "", residents,
+                householdServiceShare);
         double militia = base.planetaryMilitias();
         double welfare = state.householdAccounts().stream()
                 .filter(account -> systemId.equals(account.systemId()) && empireId.equals(account.empireId()))
@@ -169,7 +173,7 @@ public record PublicSectorBudgetRequirements(double education, double lawAndOrde
             if (sector != null && publicWorkers > 0) workers.merge(sector, publicWorkers, Long::sum);
         }
         double need = 0.0;
-        for (String sector : List.of("education", "law", "health", "infrastructure", "militia")) {
+        for (String sector : List.of("education", "law", "health", "services", "infrastructure", "militia")) {
             need += SERVICE_SUPPORT.dailyCostCredits(sector, workers.getOrDefault(sector, 0L))
                     * economy.allocationForSector(sector);
         }

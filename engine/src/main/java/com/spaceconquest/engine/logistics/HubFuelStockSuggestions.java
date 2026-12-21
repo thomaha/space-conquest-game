@@ -77,7 +77,7 @@ public final class HubFuelStockSuggestions {
             ingredientHistory.add(new IngredientHistory(ingredient.getKey(), average.dailyWithdrawalKg(),
                     average.dailyDeliveryKg(), average.observedDays(), average.stockoutDays()));
             history.add(average.observedDays() == 0 ? ingredient.getKey() + ": no completed usage history."
-                    : String.format(Locale.ROOT, "%s: %.3f kg/day withdrawn and %.3f kg/day delivered over %d observed days in the last 30 completed days. %s",
+                    : String.format(Locale.ROOT, "%s: %.2f kg/day withdrawn and %.2f kg/day delivered over %d observed days in the last 30 completed days. %s",
                     ingredient.getKey(), average.dailyWithdrawalKg(), average.dailyDeliveryKg(), average.observedDays(),
                     average.stockoutDays() > 0 ? average.stockoutDays() + " stockout days; usage may understate demand." : ""));
         }

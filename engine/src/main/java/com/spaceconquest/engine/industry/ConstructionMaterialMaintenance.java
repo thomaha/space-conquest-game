@@ -10,6 +10,8 @@ import java.util.Map;
 /** Shared material replacement and stock consumption for any constructed asset. */
 public final class ConstructionMaterialMaintenance {
     private static final ConstructionMaterialMaintenanceConfiguration CONFIG = loadConfiguration();
+    private static final double STRUCTURAL_ANNUAL_REPLACEMENT_FRACTION = 0.01;
+    private static final double EQUIPMENT_ANNUAL_REPLACEMENT_FRACTION = 0.05;
 
     private ConstructionMaterialMaintenance() {}
 
@@ -25,6 +27,14 @@ public final class ConstructionMaterialMaintenance {
         return CONFIG.annualReplacementFraction();
     }
 
+    public static double structuralAnnualReplacementFraction() {
+        return STRUCTURAL_ANNUAL_REPLACEMENT_FRACTION;
+    }
+
+    public static double equipmentAnnualReplacementFraction() {
+        return EQUIPMENT_ANNUAL_REPLACEMENT_FRACTION;
+    }
+
     public static double residentialHousingAnnualReplacementFraction() {
         return CONFIG.residentialHousingAnnualReplacementFraction();
     }
@@ -37,12 +47,21 @@ public final class ConstructionMaterialMaintenance {
     public static double conditionAfterDailyCoverage(double condition, double coverage) {
         double safeCondition = Double.isFinite(condition) ? Math.clamp(condition, 0.0, 1.0) : 1.0;
         double safeCoverage = Double.isFinite(coverage) ? Math.clamp(coverage, 0.0, 1.0) : 1.0;
-        double dailyWear = (1.0 - safeCoverage) * CONFIG.annualReplacementFraction() / CONFIG.daysPerYear();
+        double dailyWear = (1.0 - safeCoverage) * EQUIPMENT_ANNUAL_REPLACEMENT_FRACTION
+                / CONFIG.daysPerYear();
         return Math.max(0.0, safeCondition - dailyWear);
     }
 
     public static Map<String, Double> dailyReplacementRequirements(Map<String, Double> constructionMaterialsKg) {
         return dailyReplacementRequirements(constructionMaterialsKg, CONFIG.annualReplacementFraction());
+    }
+
+    public static Map<String, Double> dailyStructuralReplacementRequirements(Map<String, Double> constructionMaterialsKg) {
+        return dailyReplacementRequirements(constructionMaterialsKg, STRUCTURAL_ANNUAL_REPLACEMENT_FRACTION);
+    }
+
+    public static Map<String, Double> dailyEquipmentReplacementRequirements(Map<String, Double> equipmentKg) {
+        return dailyReplacementRequirements(equipmentKg, EQUIPMENT_ANNUAL_REPLACEMENT_FRACTION);
     }
 
     public static Map<String, Double> dailyHousingReplacementRequirements(Map<String, Double> constructionMaterialsKg) {

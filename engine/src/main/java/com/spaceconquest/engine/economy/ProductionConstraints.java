@@ -58,7 +58,7 @@ public final class ProductionConstraints {
         // Input-aware grid requests shrink before dispatch; absent inputs are not evidence of a power shortage.
         add(result, "Electricity", "kWh", batches <= 0 ? 0 : energy * supportedBatches / batches,
                 forecast.productionEnergyKwh().getOrDefault(facility.id(), 0.0));
-        double payroll = facility.allocatedWorkers() * Profession.getBaseWageForProfession(facility.workerProfessionId());
+        double payroll = FacilityPayroll.dailyCostCredits(facility, facility.allocatedWorkers());
         double cost = inputs + payroll + FacilitySupplyPricing.declaredMaintenance(facility)
                 + energy * forecast.tariffs().getOrDefault(facility.planetId(), .02);
         if (!IndustrialFacility.HIVE_GRID.equals(facility.ownershipType()))
@@ -111,7 +111,7 @@ public final class ProductionConstraints {
         double fuelPrice = fuel == null || hub == null ? 0 : com.spaceconquest.engine.market.MarketTariffPolicy
                 .quote(state, hub, facility.ownerEntityId(), fuel.pricePerKg(),
                         IndustrialFacility.HIVE_GRID.equals(facility.ownershipType())).totalPricePerKg();
-        double cost = facility.allocatedWorkers() * Profession.getBaseWageForProfession(facility.workerProfessionId())
+        double cost = FacilityPayroll.dailyCostCredits(facility, facility.allocatedWorkers())
                 + FacilitySupplyPricing.declaredMaintenance(facility) + fuelKg * Math.max(0, fuelPrice);
         if (!IndustrialFacility.HIVE_GRID.equals(facility.ownershipType()))
             add(result, "Rated generator funding", "credits", cost, FacilitySupplyPricing.cash(state, facility));

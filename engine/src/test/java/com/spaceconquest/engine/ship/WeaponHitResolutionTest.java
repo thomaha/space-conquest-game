@@ -46,7 +46,7 @@ class WeaponHitResolutionTest {
         var loaded = new ShipInstance("source", cannon.id(), cannon.ownerEntityId(), 1000, 0, 0,
                 Map.of("cannon_round", 5.0)).withPowerState(fixture.ship("source", cannon, 0).powerState());
         var far = singleRound(cannon, loaded, 100001, true);
-        assertTrue(far.visualRounds().getFirst().eventLogs().stream().anyMatch(s -> s.contains("out of range") && s.contains("100.001")));
+        assertTrue(far.visualRounds().getFirst().eventLogs().stream().anyMatch(s -> s.contains("out of range") && s.contains("100.00")));
         assertEquals(5, far.survivingAttackerFleet().ships().getFirst().storedCargoKg().get("cannon_round"));
         var low = fixture.design("low", 34, CombatModuleCatalog.GUN);
         var powerless = singleRound(low, new ShipInstance("source", low.id(), low.ownerEntityId(), 1000, 0, 0,
@@ -59,12 +59,12 @@ class WeaponHitResolutionTest {
     @Test void arenaDisplaysActualHitEffectsAndAccuracyMissesWithoutBreakingHitVisuals() {
         var particle = fixture.design("particle", 10000, CombatModuleCatalog.PARTICLE_BEAM);
         var hit = singleRound(particle, fixture.ship("source", particle, 0), 1000, true);
-        assertTrue(hit.visualRounds().getFirst().eventLogs().stream().anyMatch(s -> s.contains("hull damage 180.000")));
+        assertTrue(hit.visualRounds().getFirst().eventLogs().stream().anyMatch(s -> s.contains("hull damage 180.00")));
         assertTrue(hit.visualRounds().getFirst().activeProjectiles().getFirst().isHit());
         var missWeapon = configure(CombatModuleCatalog.PARTICLE_BEAM, Map.of("accuracy", 0.0));
         var inaccurate = capture(particle, 0, missWeapon);
         var miss = singleRound(inaccurate, fixture.ship("source", inaccurate, 0), 1000, true);
-        assertTrue(miss.visualRounds().getFirst().eventLogs().stream().anyMatch(s -> s.contains("accuracy 0.0% at 1.000 km")));
+        assertTrue(miss.visualRounds().getFirst().eventLogs().stream().anyMatch(s -> s.contains("accuracy 0.0% at 1.00 km")));
         assertFalse(miss.visualRounds().getFirst().activeProjectiles().getFirst().isHit());
         assertEquals(0, miss.roundReports().getFirst().attackerDamageDealt());
     }

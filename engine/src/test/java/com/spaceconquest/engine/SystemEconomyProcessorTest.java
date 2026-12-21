@@ -3,6 +3,11 @@ package com.spaceconquest.engine;
 import com.spaceconquest.engine.economy.SystemEconomy;
 import com.spaceconquest.engine.economy.SystemEconomyProcessor;
 import com.spaceconquest.engine.economy.PublicSectorBudgetRequirements;
+import com.spaceconquest.engine.economy.PublicAdministrationCapacity;
+import com.spaceconquest.engine.economy.PublicSectorStaffingPolicy;
+import com.spaceconquest.engine.economy.HouseholdAccount;
+import com.spaceconquest.engine.economy.HouseholdEmployment;
+import com.spaceconquest.engine.economy.HouseholdFoodPantry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -228,5 +233,44 @@ public class SystemEconomyProcessorTest {
         Empire updatedEmpire = result.updatedEmpires().getFirst();
         assertEquals(50_000.0, updatedEmpire.treasuryCredits(), 0.001,
                 "Budget spending is recorded by municipal balance sheets, not deducted from the empire here");
+    }
+
+    @Test
+    void publicServicesAllocationScalesBureaucratTargetsAndPaidStaffingImprovesPublicCapacity() {
+        long population = 1_000_000L;
+        SystemEconomy economy = SystemEconomy.createDefault("sol", "terran_confederation", population);
+        long fullTarget = PublicAdministrationCapacity.targetWorkers(population, 1.0);
+        assertEquals((long) Math.floor(population
+                * PublicSectorStaffingPolicy.load().bureaucratsPerResident()), fullTarget);
+        assertEquals((long) Math.floor(fullTarget * 0.5),
+                PublicAdministrationCapacity.targetWorkers(population, 0.5));
+
+        long paidBureaucrats = fullTarget / 2;
+        HouseholdAccount bureaucrats = new HouseholdAccount("earth", "sol", "terran_confederation",
+                "human", "bureaucrat", paidBureaucrats, 0, 0, 0, 0, 0, 0, Map.of(),
+                1, 1, 0, 0, null,
+                new HouseholdEmployment(paidBureaucrats, paidBureaucrats, 0, 0, 0, 0),
+                null, null, null, 0, 0, 0, HouseholdFoodPantry.empty());
+        Planet earth = new Planet("earth", "Earth", "Homeworld", 5.97e24, 9.81, 1.0, 0.0,
+                12742.0, "TERRESTRIAL", "BREATHABLE", true, 0.70, List.of("iron_ore"), List.of(),
+                List.of(new Population("human", Map.of(25, population))));
+        SolarSystem sol = new SolarSystem("sol", "Sol", "G-Type", 0, 0, 0, 1, 1392700,
+                "#fff5f0", List.of(earth), List.of());
+        Empire empire = new Empire("terran_confederation", "Terran Confederation", "human", "Individualist",
+                50_000.0, 0.15, List.of("sol"), List.of(), Map.of(), List.of(), List.of());
+        GameState state = GameState.builder().turn(1).status("RUNNING").solarSystems(List.of(sol))
+                .empires(List.of(empire)).systemEconomies(List.of(economy))
+                .householdAccounts(List.of(bureaucrats)).build();
+
+        var result = processor.processSystemEconomies(state);
+        SystemEconomy updated = result.updatedEconomies().getFirst();
+        double expectedEfficiency = PublicAdministrationCapacity.efficiencyMultiplier(paidBureaucrats, fullTarget);
+        assertTrue(expectedEfficiency < 1.0);
+        assertEquals(expectedEfficiency, updated.educationLevel(), 1e-9);
+        assertEquals(expectedEfficiency, updated.lawAndOrderLevel(), 1e-9);
+        assertEquals(expectedEfficiency, updated.healthAndWelfareLevel(), 1e-9);
+        assertEquals(expectedEfficiency, updated.infrastructureLevel(), 1e-9);
+        assertEquals(expectedEfficiency, updated.planetaryMilitiaLevel(), 1e-9);
+        assertTrue(updated.employedPolice() < economy.employedPolice());
     }
 }

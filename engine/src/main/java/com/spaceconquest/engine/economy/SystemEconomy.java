@@ -369,8 +369,15 @@ public record SystemEconomy(
     }
 
     public static SystemEconomy createDefault(String systemId, String empireId, long population) {
+        return createDefault(systemId, empireId, population,
+                ServiceSectorPolicy.load().householdServiceRequirementShare());
+    }
+
+    public static SystemEconomy createDefault(String systemId, String empireId, long population,
+                                              double householdServiceRequirementShare) {
         var staffing = PublicSectorStaffingPolicy.load();
-        var requirements = PublicSectorBudgetRequirements.forPopulation(population);
+        var requirements = PublicSectorBudgetRequirements.forPopulation(population,
+                householdServiceRequirementShare);
         double budgetRate = population <= 0 ? 0 : requirements.total() / population;
         double defaultBudget = requirements.total();
         return new SystemEconomy(
@@ -387,8 +394,43 @@ public record SystemEconomy(
                 staff(population, staffing.engineersPerResident()), staff(population, staffing.techniciansPerResident()),
                 staff(population, staffing.soldiersPerResident()), staff(population, staffing.recruitableSoldiersPerResident()),
                 0.10, 0.0, budgetRate,
-                ServiceSectorPolicy.load().householdServiceRequirementShare()
+                householdServiceRequirementShare
         ).withPersonalTaxRates(0.10, 0.20, 0.30);
+    }
+
+    public SystemEconomy withSocietalFundingShares(double educationShare, double healthShare,
+                                                    double welfareShare, long population) {
+        if (!allocationShare(educationShare) || !allocationShare(healthShare)
+                || !allocationShare(welfareShare))
+            throw new IllegalArgumentException("Invalid societal public funding shares");
+        var configured = new SystemEconomy(systemId, empireId, educationShare, lawAndOrderAllocation,
+                healthShare, infrastructureAllocation, planetaryMilitiasAllocation, totalBudgetCredits,
+                accumulatedMilitiaInvestment, educationLevel, lawAndOrderLevel, healthAndWelfareLevel,
+                infrastructureLevel, planetaryMilitiaLevel, employedTeachers, employedScientists,
+                employedPolice, employedMedicalWorkers, employedEngineers, employedTechnicians,
+                employedSoldiers, recruitableSoldiers, taxRate, middleTaxRate, highTaxRate,
+                empireContributionRate, budgetCreditsPerResident, householdServiceRequirementShare,
+                welfareShare, publicServicesAllocation, publicTransportShare, transportBiofuelShare);
+        var requirements = PublicSectorBudgetRequirements.forPopulation(Math.max(0, population),
+                householdServiceRequirementShare, publicTransportShare, transportBiofuelShare);
+        return configured.withBudgetTotals(requirements.fundedTotal(configured), population);
+    }
+
+    private SystemEconomy withBudgetTotals(double budget, long population) {
+        double people = Math.max(0, population);
+        return new SystemEconomy(systemId, empireId, educationAllocation, lawAndOrderAllocation,
+                healthAndWelfareAllocation, infrastructureAllocation, planetaryMilitiasAllocation,
+                budget, accumulatedMilitiaInvestment, educationLevel, lawAndOrderLevel,
+                healthAndWelfareLevel, infrastructureLevel, planetaryMilitiaLevel, employedTeachers,
+                employedScientists, employedPolice, employedMedicalWorkers, employedEngineers,
+                employedTechnicians, employedSoldiers, recruitableSoldiers, taxRate, middleTaxRate,
+                highTaxRate, empireContributionRate, people <= 0 ? 0 : budget / people,
+                householdServiceRequirementShare, welfareAllocation, publicServicesAllocation,
+                publicTransportShare, transportBiofuelShare);
+    }
+
+    private static boolean allocationShare(double value) {
+        return Double.isFinite(value) && value >= 0 && value <= 1;
     }
 
     private static long staff(long population, double share) {

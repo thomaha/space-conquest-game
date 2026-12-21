@@ -114,6 +114,8 @@ public record HouseholdNeedsPolicy(Set<String> nutrientMaterials, String waterMa
         var food = luxury ? luxuryFood : basicFood;
         var preference = preferenceForStratum(stratum);
         double share = luxury ? preference.exclusiveFoodShare() : preference.basicFoodShare();
+        if (preference.basicFoodShare() + preference.exclusiveFoodShare() <= 0)
+            return Math.max(0, people) * food.kgPerPersonDay().getOrDefault(stratum, 0.0);
         double requestedKcal = share > 0 ? preference.dailyEnergyKcal() * share
                 : food.kgPerPersonDay().getOrDefault(stratum, 0.0) * food.kilocaloriesPerKg();
         double tierKcal = preferredTierCaloriesForStratum(stratum);
@@ -200,8 +202,9 @@ public record HouseholdNeedsPolicy(Set<String> nutrientMaterials, String waterMa
         var result = new TreeMap<String, Double>(); var processor = new PopulationProcessor();
         for (var cohort : new HouseholdJobMobility().populationCohorts(body, "", populations, previous)) {
             var race = races.get(cohort.raceId());
-            var account = previous.get(body + "/" + cohort.raceId() + "/" + cohort.professionId());
-            String stratum = account == null ? HouseholdDemandPolicy.load().stratum(cohort.professionId())
+            var account = previous.get(HouseholdAccount.key(body, cohort.raceId(), cohort.professionId(),
+                    cohort.incomeStratumId()));
+            String stratum = account == null ? cohort.incomeStratumId()
                     : account.incomeStratum();
             var physiology = race == null ? Map.of(qualityFoodEligibilityMaterial, 1.0)
                     : processor.calculateDailyNutrientRequirements(cohort.headcount(), race);

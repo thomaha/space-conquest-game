@@ -94,6 +94,7 @@ public final class IndustryRecipeCatalog {
                     minTier, powerDrawKw, extractsDeposit, null);
         }
         public Recipe {
+            powerDrawKw = com.spaceconquest.engine.PhysicalUnitRounding.kilowatts(powerDrawKw);
             requiredTechnologies = List.copyOf(requiredTechnologies);
             improvements = Map.copyOf(improvements);
             inputsKg = Map.copyOf(inputsKg);

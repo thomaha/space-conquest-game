@@ -6,6 +6,11 @@
                                  "luxuryKgPerPersonDay":  0.0,
                                  "durableUseMultiplier": 3.0
                              },
+                   "artisan":  {
+                                 "consumerKgPerPersonDay":  0.275,
+                                 "luxuryKgPerPersonDay":  0.0,
+                                 "durableUseMultiplier": 3.0
+                             },
                    "comfortable":  {
                                        "consumerKgPerPersonDay":  0.4125,
                                        "luxuryKgPerPersonDay":  0.001,
@@ -19,7 +24,7 @@
                },
     "professionStrata":  {
                              "laborer":  "basic",
-                             "artisan":  "basic",
+                             "artisan":  "artisan",
                              "miner":  "basic",
                              "farmer":  "basic",
                              "service_worker":  "basic",

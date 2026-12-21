@@ -392,7 +392,7 @@ public class CorporateInvestmentProcessor {
             MarketOrder buyer = hub.activeOrders().get(output.getKey());
             return buyer == null || buyer.demandKg() <= 0.0 ? 0.0
                     : (Math.min(output.getValue() * throughput, buyer.demandKg()) - Math.min(output.getValue() * priorThroughput, buyer.demandKg()))
-                    * buyer.pricePerKg() * 0.80;
+                    * buyer.pricePerKg() * MarketCreditPolicy.WHOLESALE_SHARE;
         }).sum();
         double inputs = operatingRecipe.inputsKg().entrySet().stream().mapToDouble(input -> {
             MarketOrder seller = hub.activeOrders().get(input.getKey());
@@ -400,8 +400,11 @@ public class CorporateInvestmentProcessor {
                     ? MarketProcessor.basePricePerKg(input.getKey())
                     : MarketHubPricing.buyerPrice(hub, seller.pricePerKg()));
         }).sum();
-        double payroll = (existing == null ? operators : developed == null ? 0 : Math.max(0, operators - existing.allocatedWorkers()))
-                * Profession.getBaseWageForProfession(profession);
+        double payroll = existing == null ? com.spaceconquest.engine.industry.FacilityPayroll
+                .dailyCostCredits(preview, operators) : developed == null ? 0 : Math.max(0,
+                com.spaceconquest.engine.industry.FacilityPayroll.dailyCostCredits(preview, operators)
+                        - com.spaceconquest.engine.industry.FacilityPayroll.dailyCostCredits(existing,
+                        existing.allocatedWorkers()));
         if (state != null) revenue = Math.min(revenue, inputs + state.marketAccounts().stream()
                 .filter(a -> a.hubId().equals(hub.id())).mapToDouble(com.spaceconquest.engine.economy.MarketAccount::unsettledSalesCredits).findFirst().orElse(0));
         double tariff = state == null ? 0.0 : powerForecast.tariffs().getOrDefault(hub.entityId(), 0.0);
@@ -417,7 +420,7 @@ public class CorporateInvestmentProcessor {
         double upkeep = FacilitySupplyPricing.declaredMaintenance(preview)
                 - (existing == null ? 0 : FacilitySupplyPricing.declaredMaintenance(existing));
         double reserve = (infrastructureCost(application) + construction) / SupplyPricingPolicy.current().capitalRecoveryDays();
-        double profit = revenue - SupplyPricingPolicy.current().requiredReceipts(inputs + payroll + power + upkeep, reserve,
+        double profit = revenue - SupplyPricingPolicy.current().targetMarginReceipts(inputs + payroll + power + upkeep, reserve,
                 state == null ? 0 : SupplyPricingPolicy.taxRate(state, corporation.id()));
         return Math.max(0.0, profit) * order.shortcomingScore()
                 / (infrastructureCost(application) + construction);

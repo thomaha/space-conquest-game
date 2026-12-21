@@ -12,7 +12,7 @@ public record PublicSectorServicePolicy(Map<String, Map<String, Double>> service
     private static final Set<String> REQUIRED_SECTORS = Set.of(
             "education", "law", "health", "welfare", "services", "infrastructure", "militia");
     private static final Set<String> REQUIRED_PROFESSIONS = Set.of(
-            "teacher", "scientist", "police", "medical_worker", "engineer", "technician", "soldier");
+            "teacher", "scientist", "police", "medical_worker", "engineer", "technician", "soldier", "bureaucrat");
 
     public PublicSectorServicePolicy {
         var categories = new java.util.HashMap<String, Map<String, Double>>();

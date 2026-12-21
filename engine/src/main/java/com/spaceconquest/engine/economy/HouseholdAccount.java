@@ -176,7 +176,17 @@ public record HouseholdAccount(
                 || !validCredits(electricitySpendingCredits)
                 || !validCredits(unmetBasicElectricityKwh)
                 || !validFraction(secondaryNeedsMetFraction) || !validFraction(luxuryNeedsMetFraction)) {
-            throw new IllegalArgumentException("Invalid household counts, credits or need fulfillment");
+            throw new IllegalArgumentException("Invalid household counts, credits or need fulfillment: "
+                    + "headcount=" + headcount + ", savings=" + savingsCredits
+                    + ", wages=" + wageIncomeCredits + ", welfare=" + welfareIncomeCredits
+                    + ", tax=" + incomeTaxPaidCredits + ", marketSpend=" + marketSpendingCredits
+                    + ", serviceSpend=" + serviceSpendingCredits + ", welfareClaim=" + welfareClaimCredits
+                    + ", transportSpend=" + transportSpendingCredits
+                    + ", selfEmploymentIncome=" + selfEmploymentIncomeCredits
+                    + ", electricitySpend=" + electricitySpendingCredits
+                    + ", unmetElectricity=" + unmetBasicElectricityKwh
+                    + ", secondaryNeeds=" + secondaryNeedsMetFraction
+                    + ", luxuryNeeds=" + luxuryNeedsMetFraction);
         }
         unmetBasicKg = PhysicalUnitRounding.kilograms(unmetBasicKg).entrySet().stream()
                 .filter(entry -> entry.getValue() > 0.0)
@@ -199,7 +209,11 @@ public record HouseholdAccount(
     }
 
     public String key() {
-        return bodyId + "/" + raceId + "/" + professionId;
+        return key(bodyId, raceId, professionId, incomeStratum());
+    }
+
+    public static String key(String bodyId, String raceId, String professionId, String incomeStratum) {
+        return bodyId + "/" + raceId + "/" + professionId + "/" + incomeStratum;
     }
 
     public String incomeStratum() { return incomeStatus.stratumId(); }
@@ -360,6 +374,18 @@ public record HouseholdAccount(
         return new HouseholdAccount(bodyId, systemId, empireId, raceId, professionId, headcount,
                 Math.max(0, savingsCredits - credits), wageIncomeCredits, welfareIncomeCredits,
                 incomeTaxPaidCredits, marketSpendingCredits, credits, unmetBasicKg,
+                secondaryNeedsMetFraction, luxuryNeedsMetFraction, electricitySpendingCredits,
+                unmetBasicElectricityKwh, wellbeing, employment, durables, water, skills, welfareClaimCredits,
+                transportSpendingCredits, selfEmploymentIncomeCredits, foodPantry, artisanInventory, incomeStatus);
+    }
+
+    public HouseholdAccount withAdditionalServiceSpendingCredits(double credits) {
+        if (!validCredits(credits) || credits > savingsCredits + 1e-7)
+            throw new IllegalArgumentException("Invalid additional household service spending");
+        if (credits <= 0) return this;
+        return new HouseholdAccount(bodyId, systemId, empireId, raceId, professionId, headcount,
+                Math.max(0, savingsCredits - credits), wageIncomeCredits, welfareIncomeCredits,
+                incomeTaxPaidCredits, marketSpendingCredits, serviceSpendingCredits + credits, unmetBasicKg,
                 secondaryNeedsMetFraction, luxuryNeedsMetFraction, electricitySpendingCredits,
                 unmetBasicElectricityKwh, wellbeing, employment, durables, water, skills, welfareClaimCredits,
                 transportSpendingCredits, selfEmploymentIncomeCredits, foodPantry, artisanInventory, incomeStatus);

@@ -1,5 +1,5 @@
 {
-  "reviewIntervalTurns": 5,
+  "reviewIntervalTurns": 10,
   "allocationStep": 0.04,
   "taxStep": 0.02,
   "minimumTaxRate": 0.05,
@@ -12,6 +12,9 @@
   "subsidyCashHorizonDays": 10,
   "hardshipCoverageThreshold": 0.60,
   "fiscalDeadbandFraction": 0.05,
+  "deficitSpendingShare": 0.50,
+  "debtRepaymentHorizonDays": 365,
+  "minimumBudgetCoverage": 0.15,
   "baseWeights": {"education": 0.7, "law": 0.7, "health": 0.7, "welfare": 0.7, "services": 0.7, "infrastructure": 0.7, "militia": 0.7},
   "needWeights": {"education": 0.3, "law": 0.3, "health": 0.3, "welfare": 0.3, "services": 0.3, "infrastructure": 0.3, "militia": 0.3}
 }

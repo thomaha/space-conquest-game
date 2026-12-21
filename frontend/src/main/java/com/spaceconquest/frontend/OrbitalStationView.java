@@ -200,7 +200,7 @@ public class OrbitalStationView {
 
                 String electricityTariff = gameState.powerGrids().stream()
                         .filter(grid -> grid.entityId().equals(station.id()))
-                        .map(grid -> String.format(java.util.Locale.getDefault(), "%.4f",
+                        .map(grid -> String.format(java.util.Locale.getDefault(), "%.2f",
                                 grid.electricityTariffCreditsPerKwh()))
                         .findFirst().orElse(LocalizationCatalog.text("ui.economy.system.not_recorded"));
                 Text stats = new Text(LocalizationCatalog.format("ui.stations.summary.stats",

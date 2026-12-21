@@ -14,7 +14,7 @@ public final class CombatTargetSelector {
                     : "reduce incoming damage by neutralizing funded weapons or critical missile guidance";
             String hits = Double.isFinite(expectedHits) ? String.format(Locale.ROOT, "%.2f", expectedHits) : "unreachable";
             return String.format(Locale.ROOT,
-                    "%s prioritizes %s: %s; funded firepower %.3f per round; combined funded threat %.3f; expected hits to neutralize %s; expected immediate threat reduction %.3f; committed fire reduction %.3f; guidance threat %.3f. Forecasts are estimates, not guaranteed damage.",
+                    "%s prioritizes %s: %s; funded firepower %.2f per round; combined funded threat %.2f; expected hits to neutralize %s; expected immediate threat reduction %.2f; committed fire reduction %.2f; guidance threat %.2f. Forecasts are estimates, not guaranteed damage.",
                     weapon, target, reason, fundedFirepower(), threat, hits, immediateReduction, reservedReduction, guidanceThreat);
         }
     }

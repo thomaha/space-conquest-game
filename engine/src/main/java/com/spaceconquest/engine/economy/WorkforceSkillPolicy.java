@@ -35,28 +35,37 @@ public final class WorkforceSkillPolicy {
     public static TeachingService teachingService(List<HouseholdAccount> accounts) {
         var capacity = new TeachingCapacity();
         accounts.forEach(capacity::count);
-        return capacity.service();
+        return capacity.service(1);
     }
 
     private static final class TeachingCapacity {
         private long residents;
         private long paidTeachers;
-        private double effectiveTeachers;
+        private double effectivePublicTeachers;
+        private double effectivePrivateTeachers;
 
         private void count(HouseholdAccount account) {
             residents += account.headcount();
             if (!"teacher".equals(account.professionId()) || account.wageIncomeCredits() <= 0) return;
-            long paid = Math.min(account.headcount(), account.employment().publicWorkers());
+            long publicPaid = Math.min(account.headcount(), account.employment().publicWorkers());
+            long privatePaid = Math.min(account.headcount() - publicPaid, account.employment().serviceWorkers());
+            long paid = publicPaid + privatePaid;
             paidTeachers += paid;
             var skills = account.skills();
             double quality = skills == null ? rate("initialEducation")
                     : TEACHER_EDUCATION_WEIGHT * skills.education() + (1 - TEACHER_EDUCATION_WEIGHT) * skills.proficiency();
-            effectiveTeachers += paid * (MINIMUM_TEACHER_EFFECTIVENESS + (1 - MINIMUM_TEACHER_EFFECTIVENESS) * quality);
+            double effectiveness = MINIMUM_TEACHER_EFFECTIVENESS
+                    + (1 - MINIMUM_TEACHER_EFFECTIVENESS) * quality;
+            effectivePublicTeachers += publicPaid * effectiveness;
+            effectivePrivateTeachers += privatePaid * effectiveness;
         }
 
-        private TeachingService service() {
+        private TeachingService service(double publicFundingCoverage) {
             long required = residents == 0 ? 0 : Math.max(1, (long) Math.ceil(residents * TEACHERS_PER_RESIDENT));
-            double coverage = required == 0 ? 0 : Math.min(1, effectiveTeachers / required);
+            double publicCoverage = required == 0 ? 0
+                    : effectivePublicTeachers / required * Math.clamp(publicFundingCoverage, 0, 1);
+            double privateCoverage = required == 0 ? 0 : effectivePrivateTeachers / required;
+            double coverage = Math.clamp(publicCoverage + privateCoverage, 0, 1);
             return new TeachingService(paidTeachers, required, coverage);
         }
     }
@@ -131,7 +140,8 @@ public final class WorkforceSkillPolicy {
     static EducationServices educationServices(GameState state) {
         var fundingBySystem = new HashMap<Jurisdiction, Double>();
         for (var economy : state.systemEconomies())
-            fundingBySystem.put(new Jurisdiction(economy.empireId(), economy.systemId()), educationFundingCoverage(state, economy));
+            fundingBySystem.put(new Jurisdiction(economy.empireId(), economy.systemId()),
+                    educationFundingCoverage(state, economy));
         var teachersByBody = new HashMap<LocalService, TeachingCapacity>();
         for (var account : state.householdAccounts()) {
             var jurisdiction = new Jurisdiction(account.empireId(), account.systemId());
@@ -140,7 +150,7 @@ public final class WorkforceSkillPolicy {
         }
         var educationByBody = new HashMap<LocalService, Double>();
         teachersByBody.forEach((key, staff) -> educationByBody.put(key,
-                fundingBySystem.getOrDefault(key.jurisdiction(), 0.0) * staff.service().coverage()));
+                staff.service(fundingBySystem.getOrDefault(key.jurisdiction(), 0.0)).coverage()));
         return (empireId, systemId, bodyId) -> educationByBody.getOrDefault(
                 new LocalService(new Jurisdiction(empireId, systemId), bodyId), 0.0);
     }

@@ -19,7 +19,7 @@ class HouseholdArtisanCustodyTest {
                 new HouseholdArtisanInventory(Map.of("grain", 1_000.0), 20.0));
 
         var allocation = HouseholdArtisanCustody.allocate("world", Map.of(household.key(), household),
-                Map.of("human/farmer", 10L), Map.of());
+                Map.of("human/farmer/basic", 10L), Map.of());
 
         assertEquals(200.0, allocation.artisanInputsByRace().get("human").stockKg().get("grain"));
         assertEquals(4.0, allocation.artisanInputsByRace().get("human").farmlandHectares());
@@ -45,16 +45,16 @@ class HouseholdArtisanCustodyTest {
                 new HouseholdArtisanInventory(Map.of("grain", 1_000.0), 20.0));
 
         var allocation = HouseholdArtisanCustody.allocate("world", Map.of(artisan.key(), artisan),
-                Map.of(), Map.of("human/industrial_worker", 10L));
+                Map.of(), Map.of("human/artisan/industrial_worker/comfortable", 10L));
 
         assertEquals(100.0, allocation.transferredInputsByRaceProfession()
-                .get("human/industrial_worker").stockKg().get("grain"));
+                .get("human/industrial_worker/comfortable").stockKg().get("grain"));
         assertEquals(2.0, allocation.transferredInputsByRaceProfession()
-                .get("human/industrial_worker").farmlandHectares());
+                .get("human/industrial_worker/comfortable").farmlandHectares());
         assertEquals(20.0, allocation.transferredFoodByRaceProfession()
-                .get("human/industrial_worker").stockKg().get("basic_food"));
+                .get("human/industrial_worker/comfortable").stockKg().get("basic_food"));
         assertEquals(Map.of("farming", 3L, "fishing", 2L), allocation.transferredActivitiesByRaceProfession()
-                .get("human/industrial_worker"));
+                .get("human/industrial_worker/comfortable"));
         assertEquals(Map.of("farming", 27L, "fishing", 18L),
                 allocation.sourceActivitiesByHousehold().get(artisan.key()));
         assertEquals(900.0, allocation.sourceInputsByHousehold()

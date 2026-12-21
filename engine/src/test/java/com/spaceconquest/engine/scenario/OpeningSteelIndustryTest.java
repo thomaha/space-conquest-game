@@ -10,10 +10,33 @@ import static org.junit.jupiter.api.Assertions.*;
 class OpeningSteelIndustryTest {
     @Test void commodityReferencePricesUseApproximateEuroScaleForBulkMaterials() {
         assertEquals(0.70, com.spaceconquest.engine.market.MarketProcessor.basePricePerKg("steel"), 1e-9);
+        assertEquals(0.50, com.spaceconquest.engine.market.MarketProcessor.basePricePerKg("crude_steel"), 1e-9);
         assertEquals(0.12, com.spaceconquest.engine.market.MarketProcessor.basePricePerKg("cement"), 1e-9);
-        assertEquals(0.10, com.spaceconquest.engine.market.MarketProcessor.basePricePerKg("iron_ore"), 1e-9);
+        assertEquals(0.08, com.spaceconquest.engine.market.MarketProcessor.basePricePerKg("iron_ore"), 1e-9);
+        assertEquals(0.38, com.spaceconquest.engine.market.MarketProcessor.basePricePerKg("pig_iron"), 1e-9);
+        assertEquals(0.36, com.spaceconquest.engine.market.MarketProcessor.basePricePerKg("steel_scrap"), 1e-9);
+        assertEquals(0.22, com.spaceconquest.engine.market.MarketProcessor.basePricePerKg("metallurgical_coal"), 1e-9);
+        assertEquals(0.30, com.spaceconquest.engine.market.MarketProcessor.basePricePerKg("metallurgical_coke"), 1e-9);
+        assertEquals(0.30, com.spaceconquest.engine.market.MarketProcessor.basePricePerKg("direct_reduced_iron"), 1e-9);
+        assertEquals(0.06, com.spaceconquest.engine.market.MarketProcessor.basePricePerKg("oxygen_gas"), 1e-9);
+        assertEquals(3.15, com.spaceconquest.engine.market.MarketProcessor.basePricePerKg("graphite_electrodes"), 1e-9);
         assertEquals(8.80, com.spaceconquest.engine.market.MarketProcessor.basePricePerKg("refined_copper"), 1e-9);
         assertEquals(1.0, com.spaceconquest.engine.market.MarketProcessor.basePricePerKg("unpriced_intermediate"), 1e-9);
+    }
+
+    @Test void steelmakingInputBillsMatchEuroAdjustedRouteBenchmarks() {
+        assertEquals(0.293, steelRouteInputCostPerKg("pyro_iron_smelting"), 0.002);
+        assertEquals(0.431, steelRouteInputCostPerKg("alloy_steel"), 0.003);
+        assertEquals(0.394, steelRouteInputCostPerKg("electric_arc_steelmaking"), 0.003);
+    }
+
+    private static double steelRouteInputCostPerKg(String applicationId) {
+        var recipe = IndustryRecipeCatalog.find(applicationId);
+        double inputBill = recipe.inputsKg().entrySet().stream().mapToDouble(input ->
+                input.getValue() * com.spaceconquest.engine.market.MarketProcessor
+                        .basePricePerKg(input.getKey())).sum();
+        double outputKg = recipe.outputsKg().getOrDefault("crude_steel", recipe.outputsKg().get("pig_iron"));
+        return inputBill / outputKg;
     }
 
     @Test void contemporaryMachineryOutputAndWorkforceMatchGlobalReferenceScale() throws Exception {

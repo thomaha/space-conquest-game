@@ -11,6 +11,7 @@ class MiningIndustrialScaleTest {
         var owner = new Empire("owner", "Owner", "human", "Individualist", 1e12, 0,
                 List.of("sol"), List.of(), Map.of(), List.of("industrial_production", "mining_outpost", "carbon_mining"), List.of());
         var constructionStock = new HashMap<String, MarketOrder>();
+        constructionStock.put("machinery", new MarketOrder("machinery", 1e12, 0, 1, 0));
         constructionStock.put("metalworking_tools_l0", new MarketOrder("metalworking_tools_l0", 1e12, 0, 1, 0));
         for (String app : List.of("mining_outpost", "carbon_mining"))
             DevelopmentKnowledge.definition(app).generation(1).size(1).materialsKg().forEach((material, kg) ->
@@ -44,9 +45,12 @@ class MiningIndustrialScaleTest {
                 assertTrue(quote.valid(), quote.blocker());
                 assertEquals((long) Math.ceil(generation.recipe().work().equipment().referenceOperators() * scale),
                         quote.equipment().referenceCrew());
-                assertEquals(machinery * scale, quote.materialsKg().get("metalworking_tools_l0"), 1e-4);
-                generation.size(1).materialsKg().forEach((id, kg) -> assertEquals(kg * scale, quote.materialsKg().get(id), 1e-4));
-                assertEquals(generation.size(1).constructionWork() * scale, quote.work(), 1e-4);
+                double declaredEquipmentKg = generation.size(size).equipment().stream()
+                        .mapToDouble(com.spaceconquest.engine.technology.DevelopmentDefinition.EquipmentNeed::quantityKg).sum();
+                assertEquals(Math.round(declaredEquipmentKg), Math.round(equipmentPurchaseKg(quote)));
+                generation.size(size).materialsKg().forEach((id, kg) ->
+                        assertEquals(Math.round(kg), Math.round(quote.materialsKg().get(id))));
+                assertEquals(generation.size(size).constructionWork(), quote.work(), 1e-4);
                 var facility = new IndustrialFacility("mine", "earth", app, "owner", IndustrialFacility.PUBLIC_STATE,
                         1, (int) quote.equipment().referenceCrew(), "miner", false, 0, quote.equipment());
                 state = state.withIndustrialFacilities(List.of(facility));
@@ -63,9 +67,18 @@ class MiningIndustrialScaleTest {
                     var expansion = DevelopedFactory.quote(state, "owner", "earth", app, 1, size + 1, facility);
                     assertTrue(expansion.valid(), expansion.blocker());
                     double extra = FactorySizing.multiplier(size + 1) - scale;
-                    assertEquals(machinery * extra, expansion.materialsKg().get("metalworking_tools_l0"), 1e-4);
-                    generation.size(1).materialsKg().forEach((id, kg) -> assertEquals(kg * extra, expansion.materialsKg().get(id), 1e-4));
-                    assertEquals(generation.size(1).expansionWork() * extra, expansion.work(), 1e-4);
+                    double additionalDeclaredEquipmentKg = generation.size(size + 1).equipment().stream()
+                            .mapToDouble(com.spaceconquest.engine.technology.DevelopmentDefinition.EquipmentNeed::quantityKg).sum()
+                            - declaredEquipmentKg;
+                    assertEquals(Math.round(additionalDeclaredEquipmentKg), Math.round(equipmentPurchaseKg(expansion)));
+                    for (var materialEntry : generation.size(size).materialsKg().entrySet()) {
+                        String id = materialEntry.getKey();
+                        double kg = materialEntry.getValue();
+                        double targetKg = generation.size(size + 1).materialsKg().getOrDefault(id, 0.0);
+                        assertEquals(Math.round(targetKg - kg), Math.round(expansion.materialsKg().getOrDefault(id, 0.0)));
+                    }
+                    assertEquals(generation.size(size + 1).expansionWork() - generation.size(size).expansionWork(),
+                            expansion.work(), 1e-4);
                 }
             }
             var deposits = new HashMap<String, GeologicalDeposit>();
@@ -82,5 +95,12 @@ class MiningIndustrialScaleTest {
             for (String id : List.of("hidden", "offworld", "unrelated"))
                 assertEquals(dailyOutput, deposits.get(id).remainingVolumeKg());
         }
+    }
+
+    private static double equipmentPurchaseKg(DevelopedFactory.Quote quote) {
+        return quote.materialsKg().entrySet().stream()
+                .filter(entry -> entry.getKey().equals("machinery") || entry.getKey().startsWith("machinery_l")
+                        || entry.getKey().startsWith("metalworking_tools_l"))
+                .mapToDouble(Map.Entry::getValue).sum();
     }
 }

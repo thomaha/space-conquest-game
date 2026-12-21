@@ -67,6 +67,56 @@ class BusinessSettlementTest {
         assertEquals(0.125, end.industryAccounts().getFirst().maintenanceCoverageFraction(), 1e-9);
     }
 
+    @Test void privateUtilityOperatingDeficitIsPaidByHouseholdsAndActiveIndustries() throws Exception {
+        var state = BusinessTestWorld.create("household_sewage_containment");
+        var accounts = new ArrayList<>(state.industryAccounts());
+        accounts.replaceAll(account -> account.facilityId().equals("producer")
+                ? account.withInputRestock(Map.of(), 1_000).withDailyPayroll(10, 1_000).withPowerCost(1_000)
+                : account.facilityId().equals("processor") ? account.withPaidWorkers(10) : account);
+        state = state.withIndustryAccounts(accounts);
+        double householdSavingsBefore = state.householdAccounts().stream()
+                .mapToDouble(HouseholdAccount::savingsCredits).sum();
+        double operatorSalesBefore = state.industryAccounts().stream()
+                .filter(account -> account.facilityId().equals("producer"))
+                .mapToDouble(IndustryAccount::salesCredits).findFirst().orElseThrow();
+
+        var settled = BusinessServices.settle(state).state();
+
+        double householdSpend = settled.householdAccounts().stream()
+                .mapToDouble(HouseholdAccount::serviceSpendingCredits).sum();
+        double householdSavingsAfter = settled.householdAccounts().stream()
+                .mapToDouble(HouseholdAccount::savingsCredits).sum();
+        double operatorSalesAfter = settled.industryAccounts().stream()
+                .filter(account -> account.facilityId().equals("producer"))
+                .mapToDouble(IndustryAccount::salesCredits).findFirst().orElseThrow();
+        assertTrue(householdSpend > 0, "household subscriptions are charged directly as service spending");
+        assertEquals(householdSpend, householdSavingsBefore - householdSavingsAfter, 1e-7);
+        assertTrue(operatorSalesAfter > operatorSalesBefore, "subscription receipts support the private operator");
+        assertTrue(settled.businessLedger().account("processor-owner").externalServicesPaidToday() > 0,
+                "active private industry pays its share of the subscription");
+        assertTrue(settled.financialDebtLedger().journal().stream()
+                .anyMatch(batch -> batch.eventType().equals("PRIVATE_UTILITY_SUBSCRIPTION")));
+    }
+
+    @Test void publicUtilityDoesNotChargePrivateSubscriptions() throws Exception {
+        var state = BusinessTestWorld.create("household_sewage_containment");
+        var facilities = state.industrialFacilities().stream().map(facility -> new IndustrialFacility(
+                facility.id(), facility.planetId(), facility.applicationId(), facility.ownerEntityId(),
+                IndustrialFacility.PUBLIC_STATE, facility.tier(), facility.allocatedWorkers(),
+                facility.workerProfessionId(), facility.isUndergoingExpansion(), facility.expansionProgress(),
+                facility.productionEquipment())).toList();
+        state = state.toBuilder().industrialFacilities(facilities).build();
+        double householdSavingsBefore = state.householdAccounts().stream()
+                .mapToDouble(HouseholdAccount::savingsCredits).sum();
+
+        var settled = BusinessServices.settle(state).state();
+
+        assertEquals(householdSavingsBefore, settled.householdAccounts().stream()
+                .mapToDouble(HouseholdAccount::savingsCredits).sum(), 1e-7);
+        assertTrue(settled.financialDebtLedger().journal().stream()
+                .noneMatch(batch -> batch.eventType().equals("PRIVATE_UTILITY_SUBSCRIPTION")));
+    }
+
     @Test void marketHubSurplusIsReturnedToItsOwnerAtEveryDailyClose() throws Exception {
         var initial = BusinessTestWorld.create("industrial_soil_cultivation");
         var owner = initial.empires().getFirst();

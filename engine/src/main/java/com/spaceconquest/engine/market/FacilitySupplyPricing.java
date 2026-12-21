@@ -16,7 +16,8 @@ public final class FacilitySupplyPricing {
     record QuoteIndexes(Map<String, Empire> empiresById, Map<String, String> empireByOwnerId,
                         Map<String, Double> taxRatesByOwner, Map<String, Double> cashByFacility,
                         Map<String, IndustryAccount> accountsByFacility,
-                        Map<String, List<SupplyContract>> openContractsByFacility) {}
+                        Map<String, List<SupplyContract>> openContractsByFacility,
+                        Map<String, Double> freightRateByBody) {}
 
     private FacilitySupplyPricing() {}
     public static List<SupplyOffer> offers(GameState state, CommercialHub hub, double electricityPrice) {
@@ -68,7 +69,8 @@ public final class FacilitySupplyPricing {
                     .computeIfAbsent(contract.facilityId(), ignored -> new ArrayList<>()).add(contract);
         return new QuoteIndexes(Map.copyOf(empiresById), Map.copyOf(empireByOwnerId),
                 SupplyPricingPolicy.taxRatesByOwner(state), cashByFacility(state),
-                Map.copyOf(accountsByFacility), freezeLists(openContractsByFacility));
+                Map.copyOf(accountsByFacility), freezeLists(openContractsByFacility),
+                com.spaceconquest.engine.economy.FactoryFreightPolicy.ratesByBody(state));
     }
 
     static List<SupplyOffer> offers(GameState state, CommercialHub hub, double electricityPrice,
@@ -139,13 +141,14 @@ public final class FacilitySupplyPricing {
         batches = Math.min(batches, inputs.batches());
         if (batches <= 0) return List.of();
         double materials = inputs.costCredits() / inputs.batches();
-        double payroll = facility.allocatedWorkers() * Profession.getBaseWageForProfession(facility.workerProfessionId());
+        double payroll = FacilityPayroll.dailyCostCredits(facility, facility.allocatedWorkers());
         double factoryServices = FactoryServicePurchasePolicy.baselineCostCredits(ServiceCategoryPolicy.load(),
                 facility.applicationId(), facility.allocatedWorkers());
         double maintenance = declaredMaintenance(facility)
                 + FacilityMaintenancePolicy.dailyMaterialCostCredits(state, facility, hub);
         double fixedOperating = payroll + factoryServices + maintenance;
-        double variable = materials + energyPerBatch * electricityPrice;
+        double freightRate = indexes.freightRateByBody().getOrDefault(facility.planetId(), 0.0);
+        double variable = materials * (1 + freightRate) + energyPerBatch * electricityPrice;
         double funds = indexes.cashByFacility().getOrDefault(facility.id(), 0.0);
         if (purpose == QuotePurpose.EXECUTABLE) {
             if (variable > 0) batches = Math.min(batches, Math.max(0, funds - fixedOperating) / variable);
@@ -192,7 +195,7 @@ public final class FacilitySupplyPricing {
     private static void addOffers(GameState state, CommercialHub hub, IndustrialFacility facility,
                                   IndustryRecipeCatalog.Recipe recipe, double batches, double costs, double capital,
                                   List<SupplyOffer> offers, String requestedMaterial, LocalSupply local, double tax) {
-        double receipts = SupplyPricingPolicy.current().requiredReceipts(costs, capital, tax);
+        double receipts = SupplyPricingPolicy.current().costCoveringReceipts(costs, capital, tax);
         if (!Double.isFinite(receipts)) return;
         Map<String, Double> quantities = new LinkedHashMap<>();
         for (var output : recipe.outputsKg().entrySet()) {

@@ -85,7 +85,10 @@ public class MarketDemandProcessor {
                 var foodPolicy = com.spaceconquest.engine.economy.HouseholdNeedsPolicy.load();
                 Map<String, Double> preferredFoodDemand = foodPolicy.residentFood(hub.entityId(),
                         local.populations(), localHouseholdAccounts, raceById);
-                double availablePreferredFoodShare = availablePreferredFoodShare(hub, preferredFoodDemand);
+                Map<String, Double> pantryFoodOffset = householdPantryFoodOffset(localHouseholdAccounts,
+                        raceById, local, foodPolicy);
+                double availablePreferredFoodShare = availablePreferredFoodShare(hub, preferredFoodDemand,
+                        pantryFoodOffset);
                 for (Population population : local.populations()) {
                     Race race = raceById.get(population.raceId());
                     Map<String, Double> basics = new HashMap<>(race == null
@@ -114,6 +117,8 @@ public class MarketDemandProcessor {
                         .residents(hub.entityId(), "", local.populations(), localHouseholdAccounts).materialsKg()
                         .forEach((resource, kg) -> householdDemand.merge(resource, kg, Double::sum));
                 preferredFoodDemand.forEach((resource, kg) -> householdDemand.merge(resource, kg, Double::sum));
+                pantryFoodOffset.forEach((resource, kg) -> householdDemand.computeIfPresent(resource,
+                        (id, demandKg) -> Math.max(0, demandKg - kg)));
             }
             var priceResponse = MarketDemandPriceResponsePolicy.current();
             householdDemand.replaceAll((resource, requestedKg) ->
@@ -218,12 +223,51 @@ public class MarketDemandProcessor {
         return result;
     }
 
-    private double availablePreferredFoodShare(CommercialHub hub, Map<String, Double> expectedFood) {
+    private Map<String, Double> householdPantryFoodOffset(List<HouseholdAccount> accounts,
+            Map<String, Race> races, Residents local,
+            com.spaceconquest.engine.economy.HouseholdNeedsPolicy foodPolicy) {
+        Map<String, Double> offsets = new HashMap<>();
+        for (HouseholdAccount account : accounts) {
+            Race race = races.get(account.raceId());
+            Map<String, Double> needs = race == null
+                    ? foodPolicy.stapleFoodRequirement(account.headcount())
+                    : populationProcessor.calculateDailyMarketRequirements(account.headcount(), race,
+                            local.atmosphere(), local.orbital());
+            Map<String, Double> dailyFood = new HashMap<>();
+            String staple = foodPolicy.subsistenceFood().materialId();
+            double stapleNeed = needs.getOrDefault(staple, 0.0);
+            if (stapleNeed > 0) dailyFood.put(staple, stapleNeed);
+            if (needs.containsKey(foodPolicy.qualityFoodEligibilityMaterial())) {
+                String stratum = account.incomeStratum();
+                long people = account.headcount();
+                addFoodNeed(dailyFood, foodPolicy.basicFood().materialId(),
+                        foodPolicy.foodKgForStratum(false, stratum, people, needs));
+                addFoodNeed(dailyFood, foodPolicy.luxuryFood().materialId(),
+                        foodPolicy.foodKgForStratum(true, stratum, people, needs)
+                                + foodPolicy.extraExclusiveFoodKgForStratum(stratum, people, needs));
+                addFoodNeed(dailyFood, foodPolicy.animalSourceFood().materialId(),
+                        foodPolicy.animalSourceKgForStratum(stratum, people, needs));
+            }
+            account.foodPantry().stockKg().forEach((material, stockKg) -> {
+                double usedToday = Math.min(stockKg, dailyFood.getOrDefault(material, 0.0));
+                if (usedToday > 0) offsets.merge(material, usedToday, Double::sum);
+            });
+        }
+        return Map.copyOf(offsets);
+    }
+
+    private void addFoodNeed(Map<String, Double> dailyFood, String material, double kg) {
+        if (kg > 0) dailyFood.merge(material, kg, Double::sum);
+    }
+
+    private double availablePreferredFoodShare(CommercialHub hub, Map<String, Double> expectedFood,
+                                               Map<String, Double> pantryFood) {
         double expected = expectedFood.values().stream().mapToDouble(Double::doubleValue).sum();
         if (expected <= 0) return 0;
         double available = expectedFood.entrySet().stream().mapToDouble(entry -> {
             MarketOrder order = hub.activeOrders().get(entry.getKey());
-            return order == null ? 0 : Math.min(entry.getValue(), Math.max(0, order.supplyKg()));
+            double marketStock = order == null ? 0 : Math.max(0, order.supplyKg());
+            return Math.min(entry.getValue(), marketStock + pantryFood.getOrDefault(entry.getKey(), 0.0));
         }).sum();
         return Math.clamp(available / expected, 0, 1);
     }
@@ -362,7 +406,7 @@ public class MarketDemandProcessor {
                     && plant.fuelMaterialId() != null) {
                 double scale = com.spaceconquest.engine.industry.GenerationCapacity.scale(facility, plant,
                         facility.allocatedWorkers());
-                demand.put(plant.fuelMaterialId(), plant.fuelKgPerTierDay() * scale);
+                demand.merge(plant.fuelMaterialId(), plant.fuelKgPerTierDay() * scale, Double::sum);
             }
             return new FacilityMarketDemand(Map.copyOf(demand), Set.of());
         }
@@ -383,7 +427,8 @@ public class MarketDemandProcessor {
                 com.spaceconquest.engine.industry.FactoryOutputStorage.maximumBatches(state, facility, recipe));
         final double demandBackedBatches = Math.min(requestedBatches,
                 com.spaceconquest.engine.industry.FactoryStaffing.replenishmentBatches(state, facility, recipe, hub));
-        recipe.inputsKg().forEach((resource, kg) -> demand.put(resource, demandBackedBatches * kg));
+        recipe.inputsKg().forEach((resource, kg) ->
+                demand.merge(resource, demandBackedBatches * kg, Double::sum));
         Set<String> primaryOutputs = demandBackedBatches <= 0 ? Set.of() : recipe.primaryOutputMaterials();
         return new FacilityMarketDemand(Map.copyOf(demand), primaryOutputs);
     }

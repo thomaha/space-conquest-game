@@ -6,7 +6,7 @@ import com.spaceconquest.engine.economy.MarketAccount;
 
 /** Demand-backed supplier credit shared by local goods delivery paths. */
 public final class MarketCreditPolicy {
-    public static final double WHOLESALE_SHARE = 0.80;
+    public static final double WHOLESALE_SHARE = 0.98;
     private MarketCreditPolicy() {}
 
     /** Credit only bridges the inventory gap up to the shared market stockpile target. */

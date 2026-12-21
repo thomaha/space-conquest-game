@@ -181,7 +181,10 @@ class EmploymentSectorCheckpointAuditTest {
 
     private void printSupplierCashTrace(int day, GameState state, String home) {
         var selected = Set.of("sbr_polymerization", "spodumene_acid_leaching", "nickel_sulfate_refining",
-                "polypropylene_polymerization", "petrochemical_steam_cracking");
+                "polypropylene_polymerization", "petrochemical_steam_cracking", "pyro_iron_smelting",
+                "pig_iron_refining", "alloy_steel", "electric_arc_steelmaking", "steel_casting_rolling",
+                "limestone_quarrying", "machinery_manufacturing", "aluminum_refining",
+                "solar_panel_manufacturing");
         for (var facility : state.industrialFacilities().stream().filter(value -> home.equals(value.planetId())
                 && selected.contains(value.applicationId())).toList()) {
             var account = state.industryAccounts().stream().filter(value -> facility.id().equals(value.facilityId()))
@@ -206,7 +209,9 @@ class EmploymentSectorCheckpointAuditTest {
                     account.inputCostsCredits(), account.inputStockKg(), account.producedKg(),
                     account.wageCostsCredits(), account.powerCostsCredits(), account.maintenanceCostsCredits(),
                     account.realizedResultCredits(), account.paidWorkers(), facility.allocatedWorkers(),
-                    spot, decision == null ? "none" : decision.reason());
+                    spot, decision == null ? "none" : decision.reason() + " [expected="
+                            + Math.round(decision.expectedReceipts()) + ", required="
+                            + Math.round(decision.requiredReceipts()) + "]");
             if (facility.applicationId().equals("polypropylene_polymerization")) {
                 var forecast = com.spaceconquest.engine.industry.GridSupplyPricing.forecast(state);
                 var output = hub == null ? null : hub.activeOrders().get("polypropylene");
@@ -731,7 +736,8 @@ class EmploymentSectorCheckpointAuditTest {
         var hub = state.commercialHubs().stream().filter(value -> home.equals(value.entityId())).findFirst().orElse(null);
         if (hub == null) return;
         var tracked = Set.of("consumer_goods", "luxury_goods", "basic_food", "fine_food", "exclusive_food",
-                "food_matrix", "animal_source_food", "steel", "refined_iron", "machinery", "machine_tools",
+                "food_matrix", "animal_source_food", "steel", "refined_iron", "refined_aluminum",
+                "photovoltaic_panel_stock", "machinery", "machine_tools",
                 "machine_tool", "metalworking_tools_l1", "forage", "field_crop_seed_stock",
                 "industrial_roundwood", "sawn_timber", "wood_chips", "cellulose_pulp");
         var soldByMaterial = new java.util.HashMap<String, Double>();
@@ -893,7 +899,12 @@ class EmploymentSectorCheckpointAuditTest {
                 "industrial_rubber_compounding", "aluminum_scrap_refining", "electric_arc_steelmaking",
                 "nickel_refining", "lithium_refining", "cobalt_mhp_separation",
                 "molybdenum_refining", "molybdic_oxide_purification", "solar_panel_manufacturing",
-                "silver_parkes_recovery", "titanium_chloride_distillation");
+                "silver_parkes_recovery", "titanium_chloride_distillation", "alloy_steel",
+                "coal_direct_reduced_iron", "steel_casting_rolling", "pyro_iron_smelting",
+                "pig_iron_refining", "limestone_quarrying", "aluminum_refining",
+                "machine_tool_manufacturing", "neodymium_separation", "light_rare_earth_electrolysis",
+                "cerium_electrolysis", "rare_earth_refining", "tungsten_alkaline_digestion",
+                "apt_crystallization");
         for (var facility : state.industrialFacilities().stream()
                 .filter(item -> home.equals(item.planetId())).toList()) {
             var decision = state.businessLedger().operatingDecisions().get(facility.id());

@@ -74,7 +74,8 @@ class FactoryEquipmentRecoveryTest {
                 .mapToDouble(FactoryInstallation.Machine::kg).sum(), 1e-6);
         assertEquals(higherGradeToolsKg, installed.installedMaterialSourcesKg().get("metalworking_tools_l2"), 1e-6);
         assertEquals(Map.of(2, higherGradeToolsKg), installed.installedMaterialGradeMassKg().get("metalworking_tools"));
-        assertEquals(5_000_000, completed.commercialHubs().getFirst().activeOrders().get("steel_scrap").supplyKg());
+        assertEquals(3_750_000, completed.commercialHubs().getFirst().activeOrders().get("steel_scrap").supplyKg());
+        assertEquals(0, completed.commercialHubs().getFirst().activeOrders().get("machinery_scrap").supplyKg());
     }
 
     @Test void partialOrCancelledSophisticationUpgradeKeepsOldToolsInstalled() throws Exception {
@@ -178,11 +179,13 @@ class FactoryEquipmentRecoveryTest {
         var materials = DataModelLoader.loadMaterials();
         var orders = new HashMap<String, MarketOrder>();
         materials.forEach(material -> orders.put(material.id(), new MarketOrder(material.id(), 0, 0, 1, 0)));
+        orders.put("machinery", new MarketOrder("machinery", 1_250_000, 0, 1, 0));
+        orders.put("machinery_l2", new MarketOrder("machinery_l2", 2_000_000, 0, 1, 0));
         orders.put("metalworking_tools_l0", new MarketOrder("metalworking_tools_l0", 5_000_000, 0, 1, 0));
         orders.put("metalworking_tools_l1", new MarketOrder("metalworking_tools_l1", 0, 0, 1, 0));
-        orders.put("metalworking_tools_l2", new MarketOrder("metalworking_tools_l2", 8_000_000, 0, 1, 0));
+        orders.put("metalworking_tools_l2", new MarketOrder("metalworking_tools_l2", 6_000_000, 0, 1, 0));
         orders.put("steel_scrap", new MarketOrder("steel_scrap", 0, 5_000_000, 2, 0));
-        var hub = new CommercialHub("hub", "site", 0, 1_000_000_000, 13_000_000, 10, orders);
+        var hub = new CommercialHub("hub", "site", 0, 1_000_000_000, 14_250_000, 10, orders);
         var current = state.toBuilder().commercialHubs(List.of(hub))
                 .marketAccounts(List.of(new MarketAccount("hub", 1_000_000_000_000d)))
                 .developmentKnowledge(DevelopmentKnowledge.empty().learn("owner", "machine_tool_manufacturing", 1)).build();
@@ -197,6 +200,8 @@ class FactoryEquipmentRecoveryTest {
         var facility = new IndustrialFacility("tool-factory", "site", "machine_tool_manufacturing", "owner",
                 IndustrialFacility.PUBLIC_STATE, 1, 100, "industrial_worker", false, 0, installedEquipment);
         var remainingOrders = new HashMap<>(hub.activeOrders());
+        remainingOrders.put("machinery", remainingOrders.get("machinery").withSupply(0));
+        remainingOrders.put("machinery_l2", remainingOrders.get("machinery_l2").withSupply(2_000_000));
         remainingOrders.put("metalworking_tools_l0", remainingOrders.get("metalworking_tools_l0").withSupply(100_000));
         var installedHub = hub.withInventory(current.turn(), 8_100_000, remainingOrders);
         current = current.withIndustrialFacilities(List.of(facility)).toBuilder()

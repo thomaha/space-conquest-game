@@ -12,9 +12,13 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class StartingEconomySetupTest {
-    @Test void maintenanceUsesTheSharedAnnualConstructionMaterialFraction() {
+    @Test void maintenanceUsesSeparateStructuralAndEquipmentRates() {
         assertEquals(0.05, com.spaceconquest.engine.industry.ConstructionMaterialMaintenance
                 .annualReplacementFraction(), 1e-12);
+        assertEquals(0.01, com.spaceconquest.engine.industry.ConstructionMaterialMaintenance
+                .structuralAnnualReplacementFraction(), 1e-12);
+        assertEquals(0.05, com.spaceconquest.engine.industry.ConstructionMaterialMaintenance
+                .equipmentAnnualReplacementFraction(), 1e-12);
     }
 
     @Test void openingHouseholdsReceiveAReserveBasedOnTheirFullLocalBasket() throws Exception {

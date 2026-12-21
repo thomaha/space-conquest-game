@@ -176,18 +176,18 @@ final class FleetFuelSharingCard {
     }
     private static String describe(FleetFuelSharing.Plan plan, GameState state) {
         StringBuilder text = new StringBuilder(LocalizationCatalog.format("ui.fuel_sharing.total",
-                String.format(Locale.getDefault(), "%.6f", plan.totalKg())));
+                String.format(Locale.getDefault(), "%.2f", plan.totalKg())));
         for (var transfer : plan.transfers()) text.append("\n").append(LocalizationCatalog.format("ui.fuel_sharing.transfer",
                 FleetDisplayNames.ship(state, transfer.donorShipId()), FleetDisplayNames.ship(state, transfer.receiverShipId()),
-                String.format(Locale.getDefault(), "%.6f", transfer.quantityKg())));
+                String.format(Locale.getDefault(), "%.2f", transfer.quantityKg())));
         for (var balance : plan.balances()) {
             String shortfall = balance.shortfallKg() > 1e-8 ? LocalizationCatalog.format("ui.fuel_sharing.shortfall",
-                    String.format(Locale.getDefault(), "%.6f", balance.shortfallKg())) : "";
+                    String.format(Locale.getDefault(), "%.2f", balance.shortfallKg())) : "";
             text.append("\n").append(LocalizationCatalog.format("ui.fuel_sharing.balance",
                     LocalizationCatalog.text(balance.supplier() ? "ui.fuel_sharing.supplier" : "ui.fuel_sharing.receiver"),
-                    FleetDisplayNames.ship(state, balance.shipId()), String.format(Locale.getDefault(), "%.6f", balance.propellantKg()),
-                    String.format(Locale.getDefault(), "%.6f", balance.electricalFuelKg()), String.format(Locale.getDefault(), "%.6f", balance.supplyFuelKg()),
-                    String.format(Locale.getDefault(), "%.6f", balance.cargoKg()), shortfall));
+                    FleetDisplayNames.ship(state, balance.shipId()), String.format(Locale.getDefault(), "%.2f", balance.propellantKg()),
+                    String.format(Locale.getDefault(), "%.2f", balance.electricalFuelKg()), String.format(Locale.getDefault(), "%.2f", balance.supplyFuelKg()),
+                    String.format(Locale.getDefault(), "%.2f", balance.cargoKg()), shortfall));
         }
         for (String explanation : plan.explanations()) text.append("\n").append(FleetFuelSharingExplanationDisplay.text(state, explanation));
         return text.toString();

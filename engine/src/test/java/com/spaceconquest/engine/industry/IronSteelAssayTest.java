@@ -63,7 +63,7 @@ class IronSteelAssayTest {
                 "finished steel should retain the actual crude-steel assay");
         assertFalse(outputAssay(finishing, "steel_scrap").sameComposition(OreAssay.standard("steel_scrap")),
                 "steel scrap should retain the actual crude-steel assay");
-        assertEquals(20000, finishing.outputsPerBatch().elementsKg("iron_process_residue", finishing.recipe().outputsKg().get("iron_process_residue")).get("Cu"), 1e-6);
+        assertEquals(20800, finishing.outputsPerBatch().elementsKg("iron_oxide_dust", finishing.recipe().outputsKg().get("iron_oxide_dust")).get("Cu"), 1e-6);
         paidPartialExecution(pig);
         var copper = recipe("copper_flotation");
         copper.outputsKg().forEach((id, kg) -> assertEquals(kg, plan(copper, Map.of()).recipe().outputsKg().get(id), 1e-5));

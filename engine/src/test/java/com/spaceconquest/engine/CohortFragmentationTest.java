@@ -181,7 +181,7 @@ public class CohortFragmentationTest {
             assertEquals(1.0, eff, 0.001);
         }
 
-        // 2. Severe bureaucrat deficit (only 100 bureaucrats instead of ~575 demanded)
+        // 2. Severe bureaucrat deficit (only 100 bureaucrats instead of the policy target)
         List<CitizenCohort> deficientCohorts = List.of(
                 new CitizenCohort("human", "miner", 30, 24_900L),
                 new CitizenCohort("human", "bureaucrat", 30, 100L)
@@ -191,12 +191,14 @@ public class CohortFragmentationTest {
         BureaucratAllocationResult deficientResult = processor.calculateAdministrativeBureaucratAllocation(deficient, eco);
         assertTrue(deficientResult.isBottlenecked());
         assertEquals(100L, deficientResult.availableBureaucrats());
-        assertTrue(deficientResult.totalDemand() > 500L);
+        assertEquals(500L, deficientResult.totalDemand());
 
         // Effective efficiency must drop due to red tape bottleneck formula: E_eff = E_base * (0.35 + 0.65 * A_i)
         for (double eff : deficientResult.effectiveEfficiencies().values()) {
-            assertTrue(eff < 0.60, "Effective efficiency must be heavily penalized by bureaucrat shortage");
-            assertTrue(eff >= 0.35, "Effective efficiency must not fall below 35% baseline floor");
+            assertTrue(eff < 0.60, "Effective efficiency must be penalized by bureaucrat shortage");
+            assertTrue(eff >= com.spaceconquest.engine.economy.PublicSectorStaffingPolicy.load()
+                            .administrativeEfficiencyFloor(),
+                    "Effective efficiency must not fall below the configured policy floor");
         }
     }
 

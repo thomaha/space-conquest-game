@@ -70,9 +70,9 @@ final class HubFuelStockSuggestionCard {
                         estimate.setDisable(false);
                         if (request != version[0]) return;
                         if (failure != null) { details.setText(LocalizationCatalog.text("ui.hub_fuel_plan.estimate_failed")); return; }
-                        departure.setText(Double.toString(seed.departureKg()));
-                        daily.setText(Double.toString(seed.dailyKg()));
-                        cycle.setText(Double.toString(seed.cycleDays()));
+                        departure.setText(format(seed.departureKg()));
+                        daily.setText(format(seed.dailyKg()));
+                        cycle.setText(format(seed.cycleDays()));
                         details.setText(estimateText(seed));
                     }));
         });
@@ -139,7 +139,7 @@ final class HubFuelStockSuggestionCard {
                 .collect(java.util.stream.Collectors.joining(LocalizationCatalog.text("ui.hub_fuel_plan.mixture_separator")));
     }
 
-    private static String format(double value) { return String.format(Locale.getDefault(), "%,.3f", value); }
+    private static String format(double value) { return String.format(Locale.getDefault(), "%,.2f", value); }
     private static double number(TextField field) { return Double.parseDouble(field.getText().trim()); }
     private static TextField input(String id, String value) {
         var field = new TextField(value);

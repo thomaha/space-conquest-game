@@ -379,10 +379,10 @@ public class EmpireView {
                 com.spaceconquest.frontend.IndustryProcessDisplayNames.type(equipment.processType())));
         if (work != null) card.getChildren().add(createIndustryDetailRow(industryCardText("label.base_recipe_work"),
                 industryCardText("base_recipe_work", String.format(java.util.Locale.getDefault(), "%,.0f", work.workPerBatch()),
-                        String.format(java.util.Locale.getDefault(), "%,.3f", work.energyKwhPerBatch()))));
+                        String.format(java.util.Locale.getDefault(), "%,.2f", work.energyKwhPerBatch()))));
         card.getChildren().add(createIndustryDetailRow(industryCardText("label.equipment_capacity"), industryCardText("equipment_capacity",
                 String.format(java.util.Locale.getDefault(), "%,.0f", equipment.ratedWorkPerDay() * facility.getEffectiveThroughputMultiplier()),
-                String.format(java.util.Locale.getDefault(), "%,.3f", equipment.effectiveLines()))));
+                String.format(java.util.Locale.getDefault(), "%,.2f", equipment.effectiveLines()))));
         card.getChildren().add(createIndustryDetailRow(industryCardText("label.operator_skill"), industryCardText("operator_skill",
                 String.format(java.util.Locale.getDefault(), "%.0f", equipment.operatorSkill() * 100))));
         card.getChildren().add(createIndustryDetailRow(industryCardText("label.automation"), industryCardText("automation",

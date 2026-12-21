@@ -45,8 +45,9 @@ class OrbitalIronSteelGenerationTest {
     @Test void orbitalSteelAndArmorPlateKeepTheirAssaysAcrossGradedStock() throws Exception {
         var rolling = DevelopmentKnowledge.definition("orbital_steel_casting_rolling").generation(1).recipe();
         var richSteel = rolling.assayProcess().outputs(rolling, new OreAssay(Map.of("Fe", 96.0, "C", 4.0)));
-        assertEquals(980_000.0, richSteel.get("steel").values().stream().mapToDouble(Double::doubleValue).sum(), 1e-6);
-        assertEquals(20_000.0, richSteel.get("steel_scrap").values().stream().mapToDouble(Double::doubleValue).sum(), 1e-6);
+        assertEquals(1_000_000.0, richSteel.get("steel").values().stream().mapToDouble(Double::doubleValue).sum(), 1e-6);
+        assertEquals(35_000.0, richSteel.get("steel_scrap").values().stream().mapToDouble(Double::doubleValue).sum(), 1e-6);
+        assertEquals(5_000.0, richSteel.get("iron_oxide_dust").values().stream().mapToDouble(Double::doubleValue).sum(), 1e-6);
         assertEquals(96.0, 100 * richSteel.get("steel").get("Fe")
                 / richSteel.get("steel").values().stream().mapToDouble(Double::doubleValue).sum(), 1e-9);
 

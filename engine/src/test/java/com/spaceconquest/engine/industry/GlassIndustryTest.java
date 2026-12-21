@@ -18,12 +18,17 @@ class GlassIndustryTest {
         for (String app : APPS) {
             var recipe = recipe(app); var state = world(app); var result = execute(state, app);
             var account = result.industryAccounts().getFirst();
-            recipe.outputsKg().forEach((id, kg) -> assertEquals(kg, account.producedKg().getOrDefault(id, 0.0), 1e-4, app + "/" + id));
+            var quote = ProductionWork.quote(state, state.industrialFacilities().getFirst(), 1000);
+            recipe.outputsKg().forEach((id, kg) -> assertEquals(kg, account.producedKg().getOrDefault(id, 0.0), 1e-4,
+                    app + "/" + id + " batches=" + quote.batchesPerDay() + " blocker=" + quote.blocker()
+                            + " account=" + account + " orders=" + result.hubs().getFirst().activeOrders()));
             assertConserved(state, IndustryRecipeCatalog.forFacility(state, state.industrialFacilities().getFirst()), account);
             assertEquals(recipe.work().energyKwhPerBatch(), result.productionEnergyKwh().get("earth"), 1e-4, app);
             var generation = DevelopmentKnowledge.definition(app).generation(1);
             assertEquals(recipe, generation.recipe(), app);
-            assertEquals(1000, recipe.work().equipment().referenceCrew());
+            assertEquals(recipe.workersPerBatch(), recipe.work().equipment().referenceCrew());
+            assertEquals(recipe.workersPerBatch(), recipe.work().equipment().referenceWorkersByProfession()
+                    .values().stream().mapToInt(Integer::intValue).sum());
             generation.size(1).materialsKg().forEach((id, kg) -> assertEquals(kg * FactorySizing.multiplier(10), generation.size(10).materialsKg().get(id), 1e-3));
             assertEquals(generation.size(1).equipment().getFirst().quantityKg() * FactorySizing.multiplier(10),
                     generation.size(10).equipment().getFirst().quantityKg(), 1e-3);
@@ -49,8 +54,8 @@ class GlassIndustryTest {
         var primary = world("industrial_glass_manufacturing"); var orders = orders(primary);
         var soda = orders.get("soda_ash"); orders.put("soda_ash", soda.withSupply(soda.supplyKg() * .25));
         var partial = execute(withOrders(primary, orders), "industrial_glass_manufacturing");
-        assertEquals(118750, partial.industryAccounts().getFirst().producedKg().get("industrial_glass"), 1e-4);
-        assertEquals(6250, partial.industryAccounts().getFirst().producedKg().get("glass_cullet"), 1e-4);
+        assertEquals(150000, partial.industryAccounts().getFirst().producedKg().get("industrial_glass"), 1e-4);
+        assertEquals(5000, partial.industryAccounts().getFirst().producedKg().get("glass_cullet"), 1e-4);
         assertEquals(recipe("industrial_glass_manufacturing").work().energyKwhPerBatch() * .25, partial.productionEnergyKwh().get("earth"), 1e-4);
         assertTrue(partial.industryAccounts().getFirst().inputCostsCredits() > 0);
         orders = orders(primary); orders.remove("glass_sand"); orders.put("quartz_rock", new MarketOrder("quartz_rock", 1000000, 0, 1, 0));
@@ -103,7 +108,7 @@ class GlassIndustryTest {
         return GameState.builder().solarSystems(DataModelLoader.loadSolarSystems()).empires(List.of(owner)).industrialFacilities(List.of(facility))
                 .commercialHubs(List.of(new CommercialHub("hub", "earth", 0, 1e14, recipe.inputsKg().values().stream().mapToDouble(Double::doubleValue).sum(), 10, orders)))
                 .industryAccounts(List.of(IndustryAccount.empty("factory").withOperatingCash(1e12))).geologicalDeposits(deposits)
-                .marketAccounts(List.of(new MarketAccount("hub", 0))).build();
+                .marketAccounts(List.of(new MarketAccount("hub", 1e14))).build();
     }
 
     private Map<String, MarketOrder> orders(GameState state) { return new TreeMap<>(state.commercialHubs().getFirst().activeOrders()); }

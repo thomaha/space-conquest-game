@@ -12,9 +12,9 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** Funded orbital round trips with conditional farm asks propagated into the carrier's purchase price. */
 class OffworldSupplyComparisonTest {
-    @Test void localFoodQuotesCompeteWithActualPaidOffworldRoundTripsWithoutForcedProfitability() throws Exception {
+    @Test void localFoodQuotesCompeteWithActualPaidOffworldRoundTripsAtCostCover() throws Exception {
         var report = new StringBuilder("# Local food and offworld delivery comparison\n\n")
-                .append("Each source price is a current installed farm quote with its own inputs, power, maintenance, replacement allowance, 25% corporate tax and target margin. ")
+                .append("Each source price is a current installed farm quote with its own inputs, power, maintenance, replacement allowance and 25% corporate tax. ")
                 .append("The identical application supplies a hypothetical local destination alternative at that quote. These are conditional prices, not guaranteed farm earnings. ")
                 .append("A separate orbital route starts with 2,500 kg finite food stock at the quoted source price, empty working tanks, a charged battery and a funded private carrier. ")
                 .append("Its destination bid is the carrier's cost-covering supply quote. Actual logistics, travel, fuel purchases, services, corporate tax and reserve transfers run until it returns. ")
@@ -31,7 +31,7 @@ class OffworldSupplyComparisonTest {
             for (String destination : List.of("moon", "mars")) if (run(application, destination, food.retailPricePerKg(), report)) completed++;
         }
         assertTrue(completed >= 3, "Each source application must complete at least one real return voyage");
-        report.append("\nThe wholesale spread is applied at each marketplace once. Carrier quotes include a complete empty return, paid daily operation, maintenance, capital allowance and its own tax and target margin. ")
+        report.append("\nThe wholesale spread is applied at each marketplace once. Carrier quotes include a complete empty return, paid daily operation, maintenance, capital allowance and its own tax. ")
                 .append("Actual results can differ because daily travel rounds time, working reserves remain aboard and cash-basis route receipts recognize purchases before consumption. ")
                 .append("No assertion requires positive profits or changes coefficients to obtain them. Orbital imported prices exclude a ground export and a destination surface landing.\n");
         Files.createDirectories(Path.of("target")); Files.writeString(Path.of("target/offworld-supply-comparison.md"), report);
@@ -49,7 +49,7 @@ class OffworldSupplyComparisonTest {
         }
         assertEquals(.25, offer.profitTaxRate());
         double receipts = offer.quantityKg() * offer.retailPricePerKg() * IndustryMarketProcessor.WHOLESALE_SHARE;
-        assertEquals(receipts * SupplyPricingPolicy.current().targetNetMargin(), receipts - offer.operatingCosts()
+        assertEquals(0, receipts - offer.operatingCosts()
                 - .25 * (receipts - offer.operatingCosts()) - offer.capitalReserve(), 1e-6);
         hubs.set(1, price(destination, offer.retailPricePerKg())); state = state.withCommercialHubs(hubs);
         int days = 0; double paidTax = 0;

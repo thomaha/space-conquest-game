@@ -42,7 +42,7 @@ public final class BusinessOperatingPlan {
                     "state_industry_operation", "require_funded_profitability");
             var facility = privateCorporate || publicProfitabilityPolicy
                     ? FactoryStaffing.forAvailableWork(state, assigned,
-                            forecast.productionEnergyKwh().getOrDefault(assigned.id(), 0.0))
+                            plannedEnergyKwh(forecast, assigned.id()))
                     : assigned;
             if (!privateCorporate && !publicProfitabilityPolicy) {
                 if (facility.tier() > 0 && (DevelopedFactory.recipe(facility) != null || PowerPlantCatalog.forFacility(facility) != null)) {
@@ -69,7 +69,7 @@ public final class BusinessOperatingPlan {
             }
             var hub = com.spaceconquest.engine.industry.FacilityMarketAccess.hub(state, facility);
             if (hub == null || IndustryRecipeCatalog.find(facility.applicationId()) == null) continue;
-            Decision decision = profitableCapacityDecision(state, facility, hub, forecast);
+            Decision decision = fundedCapacityDecision(state, facility, hub, forecast);
             if (!decision.operate()) {
                 int retainedWorkers = retainedIdleWorkers(state, assigned, forecast);
                 if (retainedWorkers > 0) decision = new Decision(retainedWorkers, false,
@@ -85,16 +85,17 @@ public final class BusinessOperatingPlan {
         return state.toBuilder().businessLedger(state.businessLedger().withDecisions(decisions)).build();
     }
 
-    private static Decision profitableCapacityDecision(GameState state, IndustrialFacility facility,
+    private static Decision fundedCapacityDecision(GameState state, IndustrialFacility facility,
             com.spaceconquest.engine.CommercialHub hub, GridSupplyPricing.Forecast forecast) {
         int maximumWorkers = facility.allocatedWorkers();
-        if (maximumWorkers <= 0) return noProfitableWork();
+        if (maximumWorkers <= 0) return noFundedWork();
         var full = estimateAtWorkers(state, facility, hub, forecast, maximumWorkers);
-        if (full.funded()) return decision(maximumWorkers, full, true);
-        if (hasOpenContract(state, facility) && full.requiredReceipts() > 0)
-            return new Decision(maximumWorkers, true, "Fulfilling funded contract; current margin below target",
-                    full.expectedReceipts(), full.requiredReceipts());
         int capacityPoints = OperatingCapacityPoints.forFacility(facility, maximumWorkers);
+        if (full.funded()) return graduallyAdjustedDecision(state, facility, hub, forecast,
+                maximumWorkers, capacityPoints, capacityPoints, full);
+        if (hasOpenContract(state, facility) && full.requiredReceipts() > 0)
+            return new Decision(maximumWorkers, true, "Fulfilling funded contract below cost-cover floor",
+                    full.expectedReceipts(), full.requiredReceipts());
         if (capacityPoints <= 1) return unfundedEstimate(full);
         var estimates = new HashMap<Integer, ProfitEstimate>();
         int bestPoint = OperatingCapacityPoints.largestFundedPoint(capacityPoints, point ->
@@ -102,8 +103,34 @@ public final class BusinessOperatingPlan {
                         OperatingCapacityPoints.workersAtPoint(maximumWorkers, point, capacityPoints))).funded());
         if (bestPoint == 0) return unfundedEstimate(full);
         ProfitEstimate best = estimates.get(bestPoint);
-        int workers = OperatingCapacityPoints.workersAtPoint(maximumWorkers, bestPoint, capacityPoints);
-        return decision(workers, best, false);
+        return graduallyAdjustedDecision(state, facility, hub, forecast, maximumWorkers,
+                capacityPoints, bestPoint, best);
+    }
+
+    private static Decision graduallyAdjustedDecision(GameState state, IndustrialFacility facility,
+            com.spaceconquest.engine.CommercialHub hub, GridSupplyPricing.Forecast forecast,
+            int maximumWorkers, int capacityPoints, int desiredPoint, ProfitEstimate desiredEstimate) {
+        var previous = state.businessLedger().operatingDecisions().get(facility.id());
+        if (previous == null) return decisionForPoint(maximumWorkers, capacityPoints, desiredPoint, desiredEstimate);
+        int previousPoint = previous.operate()
+                ? OperatingCapacityPoints.pointAtOrBelowWorkers(maximumWorkers,
+                        previous.requestedWorkers(), capacityPoints)
+                : 0;
+        int selectedPoint = OperatingCapacityPoints.stepToward(previousPoint, desiredPoint);
+        if (selectedPoint <= 0) return unfundedEstimate(desiredEstimate);
+        if (selectedPoint == desiredPoint)
+            return decisionForPoint(maximumWorkers, capacityPoints, desiredPoint, desiredEstimate);
+        int workers = OperatingCapacityPoints.workersAtPoint(maximumWorkers, selectedPoint, capacityPoints);
+        ProfitEstimate selectedEstimate = estimateAtWorkers(state, facility, hub, forecast, workers);
+        if (!selectedEstimate.funded())
+            return decisionForPoint(maximumWorkers, capacityPoints, desiredPoint, desiredEstimate);
+        return decisionForPoint(maximumWorkers, capacityPoints, selectedPoint, selectedEstimate);
+    }
+
+    private static Decision decisionForPoint(int maximumWorkers, int capacityPoints,
+            int point, ProfitEstimate estimate) {
+        int workers = OperatingCapacityPoints.workersAtPoint(maximumWorkers, point, capacityPoints);
+        return decision(workers, estimate, point >= capacityPoints);
     }
 
     private static ProfitEstimate estimateAtWorkers(GameState state, IndustrialFacility facility,
@@ -115,7 +142,7 @@ public final class BusinessOperatingPlan {
         var quoteState = state.toBuilder().industrialFacilities(state.industrialFacilities().stream()
                 .map(item -> item.id().equals(facility.id()) ? preview : item).toList()).build();
         var offers = FacilitySupplyPricing.offers(quoteState, hub,
-                forecast.tariffs().getOrDefault(hub.entityId(), .02), forecast.productionEnergyKwh(), facility.id());
+                forecast.tariffs().getOrDefault(hub.entityId(), .02), plannedEnergyKwh(forecast), facility.id());
         var marketAccount = state.marketAccounts().stream().filter(account -> account.hubId().equals(hub.id()))
                 .findFirst().orElse(null);
         double demandCredit = MarketCreditPolicy.availableDemandBasketCredit(hub, marketAccount);
@@ -178,18 +205,18 @@ public final class BusinessOperatingPlan {
     }
 
     private static Decision decision(int workers, ProfitEstimate estimate, boolean fullCapacity) {
-        return new Decision(workers, true, fullCapacity ? "Funded target margin"
-                : "Reduced to funded profitable capacity", estimate.expectedReceipts(), estimate.requiredReceipts());
+        return new Decision(workers, true, fullCapacity ? "Funded cost-covering work"
+                : "Reduced to funded cost-covering capacity", estimate.expectedReceipts(), estimate.requiredReceipts());
     }
 
     private static Decision unfundedEstimate(ProfitEstimate estimate) {
-        if (estimate.requiredReceipts() <= 0) return noProfitableWork();
+        if (estimate.requiredReceipts() <= 0) return noFundedWork();
         return new Decision(0, false, "Expected receipts do not cover costs, tax and replacement",
                 estimate.expectedReceipts(), estimate.requiredReceipts());
     }
 
-    private static Decision noProfitableWork() {
-        return new Decision(0, false, "No funded profitable demand or available inputs", 0, 0);
+    private static Decision noFundedWork() {
+        return new Decision(0, false, "No funded cost-covering demand or available inputs", 0, 0);
     }
 
     private static int retainedIdleWorkers(GameState state, IndustrialFacility facility,
@@ -213,10 +240,23 @@ public final class BusinessOperatingPlan {
         int retentionCap = (int) Math.ceil(facility.allocatedWorkers() * retainedShare);
         int retained = Math.min(account.paidWorkers(), Math.max(0, retentionCap));
         if (retained <= 0) return 0;
-        double availableKwh = forecast.productionEnergyKwh().getOrDefault(facility.id(), 0.0);
+        double availableKwh = plannedEnergyKwh(forecast, facility.id());
         double requiredKwh = ProductionWork.quote(state, facility, retained).energyKwh();
         return availableKwh + Math.max(1e-7, requiredKwh * 1e-9) >= requiredKwh ? retained : 0;
     }
+
+    private static Map<String, Double> plannedEnergyKwh(GridSupplyPricing.Forecast forecast) {
+        if (forecast.priceSignalEnergyKwh().isEmpty()) return forecast.productionEnergyKwh();
+        var planned = new HashMap<String, Double>(forecast.productionEnergyKwh());
+        planned.putAll(forecast.priceSignalEnergyKwh());
+        return Map.copyOf(planned);
+    }
+
+    private static double plannedEnergyKwh(GridSupplyPricing.Forecast forecast, String facilityId) {
+        return forecast.priceSignalEnergyKwh().getOrDefault(facilityId,
+                forecast.productionEnergyKwh().getOrDefault(facilityId, 0.0));
+    }
+
     private static String policyEmpireId(GameState state, IndustrialFacility facility) {
         if (!IndustrialFacility.PRIVATE_CORPORATE.equals(facility.ownershipType())) return facility.ownerEntityId();
         return state.corporations().stream().filter(corporation -> corporation.id().equals(facility.ownerEntityId()))
@@ -225,8 +265,15 @@ public final class BusinessOperatingPlan {
     private static int assignedOrderWorkers(GameState state, IndustrialFacility assigned,
                                             IndustrialFacility resolved, GridSupplyPricing.Forecast forecast) {
         if (!usesOrderStaffing(resolved)) return Math.max(0, resolved.allocatedWorkers());
-        return Math.max(0, FactoryStaffing.forAvailableWork(state, assigned,
-                forecast.productionEnergyKwh().getOrDefault(assigned.id(), 0.0)).allocatedWorkers());
+        int workers = Math.max(0, FactoryStaffing.forAvailableWork(state, assigned,
+                plannedEnergyKwh(forecast, assigned.id())).allocatedWorkers());
+        var recipe = DevelopedFactory.recipe(assigned);
+        var hub = FacilityMarketAccess.hub(state, assigned);
+        if (recipe == null || hub == null) return workers;
+        double requested = FactoryStaffing.replenishmentBatches(state, assigned, recipe, hub);
+        return workers > 0 && FactoryStaffing.belowMinimumCrewDemandWithSurplus(
+                state, assigned, recipe, hub, requested)
+                ? 0 : workers;
     }
     private static boolean usesOrderStaffing(IndustrialFacility facility) {
         var recipe = IndustryRecipeCatalog.find(facility.applicationId());

@@ -354,7 +354,7 @@ public class PlanetDetailView {
                         selectedBody.localizedName(), String.format("%.1f", grid.totalGenerationKw()),
                         String.format("%.1f", grid.totalDemandKw()), String.format("%.1f", grid.netBalanceKw()),
                         String.format("%.1f", grid.currentStoredKwh()), String.format("%.1f", grid.batteryCapacityKwh()),
-                        String.format(java.util.Locale.getDefault(), "%.4f", grid.electricityTariffCreditsPerKwh()),
+                        String.format(java.util.Locale.getDefault(), "%.2f", grid.electricityTariffCreditsPerKwh()),
                         LocalizationCatalog.text(grid.isDeficitBrownoutActive() ? "ui.planet.detail.power_grids.brownout" : "ui.planet.detail.power_grids.stable")));
                 gridInfo.setFill(grid.isDeficitBrownoutActive() ? Color.RED : (grid.netBalanceKw() >= 0 ? Color.LIGHTGREEN : Color.ORANGE));
                 gridInfo.setFont(Font.font("Verdana", 11));

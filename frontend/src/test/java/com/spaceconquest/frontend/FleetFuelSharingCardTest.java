@@ -67,7 +67,7 @@ class FleetFuelSharingCardTest {
             ListView<?> donors = (ListView<?>) ui.card().lookup("#fuel-suppliers");
             assertEquals(2, donors.getItems().size());
             Label preview = (Label) ui.card().lookup("#fuel-share-preview");
-            assertTrue(preview.getText().contains("Supply ship (1) → Supply ship (2): 5000.000000 kg"));
+            assertTrue(preview.getText().contains("Supply ship (1) → Supply ship (2): 5000.00 kg"));
             assertEquals(0, ui.controller().getCommandQueue().size());
             assertEquals(0, ui.state().fleets().getFirst().ships().getLast().generatorFuelMassKg());
             ((Button) ui.card().lookup("#fleet-share-fuel")).fire();

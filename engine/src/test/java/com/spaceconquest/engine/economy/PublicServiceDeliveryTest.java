@@ -142,7 +142,7 @@ class PublicServiceDeliveryTest {
 
     private SystemEconomy educationBudget(double allocation) {
         return new SystemEconomy("sol", "owner", allocation, 0, 0, 0, 0, 1_000_000 * allocation, 0,
-                1, 0, 0, 0, 0, 0, 1_000, 0, 0, 0, 0, 0, 0, 0);
+                1, 0, 0, 0, 0, 0, Math.round(1_000 * allocation), 0, 0, 0, 0, 0, 0, 0);
     }
 
     @Test void workersCanQualifyForFundedPositionsBeforeTheMonthlyHiringReview() throws Exception {
@@ -160,9 +160,10 @@ class PublicServiceDeliveryTest {
         assertEquals(0, trained.stream().mapToLong(account -> account.employment().publicWorkers()).sum());
 
         var withTeacher = new ArrayList<>(workers);
-        withTeacher.add(teacher("earth", 10, 1, 1));
         long withoutLocalTeaching = trained.stream().filter(account -> "earth".equals(account.bodyId()))
                 .mapToLong(HouseholdAccount::headcount).sum();
+        // Use enough staffed teachers for the education signal to clear the daily integer hiring step.
+        withTeacher.add(teacher("earth", 10_000, 10_000, 1, 1));
         var taught = processor.process(state.withHouseholdAccounts(withTeacher), races).householdAccounts();
         long withLocalTeaching = taught.stream().filter(account -> "earth".equals(account.bodyId())
                 && "scientist".equals(account.professionId())).mapToLong(HouseholdAccount::headcount).sum();
@@ -214,8 +215,13 @@ class PublicServiceDeliveryTest {
     }
 
     private HouseholdAccount teacher(String body, long paid, double education, double proficiency) {
-        return new HouseholdAccount(body, "sol", "owner", "human", "teacher", 10, 0, 10 * paid, 0, 0, 0,
-                Map.of(), 1, 1, 0, 0, HouseholdWellbeing.healthy(), new HouseholdEmployment(10, paid, 0, 0))
+        return teacher(body, 10, paid, education, proficiency);
+    }
+
+    private HouseholdAccount teacher(String body, long headcount, long paid,
+                                     double education, double proficiency) {
+        return new HouseholdAccount(body, "sol", "owner", "human", "teacher", headcount, 0, 10 * paid, 0, 0, 0,
+                Map.of(), 1, 1, 0, 0, HouseholdWellbeing.healthy(), new HouseholdEmployment(headcount, paid, 0, 0))
                 .withSkills(new HouseholdSkills(education, proficiency));
     }
 

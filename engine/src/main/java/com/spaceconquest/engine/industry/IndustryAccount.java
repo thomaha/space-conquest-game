@@ -318,10 +318,19 @@ public record IndustryAccount(
     }
 
     public IndustryAccount withPowerSale(double credits) {
+        return withSalesRevenue(credits);
+    }
+
+    public IndustryAccount withSalesRevenue(double credits) {
+        if (!Double.isFinite(credits) || credits < 0) throw new IllegalArgumentException("Invalid sales revenue");
         return new IndustryAccount(facilityId, unsoldStockKg, producedKg, soldKg,
                 inputCostsCredits, wageCostsCredits, salesCredits + credits, tariffCredits,
                 generatedKwh, powerCostsCredits, operatingCashCredits, publicSubsidyEnabled,
                 subsidyCredits, maintenanceCostsCredits, maintenanceCoverageFraction, paidWorkers, refineryState, farmingState, oreInventory, pendingProduction, capturedKg, inputStockKg, inputOreInventory, householdRetainedKg, assetConditionFraction);
+    }
+
+    public IndustryAccount withServiceSubscriptionRevenue(double credits) {
+        return withSalesRevenue(credits);
     }
 
     public IndustryAccount withPowerCost(double credits) {

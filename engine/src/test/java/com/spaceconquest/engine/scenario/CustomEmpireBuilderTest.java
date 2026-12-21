@@ -141,6 +141,10 @@ class CustomEmpireBuilderTest {
         assertEquals(List.of("sol"), updated.empires().getFirst().controlledSystemIds());
         assertEquals(123456.0 + profile.startingTreasuryBonus(), updated.empires().getFirst().treasuryCredits());
         assertEquals(profile.empireId(), updated.systemEconomies().getFirst().empireId());
+        assertEquals(0.60, updated.systemEconomies().getFirst().householdServiceRequirementShare());
+        assertEquals(0.35, updated.systemEconomies().getFirst().educationAllocation());
+        assertEquals(0.30, updated.systemEconomies().getFirst().healthAndWelfareAllocation());
+        assertEquals(0.10, updated.systemEconomies().getFirst().welfareAllocation());
         assertTrue(updated.empires().getFirst().unlockedTechIds().contains("tech_fission"));
     }
 
@@ -162,9 +166,31 @@ class CustomEmpireBuilderTest {
                     .anyMatch(population -> ai.raceId().equals(population.raceId())), ai.id());
             assertTrue(updated.systemEconomies().stream().anyMatch(economy ->
                     ai.id().equals(economy.empireId()) && homeSystemId.equals(economy.systemId())), ai.id());
+            var aiCorporations = updated.corporations().stream()
+                    .filter(corporation -> ai.id().equals(corporation.empireId()))
+                    .map(com.spaceconquest.engine.Corporation::id).collect(java.util.stream.Collectors.toSet());
             assertTrue(updated.industrialFacilities().stream().anyMatch(facility ->
-                    ai.id().equals(facility.ownerEntityId()) && home.planets().stream()
+                    (ai.id().equals(facility.ownerEntityId()) || aiCorporations.contains(facility.ownerEntityId()))
+                            && home.planets().stream()
                             .anyMatch(planet -> planet.id().equals(facility.planetId()))), ai.id());
         }
+        var player = updated.empires().stream().filter(empire -> empire.id().equals("custom_solar_alliance"))
+                .findFirst().orElseThrow();
+        assertTrue(updated.systemEconomies().stream().filter(economy -> player.id().equals(economy.empireId()))
+                .allMatch(economy -> Math.abs(economy.householdServiceRequirementShare() - 0.60) < 1e-9));
+        assertTrue(updated.systemEconomies().stream().filter(economy -> player.id().equals(economy.empireId()))
+                .allMatch(economy -> Math.abs(economy.educationAllocation() - 0.35) < 1e-9
+                        && Math.abs(economy.healthAndWelfareAllocation() - 0.30) < 1e-9
+                        && Math.abs(economy.welfareAllocation() - 0.10) < 1e-9));
+        var playerCorporations = updated.corporations().stream()
+                .filter(corporation -> player.id().equals(corporation.empireId()))
+                .map(com.spaceconquest.engine.Corporation::id).collect(java.util.stream.Collectors.toSet());
+        var playerFacilities = updated.industrialFacilities().stream()
+                .filter(facility -> player.id().equals(facility.ownerEntityId())
+                        || playerCorporations.contains(facility.ownerEntityId())).toList();
+        assertTrue(playerFacilities.stream().anyMatch(facility ->
+                com.spaceconquest.engine.industry.IndustrialFacility.PUBLIC_STATE.equals(facility.ownershipType())));
+        assertTrue(playerFacilities.stream().anyMatch(facility ->
+                com.spaceconquest.engine.industry.IndustrialFacility.PRIVATE_CORPORATE.equals(facility.ownershipType())));
     }
 }

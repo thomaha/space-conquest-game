@@ -87,7 +87,8 @@ public record FactoryDefinition(double constructionWorkPerTier, double expansion
             if (kg != null) byproducts.put(id, kg);
         }
         return new RefinementRecipe(recipe.applicationId(), name, work.processType(), environment,
-                minimumGravityMs2, maximumGravityMs2, recipe.inputsKg(), work.energyKwhPerBatch() / 24,
+                minimumGravityMs2, maximumGravityMs2, recipe.inputsKg(),
+                com.spaceconquest.engine.PhysicalUnitRounding.kilowatts(work.energyKwhPerBatch() / 24),
                 products, byproducts, recipe.minTier(), work.equipment().operatorProfession());
     }
 }

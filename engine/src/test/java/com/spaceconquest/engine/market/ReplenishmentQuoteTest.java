@@ -22,7 +22,7 @@ class ReplenishmentQuoteTest {
         double cost = recipe.inputsKg().values().stream().mapToDouble(Double::doubleValue).sum() * batches
                 + crew * Profession.getBaseWageForProfession("industrial_worker") + 80 + recipe.work().energyKwhPerBatch() * batches * .02;
         assertEquals(cost, offer.operatingCosts(), 1e-5);
-        double required = SupplyPricingPolicy.current().requiredReceipts(cost, offer.capitalReserve(), 0);
+        double required = SupplyPricingPolicy.current().costCoveringReceipts(cost, offer.capitalReserve(), 0);
         assertEquals(required, offer.quantityKg() * offer.retailPricePerKg() * IndustryMarketProcessor.WHOLESALE_SHARE, 1e-5);
         assertTrue(offer.retailPricePerKg() < required / 1000, "The run must not charge its entire bill again for every daily-demand slice");
     }

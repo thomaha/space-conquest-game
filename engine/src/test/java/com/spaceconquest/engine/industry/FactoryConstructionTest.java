@@ -153,10 +153,14 @@ class FactoryConstructionTest {
                 machine.type().equals(levelTwoTools.type()) && machine.level() >= levelTwoTools.minimumLevel()));
         var upgradedFacility = new IndustrialFacility("electronics-line-upgraded", "site", application, "owner",
                 IndustrialFacility.PUBLIC_STATE, 1, 1000, "industrial_worker", false, 0, upgrade.equipment());
-        var installedMaterials = new HashMap<>(upgrade.equipment().installation().embodiedMaterialsKg());
-        upgrade.equipment().installation().machinery().forEach(machine ->
-                installedMaterials.merge(machine.materialId(), machine.kg(), Double::sum));
-        assertEquals(ConstructionMaterialMaintenance.dailyReplacementRequirements(installedMaterials),
+        var installation = upgrade.equipment().installation();
+        var expectedMaintenance = new HashMap<>(ConstructionMaterialMaintenance.dailyStructuralReplacementRequirements(
+                installation.embodiedMaterialsKg()));
+        var installedEquipment = new HashMap<String, Double>();
+        installation.machinery().forEach(machine -> installedEquipment.merge(machine.materialId(), machine.kg(), Double::sum));
+        ConstructionMaterialMaintenance.dailyEquipmentReplacementRequirements(installedEquipment)
+                .forEach((material, kg) -> expectedMaintenance.merge(material, kg, Double::sum));
+        assertEquals(expectedMaintenance,
                 FacilityMaintenancePolicy.dailyMaterialRequirements(state, upgradedFacility),
                 "the upgraded line's maintenance follows its own installed material and machinery bill");
     }

@@ -6,6 +6,8 @@ import com.spaceconquest.control.command.SetSystemServiceFundingPolicyCommand;
 import com.spaceconquest.control.command.SetSystemPublicTransportShareCommand;
 import com.spaceconquest.control.command.SetSystemTransportBiofuelShareCommand;
 import com.spaceconquest.engine.economy.EducationStaffing;
+import com.spaceconquest.engine.economy.HouseholdAccount;
+import com.spaceconquest.engine.economy.HouseholdEmployment;
 import com.spaceconquest.engine.economy.PersonalIncomeTax;
 import com.spaceconquest.engine.economy.SystemEconomy;
 import com.spaceconquest.engine.economy.WorkforceSkillPolicy;
@@ -329,9 +331,38 @@ public class SystemEconomyWorkbenchCard {
         var staffing = EducationStaffing.fromSnapshot(snapshot, economy);
         var educationFunding = snapshot == null ? null : WorkforceSkillPolicy.educationFunding(snapshot, economy);
         box.getChildren().addAll(title, desc, budgetRow, slidersGrid,
+                bureaucratCapacitySummary(snapshot, report.systemId(), report.systemPopulation(), economy),
                 serviceSectorSummary(snapshot, report.systemId()), educationStaffing(staffing, educationFunding),
                 statusRow, presetsRow, actionRow);
         return box;
+    }
+
+    private static Label bureaucratCapacitySummary(GameState state, String systemId, long fallbackPopulation,
+                                                    SystemEconomy economy) {
+        long population = state == null ? fallbackPopulation
+                : com.spaceconquest.engine.economy.SystemEconomyPopulation.count(state, systemId);
+        long target = com.spaceconquest.engine.economy.PublicAdministrationCapacity.targetWorkers(population, economy);
+        NumberFormat format = NumberFormat.getIntegerInstance(Locale.getDefault());
+        String targetText = format.format(target);
+        if (state == null) {
+            return summaryLine(LocalizationCatalog.format(
+                    "ui.economy.workbench.administration_staffing_unrecorded", targetText));
+        }
+        var accounts = state.householdAccounts().stream()
+                .filter(account -> systemId.equals(account.systemId())).toList();
+        if (accounts.isEmpty()) {
+            return summaryLine(LocalizationCatalog.format(
+                    "ui.economy.workbench.administration_staffing_unrecorded", targetText));
+        }
+        long paid = accounts.stream().filter(account -> "bureaucrat".equals(account.professionId()))
+                .map(HouseholdAccount::employment).filter(java.util.Objects::nonNull)
+                .mapToLong(HouseholdEmployment::publicWorkers).sum();
+        double coverage = target <= 0 ? 100.0 : Math.min(100.0, 100.0 * paid / target);
+        double capacity = com.spaceconquest.engine.economy.PublicAdministrationCapacity
+                .efficiencyMultiplier(paid, target) * 100.0;
+        return summaryLine(LocalizationCatalog.format("ui.economy.workbench.administration_staffing",
+                targetText, format.format(paid), String.format(Locale.getDefault(), "%.0f", coverage),
+                String.format(Locale.getDefault(), "%.0f", capacity)));
     }
 
     private static VBox serviceSectorSummary(GameState state, String systemId) {
@@ -777,15 +808,13 @@ public class SystemEconomyWorkbenchCard {
 
     static String formatCredits(double value) {
         double magnitude = Math.abs(value);
-        String pattern = magnitude < 0.01 ? "%.6f" : magnitude < 1.0 ? "%.4f"
-                : magnitude < 1000.0 ? "%.2f" : "%,.0f";
+        String pattern = magnitude < 1000.0 ? "%.2f" : "%,.0f";
         return String.format(Locale.getDefault(), pattern, value);
     }
 
     static String formatServiceUnits(double value) {
         double magnitude = Math.abs(value);
-        String pattern = magnitude < 0.01 ? "%.6f" : magnitude < 1.0 ? "%.4f"
-                : magnitude < 1000.0 ? "%.2f" : "%,.0f";
+        String pattern = magnitude < 1000.0 ? "%.2f" : "%,.0f";
         return String.format(Locale.getDefault(), pattern, value);
     }
 

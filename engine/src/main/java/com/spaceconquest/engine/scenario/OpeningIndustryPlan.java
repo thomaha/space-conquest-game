@@ -244,7 +244,7 @@ final class OpeningIndustryPlan {
             // Existing local output reduces the additional opening capacity required.
             double batches = ProductionWork.nominalBatches(state, facility, recipe);
             recipe.outputsKg().forEach((id, kg) -> {
-                if (definition.residentDemandMaterials().contains(id))
+                if (isPlannedSupplierOutput(id))
                     installedOutputKgPerDay.merge(id, kg * batches, Double::sum);
             });
             recipe.inputsKg().forEach((id, kg) -> {
@@ -253,6 +253,13 @@ final class OpeningIndustryPlan {
                 if (definition.suppliers().containsKey(id)) require(id, dailyInput, new HashSet<>());
             });
         }
+    }
+
+    private boolean isPlannedSupplierOutput(String materialId) {
+        return definition.suppliers().containsKey(materialId)
+                || definition.outputSupplierShares().containsKey(materialId)
+                || definition.householdProductionSupplierShares().containsKey(materialId)
+                || definition.residentAnnualOutputSupplierShares().containsKey(materialId);
     }
 
     private void add(String app, int extra, Set<String> path) {
@@ -336,8 +343,11 @@ final class OpeningIndustryPlan {
     }
 
     private String facilityOwnerId(String application) {
-        String role = definition.corporationOwnedApplications().get(application);
-        if (role == null || isHiveOwner()) return owner.id();
+        if (isHiveOwner() || SocietalEconomicOwnershipPolicy.load()
+                .isPublicIndustry(owner.societyStructure(), application)) return owner.id();
+        String role = definition.corporationOwnedApplications().getOrDefault(application,
+                SocietalEconomicOwnershipPolicy.load().forSociety(owner.societyStructure())
+                        .privateIndustryCorporationRole());
         var setup = StartingEconomySetup.load();
         if (setup.corporationGroups().stream().noneMatch(group -> group.role().equals(role)))
             throw new IllegalArgumentException("Unknown opening-industry corporation role " + role
@@ -347,8 +357,8 @@ final class OpeningIndustryPlan {
 
     private String facilityOwnershipType(String application) {
         if (isHiveOwner()) return IndustrialFacility.HIVE_GRID;
-        return definition.corporationOwnedApplications().containsKey(application)
-                ? IndustrialFacility.PRIVATE_CORPORATE : IndustrialFacility.PUBLIC_STATE;
+        return SocietalEconomicOwnershipPolicy.load().isPublicIndustry(owner.societyStructure(), application)
+                ? IndustrialFacility.PUBLIC_STATE : IndustrialFacility.PRIVATE_CORPORATE;
     }
 
     private boolean isHiveOwner() {

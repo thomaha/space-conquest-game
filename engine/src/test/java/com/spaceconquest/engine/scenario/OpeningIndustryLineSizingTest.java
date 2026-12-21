@@ -4,8 +4,9 @@ import com.spaceconquest.engine.GameStartScenario;
 import com.spaceconquest.engine.GalaxyGenerator;
 import com.spaceconquest.engine.industry.DevelopedFactory;
 import com.spaceconquest.engine.industry.ProductionEquipment;
-import com.spaceconquest.engine.industry.FacilityOperatingReadiness;
+import com.spaceconquest.engine.industry.IndustryRecipeCatalog;
 import com.spaceconquest.engine.industry.OperatingReservePolicy;
+import com.spaceconquest.engine.technology.DevelopmentKnowledge;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -39,7 +40,7 @@ class OpeningIndustryLineSizingTest {
                 "The opening funding journal should credit the actual private owner");
     }
 
-    @Test void householdCapacityMultiplierPlansItsFullInputChain() throws Exception {
+    @Test void openingCapacityPlannerPlansFullHouseholdAndIndustrialInputChains() throws Exception {
         var state = new GalaxyGenerator().generateGameState(2, 0, GameStartScenario.PRE_SPACE_FLIGHT);
         var definition = OpeningIndustryDefinition.load().stream()
                 .filter(value -> value.scenario() == GameStartScenario.PRE_SPACE_FLIGHT).findFirst().orElseThrow();
@@ -60,6 +61,17 @@ class OpeningIndustryLineSizingTest {
                 .findFirst().orElseThrow();
 
         var plan = new OpeningIndustryPlan(definition, planningState, owner, home);
+        var existingFarm = planningState.industrialFacilities().stream()
+                .filter(facility -> facility.planetId().equals(home.id())
+                        && facility.applicationId().equals("industrial_soil_cultivation"))
+                .findFirst().orElseThrow();
+        var farmRecipe = IndustryRecipeCatalog.forFacility(planningState, existingFarm);
+        double installedCropOutput = com.spaceconquest.engine.industry.ProductionWork.nominalBatches(
+                planningState, existingFarm, farmRecipe) * farmRecipe.outputsKg().get("harvested_crops");
+        assertEquals(installedCropOutput,
+                plan.installedOutputKgPerDay.getOrDefault("harvested_crops", 0.0),
+                Math.max(1e-6, installedCropOutput * 1e-9),
+                "Existing output must count when opening capacity is planned for a non-resident supplier material");
         var consumerRecipe = DevelopedFactory.recipe(plan.facility("consumer_goods_mfg"));
         double installedConsumerCapacityKg = consumerRecipe.outputsKg().get("consumer_goods")
                 * plan.baseBatches("consumer_goods_mfg") * plan.units.get("consumer_goods_mfg");
@@ -69,6 +81,15 @@ class OpeningIndustryLineSizingTest {
         assertTrue(plan.plannedOutputKgPerDay("bio_polymers") + 1e-6 >= fullCapacityBioPolymerDemand * 0.999,
                 "The household production multiplier must recursively plan nearly all rated supplier input capacity: planned="
                         + plan.plannedOutputKgPerDay("bio_polymers") + ", required=" + fullCapacityBioPolymerDemand);
+
+        var cracker = DevelopmentKnowledge.definition("petrochemical_steam_cracking").generation(1).recipe();
+        double crackerUnits = plan.units.getOrDefault("petrochemical_steam_cracking", 0);
+        double naphthaRequirement = cracker.inputsKg().get("petrochemical_naphtha")
+                * plan.plannedBatchesPerDay.getOrDefault("petrochemical_steam_cracking", 0.0);
+        assertTrue(crackerUnits > 0, "Polymer roots should create opening cracker capacity");
+        assertTrue(plan.plannedOutputKgPerDay("petrochemical_naphtha") + 1.0 >= naphthaRequirement,
+                "Opening naphtha capacity must cover planned cracker input demand: planned="
+                        + plan.plannedOutputKgPerDay("petrochemical_naphtha") + ", required=" + naphthaRequirement);
     }
 
     @Test void contemporaryFactoriesStartWithPaidLocalInputBuffers() throws Exception {
@@ -98,17 +119,27 @@ class OpeningIndustryLineSizingTest {
 
     }
 
-    @Test void openingPigIronReadinessRecognizesItsFundedInputBuffer() throws Exception {
+    @Test void openingPigIronStartsFundedWithItsOwnInputBuffer() throws Exception {
         var state = new GalaxyGenerator().generateGameState(2, 0, GameStartScenario.PRE_SPACE_FLIGHT);
         var facility = state.industrialFacilities().stream()
                 .filter(value -> value.applicationId().equals("pig_iron_refining"))
                 .findFirst().orElseThrow();
-        var quote = FacilityOperatingReadiness.inspect(state, facility.ownerEntityId(), facility.id());
+        var account = state.industryAccounts().stream()
+                .filter(value -> value.facilityId().equals(facility.id())).findFirst().orElseThrow();
+        var corporation = state.corporations().stream()
+                .filter(value -> value.id().equals(facility.ownerEntityId())).findFirst().orElseThrow();
+        var recipe = IndustryRecipeCatalog.planForFacility(state, facility, account.inputStockKg()).recipe();
 
-        assertTrue(quote.dailyCostCredits() > 0,
-                "Opening pig-iron refining should have a funded, demand-backed operating plan: " + quote.status());
-        assertNotEquals(FacilityOperatingReadiness.Status.NO_INPUTS, quote.status(),
-                "Readiness must count already purchased input stock at the facility");
+        assertEquals(com.spaceconquest.engine.industry.IndustrialFacility.PRIVATE_CORPORATE,
+                facility.ownershipType());
+        assertTrue(corporation.liquidCapitalReserves() > 0,
+                "The private pig-iron operator needs opening working capital");
+        assertTrue(account.paidWorkers() > 0,
+                "Pig-iron production should begin with paid workers");
+        assertNotNull(recipe);
+        assertTrue(recipe.inputsKg().keySet().stream().allMatch(material ->
+                        account.inputStockKg().getOrDefault(material, 0.0) > 0),
+                "Opening pig-iron refining needs its own purchased input buffer");
     }
 
     @Test void pigIronRefiningUsesItsDeclaredAutomaticOperatingReserve() throws Exception {
@@ -133,8 +164,15 @@ class OpeningIndustryLineSizingTest {
                 "Large opening sectors should scale line capacity instead of exposing thousands of lines");
         var consumerGoods = equipped.stream().filter(facility -> facility.applicationId().equals("consumer_goods_mfg"))
                 .findFirst().orElseThrow();
-        var readiness = FacilityOperatingReadiness.inspect(state, consumerGoods.ownerEntityId(), consumerGoods.id());
-        assertEquals(FacilityOperatingReadiness.Status.FUNDED, readiness.status(),
-                "Opening consumer-goods capacity should have its ten-day operating reserve");
+        var consumerAccount = state.industryAccounts().stream()
+                .filter(value -> value.facilityId().equals(consumerGoods.id())).findFirst().orElseThrow();
+        var consumerOwner = state.corporations().stream()
+                .filter(value -> value.id().equals(consumerGoods.ownerEntityId())).findFirst().orElseThrow();
+        assertTrue(consumerOwner.liquidCapitalReserves() > 0,
+                "The private consumer-goods operator needs opening working capital");
+        assertTrue(consumerAccount.paidWorkers() > 0,
+                "Opening consumer-goods capacity should begin with paid workers");
+        assertFalse(consumerAccount.inputStockKg().isEmpty(),
+                "Opening consumer-goods capacity should have local material buffers");
     }
 }

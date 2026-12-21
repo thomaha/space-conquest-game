@@ -22,7 +22,8 @@ public record CitizenCohort(
         @JsonProperty("professionId") String professionId,
         @JsonProperty("ageBracket") int ageBracket,
         @JsonProperty("headcount") long headcount,
-        HouseholdSkills skills
+        HouseholdSkills skills,
+        @JsonProperty("incomeStratumId") String incomeStratumId
 ) {
     public static final long STANDARD_COHORT_SIZE = 100_000L;
     public static final long MIN_COHORT_SIZE = 1L;
@@ -36,18 +37,29 @@ public record CitizenCohort(
         if (headcount < 0) {
             headcount = 0;
         }
+        if (incomeStratumId == null || incomeStratumId.isBlank()) incomeStratumId = "basic";
     }
 
     public CitizenCohort(String raceId, String professionId, int ageBracket, long headcount) {
-        this(raceId + "_" + professionId + "_" + ageBracket, raceId, professionId, ageBracket, headcount);
+        this(raceId + "_" + professionId + "_" + ageBracket, raceId, professionId, ageBracket, headcount,
+                null, "basic");
     }
 
     public CitizenCohort(String id, String raceId, String professionId, int ageBracket, long headcount) {
-        this(id, raceId, professionId, ageBracket, headcount, null);
+        this(id, raceId, professionId, ageBracket, headcount, null, "basic");
+    }
+
+    public CitizenCohort(String id, String raceId, String professionId, int ageBracket, long headcount,
+                         HouseholdSkills skills) {
+        this(id, raceId, professionId, ageBracket, headcount, skills, "basic");
     }
 
     public CitizenCohort withSkills(HouseholdSkills value) {
-        return new CitizenCohort(id, raceId, professionId, ageBracket, headcount, value);
+        return new CitizenCohort(id, raceId, professionId, ageBracket, headcount, value, incomeStratumId);
+    }
+
+    public CitizenCohort withIncomeStratumId(String value) {
+        return new CitizenCohort(id, raceId, professionId, ageBracket, headcount, skills, value);
     }
 
     /**
@@ -121,7 +133,7 @@ public record CitizenCohort(
      * Returns a new cohort fragment with the specified headcount.
      */
     public CitizenCohort withHeadcount(long newHeadcount) {
-        return new CitizenCohort(id, raceId, professionId, ageBracket, newHeadcount, skills);
+        return new CitizenCohort(id, raceId, professionId, ageBracket, newHeadcount, skills, incomeStratumId);
     }
 
     /**
@@ -129,7 +141,7 @@ public record CitizenCohort(
      */
     public CitizenCohort withAgeBracket(int newAgeBracket) {
         return new CitizenCohort(raceId + "_" + professionId + "_" + newAgeBracket,
-                raceId, professionId, newAgeBracket, headcount, skills);
+                raceId, professionId, newAgeBracket, headcount, skills, incomeStratumId);
     }
 
     /**
@@ -141,6 +153,7 @@ public record CitizenCohort(
         }
         return Objects.equals(raceId, other.raceId)
                 && Objects.equals(professionId, other.professionId)
+                && Objects.equals(incomeStratumId, other.incomeStratumId)
                 && ageBracket == other.ageBracket;
     }
 
@@ -159,7 +172,7 @@ public record CitizenCohort(
                     Math.clamp(Math.fma(share, other.skills.education() - skills.education(), skills.education()), 0, 1),
                     Math.clamp(Math.fma(share, other.skills.proficiency() - skills.proficiency(), skills.proficiency()), 0, 1));
         }
-        return new CitizenCohort(id, raceId, professionId, ageBracket, combined, merged);
+        return new CitizenCohort(id, raceId, professionId, ageBracket, combined, merged, incomeStratumId);
     }
 
     /**

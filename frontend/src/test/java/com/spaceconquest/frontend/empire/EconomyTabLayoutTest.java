@@ -30,13 +30,13 @@ class EconomyTabLayoutTest {
     }
 
     @Test
-    void smallPopulationBudgetsRetainPrecisionAndLocaleParsing() {
+    void smallPopulationBudgetsUseTwoDecimalsAndLocaleParsing() {
         Locale original = Locale.getDefault();
         try {
             Locale.setDefault(Locale.GERMANY);
             String displayed = SystemEconomyWorkbenchCard.formatCredits(0.012);
-            assertEquals("0,0120", displayed);
-            assertEquals(0.012, SystemEconomyWorkbenchCard.parseCredits(displayed), 1e-9);
+            assertEquals("0,01", displayed);
+            assertEquals(0.01, SystemEconomyWorkbenchCard.parseCredits(displayed), 1e-9);
         } finally {
             Locale.setDefault(original);
         }
@@ -82,16 +82,16 @@ class EconomyTabLayoutTest {
         assertEquals(3, sliders.getColumnConstraints().size());
         assertEquals(100.0, sliders.getColumnConstraints().stream()
                 .mapToDouble(javafx.scene.layout.ColumnConstraints::getPercentWidth).sum(), 0.001);
-        var staffing = (VBox) card.getChildren().get(4);
+        var staffing = (VBox) card.getChildren().stream()
+                .filter(node -> "system-education-staffing".equals(node.getId()))
+                .findFirst().orElseThrow();
         assertEquals("system-education-staffing", staffing.getId());
         var scientists = (javafx.scene.control.Label) staffing.getChildren().get(1);
         assertEquals(com.spaceconquest.frontend.LocalizationCatalog.format(
                 "ui.economy.workbench.education_staffing_unrecorded",
                 com.spaceconquest.frontend.LocalizationCatalog.text("ui.economy.workbench.scientists"),
                 com.spaceconquest.engine.economy.EducationStaffing.fundedPositions(economy).scientists()), scientists.getText());
-        assertTrue(card.getChildren().get(5) instanceof FlowPane);
-        assertTrue(card.getChildren().get(6) instanceof FlowPane);
-        assertTrue(card.getChildren().get(7) instanceof FlowPane);
+        assertEquals(4, card.getChildren().stream().filter(FlowPane.class::isInstance).count());
     }
 
     @Test

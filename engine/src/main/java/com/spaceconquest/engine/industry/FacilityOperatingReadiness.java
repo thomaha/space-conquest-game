@@ -2,6 +2,7 @@ package com.spaceconquest.engine.industry;
 
 import com.spaceconquest.engine.*;
 import com.spaceconquest.engine.economy.FactoryServicePurchasePolicy;
+import com.spaceconquest.engine.economy.FactoryFreightPolicy;
 import com.spaceconquest.engine.economy.MarketAccount;
 import com.spaceconquest.engine.economy.ServiceCategoryPolicy;
 import com.spaceconquest.engine.market.MarketStockpilePolicy;
@@ -14,7 +15,9 @@ public record FacilityOperatingReadiness(String facilityId, Status status, int p
     public enum Status { NO_POLICY, NOT_PUBLIC, NO_CONTROL, NOT_OPERATIONAL, NO_RESEARCH, NO_CAPACITY,
         NO_WORKERS, NO_HUB, NO_INPUTS, NO_ENVIRONMENT, NO_DEPOSIT, NO_POWER, NO_DEMAND,
         RESERVE_TOO_SMALL, TREASURY_LOW, FUNDED, CASH_LOW }
-    private record Operation(Status blocker, double cost) {}
+    private record Operation(Status blocker, double cost, double inputCost) {
+        private Operation(Status blocker, double cost) { this(blocker, cost, 0); }
+    }
     private static FacilityOperatingReadiness blocked(String id, Status status) {
         return new FacilityOperatingReadiness(id, status, 0, 0, 0, 0);
     }
@@ -34,9 +37,11 @@ public record FacilityOperatingReadiness(String facilityId, Status status, int p
         private final Map<String, Long> adults = new HashMap<>();
         private final Set<String> expandingFacilities = new HashSet<>();
         private final Map<String, Double> generationByBody = new HashMap<>();
+        private final Map<String, Double> freightRatesByBody;
 
         private Snapshot(GameState state) {
             this.state = state;
+            this.freightRatesByBody = FactoryFreightPolicy.ratesByBody(state);
             state.industrialFacilities().forEach(facility -> facilities.putIfAbsent(facility.id(), facility));
             state.empires().forEach(empire -> empires.putIfAbsent(empire.id(), empire));
             state.industryAccounts().forEach(account -> accounts.putIfAbsent(account.facilityId(), account));
@@ -56,6 +61,11 @@ public record FacilityOperatingReadiness(String facilityId, Status status, int p
         public FacilityOperatingReadiness inspectWithElectricityTariff(String empireId, String facilityId,
                 OperatingReservePolicy policy, double tariffCreditsPerKwh) {
             return inspect(empireId, facilityId, policy, Math.max(0, tariffCreditsPerKwh));
+        }
+
+        public FacilityOperatingReadiness inspect(String empireId, String facilityId,
+                OperatingReservePolicy policy) {
+            return inspect(empireId, facilityId, policy, null);
         }
 
         private void indexBody(String bodyId, List<Population> people, String systemId) {
@@ -132,8 +142,9 @@ public record FacilityOperatingReadiness(String facilityId, Status status, int p
             double units = plant == null ? 1 : GenerationCapacity.capacityUnits(facility);
             double factoryServices = FactoryServicePurchasePolicy.baselineCostCredits(ServiceCategoryPolicy.load(),
                     facility.applicationId(), workers);
-            double daily = operation.cost() + factoryServices
-                    + workers * Profession.getBaseWageForProfession(facility.workerProfessionId())
+            double freight = operation.inputCost() * freightRatesByBody.getOrDefault(facility.planetId(), 0.0);
+            double daily = operation.cost() + freight + factoryServices
+                    + FacilityPayroll.dailyCostCredits(facility, workers)
                     + policy.maintenanceCreditsPerTier() * facility.tier() * units;
             double target = Math.min(policy.maximumCashCredits() * reserveUnits, daily * policy.targetDays());
             if (!Double.isFinite(daily) || daily <= 0 || plant != null && target < daily)
@@ -207,7 +218,7 @@ public record FacilityOperatingReadiness(String facilityId, Status status, int p
             double inputMass = required.values().stream().mapToDouble(Double::doubleValue).sum();
             if (!wanted || com.spaceconquest.engine.market.MarketStoragePolicy.availableKg(state, hub) + inputMass <= 0
                     || hubCash + input.cost() <= 0) return new Operation(Status.NO_DEMAND, 0);
-            return new Operation(null, input.cost() + kw * 24 * tariff);
+            return new Operation(null, input.cost() + kw * 24 * tariff, input.cost());
         }
 
         private boolean hasWantedOutput(IndustryRecipeCatalog.Recipe recipe, CommercialHub hub) {
@@ -236,7 +247,7 @@ public record FacilityOperatingReadiness(String facilityId, Status status, int p
                     account.inputStockKg(), MaterialGradePolicy.catalog());
             var marketPlan = MaterialGradePolicy.planMarketInputs(cashRequirements, 1,
                     market, MaterialGradePolicy.catalog());
-            return new Operation(null, marketPlan.costCredits());
+            return new Operation(null, marketPlan.costCredits(), marketPlan.costCredits());
         }
 
         private IndustrialFacility withWorkers(IndustrialFacility facility, int workers) {
@@ -325,7 +336,7 @@ public record FacilityOperatingReadiness(String facilityId, Status status, int p
         if (!wanted || com.spaceconquest.engine.market.MarketStoragePolicy.availableKg(state, hub)
                 + required.values().stream().mapToDouble(Double::doubleValue).sum() <= 0
                 || hubCash + input.cost() <= 0) return new Operation(Status.NO_DEMAND, 0);
-        return new Operation(null, input.cost() + kw * 24 * tariff);
+        return new Operation(null, input.cost() + kw * 24 * tariff, input.cost());
     }
     private static Operation inputs(GameState state, IndustrialFacility facility, CommercialHub hub,
                                     Map<String, Double> requirements) {
@@ -347,7 +358,7 @@ public record FacilityOperatingReadiness(String facilityId, Status status, int p
                 MaterialGradePolicy.catalog());
         var marketPlan = MaterialGradePolicy.planMarketInputs(cashRequirements, 1,
                 market, MaterialGradePolicy.catalog());
-        return new Operation(null, marketPlan.costCredits());
+        return new Operation(null, marketPlan.costCredits(), marketPlan.costCredits());
     }
     /** Spare dispatch is available only from actual paid crews, current fuel stock and supplier cash. */
     private static double availableGenerationKw(GameState state, String body) {
@@ -361,11 +372,10 @@ public record FacilityOperatingReadiness(String facilityId, Status status, int p
             var company = companies.get(generator.ownerEntityId());
             boolean corporate = IndustrialFacility.PRIVATE_CORPORATE.equals(generator.ownershipType());
             double balance = corporate ? company == null ? 0 : company.liquidCapitalReserves() : cash.balance(generator);
-            double wage = Profession.getBaseWageForProfession(generator.workerProfessionId());
             int crew = Math.min(Math.max(0, generator.allocatedWorkers()), paid.getOrDefault(generator.id(), 0));
-            if (wage > 0) crew = (int) Math.min(crew, Math.max(0, balance) / wage);
+            crew = Math.min(crew, FacilityPayroll.affordableWorkers(generator, balance));
             workers.put(generator.id(), crew);
-            double payroll = crew * wage;
+            double payroll = FacilityPayroll.dailyCostCredits(generator, crew);
             if (!corporate) cash.change(generator, -payroll);
             else if (company != null) companies.put(company.id(), new Corporation(company.id(), company.name(), company.empireId(), company.headquartersEntityId(),
                     company.marketOrientation(), company.liquidCapitalReserves() - payroll, company.ownedFacilityIds(), company.ownedShipIds(), company.claimedVeinIds(), company.controlledSystemIds()));

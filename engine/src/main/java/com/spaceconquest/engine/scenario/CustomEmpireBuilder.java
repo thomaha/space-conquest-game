@@ -4,10 +4,12 @@ import com.spaceconquest.engine.Empire;
 import com.spaceconquest.engine.GameState;
 import com.spaceconquest.engine.MinistryAssignment;
 import com.spaceconquest.engine.Race;
+import com.spaceconquest.engine.industry.IndustrialFacility;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Builds validated custom sovereign empires and races from a CustomEmpireProfile.
@@ -165,7 +167,63 @@ public class CustomEmpireBuilder {
         updatedEmpires.removeIf(e -> e.id().equals(empireToInstall.id()));
         updatedEmpires.add(empireToInstall);
 
-        return state.withEmpires(updatedEmpires);
+        GameState updated = state.withEmpires(updatedEmpires);
+        return applySocietalEconomyProfile(updated, empireToInstall,
+                startingEmpire == null ? empireToInstall.id() : startingEmpire.id());
+    }
+
+    private GameState applySocietalEconomyProfile(GameState state, Empire empire, String formerEmpireId) {
+        var policy = SocietalEconomicOwnershipPolicy.load();
+        var societyProfile = policy.forSociety(empire.societyStructure());
+        double householdShare = policy.householdServiceRequirementShare(empire.societyStructure());
+        var economies = state.systemEconomies().stream().map(value -> empire.id().equals(value.empireId())
+                ? value.withHouseholdServiceRequirementShare(householdShare)
+                        .withSocietalFundingShares(societyProfile.publicEducationFundingShare(),
+                                societyProfile.publicHealthFundingShare(),
+                                societyProfile.publicWelfareFundingShare(),
+                                com.spaceconquest.engine.economy.SystemEconomyPopulation.count(state,
+                                        value.systemId()))
+                : value).toList();
+        Set<String> corporateOwners = state.corporations().stream()
+                .filter(corporation -> empire.id().equals(corporation.empireId()))
+                .map(com.spaceconquest.engine.Corporation::id).collect(java.util.stream.Collectors.toSet());
+        boolean hive = empire.societyStructure() != null
+                && empire.societyStructure().toLowerCase(java.util.Locale.ROOT).contains("hive");
+        String privateOwner = privateOwnerId(state, empire.id(), formerEmpireId,
+                policy.forSociety(empire.societyStructure()).privateIndustryCorporationRole());
+        var facilities = state.industrialFacilities().stream().map(facility -> {
+            if (!empire.id().equals(facility.ownerEntityId())
+                    && !corporateOwners.contains(facility.ownerEntityId())) return facility;
+            boolean publicOwned = policy.isPublicIndustry(empire.societyStructure(), facility.applicationId());
+            String ownerId = hive ? empire.id() : publicOwned || privateOwner == null ? empire.id() : privateOwner;
+            String ownership = hive ? IndustrialFacility.HIVE_GRID
+                    : publicOwned || privateOwner == null ? IndustrialFacility.PUBLIC_STATE
+                    : IndustrialFacility.PRIVATE_CORPORATE;
+            return new com.spaceconquest.engine.industry.IndustrialFacility(facility.id(), facility.planetId(),
+                    facility.applicationId(), ownerId, ownership, facility.tier(), facility.allocatedWorkers(),
+                    facility.workerProfessionId(), facility.isUndergoingExpansion(), facility.expansionProgress(),
+                    facility.productionEquipment());
+        }).toList();
+        var corporations = state.corporations().stream().map(corporation -> {
+            var owned = facilities.stream().filter(facility -> corporation.id().equals(facility.ownerEntityId()))
+                    .map(com.spaceconquest.engine.industry.IndustrialFacility::id).toList();
+            return new com.spaceconquest.engine.Corporation(corporation.id(), corporation.name(),
+                    corporation.empireId(), corporation.headquartersEntityId(), corporation.marketOrientation(),
+                    corporation.liquidCapitalReserves(), owned, corporation.ownedShipIds(),
+                    corporation.claimedVeinIds(), corporation.controlledSystemIds());
+        }).toList();
+        return state.withSystemEconomies(economies).toBuilder().industrialFacilities(facilities)
+                .corporations(corporations).build();
+    }
+
+    private String privateOwnerId(GameState state, String empireId, String formerEmpireId, String role) {
+        String suffix = "_" + role;
+        return state.corporations().stream().filter(corporation -> empireId.equals(corporation.empireId()))
+                .filter(corporation -> corporation.id().endsWith(suffix)).map(com.spaceconquest.engine.Corporation::id)
+                .findFirst().orElseGet(() -> state.corporations().stream()
+                        .filter(corporation -> empireId.equals(corporation.empireId()))
+                        .filter(corporation -> corporation.id().contains(formerEmpireId))
+                        .map(com.spaceconquest.engine.Corporation::id).findFirst().orElse(null));
     }
 
     private Empire inheritStartingAssets(Empire custom, Empire starting, double treasuryBonus) {
