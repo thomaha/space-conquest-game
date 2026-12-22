@@ -8,6 +8,49 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class FactoryStaffingTest {
+    @Test void industrialCoProductsDoNotSetPrimaryProductionDemand() {
+        assertByproduct("zinc_ore_roasting", "sulfur_dioxide_gas");
+        assertByproduct("zinc_refining", "oxygen_gas");
+        assertByproduct("petrochemical_steam_cracking", "benzene");
+        assertByproduct("petrochemical_steam_cracking", "hydrogen_gas");
+    }
+
+    private static void assertByproduct(String applicationId, String materialId) {
+        var recipe = IndustryRecipeCatalog.find(applicationId);
+        assertTrue(recipe.outputsKg().containsKey(materialId));
+        assertTrue(recipe.infrastructure().byproductMaterialIds().contains(materialId));
+        assertFalse(recipe.primaryOutputMaterials().contains(materialId));
+    }
+
+    @Test void multiOutputProductionUsesTheTightestPrimaryOutputDemand() throws Exception {
+        var state = new GalaxyGenerator().generateGameState(2, 0, GameStartScenario.PRE_SPACE_FLIGHT);
+        var facility = state.industrialFacilities().stream()
+                .filter(value -> value.applicationId().equals("petrochemical_steam_cracking"))
+                .findFirst().orElseThrow();
+        var recipe = IndustryRecipeCatalog.forFacility(state, facility);
+        var hub = FacilityMarketAccess.hub(state, facility);
+        var orders = new TreeMap<>(hub.activeOrders());
+        int demandMultiplier = 1;
+        for (var output : recipe.outputsKg().entrySet()) {
+            var order = orders.get(output.getKey());
+            double price = order == null
+                    ? com.spaceconquest.engine.market.MarketProcessor.basePricePerKg(output.getKey())
+                    : order.pricePerKg();
+            double shortcoming = order == null ? 0 : order.shortcomingScore();
+            if (recipe.infrastructure().byproductMaterialIds().contains(output.getKey())) {
+                orders.put(output.getKey(), new MarketOrder(output.getKey(), 1e15, 0,
+                        price, shortcoming));
+            } else {
+                orders.put(output.getKey(), new MarketOrder(output.getKey(), 0,
+                        output.getValue() * demandMultiplier++, price, shortcoming));
+            }
+        }
+        var constrainedHub = hub.withInventory(state.turn(), 0, orders);
+        state = state.withCommercialHubs(state.commercialHubs().stream()
+                .map(value -> value.id().equals(hub.id()) ? constrainedHub : value).toList());
+        assertEquals(1.0, FactoryStaffing.replenishmentBatches(state, facility, recipe, constrainedHub), 1e-9);
+    }
+
     @Test void productionDoesNotDoubleCountMarketStockRefillDemand() {
         assertEquals(1000, FactoryStaffing.demandResponsiveOutputKg(1000, 30_000, 30_000), 1e-9);
         assertEquals(30_000.0 / 30_500 * 1000,
@@ -17,6 +60,26 @@ class FactoryStaffingTest {
         double stockRefill = 30_000.0 / com.spaceconquest.engine.market.MarketStockpilePolicy.refillHorizonDays();
         assertEquals(stockRefill, FactoryStaffing.demandResponsiveOutputKg(0, 30_000, 0), 1e-9);
         assertEquals(0, FactoryStaffing.demandResponsiveOutputKg(0, 30_000, 30_000), 1e-9);
+    }
+
+    @Test void nativeSurfaceWaterPlantsKeepServingDailyFlowWithOpeningInventory() throws Exception {
+        var state = com.spaceconquest.engine.economy.BusinessTestWorld.create("industrial_surface_water_treatment");
+        var facility = state.industrialFacilities().stream()
+                .filter(value -> value.applicationId().equals("industrial_surface_water_treatment"))
+                .findFirst().orElseThrow();
+        var recipe = IndustryRecipeCatalog.find(facility.applicationId());
+        var hub = state.commercialHubs().getFirst();
+        var orders = new TreeMap<>(hub.activeOrders());
+        orders.put("purified_water", new MarketOrder("purified_water", 2_000_000, 1_000_000, 1, 0));
+        var stockedHub = hub.withInventory(state.turn(), 2_000_000, orders);
+        state = state.withCommercialHubs(List.of(stockedHub));
+
+        assertEquals(0.1, FactoryStaffing.replenishmentBatches(state, facility, recipe, stockedHub), 1e-9);
+        assertTrue(FactoryStaffing.forAvailableWork(state, facility, 1e9).allocatedWorkers() > 0);
+
+        orders.put("purified_water", new MarketOrder("purified_water", 0, 1_000_000, 1, 0));
+        var depletedHub = hub.withInventory(state.turn(), 0, orders);
+        assertEquals(0.1, FactoryStaffing.replenishmentBatches(state, facility, recipe, depletedHub), 1e-9);
     }
 
     @Test void farmingReplenishmentIncludesCropLeadAndMarketRefillHorizons() throws Exception {

@@ -36,8 +36,11 @@ class BusinessOperatingPlanTest {
         assertEquals(100_000, OperatingCapacityPoints.workersAtPoint(100_000, points, points));
         assertEquals(25, OperatingCapacityPoints.pointAtOrBelowWorkers(100_000,
                 OperatingCapacityPoints.workersAtPoint(100_000, 25, points), points));
-        assertEquals(26, OperatingCapacityPoints.stepToward(25, 80));
-        assertEquals(24, OperatingCapacityPoints.stepToward(25, 10));
+        assertEquals(37, OperatingCapacityPoints.stepToward(25, 80));
+        assertEquals(13, OperatingCapacityPoints.stepToward(25, 10));
+        assertEquals(55, OperatingCapacityPoints.stepToward(37, 80));
+        assertEquals(10, OperatingCapacityPoints.stepToward(13, 10));
+        assertEquals(1, OperatingCapacityPoints.stepToward(0, 80));
         assertEquals(3, OperatingCapacityPoints.forFacility(facility, 3),
                 "Small crews retain worker-level resolution instead of repeated capacity points");
         assertEquals(70, OperatingCapacityPoints.largestFundedPoint(100, point -> point >= 20 && point <= 70),
@@ -268,6 +271,65 @@ class BusinessOperatingPlanTest {
         assertTrue(decision.operate(), decision.reason());
         assertTrue(decision.expectedReceipts() > 0);
         assertEquals(0, plan.marketAccounts().getFirst().unsettledSalesCredits(), 0);
+    }
+
+    @Test
+    void privateFactoryCostCoverUsesInstalledCapacityAfterDemandThrottle() throws Exception {
+        var state = BusinessTestWorld.create("limestone_quarrying");
+        state = state.toBuilder().geologicalDeposits(List.of(new com.spaceconquest.engine.industry.GeologicalDeposit(
+                "limestone-deposit", "site", "limestone", 1_000_000_000, 1_000_000_000, 1,
+                true, "producer-owner"))).build();
+        var facility = state.industrialFacilities().stream().filter(candidate -> candidate.id().equals("producer"))
+                .findFirst().orElseThrow();
+        var hub = state.commercialHubs().getFirst();
+        var orders = new java.util.HashMap<>(hub.activeOrders());
+        orders.put("limestone", new MarketOrder("limestone", 0, 100_000, 100, 0));
+        hub = hub.withInventory(state.turn(), 0, orders);
+        state = state.withCommercialHubs(List.of(hub));
+        double energy = ProductionWork.quote(state, facility, facility.allocatedWorkers()).energyKwh();
+        var forecast = new GridSupplyPricing.Forecast(Map.of(hub.entityId(), 0.02),
+                Map.of(facility.id(), energy));
+
+        var plan = BusinessOperatingPlan.prepare(state, forecast);
+        var decision = plan.businessLedger().operatingDecisions().get(facility.id());
+        var offer = com.spaceconquest.engine.market.FacilitySupplyPricing.offersAtWorkerLimit(state, hub, 0.02,
+                forecast.priceSignalEnergyKwh(), facility.id(), plan.businessLedger()
+                        .operatingDecisions().get(facility.id()).requestedWorkers()).stream()
+                .filter(value -> value.materialId().equals("limestone")).findFirst().orElseThrow();
+        double quotedReceipts = offer.quantityKg() * offer.retailPricePerKg()
+                * IndustryMarketProcessor.WHOLESALE_SHARE;
+
+        assertTrue(decision.operate(), decision.reason());
+        assertTrue(offer.quantityKg() < facility.productionEquipment().effectiveLines() * 2_000_000,
+                "Market inventory should throttle the quote below installed output capacity");
+        assertEquals(quotedReceipts, decision.requiredReceipts(), 1e-5,
+                "Funding estimate and executable quote must use the same installed-capacity cost share");
+    }
+
+    @Test
+    void reducedWorkerQuoteAllocatesCapitalAgainstFullInstalledCapacity() throws Exception {
+        var state = BusinessTestWorld.create("limestone_quarrying");
+        state = state.toBuilder().geologicalDeposits(List.of(new com.spaceconquest.engine.industry.GeologicalDeposit(
+                "limestone-deposit", "site", "limestone", 1_000_000_000, 1_000_000_000, 1,
+                true, "producer-owner"))).build();
+        var facility = state.industrialFacilities().stream().filter(candidate -> candidate.id().equals("producer"))
+                .findFirst().orElseThrow();
+        var hub = state.commercialHubs().getFirst();
+        var orders = new java.util.HashMap<>(hub.activeOrders());
+        orders.put("limestone", new MarketOrder("limestone", 0, 1_000_000, 100, 0));
+        hub = hub.withInventory(state.turn(), 0, orders);
+        state = state.withCommercialHubs(List.of(hub));
+        double energy = ProductionWork.quote(state, facility, facility.allocatedWorkers()).energyKwh();
+        var forecast = new GridSupplyPricing.Forecast(Map.of(hub.entityId(), 0.02),
+                Map.of(facility.id(), energy));
+        var full = com.spaceconquest.engine.market.FacilitySupplyPricing.offers(state, hub, 0.02,
+                forecast.priceSignalEnergyKwh(), facility.id()).getFirst();
+        var reduced = com.spaceconquest.engine.market.FacilitySupplyPricing.offersAtWorkerLimit(state, hub,
+                0.02, forecast.priceSignalEnergyKwh(), facility.id(), 10).getFirst();
+        assertTrue(reduced.quantityKg() < full.quantityKg());
+        assertTrue(reduced.capitalReserve() < full.capitalReserve());
+        assertEquals(full.capitalReserve() * reduced.quantityKg() / full.quantityKg(), reduced.capitalReserve(), 1e-5,
+                "Reduced staffing must lower its fixed-cost share using the original installed line capacity");
     }
 
     @Test

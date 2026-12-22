@@ -10,18 +10,20 @@ class FactoryReferenceScaleTest {
     @Test void machineryAndMachineToolsMatchTheirDailyOutputAndStaffingReferences() {
         var machinery = DevelopmentKnowledge.definition("machinery_manufacturing").generation(1);
         var tools = DevelopmentKnowledge.definition("machine_tool_manufacturing").generation(1);
-        double toolProductivity = annualTonsPerWorker(tools);
+        double toolProductivity = annualTonsPerWorker(tools,
+                tools.recipe().outputsKg().keySet().iterator().next());
 
         assertEquals(250_000, machinery.recipe().outputsKg().get("machinery"));
         for (int level = 1; level <= 10; level++)
             assertEquals(650, DevelopmentKnowledge.definition("machinery_manufacturing")
                     .generation(level).recipe().workersPerBatch());
         assertEquals(450_000, machinery.recipe().work().energyKwhPerBatch());
-        assertTrue(toolProductivity >= 3_000_000.0 / 1_500_000.0);
-        assertTrue(toolProductivity <= 4_500_000.0 / 1_200_000.0);
+        assertEquals(650, machinery.recipe().work().equipment().referenceOperators());
         assertEquals(java.util.Map.of("industrial_worker", 325, "technician", 163,
                 "engineer", 97, "service_worker", 65),
                 machinery.recipe().work().equipment().referenceWorkersByProfession());
+        assertTrue(toolProductivity >= 3_000_000.0 / 1_500_000.0);
+        assertTrue(toolProductivity <= 4_500_000.0 / 1_200_000.0);
         assertEquals(java.util.Map.of("industrial_worker", 280, "technician", 860,
                 "engineer", 460, "service_worker", 400),
                 tools.recipe().work().equipment().referenceWorkersByProfession());
@@ -157,6 +159,21 @@ class FactoryReferenceScaleTest {
         assertEquals(2_500, refinery.powerDrawKw());
     }
 
+    @Test void carbonBlackCrewMatchesReferenceSiteScaleAndRefineryProfile() {
+        var recipe = DevelopmentKnowledge.definition("thermal_carbon_black").generation(1).recipe();
+        var crew = java.util.Map.of("industrial_worker", 7, "technician", 4,
+                "engineer", 2, "service_worker", 2);
+        var referenceProfile = recipe.refineryProcess().profiles().getFirst().work();
+
+        assertEquals(30_000, recipe.outputsKg().get("carbon_black"));
+        assertEquals(5_000, recipe.outputsKg().get("hydrogen_gas"));
+        assertEquals(15, recipe.workersPerBatch());
+        assertEquals(crew, recipe.work().equipment().referenceWorkersByProfession());
+        assertEquals(crew, referenceProfile.equipment().referenceWorkersByProfession());
+        assertEquals(recipe.work().energyKwhPerBatch(), referenceProfile.energyKwhPerBatch());
+        assertEquals(recipe.work().equipment().referenceOperators(), referenceProfile.equipment().referenceOperators());
+    }
+
     @Test void crackerMatchesOlefinsAromaticsFuelGasAndResidueBenchmark() {
         var cracker = recipe("petrochemical_steam_cracking");
         assertEquals(2_150_000, cracker.inputsKg().get("petrochemical_naphtha"));
@@ -286,11 +303,22 @@ class FactoryReferenceScaleTest {
 
         var pigIron = DevelopmentKnowledge.definition("pyro_iron_smelting").generation(1).recipe();
         assertEquals(1_000_000, pigIron.outputsKg().get("pig_iron"), 1_500);
-        assertStaffing("pyro_iron_smelting", 450,
-                java.util.Map.of("industrial_worker", 248, "technician", 112,
-                        "engineer", 45, "service_worker", 45));
+        assertStaffing("pyro_iron_smelting", 385,
+                java.util.Map.of("industrial_worker", 202, "technician", 110,
+                        "engineer", 33, "service_worker", 40));
         assertEquals(140_000, pigIron.work().energyKwhPerBatch());
         assertEquals(5_833, pigIron.powerDrawKw());
+    }
+
+    @Test void electronicGradeSiliconStaffingAndEnergyMatchTheHundredTonneScale() {
+        var recipe = DevelopmentKnowledge.definition("polysilicon_refining").generation(1).recipe();
+        assertEquals(100_000, recipe.outputsKg().get("silicon"));
+        assertEquals(60, recipe.workersPerBatch());
+        assertEquals(5_500_000, recipe.work().energyKwhPerBatch());
+        assertEquals(229_167, recipe.powerDrawKw());
+        assertEquals(java.util.Map.of("industrial_worker", 15, "technician", 24,
+                "engineer", 15, "service_worker", 6),
+                recipe.work().equipment().referenceWorkersByProfession());
     }
 
     private static void assertStaffing(String applicationId, int total,
@@ -324,8 +352,8 @@ class FactoryReferenceScaleTest {
         assertInRange(concreteRatio, .30, .50);
     }
 
-    private static double annualTonsPerWorker(DevelopmentDefinition.Generation generation) {
-        return annualOutputKg(generation, generation.recipe().outputsKg().keySet().iterator().next())
+    private static double annualTonsPerWorker(DevelopmentDefinition.Generation generation, String outputId) {
+        return annualOutputKg(generation, outputId)
                 / 1000.0 / generation.recipe().workersPerBatch();
     }
 

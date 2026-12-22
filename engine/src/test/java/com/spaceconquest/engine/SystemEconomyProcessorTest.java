@@ -230,6 +230,13 @@ public class SystemEconomyProcessorTest {
         assertEquals(1, result.updatedEconomies().size());
         assertEquals(1, result.updatedEmpires().size());
 
+        var ownership = com.spaceconquest.engine.scenario.SocietalEconomicOwnershipPolicy.load()
+                .forSociety(empire.societyStructure());
+        assertEquals(Math.round(1_000_000
+                        * PublicSectorStaffingPolicy.load().techniciansPerResident()
+                        * ownership.publicServiceDeliveryShare()),
+                result.updatedEconomies().getFirst().employedTechnicians());
+
         Empire updatedEmpire = result.updatedEmpires().getFirst();
         assertEquals(50_000.0, updatedEmpire.treasuryCredits(), 0.001,
                 "Budget spending is recorded by municipal balance sheets, not deducted from the empire here");
@@ -272,5 +279,20 @@ public class SystemEconomyProcessorTest {
         assertEquals(expectedEfficiency, updated.infrastructureLevel(), 1e-9);
         assertEquals(expectedEfficiency, updated.planetaryMilitiaLevel(), 1e-9);
         assertTrue(updated.employedPolice() < economy.employedPolice());
+    }
+
+    @Test
+    void publicInfrastructureStaffingFollowsSocietyServiceDeliveryShare() {
+        long population = 1_000_000L;
+        SystemEconomy economy = SystemEconomy.createDefault("sol", "terran_confederation", population);
+        var individualist = processor.processSystemEconomy(economy, population, -1, false, 0.40);
+        var collectivist = processor.processSystemEconomy(economy, population, -1, false, 0.70);
+
+        assertEquals(Math.round(population * PublicSectorStaffingPolicy.load().engineersPerResident() * 0.40),
+                individualist.employedEngineers());
+        assertEquals(Math.round(population * PublicSectorStaffingPolicy.load().techniciansPerResident() * 0.40),
+                individualist.employedTechnicians());
+        assertEquals(Math.round(population * PublicSectorStaffingPolicy.load().techniciansPerResident() * 0.70),
+                collectivist.employedTechnicians());
     }
 }

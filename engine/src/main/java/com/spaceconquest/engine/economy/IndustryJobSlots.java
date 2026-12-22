@@ -1,6 +1,10 @@
 package com.spaceconquest.engine.economy;
 
 import com.spaceconquest.engine.industry.IndustrialFacility;
+import com.spaceconquest.engine.industry.OperatingReservePolicy;
+import com.spaceconquest.engine.industry.PowerPlantCatalog;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -15,6 +19,22 @@ final class IndustryJobSlots {
                 ? workers == 0 ? Map.of() : Map.of(facility.workerProfessionId(), workers)
                 : equipment.workersByProfession(workers);
         allocation.forEach((profession, count) -> jobs.merge(key(facility.id(), profession), count, Integer::sum));
+    }
+
+    /** Gives grid and policy-designated infrastructure first access to scarce operating crews. */
+    static List<IndustrialFacility> prioritizeCriticalInfrastructure(List<IndustrialFacility> facilities) {
+        var generators = new ArrayList<IndustrialFacility>();
+        var infrastructure = new ArrayList<IndustrialFacility>();
+        var otherFacilities = new ArrayList<IndustrialFacility>();
+        for (IndustrialFacility facility : facilities) {
+            if (PowerPlantCatalog.forFacility(facility) != null) generators.add(facility);
+            else if (OperatingReservePolicy.forFacilityApplication(facility.applicationId())
+                    .infrastructureFundingShare() > 0) infrastructure.add(facility);
+            else otherFacilities.add(facility);
+        }
+        generators.addAll(infrastructure);
+        generators.addAll(otherFacilities);
+        return List.copyOf(generators);
     }
 
     static Map<String, Integer> allocation(IndustrialFacility facility, int workers) {

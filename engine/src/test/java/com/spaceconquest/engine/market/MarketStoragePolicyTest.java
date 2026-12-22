@@ -19,8 +19,8 @@ class MarketStoragePolicyTest {
         assertTrue(MarketStoragePolicy.surfaceWaterOnDemand(state, "earth"));
 
         var refreshed = new MarketDemandProcessor().refresh(state, DataModelLoader.loadRaces()).getFirst();
-        assertTrue(refreshed.activeOrders().get("purified_water").demandKg() < 100,
-                "Water demand should be daily consumption, not a multi-day stockpile refill");
+        assertEquals(17_200, refreshed.activeOrders().get("purified_water").demandKg(),
+                "Native surface-water demand should be the configured daily household use, not a stockpile refill");
     }
 
     @Test

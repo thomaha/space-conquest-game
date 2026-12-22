@@ -250,7 +250,8 @@ public class StartingEconomySeeder {
             int lineSize = Math.max(1, (int) Math.ceil(equivalentLines / (double) lines));
             var installed = new com.spaceconquest.engine.industry.ProductionEquipment(equipment.id(), equipment.processType(),
                     equipment.workUnitsPerDay(), equipment.referenceOperators(), equipment.operatorProfession(),
-                    equipment.autonomousFraction(), equipment.operatorSkill(), lines, null, lineSize);
+                    equipment.autonomousFraction(), equipment.operatorSkill(), lines, null, lineSize,
+                    equipment.referenceWorkersByProfession());
             result.add(ScenarioFactoryAssets.commission(new IndustrialFacility(facility.id(), facility.planetId(), facility.applicationId(), facility.ownerEntityId(),
                     facility.ownershipType(), facility.tier(), facility.allocatedWorkers(), installed.operatorProfession(), false, 0, installed)));
         }

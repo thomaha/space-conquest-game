@@ -9,19 +9,19 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class SupplyPricingTest {
     @Test void allCommoditiesUseSharedStockAndPriceHorizons() {
-        assertEquals(10.0, MarketStockpilePolicy.priceTargetDays());
+        assertEquals(30.0, MarketStockpilePolicy.priceTargetDays());
         assertEquals(30.0, MarketStockpilePolicy.refillHorizonDays());
     }
 
     @Test void marketPriceUsesInventoryCoverageAgainstTheSharedPriceHorizon() {
         var processor = new MarketProcessor();
 
-        assertEquals(4.0, processor.calculateInventorySpotPrice(4, 1_000, 100), 1e-9,
-                "ten days of demand should match the reference price");
-        assertEquals(8.0, processor.calculateInventorySpotPrice(4, 500, 100), 1e-9,
-                "five days of stock should signal a shortage");
-        assertEquals(2.0, processor.calculateInventorySpotPrice(4, 2_000, 100), 1e-9,
-                "twenty days of stock should signal a surplus");
+        assertEquals(4.0, processor.calculateInventorySpotPrice(4, 3_000, 100), 1e-9,
+                "thirty days of demand should match the reference price");
+        assertEquals(8.0, processor.calculateInventorySpotPrice(4, 1_500, 100), 1e-9,
+                "fifteen days of stock should signal a shortage");
+        assertEquals(2.0, processor.calculateInventorySpotPrice(4, 6_000, 100), 1e-9,
+                "sixty days of stock should signal a surplus");
     }
 
     @Test void priceTracksStockCoverageAgainstLocalProductionLeadTime() throws Exception {
@@ -130,10 +130,24 @@ class SupplyPricingTest {
                 MarketProcessor.basePricePerKg(order.resourceId()), order.supplyKg(), order.demandKg());
         double requestedKg = Math.min(order.demandKg(), Math.max(0, refillTarget - order.supplyKg()));
         double target = SupplyMarketPricing.replacementPriceSignal(scarcityTarget, List.of(offer), requestedKg);
-        double expected = SupplyPricingPolicy.current().adjustMarketPrice(order.pricePerKg(), target);
+        double expected = Math.max(SupplyPricingPolicy.current().adjustMarketPrice(order.pricePerKg(), target),
+                offer.retailPricePerKg());
         assertEquals(expected, repriced.pricePerKg(), 1e-9);
         assertTrue(repriced.pricePerKg() > offer.retailPricePerKg(),
                 "severe market shortage can move the posted price above a supplier cost floor");
+    }
+
+    @Test void supplierCostFloorAppliesWithOpeningWaterInventory() {
+        var order = new MarketOrder("purified_water", 39_000, 1_300, 0.0027, 0);
+        var hub = new CommercialHub("hub", "body", 0, 100_000, 39_000, 10,
+                Map.of(order.resourceId(), order));
+        var offer = new SupplyOffer("water-plant", "purified_water", 1_300, 0.0036, 1, 1, 1, 0);
+
+        var repriced = SupplyMarketPricing.reprice(new MarketProcessor(), hub, order, Map.of(),
+                List.of(offer), true);
+
+        assertEquals(offer.retailPricePerKg(), repriced.pricePerKg(), 1e-9,
+                "opening inventory must not suppress the daily flow's viable supplier price");
     }
 
     @Test void refillTargetDoesNotCreateAFalseDailyShortagePrice() {
@@ -359,6 +373,19 @@ class SupplyPricingTest {
                 "valuable byproducts keep normal scarcity-based pricing");
     }
 
+    @Test void nativeSurfaceWaterPriceUsesDailyFlowInsteadOfWarehouseHorizon() throws Exception {
+        var hub = world().commercialHubs().getFirst();
+        var processor = new MarketProcessor();
+        var water = new MarketOrder("purified_water", 500, 1_000, 0.06, 0);
+        var inventoryPrice = SupplyMarketPricing.reprice(processor, hub, water, Map.of(), List.of());
+        var flowPrice = SupplyMarketPricing.reprice(processor, hub, water, Map.of(), List.of(), true);
+
+        assertEquals(0.06, inventoryPrice.pricePerKg(), 1e-9,
+                "a ten-day inventory signal treats half a day of water as an extreme shortage");
+        assertTrue(flowPrice.pricePerKg() < inventoryPrice.pricePerKg(),
+                "surface water availability is compared with one day of demand");
+    }
+
     @Test void allScrapUsesRecoverableMaterialValueAsItsPriceCeiling() throws Exception {
         var materials = DataModelLoader.loadMaterials();
         var scrap = materials.stream().filter(material -> material.id().endsWith("_scrap")).toList();
@@ -400,6 +427,55 @@ class SupplyPricingTest {
                 + " market="
                 + hub.activeOrders().get("synthetic_rubber").pricePerKg() + " cash="
                 + FacilitySupplyPricing.cash(state, facility) + " quotes=" + offers);
+    }
+
+    @Test void anActivePowerLimitedFactoryRestoresDemandBackedLoadInTheNextGridForecast() throws Exception {
+        var state = world();
+        var facility = state.industrialFacilities().stream().filter(item -> "farm".equals(item.id()))
+                .findFirst().orElseThrow();
+        var demandBacked = FactoryStaffing.forAvailableWork(state, facility, Double.POSITIVE_INFINITY);
+        assertTrue(demandBacked.allocatedWorkers() > 1);
+        var previous = new BusinessOperatingPlan.Decision(1, true, "order-backed capacity", 100, 100,
+                List.of(new ProductionConstraints.Constraint("Electricity", "kWh", 1000, 100)));
+        var constrained = state.toBuilder().businessLedger(state.businessLedger()
+                .withDecisions(Map.of(facility.id(), previous))).build();
+
+        var forecast = GridSupplyPricing.forecast(constrained);
+
+        double restoredEnergy = forecast.productionEnergyKwh().getOrDefault(facility.id(), 0.0);
+        assertTrue(restoredEnergy > ProductionWork.quote(constrained, facility, 1).energyKwh(),
+                "the grid should forecast enough demand-backed load to let a power-limited line recover");
+    }
+
+    @Test void spareGridPowerIsNotReservedForProductionWithNoMarketDemand() throws Exception {
+        var state = com.spaceconquest.engine.economy.BusinessTestWorld.create("hydroponic_growth_arrays");
+        var producer = state.industrialFacilities().stream()
+                .filter(facility -> "producer".equals(facility.id())).findFirst().orElseThrow();
+        var facilities = state.industrialFacilities().stream().map(facility -> facility.id().equals(producer.id())
+                ? new IndustrialFacility(facility.id(), facility.planetId(), facility.applicationId(), facility.ownerEntityId(),
+                        facility.ownershipType(), facility.tier(), facility.allocatedWorkers(), facility.workerProfessionId(),
+                        facility.isUndergoingExpansion(), facility.expansionProgress(), facility.productionEquipment())
+                : facility).toList();
+        var corporations = state.corporations().stream().map(corporation -> corporation.id().equals("producer-owner")
+                ? new Corporation(corporation.id(), corporation.name(), corporation.empireId(),
+                        corporation.headquartersEntityId(), corporation.marketOrientation(), 0,
+                        corporation.ownedFacilityIds(), corporation.ownedShipIds(), corporation.claimedVeinIds())
+                : corporation).toList();
+        var hub = state.commercialHubs().getFirst();
+        var orders = new HashMap<>(hub.activeOrders());
+        IndustryRecipeCatalog.find(producer.applicationId()).outputsKg().keySet().forEach(material ->
+                orders.put(material, new MarketOrder(material, 1_000_000_000, 0,
+                        MarketProcessor.basePricePerKg(material), 0)));
+        hub = hub.withInventory(state.turn(), orders.values().stream().mapToDouble(MarketOrder::supplyKg).sum(), orders);
+        var stocked = state.toBuilder().industrialFacilities(facilities).corporations(corporations)
+                .commercialHubs(List.of(hub)).build();
+
+        var forecast = GridSupplyPricing.forecast(stocked);
+
+        assertTrue(forecast.tariffs().containsKey(producer.planetId()), "the fixture must expose its local grid");
+        assertEquals(forecast.productionEnergyKwh().getOrDefault(producer.id(), 0.0),
+                forecast.priceSignalEnergyKwh().getOrDefault(producer.id(), 0.0), 1e-6,
+                "unused grid capacity must not be held by a producer whose market outputs already exceed target");
     }
 
     @Test void heldFacilityInputsKeepProductionQuotesAvailableWhenMarketStocksRunOut() throws Exception {

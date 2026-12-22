@@ -2,6 +2,7 @@ package com.spaceconquest.engine.industry;
 
 import com.spaceconquest.engine.*;
 import com.spaceconquest.engine.economy.MarketAccount;
+import com.spaceconquest.engine.market.MarketProcessor;
 import com.spaceconquest.engine.scenario.ScenarioFactoryAssets;
 import com.spaceconquest.engine.technology.DevelopmentCatalogValidation;
 import com.spaceconquest.engine.technology.DevelopmentKnowledge;
@@ -18,6 +19,17 @@ class LithiumIndustryTest {
             "spodumene_acid_leaching", "lithium_refining", "lithium_carbonate_purification", "lime_hydration",
             "lithium_brine_extraction", POND, "lithium_brine_cleanup", "lithium_brine_carbonation",
             "lithium_hydroxide_conversion", "lithium_chloride_preparation", "lithium_metal_electrolysis", "lco_cathode_manufacturing");
+
+    @Test void lithiumCarbonateReferencePriceCoversTheRefiningRouteInputBill() {
+        var recipe = recipe("lithium_refining");
+        double inputs = recipe.inputsKg().entrySet().stream()
+                .mapToDouble(entry -> entry.getValue() * MarketProcessor.basePricePerKg(entry.getKey())).sum();
+        double outputs = recipe.outputsKg().entrySet().stream()
+                .mapToDouble(entry -> entry.getValue() * MarketProcessor.basePricePerKg(entry.getKey())).sum();
+
+        assertEquals(8.10, MarketProcessor.basePricePerKg("lithium_carbonate"), 1e-9);
+        assertTrue(outputs > inputs, "reference output value should exceed purchased input value");
+    }
 
     @Test void separateChemicalAndMetalProductsConserveActualLithiumAndCapital() throws Exception {
         DevelopmentCatalogValidation.validate(DataModelLoader.loadTechnologies(), DataModelLoader.loadMaterials());

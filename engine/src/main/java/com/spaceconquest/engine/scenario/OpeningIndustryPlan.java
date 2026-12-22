@@ -134,8 +134,20 @@ final class OpeningIndustryPlan {
                         .forEach((required, kg) -> findSuppliedMaterial(required)
                                 .ifPresent(product -> requirementsByProduct.merge(product, kg, Double::sum)));
             }
-            requirementsByProduct.forEach((product, kg) -> planSupplierOutput(
-                    definition.suppliers().get(product), product, kg + outputBatchKg(product), new HashSet<>()));
+            state.industrialFacilities().stream()
+                    .filter(existing -> body.id().equals(existing.planetId())
+                            && !definition.replacesExistingFacility(existing.applicationId()))
+                    .forEach(existing -> FacilityMaintenancePolicy.dailyMaterialRequirements(state, existing)
+                            .forEach((required, kg) -> findSuppliedMaterial(required)
+                                    .ifPresent(product -> requirementsByProduct.merge(product, kg, Double::sum))));
+            requirementsByProduct.forEach((product, kg) -> {
+                double benchmark = residentOutputDemandKgPerDay.getOrDefault(product, 0.0);
+                double otherRetainedDemand = Math.max(0.0, retainedDemand.getOrDefault(product, 0.0) - benchmark);
+                double uncovered = capacityTargetKgPerDay(dailyInputs.getOrDefault(product, 0.0) + kg,
+                        otherRetainedDemand, benchmark, installedOutputKgPerDay.getOrDefault(product, 0.0));
+                if (uncovered > 1e-10)
+                    planMaterialOutput(product, uncovered + outputBatchKg(product), new HashSet<>());
+            });
             if (priorUnits.equals(units)) return;
         }
         throw new IllegalArgumentException("Opening maintenance equipment capacity did not converge");
@@ -427,7 +439,8 @@ final class OpeningIndustryPlan {
         int operatorsPerLine = plant == null ? base.referenceOperators() : plant.requiredWorkers();
         String operatorProfession = plant == null ? base.operatorProfession() : plant.workerProfessionId();
         var equipment = new ProductionEquipment(base.id(), base.processType(), base.workUnitsPerDay(), operatorsPerLine,
-                operatorProfession, base.autonomousFraction(), base.operatorSkill(), visibleLines, null, lineSize);
+                operatorProfession, base.autonomousFraction(), base.operatorSkill(), visibleLines, null, lineSize,
+                base.referenceWorkersByProfession());
         return equipment;
     }
 

@@ -123,9 +123,10 @@ public final class SupplyProcurement {
                 double committed = committedByHubMaterial.getOrDefault(key, 0.0);
                 double days = Math.min(360, Math.max(1, Math.ceil(lead)));
                 double quantity = Math.min(targetStock - order.supplyKg() - committed, offer.quantityKg() * days);
+                double wholesalePrice = Math.max(offer.retailPricePerKg(), order.pricePerKg())
+                        * IndustryMarketProcessor.WHOLESALE_SHARE;
                 double cash = cashByHub.getOrDefault(hub.id(), 0.0);
-                quantity = Math.min(quantity, Math.max(0, Math.nextDown(cash)) / (offer.retailPricePerKg() * IndustryMarketProcessor.WHOLESALE_SHARE));
-                double wholesalePrice = offer.retailPricePerKg() * IndustryMarketProcessor.WHOLESALE_SHARE;
+                quantity = Math.min(quantity, Math.max(0, Math.nextDown(cash)) / wholesalePrice);
                 var next = accept(state, "procurement-" + state.turn() + "-" + hub.id() + "-" + offer.supplierId() + "-" + offer.materialId(),
                         offer.supplierId(), hub.id(), offer.materialId(), quantity, wholesalePrice,
                         state.turn() + Math.min(360, (long) days + 7), forecast, quoteIndexes);

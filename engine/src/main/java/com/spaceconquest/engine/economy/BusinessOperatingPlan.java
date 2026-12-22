@@ -35,6 +35,8 @@ public final class BusinessOperatingPlan {
     }
     public static GameState prepare(GameState state, GridSupplyPricing.Forecast forecast) {
         var decisions = new HashMap<String, Decision>();
+        Map<String, Integer> generatorWorkers = PowerPlantPayrollPlan.requestedWorkers(state,
+                forecast.demandKwByBody());
         for (var assigned : state.industrialFacilities()) {
             boolean privateCorporate = IndustrialFacility.PRIVATE_CORPORATE.equals(assigned.ownershipType());
             boolean publicProfitabilityPolicy = IndustrialFacility.PUBLIC_STATE.equals(assigned.ownershipType())
@@ -62,14 +64,18 @@ public final class BusinessOperatingPlan {
             }
             if (PowerPlantCatalog.find(facility.applicationId()) != null) {
                 boolean active = forecast.tariffs().containsKey(facility.planetId()) && PowerGenerationProcessor.environmentFactor(state.solarSystems(), facility) > 0;
-                decisions.put(facility.id(), new Decision(active ? facility.allocatedWorkers() : 0, active,
+                int requestedWorkers = active ? generatorWorkers.getOrDefault(facility.id(), 0) : 0;
+                decisions.put(facility.id(), new Decision(requestedWorkers, active && requestedWorkers > 0,
                         active ? "Local electricity service" : "No available local electricity sales", 0, 0,
                         ProductionConstraints.inspect(state, facility, forecast)));
                 continue;
             }
             var hub = com.spaceconquest.engine.industry.FacilityMarketAccess.hub(state, facility);
             if (hub == null || IndustryRecipeCatalog.find(facility.applicationId()) == null) continue;
-            Decision decision = fundedCapacityDecision(state, facility, hub, forecast);
+            // Quote from installed capacity; FacilitySupplyPricing applies work/input limits once.
+            // Passing the pre-staffed preview makes its reduced crew look like the installed base
+            // and over-allocates fixed maintenance and capital to the smaller quote.
+            Decision decision = fundedCapacityDecision(state, assigned, hub, forecast);
             if (!decision.operate()) {
                 int retainedWorkers = retainedIdleWorkers(state, assigned, forecast);
                 if (retainedWorkers > 0) decision = new Decision(retainedWorkers, false,
@@ -135,14 +141,9 @@ public final class BusinessOperatingPlan {
 
     private static ProfitEstimate estimateAtWorkers(GameState state, IndustrialFacility facility,
             com.spaceconquest.engine.CommercialHub hub, GridSupplyPricing.Forecast forecast, int workers) {
-        var preview = new IndustrialFacility(facility.id(), facility.planetId(), facility.applicationId(),
-                facility.ownerEntityId(), facility.ownershipType(), facility.tier(), workers,
-                facility.workerProfessionId(), facility.isUndergoingExpansion(), facility.expansionProgress(),
-                facility.productionEquipment());
-        var quoteState = state.toBuilder().industrialFacilities(state.industrialFacilities().stream()
-                .map(item -> item.id().equals(facility.id()) ? preview : item).toList()).build();
-        var offers = FacilitySupplyPricing.offers(quoteState, hub,
-                forecast.tariffs().getOrDefault(hub.entityId(), .02), plannedEnergyKwh(forecast), facility.id());
+        var offers = FacilitySupplyPricing.offersAtWorkerLimit(state, hub,
+                forecast.tariffs().getOrDefault(hub.entityId(), .02), plannedEnergyKwh(forecast),
+                facility.id(), workers);
         var marketAccount = state.marketAccounts().stream().filter(account -> account.hubId().equals(hub.id()))
                 .findFirst().orElse(null);
         double demandCredit = MarketCreditPolicy.availableDemandBasketCredit(hub, marketAccount);

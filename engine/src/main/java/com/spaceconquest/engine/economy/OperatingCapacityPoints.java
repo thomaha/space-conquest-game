@@ -55,8 +55,8 @@ final class OperatingCapacityPoints {
     static int stepToward(int currentPoint, int desiredPoint) {
         int current = Math.max(0, currentPoint);
         int desired = Math.max(0, desiredPoint);
-        if (current < desired) return current + 1;
-        if (current > desired) return current - 1;
+        if (current < desired) return Math.min(desired, current + Math.max(1, current / 2));
+        if (current > desired) return Math.max(desired, current - Math.max(1, current / 2));
         return current;
     }
 }

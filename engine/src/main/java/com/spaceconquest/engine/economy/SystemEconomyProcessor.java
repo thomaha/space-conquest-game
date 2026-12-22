@@ -6,6 +6,7 @@ import com.spaceconquest.engine.Moon;
 import com.spaceconquest.engine.Planet;
 import com.spaceconquest.engine.Population;
 import com.spaceconquest.engine.SolarSystem;
+import com.spaceconquest.engine.scenario.SocietalEconomicOwnershipPolicy;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -19,6 +20,7 @@ import java.util.Map;
 public class SystemEconomyProcessor {
     private static final HealthWorkforcePolicy HEALTH_WORKFORCE_POLICY = HealthWorkforcePolicy.load();
     private static final PublicSectorStaffingPolicy STAFFING = PublicSectorStaffingPolicy.load();
+    private static final SocietalEconomicOwnershipPolicy OWNERSHIP = SocietalEconomicOwnershipPolicy.load();
 
     public static final double MILITIA_INVESTMENT_DECAY = 0.95;
     public static final double STANDARD_MILITIA_INVESTMENT_CAP = 10000.0;
@@ -62,8 +64,23 @@ public class SystemEconomyProcessor {
             long availableBureaucrats,
             boolean isHiveMind
     ) {
+        return processSystemEconomy(current, systemPopulation, availableBureaucrats, isHiveMind, 1.0);
+    }
+
+    /** Applies the societal public-service share to public infrastructure engineering positions. */
+    public SystemEconomy processSystemEconomy(
+            SystemEconomy current,
+            long systemPopulation,
+            long availableBureaucrats,
+            boolean isHiveMind,
+            double publicServiceDeliveryShare
+    ) {
         if (current == null) {
             return null;
+        }
+        if (!Double.isFinite(publicServiceDeliveryShare) || publicServiceDeliveryShare < 0
+                || publicServiceDeliveryShare > 1) {
+            throw new IllegalArgumentException("Invalid public-service delivery share");
         }
 
         if (isHiveMind) {
@@ -109,8 +126,10 @@ public class SystemEconomyProcessor {
         long police = staff(systemPopulation, STAFFING.policePerResident() * lawIndex);
         long medicalWorkers = staff(systemPopulation,
                 HEALTH_WORKFORCE_POLICY.requiredWorkersPerResident() * healthIndex);
-        long engineers = staff(systemPopulation, STAFFING.engineersPerResident() * infraIndex);
-        long technicians = staff(systemPopulation, STAFFING.techniciansPerResident() * infraIndex);
+        long engineers = staff(systemPopulation,
+                STAFFING.engineersPerResident() * infraIndex * publicServiceDeliveryShare);
+        long technicians = staff(systemPopulation,
+                STAFFING.techniciansPerResident() * infraIndex * publicServiceDeliveryShare);
         long soldiers = staff(systemPopulation, STAFFING.soldiersPerResident() * militiaIndex);
         long recruitable = staff(systemPopulation, STAFFING.recruitableSoldiersPerResident() * militiaIndex);
         double taxRate = current.taxRate();
@@ -221,11 +240,14 @@ public class SystemEconomyProcessor {
             long pop = systemPopulations.getOrDefault(economy.systemId(), 0L);
             Empire emp = empireMap.get(economy.empireId());
             boolean isHiveMind = emp != null && ("Hive Mind".equalsIgnoreCase(emp.societyStructure()) || "Hive mind".equalsIgnoreCase(emp.societyStructure()));
+            double publicServiceShare = emp == null ? 1.0
+                    : OWNERSHIP.forSociety(emp.societyStructure()).publicServiceDeliveryShare();
 
             SystemEmpireKey key = new SystemEmpireKey(economy.systemId(), economy.empireId());
             long availableBureaucrats = householdRecordsBySystem.containsKey(key)
                     ? bureaucratsBySystem.getOrDefault(key, 0L) : -1L;
-            SystemEconomy updated = processSystemEconomy(economy, pop, availableBureaucrats, isHiveMind);
+            SystemEconomy updated = processSystemEconomy(economy, pop, availableBureaucrats, isHiveMind,
+                    publicServiceShare);
             if (!isHiveMind) updated = updated.withCurrentBudget(state);
             if (!isHiveMind) updated = updated.withAccumulatedMilitiaInvestment(
                     economy.accumulatedMilitiaInvestment() * MILITIA_INVESTMENT_DECAY

@@ -3,7 +3,7 @@
   "administrativeEfficiencyFloor": 0.35,
   "policePerResident": 0.0008,
   "engineersPerResident": 0.01,
-  "techniciansPerResident": 0.02,
+  "techniciansPerResident": 0.005,
   "soldiersPerResident": 0.0012,
   "recruitableSoldiersPerResident": 0.005
 }

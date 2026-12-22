@@ -86,7 +86,7 @@ public final class ScenarioFactoryAssets {
                 requested.referenceOperators(), requested.operatorProfession(), requested.autonomousFraction(), requested.operatorSkill(), requested.parallelLines(),
                 new FactoryInstallation(sophistication, size, machines, List.of(), embodied, recovery, residualRecovery,
                         MaterialGradeReceipt.byFamilyAndGrade(installedSources), installedSources,
-                        materialReceipts), requested.lineSize());
+                        materialReceipts), requested.lineSize(), requested.referenceWorkersByProfession());
         int workers = facility.allocatedWorkers();
         return new IndustrialFacility(facility.id(), facility.planetId(), facility.applicationId(), facility.ownerEntityId(),
                 facility.ownershipType(), facility.tier(), workers, installed.operatorProfession(), false, 0, installed);

@@ -13,7 +13,6 @@ import com.spaceconquest.engine.market.MarketStockpilePolicy;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 /** Sizes generated homeworld reserves against actual operating recipes. */
 public final class OpeningMarketSeeder {
@@ -22,14 +21,14 @@ public final class OpeningMarketSeeder {
     }
 
     public GameState alignStocks(GameState state, List<Race> races) {
-        Set<String> producingBodies = state.industrialFacilities().stream()
-                .filter(facility -> { var recipe = com.spaceconquest.engine.industry.IndustryRecipeCatalog.find(facility.applicationId());
-                    return recipe != null && recipe.farming() != null; })
-                .map(facility -> facility.planetId()).collect(java.util.stream.Collectors.toSet());
-        List<CommercialHub> hubs = new MarketDemandProcessor().refresh(state, races).stream()
-                .map(hub -> producingBodies.contains(hub.entityId()) ? alignHome(state, hub) : hub)
+        List<CommercialHub> hubs = new MarketDemandProcessor().refreshOpeningUse(state, races).stream()
+                .map(hub -> hasOpeningUse(hub) ? alignHome(hub) : hub)
                 .toList();
         return state.withCommercialHubs(hubs);
+    }
+
+    private boolean hasOpeningUse(CommercialHub hub) {
+        return hub.activeOrders().values().stream().anyMatch(order -> order.demandKg() > 0.0);
     }
 
     private GameState capitalizeMarketAccounts(GameState funded) {
@@ -77,11 +76,10 @@ public final class OpeningMarketSeeder {
                 .toBuilder().financialDebtLedger(financialLedger).build();
     }
 
-    private CommercialHub alignHome(GameState state, CommercialHub hub) {
+    private CommercialHub alignHome(CommercialHub hub) {
         Map<String, MarketOrder> orders = new HashMap<>(hub.activeOrders());
         for (var entry : hub.activeOrders().entrySet()) {
-            MarketOrder old = entry.getValue();
-            orders.put(entry.getKey(), stableOpeningOrder(state, hub, entry.getKey(), old));
+            orders.put(entry.getKey(), stableOpeningOrder(entry.getKey(), entry.getValue()));
         }
         double stored = orders.values().stream().mapToDouble(MarketOrder::supplyKg).sum();
         return new CommercialHub(hub.id(), hub.entityId(), hub.transactionTariffRate(),
@@ -90,32 +88,21 @@ public final class OpeningMarketSeeder {
                 hub.reservedTradeFuel(), hub.transactionProfitMarginRate());
     }
 
-    private MarketOrder stableOpeningOrder(GameState state, CommercialHub hub, String materialId,
-                                           MarketOrder order) {
-        double targetStock = MarketStockpilePolicy.targetStockKg(order);
-        boolean replenishedAtOpening = !"purified_water".equals(materialId)
-                || !com.spaceconquest.engine.market.MarketStoragePolicy
-                .surfaceWaterOnDemand(state, hub.entityId());
-        double dailyUse = replenishedAtOpening ? demandWithoutOpeningRefill(order, targetStock)
-                : order.demandKg();
-        double openingStock = openingStock(order, targetStock, dailyUse);
+    private MarketOrder stableOpeningOrder(String materialId, MarketOrder order) {
+        double dailyUse = Math.max(0.0, order.demandKg());
+        double openingStock = openingStock(order, dailyUse);
         MarketOrder stocked = order.withSupply(openingStock);
         return new MarketOrder(materialId, openingStock, dailyUse,
                 MarketProcessor.basePricePerKg(materialId), 0, stocked.oreInventory());
     }
 
-    private double openingStock(MarketOrder order, double targetStock, double dailyUse) {
+    private double openingStock(MarketOrder order, double dailyUse) {
         double settledTarget = Math.max(MarketStockpilePolicy.baseTargetKg(order.resourceId()),
                 dailyUse * MarketStockpilePolicy.refillHorizonDays());
         // Opening setup can replace or resize factories after an earlier market pass.
         // Seed from the final demand snapshot instead of preserving stock sized for
         // those temporary pre-replacement factories.
-        return Math.max(targetStock, settledTarget);
+        return settledTarget;
     }
 
-    private double demandWithoutOpeningRefill(MarketOrder order, double targetStockKg) {
-        double refill = Math.max(0, targetStockKg - order.supplyKg())
-                / MarketStockpilePolicy.refillHorizonDays();
-        return Math.max(0, order.demandKg() - refill);
-    }
 }

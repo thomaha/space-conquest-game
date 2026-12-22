@@ -40,6 +40,43 @@ class MarketDemandProcessorTest {
     }
 
     @Test
+    void stoppedCorporateFactoryDoesNotCreateInputDemandFromItsUnusedCapacity() throws IOException {
+        var initial = withProductionOutputDemand(state(1_000L), List.of("wood_chip_preparation"));
+        var known = new java.util.ArrayList<String>();
+        DataModelLoader.loadTechnologies().forEach(technology -> {
+            known.add(technology.id());
+            technology.applications().forEach(application -> known.add(application.id()));
+        });
+        var old = initial.empires().getFirst();
+        var owner = new Empire(old.id(), old.name(), old.raceId(), old.societyStructure(), old.treasuryCredits(),
+                old.corporateTaxRate(), old.controlledSystemIds(), old.ministries(), old.systemGovernorAssignments(),
+                known, old.activeShipDesignIds());
+        var factory = com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(new IndustrialFacility(
+                "stopped-chipper", "earth", "wood_chip_preparation", owner.id(),
+                IndustrialFacility.PRIVATE_CORPORATE, 1, 1_000, "industrial_worker", false, 0));
+        var stopped = initial.toBuilder().empires(List.of(owner)).industrialFacilities(List.of(factory))
+                .businessLedger(initial.businessLedger().withDecisions(Map.of(factory.id(),
+                        new com.spaceconquest.engine.economy.BusinessOperatingPlan.Decision(
+                                0, false, "unfunded", 0, 1))))
+                .build();
+
+        var processor = new MarketDemandProcessor();
+        var baseline = processor.refresh(initial, DataModelLoader.loadRaces()).getFirst();
+        var refreshed = processor.refresh(stopped, DataModelLoader.loadRaces()).getFirst();
+        var recipe = com.spaceconquest.engine.industry.IndustryRecipeCatalog.forFacility(stopped, factory);
+        var maintenance = com.spaceconquest.engine.industry.FacilityMaintenancePolicy
+                .dailyMaterialRequirements(stopped, factory);
+
+        for (String input : recipe.inputsKg().keySet()) {
+            double addedDemand = refreshed.activeOrders().get(input).demandKg()
+                    - baseline.activeOrders().get(input).demandKg();
+            assertEquals(Math.round(maintenance.getOrDefault(input, 0.0)), Math.round(addedDemand),
+                    "A stopped corporate line should request only its maintenance input, not production stock: "
+                            + input);
+        }
+    }
+
+    @Test
     void openingSteelBenchmarkRemainsAHomeMarketDemandFloor() throws IOException {
         var initial = new com.spaceconquest.engine.GalaxyGenerator(43L)
                 .generateGameState(2, 0, com.spaceconquest.engine.GameStartScenario.PRE_SPACE_FLIGHT);
@@ -100,23 +137,39 @@ class MarketDemandProcessorTest {
                 previous.treasuryCredits(), previous.corporateTaxRate(), previous.controlledSystemIds(),
                 previous.ministries(), previous.systemGovernorAssignments(), List.of("machine_tool_manufacturing"),
                 previous.activeShipDesignIds());
-        var installation = new com.spaceconquest.engine.industry.FactoryInstallation(1, 1,
-                List.of(new com.spaceconquest.engine.industry.FactoryInstallation.Machine(
-                        "metalworking_tools_l0", "metalworking", 0, 5_000_000.0)), List.of(),
-                Map.of("steel", 10_000_000.0), Map.of());
-        var equipment = new com.spaceconquest.engine.industry.ProductionEquipment("metal-tools", "PROCESSING",
-                100, 10, "industrial_worker", 0, 1, 1, installation);
-        var factory = new IndustrialFacility("metal-tools", "earth", "machine_tool_manufacturing", owner.id(),
-                IndustrialFacility.PUBLIC_STATE, 1, 10, "industrial_worker", false, 0, equipment);
-        initial = initial.toBuilder().empires(List.of(owner)).industrialFacilities(List.of(factory)).build();
+        var factory = com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(
+                new IndustrialFacility("metal-tools", "earth", "machine_tool_manufacturing", owner.id(),
+                        IndustrialFacility.PUBLIC_STATE, 1, 10, "industrial_worker", false, 0));
+        var generation = com.spaceconquest.engine.technology.DevelopmentKnowledge
+                .definition(factory.applicationId()).generation(1);
+        var knowledge = com.spaceconquest.engine.technology.DevelopmentKnowledge.empty()
+                .learn(owner.id(), factory.applicationId(), 1);
+        for (var requirement : generation.productRequirements().entrySet())
+            knowledge = knowledge.learn(owner.id(), requirement.getKey(), requirement.getValue());
+        initial = initial.toBuilder().empires(List.of(owner)).industrialFacilities(List.of(factory))
+                .developmentKnowledge(knowledge).build();
+
+        var hub = initial.commercialHubs().getFirst();
+        var stockedOrders = new java.util.HashMap<>(hub.activeOrders());
+        stockedOrders.put("metalworking_tools_l1", new MarketOrder("metalworking_tools_l1",
+                1_000_000.0, 0, MarketProcessor.basePricePerKg("metalworking_tools_l1"), 0));
+        initial = initial.withCommercialHubs(List.of(hub.withInventory(initial.turn(),
+                hub.currentStoredWeightKg() + 1_000_000.0, stockedOrders)));
 
         var maintenance = com.spaceconquest.engine.industry.FacilityMaintenancePolicy
                 .dailyMaterialRequirements(initial, factory).get("metalworking_tools_l0");
+        var directUse = new MarketDemandProcessor().refreshOpeningUse(initial, DataModelLoader.loadRaces()).getFirst()
+                .activeOrders().get("metalworking_tools_l1").demandKg();
         var market = new MarketDemandProcessor().refresh(initial, DataModelLoader.loadRaces()).getFirst();
 
         assertTrue(maintenance > 0);
-        assertTrue(market.activeOrders().get("metalworking_tools_l1").demandKg() >= maintenance);
-        assertFalse(market.activeOrders().containsKey("metalworking_tools_l0"));
+        assertEquals(directUse, market.activeOrders().getOrDefault("metalworking_tools_l1", new MarketOrder(
+                        "metalworking_tools_l1", 0, 0, 0, 0)).demandKg(), 0.01,
+                "A stocked produced grade must not receive duplicate refill demand for an unstocked lower grade");
+        assertEquals(Math.round(maintenance), directUse, 0.01,
+                "Maintenance demand is rounded to the nearest kg before market comparison");
+        assertEquals(0.0, market.activeOrders().getOrDefault("metalworking_tools_l0",
+                new MarketOrder("metalworking_tools_l0", 0, 0, 0, 0)).demandKg(), 0.01);
     }
 
     @Test

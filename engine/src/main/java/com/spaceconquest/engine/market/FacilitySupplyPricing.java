@@ -36,6 +36,22 @@ public final class FacilitySupplyPricing {
                 quoteIndexes(state));
     }
 
+    /** Quotes one facility with a temporary staffing ceiling while retaining its installed cost basis. */
+    public static List<SupplyOffer> offersAtWorkerLimit(GameState state, CommercialHub hub,
+            double electricityPrice, Map<String, Double> energyBudgets, String facilityId, int workerLimit) {
+        if (workerLimit < 0) throw new IllegalArgumentException("Worker limit must be nonnegative");
+        var assigned = state.industrialFacilities().stream()
+                .filter(facility -> facility.id().equals(facilityId)).findFirst().orElse(null);
+        if (assigned == null || workerLimit >= assigned.allocatedWorkers())
+            return offers(state, hub, electricityPrice, energyBudgets, facilityId);
+        var facilities = state.industrialFacilities().stream()
+                .filter(facility -> facility.id().equals(facilityId)
+                        && hub.id().equals(state.facilityMarketHubIds().get(facility.id()))
+                        && hub.entityId().equals(facility.planetId())).toList();
+        return quote(state, hub, electricityPrice, energyBudgets, facilities, null,
+                quoteIndexes(state), QuotePurpose.EXECUTABLE, Map.of(facilityId, workerLimit));
+    }
+
     static List<SupplyOffer> offers(GameState state, CommercialHub hub, double electricityPrice,
                                     Map<String, Double> energyBudgets, String onlyFacilityId,
                                     String requestedMaterial, QuoteIndexes indexes) {
@@ -93,6 +109,15 @@ public final class FacilitySupplyPricing {
                                            Map<String, Double> energyBudgets,
                                            List<IndustrialFacility> hubFacilities, String requestedMaterial,
                                            QuoteIndexes indexes, QuotePurpose purpose) {
+        return quote(state, hub, electricityPrice, energyBudgets, hubFacilities, requestedMaterial,
+                indexes, purpose, Map.of());
+    }
+
+    private static List<SupplyOffer> quote(GameState state, CommercialHub hub, double electricityPrice,
+                                           Map<String, Double> energyBudgets,
+                                           List<IndustrialFacility> hubFacilities, String requestedMaterial,
+                                           QuoteIndexes indexes, QuotePurpose purpose,
+                                           Map<String, Integer> workerLimits) {
         var assignedFacilities = hubFacilities.stream().filter(f -> f.tier() > 0 && !f.isUndergoingExpansion()
                 && !IndustrialFacility.HIVE_GRID.equals(f.ownershipType())).toList();
         long timingStart = MarketPerformanceDiagnostics.start();
@@ -100,7 +125,8 @@ public final class FacilitySupplyPricing {
             var work = assignedFacilities.size() >= 2
                     ? assignedFacilities.parallelStream() : assignedFacilities.stream();
             return work.flatMap(facility -> quoteFacility(state, hub, electricityPrice, energyBudgets,
-                    facility, requestedMaterial, indexes, purpose).stream()).toList();
+                    facility, requestedMaterial, indexes, purpose,
+                    workerLimits.get(facility.id())).stream()).toList();
         });
         MarketPerformanceDiagnostics.finish("facility_supply_quotes", assignedFacilities.size(), timingStart);
         return offers;
@@ -109,10 +135,15 @@ public final class FacilitySupplyPricing {
     private static List<SupplyOffer> quoteFacility(GameState state, CommercialHub hub, double electricityPrice,
                                                    Map<String, Double> energyBudgets, IndustrialFacility assigned,
                                                    String requestedMaterial, QuoteIndexes indexes,
-                                                   QuotePurpose purpose) {
+                                                   QuotePurpose purpose, Integer workerLimit) {
         var localSupply = localSupply(state, hub, assigned, indexes);
         var initialPlan = IndustryRecipeCatalog.planForFacility(state, assigned);
-        var facility = FactoryStaffing.forAvailableWork(state, assigned,
+        var staffingBasis = workerLimit == null || workerLimit >= assigned.allocatedWorkers() ? assigned
+                : new IndustrialFacility(assigned.id(), assigned.planetId(), assigned.applicationId(),
+                        assigned.ownerEntityId(), assigned.ownershipType(), assigned.tier(), workerLimit,
+                        assigned.workerProfessionId(), assigned.isUndergoingExpansion(),
+                        assigned.expansionProgress(), assigned.productionEquipment());
+        var facility = FactoryStaffing.forAvailableWork(state, staffingBasis,
                 energyBudgets.getOrDefault(assigned.id(), 0.0), requestedMaterial, initialPlan);
         // Staffing changes only the worker count, so the recipe and assay plan remain valid.
         var facilityPlan = initialPlan;

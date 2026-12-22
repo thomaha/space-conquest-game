@@ -9,9 +9,19 @@ import java.util.*;
 /** A uniform local tariff covering each participating supplier's share of expected funded sales. */
 public final class GridSupplyPricing {
     public record Forecast(Map<String, Double> tariffs, Map<String, Double> productionEnergyKwh,
-                           Map<String, Double> priceSignalEnergyKwh) {
+                           Map<String, Double> priceSignalEnergyKwh, Map<String, Double> demandKwByBody) {
         public Forecast(Map<String, Double> tariffs, Map<String, Double> productionEnergyKwh) {
-            this(tariffs, productionEnergyKwh, productionEnergyKwh);
+            this(tariffs, productionEnergyKwh, productionEnergyKwh, Map.of());
+        }
+        public Forecast(Map<String, Double> tariffs, Map<String, Double> productionEnergyKwh,
+                        Map<String, Double> priceSignalEnergyKwh) {
+            this(tariffs, productionEnergyKwh, priceSignalEnergyKwh, Map.of());
+        }
+        public Forecast {
+            tariffs = Map.copyOf(tariffs);
+            productionEnergyKwh = Map.copyOf(productionEnergyKwh);
+            priceSignalEnergyKwh = Map.copyOf(priceSignalEnergyKwh);
+            demandKwByBody = demandKwByBody == null ? Map.of() : Map.copyOf(demandKwByBody);
         }
     }
     private GridSupplyPricing() {}
@@ -51,8 +61,19 @@ public final class GridSupplyPricing {
         long payrollTimingStart = MarketPerformanceDiagnostics.start();
         var workers = new HashMap<String, Integer>(); var wages = new HashMap<String, Double>();
         var cashByFacility = FacilitySupplyPricing.cashByFacility(state);
+        var paidByFacility = new HashMap<String, Integer>();
+        state.industryAccounts().forEach(account -> paidByFacility.put(account.facilityId(), account.paidWorkers()));
         state.industrialFacilities().forEach(f -> {
-            int paid = FacilityPayroll.affordableWorkers(f, cashByFacility.getOrDefault(f.id(), 0.0));
+            var previousPlan = state.businessLedger().operatingDecisions().get(f.id());
+            int paid = previousPlan != null ? previousPlan.requestedWorkers()
+                    : paidByFacility.containsKey(f.id()) && paidByFacility.get(f.id()) > 0
+                    ? paidByFacility.get(f.id())
+                    : FacilityPayroll.affordableWorkers(f, cashByFacility.getOrDefault(f.id(), 0.0));
+            if (previousPlan != null && previousPlan.operate() && hadElectricityShortfall(previousPlan)) {
+                int demandBackedWorkers = FactoryStaffing.forAvailableWork(state, f,
+                        Double.POSITIVE_INFINITY).allocatedWorkers();
+                paid = Math.max(paid, demandBackedWorkers);
+            }
             workers.put(f.id(), paid); wages.put(f.id(), FacilityPayroll.dailyCostCredits(f, paid));
         });
         MarketPerformanceDiagnostics.finish("grid_payroll", state.industrialFacilities().size(), payrollTimingStart);
@@ -69,7 +90,15 @@ public final class GridSupplyPricing {
         MarketPerformanceDiagnostics.finish("grid_energy_budget", state.industrialFacilities().size(), energyTimingStart);
         var tariffs = tariffs(state, power.accounts(), balance);
         var priceSignalEnergy = priceSignalEnergyKwh(state, balance, energy);
-        return new Forecast(tariffs, Map.copyOf(energy), priceSignalEnergy);
+        var demandKwByBody = new HashMap<String, Double>();
+        balance.grids().forEach(grid -> demandKwByBody.put(grid.entityId(), grid.totalDemandKw()));
+        return new Forecast(tariffs, Map.copyOf(energy), priceSignalEnergy, demandKwByBody);
+    }
+
+    private static boolean hadElectricityShortfall(com.spaceconquest.engine.economy.BusinessOperatingPlan.Decision decision) {
+        return decision.constraints().stream().anyMatch(constraint -> "Electricity".equals(constraint.kind())
+                && constraint.available() + Math.max(1e-7, constraint.required() * 1e-9)
+                < constraint.required());
     }
 
     private static Map<String, Double> priceSignalEnergyKwh(GameState state, PowerProcessor.DayResult balance,
@@ -85,8 +114,8 @@ public final class GridSupplyPricing {
         for (var facility : state.industrialFacilities()) {
             facilitiesById.putIfAbsent(facility.id(), facility);
             if (facility.tier() <= 0 || facility.isUndergoingExpansion()) continue;
-            double rated = ratedProductionEnergyKwh(state, facility);
-            double extra = Math.max(0, rated - fundedEnergy.getOrDefault(facility.id(), 0.0));
+            double demandBacked = demandBackedProductionEnergyKwh(state, facility);
+            double extra = Math.max(0, demandBacked - fundedEnergy.getOrDefault(facility.id(), 0.0));
             if (extra <= 0) continue;
             demandByFacility.put(facility.id(), extra);
             extraDemand.merge(facility.planetId(), extra, Double::sum);
@@ -114,6 +143,13 @@ public final class GridSupplyPricing {
         double efficiency = com.spaceconquest.engine.economy.ServiceSectorPolicy.load().efficiencyMultiplier(
                 state.businessLedger().serviceCoverageRatio(facility.planetId(), facility.applicationId()));
         return PowerProcessor.requestedIndustryKw(facility, facility.allocatedWorkers()) * 24 * efficiency;
+    }
+
+    private static double demandBackedProductionEnergyKwh(GameState state, IndustrialFacility facility) {
+        if (ProductionWork.definition(state, facility) == null) return ratedProductionEnergyKwh(state, facility);
+        var demandBacked = FactoryStaffing.forAvailableWork(state, facility, Double.POSITIVE_INFINITY);
+        if (demandBacked.allocatedWorkers() <= 0) return 0;
+        return ProductionWork.quote(state, demandBacked, demandBacked.allocatedWorkers()).energyKwh();
     }
     public static Map<String, Double> tariffs(GameState state, List<IndustryAccount> generators, PowerProcessor.DayResult balance) {
         long timingStart = MarketPerformanceDiagnostics.start();

@@ -134,18 +134,29 @@ public final class FactoryStaffing {
                 && OperatingReservePolicy.forFacilityApplication(facility.applicationId()).infrastructureFundingShare() > 0)
             return Double.POSITIVE_INFINITY;
         if (hub == null) return 0;
-        double batches = 0;
+        double primaryBatches = Double.POSITIVE_INFINITY;
+        double saleableByproductBatches = 0;
+        double requestedByproductBatches = 0;
+        double allByproductBatches = Double.POSITIVE_INFINITY;
         var byproducts = recipe.infrastructure() == null ? java.util.Set.<String>of()
                 : java.util.Set.copyOf(recipe.infrastructure().byproductMaterialIds());
         boolean hasPrimaryOutput = recipe.outputsKg().keySet().stream().anyMatch(id -> !byproducts.contains(id));
         boolean valuableByproducts = hasPrimaryOutput
                 && byproductsCanDriveProduction(state, facility, recipe, hub, byproducts);
         for (var output : recipe.outputsKg().entrySet()) {
-            if (hasPrimaryOutput && !valuableByproducts && byproducts.contains(output.getKey())) continue;
-            batches = Math.max(batches, replenishmentKg(state, facility, recipe, hub, output.getKey(), requestedMaterial)
-                    / output.getValue());
+            double needed = replenishmentKg(state, facility, recipe, hub, output.getKey(), requestedMaterial)
+                    / output.getValue();
+            if (!byproducts.contains(output.getKey())) {
+                primaryBatches = Math.min(primaryBatches, needed);
+            } else {
+                allByproductBatches = Math.min(allByproductBatches, needed);
+                if (output.getKey().equals(requestedMaterial)) requestedByproductBatches = needed;
+                if (valuableByproducts) saleableByproductBatches = Math.max(saleableByproductBatches, needed);
+            }
         }
-        return batches;
+        if (!hasPrimaryOutput) return Double.isFinite(allByproductBatches) ? allByproductBatches : 0;
+        if (primaryBatches > 0) return primaryBatches;
+        return Math.max(saleableByproductBatches, requestedByproductBatches);
     }
 
     private static boolean byproductsCanDriveProduction(GameState state, IndustrialFacility facility,
@@ -185,6 +196,9 @@ public final class FactoryStaffing {
                 && c.hubId().equals(hub.id()) && c.materialId().equals(id)).mapToDouble(c -> c.remainingKg()).sum();
         if (recipe.infrastructure() != null && recipe.infrastructure().byproductMaterialIds().contains(id)
                 && !id.equals(requestedMaterial) && target == null && (order == null || order.demandKg() <= 0)) return 0;
+        double directFlowNeed = directFlowNeed(state, recipe, hub, id, account);
+        if (!Double.isNaN(directFlowNeed)) return Math.max(directFlowNeed,
+                Math.max(0, contracted - heldOutputKg(account, recipe, id)));
         double stock = order == null ? 0 : Math.max(0, order.supplyKg());
         double targetKg = replenishmentTargetKg(hub, recipe, id);
         double held = heldOutputKg(account, recipe, id);
@@ -202,12 +216,27 @@ public final class FactoryStaffing {
         var target = hub.stockTargets().get(id);
         if (recipe.infrastructure() != null && recipe.infrastructure().byproductMaterialIds().contains(id)
                 && !id.equals(requestedMaterial) && target == null && (order == null || order.demandKg() <= 0)) return 0;
+        double directFlowNeed = directFlowNeed(state, recipe, hub, id, account);
+        if (!Double.isNaN(directFlowNeed)) return Math.max(directFlowNeed, Math.max(0, contracted - heldOutputKg(account, recipe, id)));
         double targetKg = replenishmentTargetKg(hub, recipe, id);
         double held = heldOutputKg(account, recipe, id);
         double desiredRate = demandResponsiveOutputKg(order == null ? 0 : order.demandKg(),
                 targetKg, stock + held);
         double contractNeed = Math.max(0, contracted - held);
         return Math.max(desiredRate, contractNeed);
+    }
+
+    private static double directFlowNeed(GameState state, IndustryRecipeCatalog.Recipe recipe,
+            com.spaceconquest.engine.CommercialHub hub, String materialId, IndustryAccount account) {
+        if (!com.spaceconquest.engine.market.MarketStoragePolicy.surfaceWaterOnDemand(state, hub.entityId())
+                || recipe.outputsKg().containsKey(materialId)
+                || recipe.inputSources().stream().noneMatch(input -> input.source()
+                == ProcessInput.Source.SURFACE_LIQUID_WATER && materialId.equals(input.materialId())))
+            return Double.NaN;
+        var order = hub.activeOrders().get(materialId);
+        if (order == null) return 0;
+        double held = heldOutputKg(account, recipe, materialId);
+        return Math.max(0, order.demandKg() - order.supplyKg() - held);
     }
 
     private static double heldOutputKg(IndustryAccount account,

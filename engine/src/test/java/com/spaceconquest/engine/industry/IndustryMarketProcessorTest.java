@@ -561,6 +561,16 @@ class IndustryMarketProcessorTest {
         assertEquals(expectedOutputKg(wet, treatment, 10, "purified_water"),
                 wetResult.industryAccounts().getFirst().producedKg().get("purified_water"), 0.001);
 
+        var bufferedOrders = Map.of("purified_water",
+                new MarketOrder("purified_water", 300.0, 10.0, 1.5, 0.0));
+        var bufferedHub = new CommercialHub("hub", "earth", 0.0, 10_000.0, 300.0, 10.0, bufferedOrders);
+        var bufferedWorld = withNeutralServices(state(treatment, bufferedHub, 10_000.0, List.of(),
+                List.of("industrial_production")).withSolarSystems(DataModelLoader.loadSolarSystems()), "earth");
+        var bufferedResult = processor.process(bufferedWorld, Map.of("farm", 10), Map.of());
+        assertEquals(10.0, bufferedResult.industryAccounts().getFirst().soldKg()
+                .getOrDefault("purified_water", 0.0), 0.001,
+                "surface treatment must sell today's flow while the opening reserve remains stocked");
+
         IndustrialFacility dryTreatment = new IndustrialFacility("farm", "moon",
                 "surface_water_treatment", "corp", IndustrialFacility.PRIVATE_CORPORATE,
                 1, 10, "technician", false, 0.0);

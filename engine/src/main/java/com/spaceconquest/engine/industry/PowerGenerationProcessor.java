@@ -8,6 +8,8 @@ import com.spaceconquest.engine.technology.ApplicationProduction;
 import com.spaceconquest.engine.MarketOrder;
 import com.spaceconquest.engine.market.MarketPurchaseQueue;
 import com.spaceconquest.engine.market.MarketHubPricing;
+import com.spaceconquest.engine.market.MarketTariffPolicy;
+import com.spaceconquest.engine.market.FacilitySupplyPricing;
 import com.spaceconquest.engine.Moon;
 import com.spaceconquest.engine.Planet;
 import com.spaceconquest.engine.SolarSystem;
@@ -155,7 +157,7 @@ public class PowerGenerationProcessor {
         var result = new HashMap<String, Double>();
         var storedGridsByBody = firstGridByBody(state);
         var stationCapacityByBody = stationStorageByBody(state);
-        Map<String, Integer> projectedWorkers = projectedProtectedWorkers(state, paidWorkers);
+        Map<String, Integer> projectedWorkers = projectedOperatingWorkers(state, paidWorkers);
         for (var grid : new PowerProcessor().balanceDay(state, capacity, projectedWorkers).grids()) {
             var storage = storedGridsByBody.get(grid.entityId());
             double batteryCapacity = Math.max(storage == null ? 0 : storage.batteryCapacityKwh(),
@@ -188,13 +190,19 @@ public class PowerGenerationProcessor {
         return Map.copyOf(result);
     }
 
-    private Map<String, Integer> projectedProtectedWorkers(GameState state, Map<String, Integer> paidWorkers) {
+    private Map<String, Integer> projectedOperatingWorkers(GameState state, Map<String, Integer> paidWorkers) {
         var projected = new HashMap<>(paidWorkers);
         for (var facility : state.industrialFacilities()) {
             var definition = PowerProcessor.factoryDefinition(facility);
-            if (definition == null || definition.shedDuringBrownout()
-                    || !FacilityManufacturingCapacity.canOperate(state, facility)) continue;
-            projected.merge(facility.id(), Math.max(0, facility.allocatedWorkers()), Math::max);
+            if (!FacilityManufacturingCapacity.canOperate(state, facility)) continue;
+            var decision = state.businessLedger().operatingDecisions().get(facility.id());
+            if (decision != null && !decision.operate()) continue;
+            if (decision == null && (definition == null || definition.shedDuringBrownout())) continue;
+            // An active order can be throttled only because yesterday's power forecast
+            // matched today's paid crew. Forecast the assigned ceiling so dispatch can
+            // restore headroom; the operating decision still controls actual staffing.
+            int forecastWorkers = facility.allocatedWorkers();
+            projected.merge(facility.id(), Math.max(0, Math.min(facility.allocatedWorkers(), forecastWorkers)), Math::max);
         }
         return projected;
     }
@@ -219,18 +227,31 @@ public class PowerGenerationProcessor {
         return generation;
     }
     private double availableFuelFraction(Ledger ledger, IndustrialFacility facility, PowerPlantCatalog.Plant plant, double scale) {
+        return availableFuelFraction(ledger.state, ledger.marketHub(facility), facility, plant, scale,
+                ledger.ownerBalance(facility));
+    }
+
+    /** Returns the share of rated fuelled capacity that this facility can fund from local stock. */
+    public static double availableFuelFraction(GameState state, IndustrialFacility facility,
+                                               PowerPlantCatalog.Plant plant, double scale) {
+        if (state == null || facility == null) return 0;
+        return availableFuelFraction(state, FacilityMarketAccess.hub(state, facility), facility, plant, scale,
+                FacilitySupplyPricing.cash(state, facility));
+    }
+
+    private static double availableFuelFraction(GameState state, CommercialHub hub,
+            IndustrialFacility facility, PowerPlantCatalog.Plant plant, double scale, double ownerBalance) {
         if (plant.fuelMaterialId() == null || plant.fuelKgPerTierDay() * scale <= 0) return 1;
-        var hub = ledger.marketHub(facility);
         var fuel = hub == null ? null : hub.activeOrders().get(plant.fuelMaterialId());
         if (fuel == null) return 0;
         double required = plant.fuelKgPerTierDay() * scale;
         double fraction = Math.clamp(fuel.supplyKg() / required, 0, 1);
-        double cost = required * Math.max(0, com.spaceconquest.engine.market.MarketTariffPolicy
-                .quote(ledger.state, hub, facility.ownerEntityId(), fuel.pricePerKg(),
+        double cost = required * Math.max(0, MarketTariffPolicy
+                .quote(state, hub, facility.ownerEntityId(), fuel.pricePerKg(),
                         IndustrialFacility.HIVE_GRID.equals(facility.ownershipType()))
                 .totalPricePerKg());
         return cost <= 0 || IndustrialFacility.HIVE_GRID.equals(facility.ownershipType()) ? fraction
-                : Math.min(fraction, Math.clamp(ledger.ownerBalance(facility) / cost, 0, 1));
+                : Math.min(fraction, Math.clamp(ownerBalance / cost, 0, 1));
     }
 
     public static double environmentFactor(List<SolarSystem> systems, IndustrialFacility facility) {

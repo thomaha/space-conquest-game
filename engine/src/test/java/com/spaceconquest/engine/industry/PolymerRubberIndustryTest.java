@@ -2,6 +2,7 @@ package com.spaceconquest.engine.industry;
 
 import com.spaceconquest.engine.*;
 import com.spaceconquest.engine.economy.MarketAccount;
+import com.spaceconquest.engine.market.MarketProcessor;
 import com.spaceconquest.engine.scenario.ScenarioFactoryAssets;
 import com.spaceconquest.engine.technology.DevelopmentCatalogValidation;
 import com.spaceconquest.engine.technology.DevelopmentKnowledge;
@@ -15,6 +16,24 @@ class PolymerRubberIndustryTest {
             "thermal_carbon_black", "native_sulfur_extraction", "zinc_oxide_production", "industrial_rubber_compounding",
             "polyethylene_recycling", "polypropylene_recycling", "rubber_granulation", "hydrocarbons_mining");
     private static final Set<String> RECYCLERS = Set.of("polyethylene_recycling", "polypropylene_recycling", "rubber_granulation");
+
+    @Test void polymerAndRubberReferencePricesCoverTheirRawMaterialBills() {
+        assertEquals(1.85, MarketProcessor.basePricePerKg("synthetic_rubber"), 1e-9);
+        assertEquals(1.25, MarketProcessor.basePricePerKg("carbon_black"), 1e-9);
+        assertEquals(3.25, MarketProcessor.basePricePerKg("zinc_oxide"), 1e-9);
+        assertEquals(1.94, MarketProcessor.basePricePerKg("industrial_rubber"), 1e-9);
+        assertEquals(200000, recipe("sbr_polymerization").work().energyKwhPerBatch(), 1e-9);
+        assertEquals(8333, recipe("sbr_polymerization").powerDrawKw(), 1e-9);
+
+        for (String app : List.of("sbr_polymerization", "industrial_rubber_compounding", "zinc_oxide_production")) {
+            var recipe = recipe(app);
+            double inputs = recipe.inputsKg().entrySet().stream()
+                    .mapToDouble(entry -> entry.getValue() * MarketProcessor.basePricePerKg(entry.getKey())).sum();
+            double outputs = recipe.outputsKg().entrySet().stream()
+                    .mapToDouble(entry -> entry.getValue() * MarketProcessor.basePricePerKg(entry.getKey())).sum();
+            assertTrue(outputs > inputs, app + " reference output should exceed its purchased input bill");
+        }
+    }
 
     @Test void polypropylenePlannerUsesBufferedFeedstockBeforeFallingBackToSmallTailings() throws Exception {
         var state = world("polypropylene_polymerization");

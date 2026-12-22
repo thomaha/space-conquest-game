@@ -164,7 +164,7 @@ public final class DevelopedFactory {
             int lineSize = Math.max(1, (int) Math.ceil(equivalentLines / lines));
             equipment = new ProductionEquipment(equipment.id(), equipment.processType(), equipment.workUnitsPerDay(),
                     equipment.referenceOperators(), equipment.operatorProfession(), equipment.autonomousFraction(),
-                    equipment.operatorSkill(), lines, null, lineSize);
+                    equipment.operatorSkill(), lines, null, lineSize, equipment.referenceWorkersByProfession());
         }
         equipment = equipment.withInstallation(installed);
         if (!FarmingDefinition.canInstall(state, application, body, existing == null ? "" : existing.id(), 1, equipment))

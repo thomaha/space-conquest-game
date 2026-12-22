@@ -83,7 +83,8 @@ public final class SupplyMarketPricing {
         var work = rankedOrders.size() >= 16 ? rankedOrders.parallelStream() : rankedOrders.stream();
         var orders = work.collect(HashMap<String, MarketOrder>::new,
                 (result, order) -> result.put(order.resourceId(), reprice(base, hub, order, leadTimes,
-                        offersByMaterial.getOrDefault(order.resourceId(), List.of()))), HashMap::putAll);
+                        offersByMaterial.getOrDefault(order.resourceId(), List.of()),
+                        isNativeSurfaceWaterFlow(state, hub, order))), HashMap::putAll);
         MarketPerformanceDiagnostics.finish("hub_order_repricing", rankedOrders.size(), repricingTimingStart);
         return new CommercialHub(hub.id(), hub.entityId(), hub.transactionTariffRate(), hub.storageCapacityKg(),
                 hub.currentStoredWeightKg(), hub.logisticsRangeUnits(), orders, hub.stockTargets(),
@@ -156,27 +157,48 @@ public final class SupplyMarketPricing {
 
     static MarketOrder reprice(MarketProcessor base, CommercialHub hub, MarketOrder order,
                                        Map<String, Double> leadTimes, List<SupplyOffer> offers) {
+        return reprice(base, hub, order, leadTimes, offers, false);
+    }
+
+    static MarketOrder reprice(MarketProcessor base, CommercialHub hub, MarketOrder order,
+                               Map<String, Double> leadTimes, List<SupplyOffer> offers,
+                               boolean nativeSurfaceWaterFlow) {
         double leadDays = offers.stream().mapToDouble(SupplyOffer::deliveryDays).max().orElse(0);
         double priceTargetDays = MarketStockpilePolicy.priceTargetDays();
         double buffer = MarketStockpilePolicy.targetStockKg(order, priceTargetDays
                 + Math.max(leadDays, leadTimes.getOrDefault(order.resourceId(), 0.0)));
         double wanted = Math.max(0, buffer - order.supplyKg());
-        double price = base.calculateInventorySpotPrice(MarketProcessor.basePricePerKg(order.resourceId()),
+        double price = nativeSurfaceWaterFlow
+                ? base.calculateSpotPrice(MarketProcessor.basePricePerKg(order.resourceId()),
+                order.supplyKg(), order.demandKg())
+                : base.calculateInventorySpotPrice(MarketProcessor.basePricePerKg(order.resourceId()),
                 order.supplyKg(), order.demandKg());
-        double supplierFloor = 0;
-        if (wanted > buffer * 1e-9) {
-            double requestedKg = Math.min(order.demandKg(), wanted);
-            supplierFloor = replacementPriceSignal(price, offers, requestedKg);
+        double supplierSignal = 0;
+        double supplierCostFloor = 0;
+        double requestedKg = nativeSurfaceWaterFlow
+                ? order.demandKg()
+                : Math.min(order.demandKg(), wanted);
+        if (nativeSurfaceWaterFlow ? requestedKg > 0 : wanted > buffer * 1e-9) {
+            supplierSignal = replacementPriceSignal(price, offers, requestedKg);
+            supplierCostFloor = replacementPriceSignal(0, offers, requestedKg);
         }
         price *= OrePricing.stockFactor(order, hub);
-        double targetPrice = Math.max(price, supplierFloor);
+        double targetPrice = Math.max(price, supplierSignal);
         price = SupplyPricingPolicy.current().adjustMarketPrice(order.pricePerKg(), targetPrice);
+        // A supplier cost floor is a viability constraint, not a price target: smoothing below it
+        // leaves facilities unprofitable and idle while inventory drains toward a later shortage.
+        price = Math.max(price, supplierCostFloor);
         price = MarketProcessor.applyMarketPriceCeiling(order.resourceId(), price);
         double reference = MarketProcessor.basePricePerKg(order.resourceId());
         double modifier = reference == 0 ? 0 : price / reference;
         return new MarketOrder(order.resourceId(), order.supplyKg(), order.demandKg(), price,
                 base.calculateShortcomingScore(order.supplyKg(), order.demandKg(), modifier),
                 order.withSupply(order.supplyKg()).oreInventory());
+    }
+
+    private static boolean isNativeSurfaceWaterFlow(GameState state, CommercialHub hub, MarketOrder order) {
+        return "purified_water".equals(order.resourceId())
+                && MarketStoragePolicy.surfaceWaterOnDemand(state, hub.entityId());
     }
 
     /** A complete quoted basket uses its marginal ask. An incomplete basket prices only its attainable mix. */

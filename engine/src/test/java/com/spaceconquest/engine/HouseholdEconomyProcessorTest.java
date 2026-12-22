@@ -231,6 +231,31 @@ class HouseholdEconomyProcessorTest {
     }
 
     @Test
+    void artisanPantryFoodIsConsumedEvenWhenWaterIsShort() {
+        GameState initial = state(25).toBuilder().industrialFacilities(List.of()).build();
+        CommercialHub hub = initial.commercialHubs().getFirst();
+        var orders = new java.util.HashMap<>(hub.activeOrders());
+        orders.put("purified_water", orders.get("purified_water").withSupply(0));
+        initial = initial.withCommercialHubs(List.of(hub.withInventory(0,
+                hub.currentStoredWeightKg() - hub.activeOrders().get("purified_water").supplyKg(), orders)));
+        var employment = new HouseholdEmployment(1_000, 0, 0, 0, 1_000, 0.0, Map.of());
+        var artisan = new HouseholdAccount("earth", "sol", "empire", "human", "artisan",
+                1_000, 0, 0, 0, 0, 0, Map.of(), 1, 1, 0, 0,
+                HouseholdWellbeing.healthy(), employment).withFoodPantry(
+                new com.spaceconquest.engine.economy.HouseholdFoodPantry(Map.of("animal_source_food", 1_000.0)));
+
+        var result = processor.process(initial.withHouseholdAccounts(List.of(artisan)), List.of(human()));
+
+        HouseholdAccount settled = result.householdAccounts().stream()
+                .filter(account -> "artisan".equals(account.professionId())).findFirst().orElseThrow();
+        assertEquals(0.0, settled.water().fulfillment(), 1e-9);
+        assertTrue(settled.foodPantry().stockKg().getOrDefault("animal_source_food", 0.0) < 1_000.0,
+                "Artisans should eat food they retained even if their separate water need is unmet");
+        assertTrue(settled.wellbeing().subsistence().foodCoverage() > 0,
+                "Food from the pantry should count toward caloric subsistence coverage");
+    }
+
+    @Test
     void oneResidentStillFormsAHousehold() {
         Population population = new Population("human", Map.of(25, 1L));
         assertEquals(1L, population.toDemographics("earth", "sol", ColonyFocus.BALANCED).totalHeadcount());
@@ -287,7 +312,7 @@ class HouseholdEconomyProcessorTest {
         assertTrue(result.commercialHubs().getFirst().activeOrders().get("food_matrix").supplyKg() >= 0.0);
         assertTrue(result.corporations().getFirst().liquidCapitalReserves() < 1_000.0);
         assertTrue(result.householdAccounts().stream().allMatch(account -> account.unmetBasicKg().keySet()
-                .stream().allMatch("food_matrix"::equals)),
+                .stream().allMatch(material -> List.of("food_matrix", "purified_water").contains(material))),
                 () -> result.householdAccounts().stream().filter(account -> !account.unmetBasicKg().isEmpty())
                         .map(account -> account.professionId() + ":" + account.unmetBasicKg()).toList().toString());
 

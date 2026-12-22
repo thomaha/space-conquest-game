@@ -20,6 +20,7 @@
     "calorieRetentionFromPreviousTier": 1.0
   },
   "foodPreferences": {
+    "artisan": {"dailyEnergyKcal": 2100, "basicFoodShare": 0.0, "exclusiveFoodShare": 0.0, "unmetPreferencePenalty": 0.0, "extraExclusiveFoodKgPerPersonDay": 0.0, "extraExclusiveFoodHappinessBonus": 0.0},
     "basic": {"dailyEnergyKcal": 2340, "basicFoodShare": 0.0, "exclusiveFoodShare": 0.0, "unmetPreferencePenalty": 0.0, "extraExclusiveFoodKgPerPersonDay": 0.0, "extraExclusiveFoodHappinessBonus": 0.0},
     "comfortable": {"dailyEnergyKcal": 2985, "basicFoodShare": 0.9, "exclusiveFoodShare": 0.1, "unmetPreferencePenalty": 0.15, "extraExclusiveFoodKgPerPersonDay": 0.03, "extraExclusiveFoodHappinessBonus": 0.15},
     "affluent": {"dailyEnergyKcal": 3600, "basicFoodShare": 0.1, "exclusiveFoodShare": 0.9, "unmetPreferencePenalty": 0.15, "extraExclusiveFoodKgPerPersonDay": 0.10, "extraExclusiveFoodHappinessBonus": 0.15}

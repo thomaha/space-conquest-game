@@ -12,6 +12,18 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class OreAssayTest {
+    @Test void roundedAssayTotalsAreNormalizedButMaterialErrorsAreRejected() {
+        var rounded = new OreAssay(Map.of("Cu", 31.25, "Fe", 68.750008));
+        assertEquals(100, rounded.massPercent().values().stream().mapToDouble(Double::doubleValue).sum(), 1e-12);
+        assertThrows(IllegalArgumentException.class, () -> new OreAssay(Map.of("Cu", 31.25, "Fe", 68.751)));
+
+        var roundedFamilies = OreAssay.validateHydrocarbonFamilies(Map.of("paraffins", 60.0,
+                "naphthenes", 40.000008));
+        assertEquals(100, roundedFamilies.values().stream().mapToDouble(Double::doubleValue).sum(), 1e-12);
+        assertThrows(IllegalArgumentException.class, () -> OreAssay.validateHydrocarbonFamilies(
+                Map.of("paraffins", 60.0, "naphthenes", 40.001)));
+    }
+
     @Test void elementalComparisonAllowsOnlyFloatingPointBlendNoise() {
         var carbonDioxide = OreAssay.standard("carbon_dioxide_gas");
         var blended = new OreAssay(Map.of("C", 27.272727110197653, "O", 72.72727288980236));

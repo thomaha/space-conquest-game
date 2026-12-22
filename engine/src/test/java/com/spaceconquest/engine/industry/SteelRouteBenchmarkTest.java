@@ -8,11 +8,27 @@ import static org.junit.jupiter.api.Assertions.*;
 class SteelRouteBenchmarkTest {
     @Test void routeTotalsMatchTheCrudeSteelBenchmarksWithoutChargingOreTwice() {
         var bf = recipe("pyro_iron_smelting"); var bof = recipe("alloy_steel");
+        var coke = recipe("coke_production");
         assertEquals(1370000, bf.inputsKg().get("iron_ore"));
-        assertEquals(780000, recipe("coke_production").inputsKg().get("metallurgical_coal"));
+        assertEquals(780000, coke.inputsKg().get("metallurgical_coal"));
+        assertEquals(65, coke.workersPerBatch());
+        assertEquals(13000, coke.work().energyKwhPerBatch());
+        assertEquals(Map.of("industrial_worker", 32, "technician", 16,
+                "engineer", 7, "service_worker", 10), coke.work().equipment().referenceWorkersByProfession());
+        assertEquals(385, bf.workersPerBatch());
+        assertEquals(Map.of("industrial_worker", 202, "technician", 110,
+                "engineer", 33, "service_worker", 40), bf.work().equipment().referenceWorkersByProfession());
+        var integratedCrew = new HashMap<String, Integer>(bf.work().equipment().referenceWorkersByProfession());
+        coke.work().equipment().referenceWorkersByProfession().forEach((profession, workers) ->
+                integratedCrew.merge(profession, workers, Integer::sum));
+        assertEquals(Map.of("industrial_worker", 234, "technician", 126,
+                "engineer", 40, "service_worker", 50), integratedCrew);
+        assertEquals(450, bf.workersPerBatch() + coke.workersPerBatch());
         assertEquals(270000, bf.inputsKg().get("limestone") + bof.inputsKg().get("limestone"));
         assertEquals(125000, bof.inputsKg().get("steel_scrap"));
         assertEquals(585000, bf.inputsKg().get("metallurgical_coke"));
+        assertEquals(26000, bof.work().energyKwhPerBatch());
+        assertEquals(1083, bof.powerDrawKw());
         assertEquals(bf.outputsKg().get("pig_iron"), bof.inputsKg().get("pig_iron"));
         assertEquals(Map.of("industrial_worker", 500, "technician", 250,
                 "engineer", 100, "service_worker", 150),
@@ -34,7 +50,7 @@ class SteelRouteBenchmarkTest {
                 .filter(value -> "alloy_steel".equals(value.applicationId())).findFirst().orElseThrow();
         var hub = state.commercialHubs().getFirst();
         var orders = new HashMap<>(hub.activeOrders());
-        orders.put("pig_iron", new com.spaceconquest.engine.MarketOrder("pig_iron", 1e9, 0, .42, 0));
+        orders.put("pig_iron", new com.spaceconquest.engine.MarketOrder("pig_iron", 1e9, 0, .50, 0));
         orders.put("steel_scrap", new com.spaceconquest.engine.MarketOrder("steel_scrap", 1e9, 0, .395, 0));
         orders.put("oxygen_gas", new com.spaceconquest.engine.MarketOrder("oxygen_gas", 1e9, 0, .065, 0));
         orders.put("limestone", new com.spaceconquest.engine.MarketOrder("limestone", 1e9, 0, .03, 0));
@@ -45,11 +61,33 @@ class SteelRouteBenchmarkTest {
                 .map(empire -> empire.withCorporateTaxRate(.20)).toList())
                 .commercialHubs(List.of(stocked)).build();
 
-        var offer = com.spaceconquest.engine.market.FacilitySupplyPricing.offers(state, stocked, .06,
+        var offer = com.spaceconquest.engine.market.FacilitySupplyPricing.offers(state, stocked, .095,
                         Map.of(facility.id(), 600_000.0), facility.id()).stream()
                 .filter(value -> "crude_steel".equals(value.materialId())).findFirst().orElseThrow();
         assertTrue(offer.retailPricePerKg() <= .68,
-                "cost-cover crude-steel quote is " + offer.retailPricePerKg() + " credits/kg at 20% tax");
+                "cost-cover crude-steel quote is " + offer.retailPricePerKg() + " credits/kg at 20% tax, "
+                        + offer.operatingCosts() + " daily operating cost and " + offer.capitalReserve()
+                        + " daily capital reserve across " + offer.quantityKg() + " kg/day");
+    }
+
+    @Test void fullRatePigIronQuoteSeparatesOperatingAndCapitalCost() throws Exception {
+        var state = com.spaceconquest.engine.economy.BusinessTestWorld.create("pyro_iron_smelting");
+        var hub = state.commercialHubs().getFirst();
+        var orders = new HashMap<>(hub.activeOrders());
+        orders.put("pig_iron", new com.spaceconquest.engine.MarketOrder("pig_iron", 0, 1_000_000, .50, 0));
+        var stocked = hub.withInventory(state.turn(), orders.values().stream()
+                .mapToDouble(com.spaceconquest.engine.MarketOrder::supplyKg).sum(), orders);
+        state = state.toBuilder().empires(state.empires().stream()
+                .map(empire -> empire.withCorporateTaxRate(.20)).toList())
+                .commercialHubs(List.of(stocked)).build();
+
+        var offer = com.spaceconquest.engine.market.FacilitySupplyPricing.offers(state, stocked, .095,
+                        Map.of("producer", 140_000.0), "producer").stream()
+                .filter(value -> "pig_iron".equals(value.materialId())).findFirst().orElseThrow();
+        assertTrue(offer.retailPricePerKg() <= .54,
+                "pig-iron cost-cover quote is " + offer.retailPricePerKg() + " credits/kg at 20% tax, "
+                        + offer.operatingCosts() + " daily operating cost and " + offer.capitalReserve()
+                        + " daily capital reserve across " + offer.quantityKg() + " kg/day");
     }
 
     @Test void fullRateRollingQuoteShowsWhetherCurrentFinishedSteelReferencePriceCoversTheLine() throws Exception {

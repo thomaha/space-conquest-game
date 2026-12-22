@@ -38,6 +38,14 @@ class ProductionConstraintsTest {
         var supplied = BusinessTestWorld.create("hydroponic_growth_arrays");
         assertTrue(ProductionConstraints.inspect(supplied, supplied.industrialFacilities().getFirst(),
                 new GridSupplyPricing.Forecast(Map.of("site", .5), Map.of())).stream().anyMatch(c -> c.kind().equals("Electricity")));
+        var suppliedFacility = supplied.industrialFacilities().getFirst();
+        double plannedEnergy = ProductionWork.quote(supplied, suppliedFacility,
+                suppliedFacility.allocatedWorkers()).energyKwh();
+        var surplusAwareForecast = new GridSupplyPricing.Forecast(Map.of("site", .5),
+                Map.of(suppliedFacility.id(), 0.0), Map.of(suppliedFacility.id(), plannedEnergy));
+        assertFalse(ProductionConstraints.inspect(supplied, suppliedFacility, surplusAwareForecast).stream()
+                .anyMatch(c -> c.kind().equals("Electricity")),
+                "constraint reporting must use the same surplus-aware forecast as business staffing");
         assertTrue(constraints.stream().anyMatch(c -> c.kind().equals("Working capital")));
         assertTrue(constraints.stream().anyMatch(c -> c.kind().equals("Market storage")));
         assertThrows(UnsupportedOperationException.class, () -> constraints.clear());

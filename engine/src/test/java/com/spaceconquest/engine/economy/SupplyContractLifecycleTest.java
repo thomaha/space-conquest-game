@@ -18,7 +18,9 @@ class SupplyContractLifecycleTest {
         for (var offer : offers) {
             long days = Math.max(1, (long) Math.ceil(offer.deliveryDays()));
             var next = SupplyProcurement.accept(state, "harvest-" + state.turn() + "-" + offer.materialId(), "producer", "hub",
-                    offer.materialId(), offer.quantityKg() * days, offer.retailPricePerKg() * .8 * 1.1, state.turn() + days + 7);
+                    offer.materialId(), offer.quantityKg() * days,
+                    offer.retailPricePerKg() * IndustryMarketProcessor.WHOLESALE_SHARE * 1.1,
+                    state.turn() + days + 7);
             assertNotSame(state, next); state = next;
         }
         return state;
@@ -82,6 +84,24 @@ class SupplyContractLifecycleTest {
         assertEquals(state.commercialHubs(), next.commercialHubs());
         assertEquals(state.corporations(), next.corporations());
         assertTrue(BusinessOperatingPlan.prepare(next).businessLedger().operatingDecisions().get("producer").operate());
+    }
+    @Test void automaticContractsPayTheMarketBidWhenItExceedsTheCostFloor() throws Exception {
+        var state = BusinessTestWorld.create("hydroponic_growth_arrays");
+        var hub = state.commercialHubs().getFirst();
+        var orders = new HashMap<>(hub.activeOrders());
+        var crops = orders.get("harvested_crops");
+        double marketBid = 200;
+        orders.put("harvested_crops", new MarketOrder(crops.resourceId(), crops.supplyKg(),
+                crops.demandKg(), marketBid, crops.shortcomingScore(), crops.oreInventory()));
+        state = state.withCommercialHubs(List.of(hub.withInventory(state.turn(), hub.currentStoredWeightKg(), orders)));
+
+        var bought = SupplyProcurement.prepare(state);
+
+        var contract = bought.businessLedger().contracts().stream()
+                .filter(item -> item.materialId().equals("harvested_crops"))
+                .findFirst().orElseThrow();
+        assertEquals(marketBid * IndustryMarketProcessor.WHOLESALE_SHARE, contract.pricePerKg(), 1e-8);
+        assertTrue(contract.escrowCredits() > 0);
     }
     @Test void acceptedObligationsContinueWhenInputPricesRiseAfterAgreement() throws Exception {
         var state = contractHarvest(BusinessTestWorld.create("hydroponic_growth_arrays"));

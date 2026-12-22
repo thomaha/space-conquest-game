@@ -947,12 +947,9 @@ public class IndustryMarketProcessor {
             if (!hive && !orbitalGasCapture && (order == null || order.demandKg() <= 0.0)) continue;
             double freeSpace = ledger.marketIntakeCapacityKg(hub, order);
             if (freeSpace <= 0) continue;
-            boolean surfaceWater = "purified_water".equals(resource)
-                    && order != null && ledger.surfaceWaterOnDemand(hub);
             double demandResponsiveKg = order == null ? 0 : FactoryStaffing.demandResponsiveOutputKg(
                     order.demandKg(), FactoryStaffing.replenishmentTargetKg(hub, recipe, resource), order.supplyKg());
-            double wantedKg = surfaceWater ? Math.max(0.0, order.demandKg() - order.supplyKg())
-                    : hive || orbitalGasCapture ? freeSpace : demandResponsiveKg;
+            double wantedKg = hive || orbitalGasCapture ? freeSpace : demandResponsiveKg;
             double amount = Math.min(availableKg, Math.min(freeSpace, wantedKg));
             if (amount <= 0) continue;
             var inventory = ledger.ore.getOrDefault(facility.id(), OreInventory.empty());
@@ -1096,7 +1093,6 @@ public class IndustryMarketProcessor {
         private final Map<String, List<IndustrialFacility>> generatorsByBody = new HashMap<>();
         private final Map<String, Double> generatedKwhByGenerator = new HashMap<>();
         private final Map<String, Boolean> storageLimitedByEntity = new HashMap<>();
-        private final Map<String, Boolean> surfaceWaterByEntity = new HashMap<>();
 
         private double availableMarketStorageKg(CommercialHub hub) {
             boolean limited = storageLimitedByEntity.computeIfAbsent(hub.entityId(), entityId ->
@@ -1107,11 +1103,6 @@ public class IndustryMarketProcessor {
         private double marketIntakeCapacityKg(CommercialHub hub, MarketOrder order) {
             double physicalSpace = availableMarketStorageKg(hub);
             return order == null ? physicalSpace : physicalSpace + Math.max(0.0, order.demandKg() - order.supplyKg());
-        }
-
-        private boolean surfaceWaterOnDemand(CommercialHub hub) {
-            return surfaceWaterByEntity.computeIfAbsent(hub.entityId(), entityId ->
-                    com.spaceconquest.engine.market.MarketStoragePolicy.surfaceWaterOnDemand(state, entityId));
         }
 
         private void payProductionGenerators() {

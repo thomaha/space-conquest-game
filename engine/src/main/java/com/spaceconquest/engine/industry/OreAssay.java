@@ -13,6 +13,7 @@ public record OreAssay(Map<String, Double> massPercent, Map<String, Double> hydr
                        Map<Double, Double> distillationVolumePercentByBoilingPointC, Double densityKgPerL,
                        Map<Double, Map<String, Double>> distillationElementMassPercentByBoilingPointC,
                        Map<Double, Map<String, Double>> distillationFamilyVolumePercentByBoilingPointC) {
+    private static final double ASSAY_SUM_ROUNDING_TOLERANCE_PERCENT = 1e-4;
     private static final Map<String, OreAssay> STANDARD_ASSAYS = new ConcurrentHashMap<>();
     public OreAssay(Map<String, Double> massPercent) { this(massPercent, Map.of(), Map.of(), null, Map.of(), Map.of()); }
     public OreAssay(Map<String, Double> massPercent, Map<String, Double> hydrocarbonFamilyVolumePercent) {
@@ -38,9 +39,9 @@ public record OreAssay(Map<String, Double> massPercent, Map<String, Double> hydr
                         || !Double.isFinite(e.getValue()) || e.getValue() <= 0 || e.getValue() > 100))
             throw new IllegalArgumentException("Invalid ore assay");
         double total = massPercent.values().stream().mapToDouble(Double::doubleValue).sum();
-        if (!Double.isFinite(total) || Math.abs(total - 100) > 1e-7)
+        if (!Double.isFinite(total) || Math.abs(total - 100) > ASSAY_SUM_ROUNDING_TOLERANCE_PERCENT)
             throw new IllegalArgumentException("Ore assay must account for 100% of its mass");
-        massPercent = Map.copyOf(massPercent);
+        massPercent = normalizedPercentages(massPercent, total);
         hydrocarbonFamilyVolumePercent = validateHydrocarbonFamilies(hydrocarbonFamilyVolumePercent);
         distillationVolumePercentByBoilingPointC = validateDistillationCurve(distillationVolumePercentByBoilingPointC);
         if (densityKgPerL != null && (!Double.isFinite(densityKgPerL) || densityKgPerL <= 0))
@@ -58,9 +59,17 @@ public record OreAssay(Map<String, Double> massPercent, Map<String, Double> hydr
                 || e.getValue() == null || !Double.isFinite(e.getValue()) || e.getValue() < 0 || e.getValue() > 100))
             throw new IllegalArgumentException("Invalid hydrocarbon-family assay");
         double total = families.values().stream().mapToDouble(Double::doubleValue).sum();
-        if (!Double.isFinite(total) || Math.abs(total - 100) > 1e-7)
+        if (!Double.isFinite(total) || Math.abs(total - 100) > ASSAY_SUM_ROUNDING_TOLERANCE_PERCENT)
             throw new IllegalArgumentException("Hydrocarbon-family assay must account for 100% of its volume");
-        return Map.copyOf(families);
+        return normalizedPercentages(families, total);
+    }
+
+    private static Map<String, Double> normalizedPercentages(Map<String, Double> percentages, double total) {
+        if (Double.compare(total, 100) == 0) return Map.copyOf(percentages);
+        double scale = 100 / total;
+        var normalized = new TreeMap<String, Double>();
+        percentages.forEach((key, value) -> normalized.put(key, value * scale));
+        return Map.copyOf(normalized);
     }
 
     public static Map<Double, Double> validateDistillationCurve(Map<Double, Double> curve) {

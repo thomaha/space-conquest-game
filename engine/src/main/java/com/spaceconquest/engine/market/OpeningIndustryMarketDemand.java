@@ -12,10 +12,14 @@ final class OpeningIndustryMarketDemand {
 
     static Map<String, Map<String, Double>> byBody(GameState state, Map<String, Long> populations) {
         var installed = new HashMap<OwnerBody, Set<String>>();
+        var empireByOwner = new HashMap<String, String>();
+        state.empires().forEach(empire -> empireByOwner.put(empire.id(), empire.id()));
+        state.corporations().forEach(corporation -> empireByOwner.put(corporation.id(), corporation.empireId()));
         for (IndustrialFacility facility : state.industrialFacilities()) {
             if (!facility.id().startsWith("opening:")) continue;
-            installed.computeIfAbsent(new OwnerBody(facility.ownerEntityId(), facility.planetId()), ignored -> new HashSet<>())
-                    .add(facility.applicationId());
+            String empireId = empireByOwner.get(facility.ownerEntityId());
+            if (empireId != null) installed.computeIfAbsent(new OwnerBody(empireId, facility.planetId()),
+                    ignored -> new HashSet<>()).add(facility.applicationId());
         }
         var result = new TreeMap<String, Map<String, Double>>();
         for (var definition : OpeningIndustryDefinition.load()) for (var entry : populations.entrySet()) {

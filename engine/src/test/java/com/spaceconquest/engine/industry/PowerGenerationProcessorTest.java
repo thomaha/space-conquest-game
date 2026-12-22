@@ -500,6 +500,61 @@ class PowerGenerationProcessorTest {
                 "the protected low-load request needs less than one kilogram of fuel");
     }
 
+    @Test void activeSheddableFactoryDemandCanBootstrapDemandDrivenGeneration() {
+        GameState base = state(List.of("electricity", "nuclear_fission", "industrial_production",
+                "consumer_goods_mfg", "pyro_iron_smelting", "alloy_steel"), 10.0, 100_000.0);
+        IndustrialFacility steel = com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(
+                new IndustrialFacility("steel", "earth", "alloy_steel", "empire",
+                        IndustrialFacility.PUBLIC_STATE, 1, 1_000, "industrial_worker", false, 0.0));
+        var activeOrder = new com.spaceconquest.engine.economy.BusinessOperatingPlan.Decision(
+                500, true, "active order", 100_000, 100_000);
+        GameState withSteel = base.toBuilder().industrialFacilities(List.of(base.industrialFacilities().getFirst(), steel))
+                .industryAccounts(List.of(IndustryAccount.empty("reactor").withOperatingCash(100_000),
+                        IndustryAccount.empty("steel").withOperatingCash(100_000)))
+                .businessLedger(base.businessLedger().withDecisions(Map.of("steel", activeOrder)))
+                .powerGrids(List.of(new PowerGridState("earth", 0, 0, 0, 0, 0, false))).build();
+
+        var result = generator.process(withSteel, Map.of("reactor", 100), Map.of());
+        var balance = new PowerProcessor().balanceDay(withSteel, result.generationKw(),
+                Map.of("reactor", 100, "steel", 1_000));
+        double fullStaffDemandKwh = ProductionWork.requestedKw(withSteel, steel, 1_000) * 24;
+
+        assertTrue(result.generationKw().getOrDefault("earth", 0.0) > 0,
+                "demand-driven generation should see active industrial demand before its workers are paid: "
+                        + result.generationKw() + ", canOperate=" + FacilityManufacturingCapacity.canOperate(withSteel, steel)
+                        + ", decision=" + withSteel.businessLedger().operatingDecisions().get("steel")
+                        + ", definition=" + PowerProcessor.factoryDefinition(steel));
+        assertEquals(fullStaffDemandKwh, balance.productionEnergyKwh().getOrDefault("steel", 0.0), 0.01,
+                "an active order should forecast assigned capacity even if the previous operating decision was throttled");
+    }
+
+    @Test void protectedLoadWithNoOperatingDecisionDoesNotKeepGenerationRunning() {
+        GameState base = state(List.of("electricity", "nuclear_fission",
+                "surface_water_treatment", "industrial_surface_water_treatment"), 10.0, 500.0);
+        IndustrialFacility water = com.spaceconquest.engine.scenario.ScenarioFactoryAssets.commission(
+                new IndustrialFacility("water", "earth", "industrial_surface_water_treatment", "empire",
+                        IndustrialFacility.PUBLIC_STATE, 1, 2, "technician", false, 0.0));
+        var noWork = new com.spaceconquest.engine.economy.BusinessOperatingPlan.Decision(
+                0, false, "no order", 0, 0);
+        GameState withIdleWater = base.toBuilder().industrialFacilities(List.of(base.industrialFacilities().getFirst(), water))
+                .industryAccounts(List.of(IndustryAccount.empty("reactor").withOperatingCash(500.0),
+                        IndustryAccount.empty("water")))
+                .facilityMarketHubIds(Map.of("reactor", "hub", "water", "hub"))
+                .businessLedger(base.businessLedger().withDecisions(Map.of("water", noWork)))
+                .powerGrids(List.of(new PowerGridState("earth", 0.0, 0.0, 0.0, 0.0, 0.0, false)))
+                .solarSystems(List.of(new SolarSystem("sol", "Sol", "", 0.0, 0.0, 0.0,
+                        1.989e30, 1.0, "Yellow", List.of(new Planet("earth", "Earth", "", 1.0, 1.0,
+                        149_600_000.0, 0.0, 12_742.0, "terrestrial", "nitrogen_oxygen", true, 0.7,
+                        List.of(), List.of(), List.of())), List.of())))
+                .build();
+
+        var result = generator.process(withIdleWater, Map.of("reactor", 100), Map.of());
+
+        assertEquals(0.0, result.generationKw().getOrDefault("earth", 0.0), 1e-8,
+                "an explicit no-work decision should not be projected as protected grid demand");
+        assertEquals(0.0, result.accounts().getFirst().generatedKwh(), 1e-8);
+    }
+
     @Test void anUnfueledPlantDoesNotCurtailAnotherPlantsAvailableOutput() {
         var state = state(List.of("electricity", "nuclear_fission", "combustion_power"), 0, 500);
         var burner = plant("burner", "combustion_power");

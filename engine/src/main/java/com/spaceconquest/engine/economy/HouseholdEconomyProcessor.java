@@ -101,6 +101,7 @@ public class HouseholdEconomyProcessor {
                 .map(com.spaceconquest.engine.industry.SurveyTeam::payrollJob).forEach(payrollFacilities::add);
         payrollFacilities.addAll(state.industrialFacilities());
         payrollFacilities.addAll(com.spaceconquest.engine.industry.FactoryConstruction.payrollJobs(state));
+        var industryPayrollFacilities = IndustryJobSlots.prioritizeCriticalInfrastructure(payrollFacilities);
         Map<String, Race> raceById = new HashMap<>();
         for (Race race : races) raceById.put(race.id(), race);
         Map<String, HouseholdAccount> previous = new HashMap<>();
@@ -178,7 +179,7 @@ public class HouseholdEconomyProcessor {
             for (Planet planet : system.planets()) {
                 processBody(state, planet.id(), true, planet.atmosphere(), system.id(), empire, planet.populations(),
                         residentialHousingCoverage(state, planet.id(), planet.atmosphere(), planet.populations(), raceById), economy, educationServices,
-                        payrollFacilities, raceById, previous, publicJobs, publicTrainingDemand, industryJobs, corporations,
+                        payrollFacilities, industryPayrollFacilities, raceById, previous, publicJobs, publicTrainingDemand, industryJobs, corporations,
                         empires, industryAccounts, paidWorkersByFacility, wagesByFacility, payrollSourcesByFacility,
                         hubs, marketAccounts, taxByBody, grossWagesByBody, publicWagesByBody,
                         serviceWagesByBody,
@@ -190,7 +191,7 @@ public class HouseholdEconomyProcessor {
                 for (Moon moon : planet.moons()) {
                     processBody(state, moon.id(), true, moon.atmosphere(), system.id(), empire, moon.populations(),
                             residentialHousingCoverage(state, moon.id(), moon.atmosphere(), moon.populations(), raceById), economy, educationServices,
-                            payrollFacilities, raceById, previous, publicJobs, publicTrainingDemand, industryJobs, corporations,
+                            payrollFacilities, industryPayrollFacilities, raceById, previous, publicJobs, publicTrainingDemand, industryJobs, corporations,
                             empires, industryAccounts, paidWorkersByFacility, wagesByFacility, payrollSourcesByFacility,
                             hubs, marketAccounts, taxByBody, grossWagesByBody, publicWagesByBody,
                             serviceWagesByBody,
@@ -209,10 +210,12 @@ public class HouseholdEconomyProcessor {
                 atmosphereDaysByStation.put(station.id(), stationAtmosphere);
                 List<IndustrialFacility> stationJobs = new ArrayList<>(payrollFacilities);
                 stationJobs.addAll(orbitalYardJobs(state, station));
+                List<IndustrialFacility> stationIndustryPayrollJobs =
+                        IndustryJobSlots.prioritizeCriticalInfrastructure(stationJobs);
                 processBody(state, station.id(), false, "none", system.id(), empire, station.populations(),
                         ResidentialHousingCoverage.evaluateEnclosed(station.habitationCapacityByAtmosphereProfile(),
                                 station.populations(), raceById), economy, educationServices,
-                        stationJobs, raceById, previous, publicJobs, publicTrainingDemand, industryJobs,
+                        stationJobs, stationIndustryPayrollJobs, raceById, previous, publicJobs, publicTrainingDemand, industryJobs,
                         corporations, empires, industryAccounts, paidWorkersByFacility,
                         wagesByFacility, payrollSourcesByFacility, hubs, marketAccounts, taxByBody, grossWagesByBody,
                         publicWagesByBody, serviceWagesByBody, infrastructureWagesBySystem, welfareByBody, accounts, energyPrices, purchases, provisions,
@@ -225,7 +228,7 @@ public class HouseholdEconomyProcessor {
             for (var belt : system.asteroidBelts()) {
                 if (belt.populations().isEmpty()) continue;
                 processBody(state, belt.id(), false, "none", system.id(), empire, belt.populations(), Map.of(), economy, educationServices,
-                        payrollFacilities, raceById, previous, publicJobs, publicTrainingDemand, industryJobs,
+                        payrollFacilities, industryPayrollFacilities, raceById, previous, publicJobs, publicTrainingDemand, industryJobs,
                         corporations, empires, industryAccounts, paidWorkersByFacility,
                         wagesByFacility, payrollSourcesByFacility, hubs, marketAccounts, taxByBody, grossWagesByBody,
                         publicWagesByBody, serviceWagesByBody, infrastructureWagesBySystem, welfareByBody, accounts, energyPrices, purchases,
@@ -352,7 +355,9 @@ public class HouseholdEconomyProcessor {
                              String systemId, Empire empire,
                              List<Population> populations,
                              Map<String, ResidentialHousingCoverage.Coverage> housingCoverage,
-                             SystemEconomy economy, WorkforceSkillPolicy.EducationServices educationServices, List<IndustrialFacility> facilities, Map<String, Race> races,
+                             SystemEconomy economy, WorkforceSkillPolicy.EducationServices educationServices,
+                             List<IndustrialFacility> facilities, List<IndustrialFacility> industryPayrollFacilities,
+                             Map<String, Race> races,
                              Map<String, HouseholdAccount> previous, Map<String, Long> publicJobs,
                              Map<String, Long> publicTrainingDemand,
                              Map<String, Integer> industryJobs,
@@ -567,7 +572,7 @@ public class HouseholdEconomyProcessor {
             publicTrainingDemand.computeIfPresent(first.professionId(), (profession, remaining) -> Math.max(0, remaining - working));
             double publicPay = publicHired * wage;
             IndustryHire industryHire = payIndustryWorkers(bodyId, empire.id(), first.professionId(),
-                    working - publicHired, wage, facilities, industryJobs, corporations, empires,
+                    working - publicHired, wage, industryPayrollFacilities, industryJobs, corporations, empires,
                     industryAccounts, paidWorkersByFacility, wagesByFacility, payrollSourcesByFacility);
             double industrialPay = industryHire.wages();
             long serviceHired = 0;
@@ -869,22 +874,34 @@ public class HouseholdEconomyProcessor {
             double preferredFoodSavingsFloor = SAVINGS_SPENDING_POLICY.protectedCredits(
                     openingSavings, currentCashFlow, wallet.spent, wallet.credits);
             FoodPurchase preferredFood = purchasePreferredFood(bodyId, householdStratum, headcount,
-                    foodEligible && water.fulfillment() >= 1 - 1e-9, requirements, unmetBasic,
+                    foodEligible, requirements, unmetBasic,
                     provisions, wallet, electricityNeed * tariff, welfare, preferredFoodSavingsFloor,
                     hubs, marketAccounts, key, purchases, foodPolicy,
                     foodStock);
             if (foodEligible) {
+                double requiredStapleKg = foodPolicy.subsistenceFood().requiredKg(headcount);
                 double fallbackStaple = foodPolicy.fallbackStapleKg(headcount, requirements,
                         preferredFood.basicBoughtKg(), preferredFood.exclusiveBoughtKg(),
                         preferredFood.animalSourceBoughtKg());
+                fallbackStaple = Math.max(0, fallbackStaple
+                        - preferredFood.additionalFoodCaloriesKcal() / foodPolicy.subsistenceFood().kilocaloriesPerKg());
                 requirements.put(stapleFoodId, fallbackStaple);
                 double stapleFromPantry = withdraw(foodStock, stapleFoodId, fallbackStaple);
                 double stapleFromProvisions = stapleFromPantry
                         + withdraw(provisions, stapleFoodId, fallbackStaple - stapleFromPantry);
                 double stapleBought = stapleFromProvisions + buy(key, bodyId, stapleFoodId,
                         fallbackStaple - stapleFromProvisions, wallet, 0.0, hubs, marketAccounts, purchases);
-                if (stapleBought + 0.000001 < fallbackStaple)
-                    unmetBasic.put(stapleFoodId, fallbackStaple - stapleBought);
+                double providedKcal = preferredFood.basicBoughtKg() * foodPolicy.basicFood().kilocaloriesPerKg()
+                        + preferredFood.exclusiveBoughtKg() * foodPolicy.luxuryFood().kilocaloriesPerKg()
+                        + preferredFood.animalSourceBoughtKg() * foodPolicy.animalSourceFood().kilocaloriesPerKg()
+                        + preferredFood.additionalFoodCaloriesKcal()
+                        + stapleBought * foodPolicy.subsistenceFood().kilocaloriesPerKg();
+                double unmetStapleEquivalent = Math.max(0, requiredStapleKg
+                        - providedKcal / foodPolicy.subsistenceFood().kilocaloriesPerKg());
+                requirements.put(stapleFoodId, requiredStapleKg);
+                if (unmetStapleEquivalent > 0.000001)
+                    unmetBasic.put(stapleFoodId, unmetStapleEquivalent);
+                else unmetBasic.remove(stapleFoodId);
             }
             wallet.protectedNonPrimaryCredits = SAVINGS_SPENDING_POLICY.protectedCredits(
                     openingSavings, currentCashFlow, wallet.spent, wallet.credits);
@@ -1584,7 +1601,8 @@ public class HouseholdEconomyProcessor {
                                    double consumerGoodsCoverage, Map<String, Double> foodMet) {}
     private record FoodPurchase(double basicRequestedKg, double exclusiveRequestedKg,
                                 double basicBoughtKg, double exclusiveBoughtKg,
-                                double animalSourceRequestedKg, double animalSourceBoughtKg) {}
+                                double animalSourceRequestedKg, double animalSourceBoughtKg,
+                                double additionalFoodCaloriesKcal) {}
 
     private FoodPurchase purchasePreferredFood(String body, String stratum, long people, boolean eligible,
             Map<String, Double> requirements, Map<String, Double> unmet, Map<String, Double> provisions, Wallet wallet,
@@ -1596,11 +1614,13 @@ public class HouseholdEconomyProcessor {
         double basic = policy.foodKgForStratum(false, stratum, people, requirements);
         double exclusive = policy.foodKgForStratum(true, stratum, people, requirements);
         double animalSource = policy.animalSourceKgForStratum(stratum, people, requirements);
+        double additionalFoodCalories = eligible && "artisan".equals(stratum)
+                ? consumeArtisanPantryCalories(people, retainedFood, policy) : 0;
         if (!eligible || preference.basicFoodShare() + preference.exclusiveFoodShare() <= 0 && animalSource <= 0)
-            return new FoodPurchase(basic, exclusive, 0, 0, animalSource, 0);
+            return new FoodPurchase(basic, exclusive, 0, 0, animalSource, 0, additionalFoodCalories);
         double retainedAnimalSource = withdraw(retainedFood, policy.animalSourceFood().materialId(), animalSource);
         if (!unmet.isEmpty()) return new FoodPurchase(basic, exclusive, 0, 0,
-                animalSource, retainedAnimalSource);
+                animalSource, retainedAnimalSource, additionalFoodCalories);
         double protectedPreferenceCredits = protectedElectricityCredits + protectedWelfareCredits
                 + protectedSavingsCredits;
         double basicBought = 0, exclusiveBought = 0;
@@ -1624,7 +1644,31 @@ public class HouseholdEconomyProcessor {
                 animalSource - retainedAnimalSource,
                 people, requirements, provisions, retainedFood, basicBought, exclusiveBought, 0, wallet,
                 protectedPreferenceCredits, hubs, markets, walletId, purchases, policy);
-        return new FoodPurchase(basic, exclusive, basicBought, exclusiveBought, animalSource, animalBought);
+        return new FoodPurchase(basic, exclusive, basicBought, exclusiveBought, animalSource, animalBought,
+                additionalFoodCalories);
+    }
+
+    private double consumeArtisanPantryCalories(long people, Map<String, Double> retainedFood,
+            HouseholdNeedsPolicy policy) {
+        double remainingKcal = policy.preferenceForStratum("artisan").dailyEnergyKcal() * Math.max(0, people);
+        Map<String, Double> calorieDensity = Map.of(
+                policy.subsistenceFood().materialId(), policy.subsistenceFood().kilocaloriesPerKg(),
+                policy.basicFood().materialId(), policy.basicFood().kilocaloriesPerKg(),
+                policy.luxuryFood().materialId(), policy.luxuryFood().kilocaloriesPerKg(),
+                policy.animalSourceFood().materialId(), policy.animalSourceFood().kilocaloriesPerKg());
+        double consumedKcal = 0;
+        for (String material : List.of(policy.subsistenceFood().materialId(), policy.basicFood().materialId(),
+                policy.luxuryFood().materialId(), policy.animalSourceFood().materialId())) {
+            double density = calorieDensity.getOrDefault(material, 0.0);
+            if (density <= 0 || remainingKcal <= 0) continue;
+            double consumedKg = Math.min(retainedFood.getOrDefault(material, 0.0), remainingKcal / density);
+            if (consumedKg <= 0) continue;
+            withdraw(retainedFood, material, consumedKg);
+            double calories = consumedKg * density;
+            consumedKcal += calories;
+            remainingKcal = Math.max(0, remainingKcal - calories);
+        }
+        return consumedKcal;
     }
 
     private double buyPreferredTier(String body, String material, double requested, long people,

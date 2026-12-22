@@ -5,6 +5,7 @@ import com.spaceconquest.engine.GalaxyGenerator;
 import com.spaceconquest.engine.industry.DevelopedFactory;
 import com.spaceconquest.engine.industry.ProductionEquipment;
 import com.spaceconquest.engine.industry.IndustryRecipeCatalog;
+import com.spaceconquest.engine.industry.FacilityMaintenancePolicy;
 import com.spaceconquest.engine.industry.OperatingReservePolicy;
 import com.spaceconquest.engine.technology.DevelopmentKnowledge;
 import org.junit.jupiter.api.Test;
@@ -142,6 +143,82 @@ class OpeningIndustryLineSizingTest {
                 "Opening pig-iron refining needs its own purchased input buffer");
     }
 
+    @Test void openingMarketIncludesMachineToolMaintenanceDemandAndReserve() throws Exception {
+        var state = new GalaxyGenerator().generateGameState(2, 0, GameStartScenario.PRE_SPACE_FLIGHT);
+        var producer = state.industrialFacilities().stream()
+                .filter(facility -> facility.applicationId().equals("machine_tool_manufacturing"))
+                .findFirst().orElseThrow();
+        var hub = state.commercialHubs().stream()
+                .filter(candidate -> candidate.entityId().equals(producer.planetId()))
+                .findFirst().orElseThrow();
+        var machineToolOrder = hub.activeOrders().get("metalworking_tools_l1");
+        var refreshedOrder = new com.spaceconquest.engine.market.MarketDemandProcessor()
+                .refreshOpeningUse(state, com.spaceconquest.engine.DataModelLoader.loadRaces()).stream()
+                .filter(candidate -> candidate.entityId().equals(producer.planetId()))
+                .findFirst().orElseThrow().activeOrders().get("metalworking_tools_l1");
+        double maintenanceKgPerDay = state.industrialFacilities().stream()
+                .filter(facility -> facility.planetId().equals(producer.planetId()))
+                .mapToDouble(facility -> com.spaceconquest.engine.industry.FacilityMaintenancePolicy
+                        .dailyMaterialRequirements(state, facility).getOrDefault("metalworking_tools_l0", 0.0))
+                .sum();
+        double roundedMaintenanceKgPerDay = com.spaceconquest.engine.PhysicalUnitRounding
+                .kilograms(maintenanceKgPerDay);
+
+        assertNotNull(machineToolOrder);
+        assertTrue(maintenanceKgPerDay > 0);
+        assertTrue(machineToolOrder.demandKg() >= roundedMaintenanceKgPerDay,
+                "Opening demand " + machineToolOrder.demandKg() + " must include "
+                        + maintenanceKgPerDay + " kg/day of installed tool replacement; refresh reports "
+                        + refreshedOrder.demandKg() + ", hub=" + hub.entityId() + ", opening stock="
+                        + machineToolOrder.supplyKg() + ", refreshed stock=" + refreshedOrder.supplyKg());
+        assertTrue(machineToolOrder.supplyKg() >= roundedMaintenanceKgPerDay
+                        * com.spaceconquest.engine.market.MarketStockpilePolicy.refillHorizonDays(),
+                "The mature opening market must carry its configured tool replacement reserve");
+    }
+
+    @Test void openingMachineToolCapacityCoversMaintenanceForRetainedAndNewFacilities() throws Exception {
+        var generated = new GalaxyGenerator().generateGameState(2, 0, GameStartScenario.PRE_SPACE_FLIGHT);
+        var definition = OpeningIndustryDefinition.load().stream()
+                .filter(value -> value.scenario() == GameStartScenario.PRE_SPACE_FLIGHT).findFirst().orElseThrow();
+        String openingPrefix = "opening:" + definition.empireId() + ":";
+        var state = generated.toBuilder()
+                .industrialFacilities(generated.industrialFacilities().stream()
+                        .filter(facility -> !facility.id().startsWith(openingPrefix)).toList())
+                .industryAccounts(generated.industryAccounts().stream()
+                        .filter(account -> !account.facilityId().startsWith(openingPrefix)).toList())
+                .geologicalDeposits(generated.geologicalDeposits().stream()
+                        .filter(deposit -> !deposit.id().startsWith(openingPrefix)).toList())
+                .build();
+        var home = state.solarSystems().getFirst().planets().stream()
+                .filter(planet -> !planet.populations().isEmpty()).max(java.util.Comparator.comparingLong(
+                        planet -> planet.populations().stream().mapToLong(population -> population.totalCount()).sum()))
+                .orElseThrow();
+        var owner = state.empires().stream().filter(empire -> empire.id().equals(definition.empireId()))
+                .findFirst().orElseThrow();
+        var plan = new OpeningIndustryPlan(definition, state, owner, home);
+        plan.balancePower();
+
+        var coveredFacilities = new java.util.ArrayList<>(state.industrialFacilities().stream()
+                .filter(facility -> facility.planetId().equals(home.id())
+                        && !definition.replacesExistingFacility(facility.applicationId())).toList());
+        coveredFacilities.addAll(plan.facilities());
+        double requiredToolsKgPerDay = coveredFacilities.stream()
+                .mapToDouble(facility -> FacilityMaintenancePolicy.dailyMaterialRequirements(state, facility).entrySet()
+                        .stream().filter(entry -> entry.getKey().equals("metalworking_tools_l0")
+                                || entry.getKey().equals("metalworking_tools_l1"))
+                        .mapToDouble(java.util.Map.Entry::getValue).sum())
+                .sum();
+        var machineTools = DevelopmentKnowledge.definition("machine_tool_manufacturing").generation(1).recipe();
+        double plannedToolCapacityKgPerDay = machineTools.outputsKg().get("metalworking_tools_l1")
+                * plan.baseBatches("machine_tool_manufacturing")
+                * plan.units.get("machine_tool_manufacturing");
+        plannedToolCapacityKgPerDay += plan.installedOutputKgPerDay.getOrDefault("metalworking_tools_l1", 0.0);
+
+        assertTrue(plannedToolCapacityKgPerDay >= requiredToolsKgPerDay,
+                "Opening tool capacity " + plannedToolCapacityKgPerDay + " kg/day must cover retained and new "
+                        + "facility maintenance of " + requiredToolsKgPerDay + " kg/day");
+    }
+
     @Test void pigIronRefiningUsesItsDeclaredAutomaticOperatingReserve() throws Exception {
         var policy = OperatingReservePolicy.forFacilityApplication("pig_iron_refining");
 
@@ -164,6 +241,12 @@ class OpeningIndustryLineSizingTest {
                 "Large opening sectors should scale line capacity instead of exposing thousands of lines");
         var consumerGoods = equipped.stream().filter(facility -> facility.applicationId().equals("consumer_goods_mfg"))
                 .findFirst().orElseThrow();
+        var machineTools = equipped.stream().filter(facility -> facility.applicationId().equals("machine_tool_manufacturing"))
+                .findFirst().orElseThrow();
+        var machineToolCrew = DevelopmentKnowledge.definition("machine_tool_manufacturing")
+                .generation(1).equipmentTemplate("machine_tool_manufacturing").referenceWorkersByProfession();
+        assertEquals(machineToolCrew, machineTools.productionEquipment().referenceWorkersByProfession(),
+                "Opening capacity scaling and commissioning must retain the application crew mix");
         var consumerAccount = state.industryAccounts().stream()
                 .filter(value -> value.facilityId().equals(consumerGoods.id())).findFirst().orElseThrow();
         var consumerOwner = state.corporations().stream()

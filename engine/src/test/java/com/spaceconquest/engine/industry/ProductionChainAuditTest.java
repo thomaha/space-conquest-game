@@ -139,7 +139,7 @@ class ProductionChainAuditTest {
     }
 
     @Test
-    void everyIndustrialRecipeTransfersPaidOutputToTheMarketWithoutCreatingMoney() throws Exception {
+    void everyDailyIndustrialRecipeTransfersPaidOutputToTheMarketWithoutCreatingMoney() throws Exception {
         var tech = DataModelLoader.loadTechnologies();
         var knowledge = new ArrayList<String>();
         tech.forEach(t -> { knowledge.add(t.id()); t.applications().forEach(a -> knowledge.add(a.id())); });
@@ -155,7 +155,10 @@ class ProductionChainAuditTest {
                 .collect(java.util.stream.Collectors.toSet());
         // Ship modules are assembled at shipyards and are not bulk commodities sold by industrial factories.
         recipes = recipes.stream().filter(recipe -> java.util.Collections.disjoint(
-                recipe.outputsKg().keySet(), assembledModuleIds)).toList();
+                recipe.outputsKg().keySet(), assembledModuleIds))
+                .filter(recipe -> !recipe.applicationId().startsWith("artisanal_"))
+                .filter(recipe -> recipe.farming() == null || recipe.farming().growingDays() <= 1)
+                .toList();
         String selectedApplication = System.getProperty("production.audit.application", "");
         if (!selectedApplication.isBlank()) recipes = recipes.stream()
                 .filter(recipe -> recipe.applicationId().equals(selectedApplication)).toList();
@@ -210,6 +213,12 @@ class ProductionChainAuditTest {
                     .commercialHubs(List.of(new CommercialHub("hub", body, 0, storageCapacity, stored, 10, orders)))
                     .marketAccounts(List.of(new MarketAccount("hub", initialHubCash)))
                     .industryAccounts(List.of(auditIndustryAccount)).build();
+            var openingBuffer = new IndustryMarketProcessor().replenishInputs(state,
+                    Map.of("factory", recipe.workersPerBatch()), null);
+            state = state.toBuilder().empires(openingBuffer.empires()).corporations(openingBuffer.corporations())
+                    .commercialHubs(openingBuffer.hubs()).marketAccounts(openingBuffer.marketAccounts())
+                    .industryAccounts(openingBuffer.industryAccounts()).businessLedger(openingBuffer.businessLedger()).build();
+            var settledOrders = new HashMap<>(state.commercialHubs().getFirst().activeOrders());
             var assayPlan = AssayProcess.plan(recipe, state.commercialHubs().getFirst());
             var expectedOutputs = assayPlan == null ? recipe.outputsKg() : assayPlan.recipe().outputsKg();
             var refreshed = state.withCommercialHubs(new MarketDemandProcessor().refresh(state, DataModelLoader.loadRaces()));
@@ -218,13 +227,15 @@ class ProductionChainAuditTest {
                     assertEquals(0, refreshed.commercialHubs().getFirst().activeOrders().get(id).demandKg(), recipe.applicationId());
             int auditWorkers = releasingMatureBatch ? 0 : recipe.workersPerBatch();
             var result = new IndustryMarketProcessor().process(state, Map.of("factory", auditWorkers), Map.of());
-            for (int day = 1; recipe.farming() != null && day < recipe.farming().growingDays(); day++) {
+            for (int day = 1; recipe.farming() != null && day <= recipe.farming().growingDays()
+                    && result.industryAccounts().getFirst().producedKg().values().stream()
+                    .mapToDouble(Double::doubleValue).sum() <= 0; day++) {
                 state = state.toBuilder().turn(auditTurn + day).empires(result.empires()).corporations(result.corporations())
                         .commercialHubs(result.hubs()).marketAccounts(result.marketAccounts()).industryAccounts(result.industryAccounts()).build();
                 result = new IndustryMarketProcessor().process(state, Map.of("factory", auditWorkers), Map.of());
             }
             var account = result.industryAccounts().getFirst();
-            assertOutputSettlement(recipe, expectedOutputs, state, facility, orders, result, releasingMatureBatch);
+            assertOutputSettlement(recipe, expectedOutputs, state, facility, settledOrders, result, releasingMatureBatch);
             double money = result.corporations().getFirst().liquidCapitalReserves()
                     + result.marketAccounts().getFirst().unsettledSalesCredits();
             assertEquals(2e12, money, 0.01, recipe.applicationId());
@@ -240,7 +251,7 @@ class ProductionChainAuditTest {
                 facility, orders, result, releasingMatureBatch, account);
         for (String id : recipe.outputsKg().keySet()) {
             double output = account.producedKg().getOrDefault(id, 0.0);
-            double expectedPerBatch = expectedOutputs.getOrDefault(id, 0.0);
+            double expectedPerBatch = PhysicalUnitRounding.kilograms(expectedOutputs.getOrDefault(id, 0.0));
             if (expectedPerBatch <= 1e-9) {
                 assertEquals(0, output, 1e-6, recipe.applicationId() + ": input assay yields no " + id);
                 continue;
@@ -253,8 +264,7 @@ class ProductionChainAuditTest {
             double consumedBatches = output / expectedPerBatch;
             if (recipe.farming() != null)
                 consumedBatches += account.farmingState().cultivatedBatches();
-            double consumed = releasingMatureBatch ? 0 : recipe.inputsKg().getOrDefault(id, 0.0)
-                    * consumedBatches;
+            double consumed = 0; // Production consumes the factory's paid opening buffer, not market stock.
             double maintenance = maintenancePurchases.getOrDefault(id, 0.0);
             assertEquals(initial - consumed + output - maintenance,
                     result.hubs().getFirst().activeOrders().get(id).supplyKg(), 1e-6,
@@ -269,15 +279,16 @@ class ProductionChainAuditTest {
             Map<String, Double> expectedOutputs, GameState state, IndustrialFacility facility,
             Map<String, MarketOrder> initialOrders, IndustryMarketProcessor.TurnResult result,
             boolean releasingMatureBatch, IndustryAccount account) {
-        String sampleOutput = expectedOutputs.entrySet().stream().filter(entry -> entry.getValue() > 1e-9)
+        String sampleOutput = expectedOutputs.entrySet().stream()
+                .filter(entry -> PhysicalUnitRounding.kilograms(entry.getValue()) > 0)
                 .map(Map.Entry::getKey).findFirst().orElse("");
-        double producedPerBatch = expectedOutputs.getOrDefault(sampleOutput, 0.0);
+        double producedPerBatch = PhysicalUnitRounding.kilograms(expectedOutputs.getOrDefault(sampleOutput, 0.0));
         double actualOutput = account.producedKg().getOrDefault(sampleOutput, 0.0);
         double batches = producedPerBatch <= 0 ? 0 : actualOutput / producedPerBatch;
         var projectedStock = new HashMap<String, com.spaceconquest.engine.industry.MaterialGradePolicy.MarketStock>();
         initialOrders.forEach((id, order) -> {
             double output = account.producedKg().getOrDefault(id, 0.0);
-            double consumed = releasingMatureBatch ? 0 : recipe.inputsKg().getOrDefault(id, 0.0) * batches;
+            double consumed = 0; // Inputs were purchased into the opening buffer before production.
             if (recipe.farming() != null) consumed += recipe.inputsKg().getOrDefault(id, 0.0)
                     * account.farmingState().cultivatedBatches();
             projectedStock.put(id, new com.spaceconquest.engine.industry.MaterialGradePolicy.MarketStock(

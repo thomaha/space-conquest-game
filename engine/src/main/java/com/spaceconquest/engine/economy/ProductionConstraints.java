@@ -56,8 +56,10 @@ public final class ProductionConstraints {
                 : unstockedInputCost(inputPlan, inputInventory, marketStock) / inputPlan.batches();
         double inputs = inputCostPerBatch * supportedBatches;
         // Input-aware grid requests shrink before dispatch; absent inputs are not evidence of a power shortage.
-        add(result, "Electricity", "kWh", batches <= 0 ? 0 : energy * supportedBatches / batches,
+        double availableEnergy = forecast.priceSignalEnergyKwh().getOrDefault(facility.id(),
                 forecast.productionEnergyKwh().getOrDefault(facility.id(), 0.0));
+        add(result, "Electricity", "kWh", batches <= 0 ? 0 : energy * supportedBatches / batches,
+                availableEnergy);
         double payroll = FacilityPayroll.dailyCostCredits(facility, facility.allocatedWorkers());
         double cost = inputs + payroll + FacilitySupplyPricing.declaredMaintenance(facility)
                 + energy * forecast.tariffs().getOrDefault(facility.planetId(), .02);

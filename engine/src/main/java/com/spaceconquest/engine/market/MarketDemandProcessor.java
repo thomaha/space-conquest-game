@@ -42,6 +42,15 @@ public class MarketDemandProcessor {
     private volatile ManagedGoodsCache managedGoodsCache;
 
     public List<CommercialHub> refresh(GameState state, List<Race> races) {
+        return refresh(state, races, true);
+    }
+
+    /** Refreshes opening use without adding demand to refill market stockpiles. */
+    public List<CommercialHub> refreshOpeningUse(GameState state, List<Race> races) {
+        return refresh(state, races, false);
+    }
+
+    private List<CommercialHub> refresh(GameState state, List<Race> races, boolean includeStockpileRefill) {
         Map<String, OrbitalStation> stationsById = stationIndex(state.orbitalStations());
         Map<String, List<OrbitalStation>> stationsBySystem = stationsBySystem(state.orbitalStations());
         Map<String, Empire> ownersBySystem = ownersBySystem(state.empires());
@@ -189,9 +198,9 @@ public class MarketDemandProcessor {
             var orders = new MarketOrderUpdates(hub.activeOrders());
             var totalUseDemand = new HashMap<>(OpeningIndustryMarketDemand.withBenchmarkFloor(demand,
                     openingOutputDemandByBody.getOrDefault(hub.entityId(), Map.of())));
-            addStockpileDemand(state, hub, totalUseDemand);
-            var orderDemand = MarketGradeDemandPolicy.routeToLocalProductionGrades(
-                    totalUseDemand, locallyProducedMaterials, com.spaceconquest.engine.industry.MaterialGradePolicy.catalog());
+            var orderDemand = new HashMap<>(MarketGradeDemandPolicy.routeToLocalProductionGrades(
+                    totalUseDemand, locallyProducedMaterials, com.spaceconquest.engine.industry.MaterialGradePolicy.catalog()));
+            if (includeStockpileRefill) addStockpileDemand(state, hub, orderDemand, locallyProducedMaterials);
             Set<String> stockpileGoods = MarketStockpilePolicy.baseTargetsKg().keySet();
             for (String resource : managedGoods) updateDemandOrder(orders, orderDemand, resource);
             for (String resource : stockpileGoods)
@@ -353,8 +362,12 @@ public class MarketDemandProcessor {
                 .residentServiceInputCostCredits(state, bodyId, residents);
     }
 
-    private void addStockpileDemand(GameState state, CommercialHub hub, Map<String, Double> demand) {
-        MarketStockpilePolicy.baseTargetsKg().forEach((resource, target) -> {
+    private void addStockpileDemand(GameState state, CommercialHub hub, Map<String, Double> demand,
+                                    Set<String> locallyProducedMaterials) {
+        var targetsByLocalGrade = MarketGradeDemandPolicy.routeStockpileTargetsToLocalProductionGrades(
+                MarketStockpilePolicy.baseTargetsKg(), locallyProducedMaterials,
+                com.spaceconquest.engine.industry.MaterialGradePolicy.catalog());
+        targetsByLocalGrade.forEach((resource, target) -> {
             if ("purified_water".equals(resource)
                     && MarketStoragePolicy.surfaceWaterOnDemand(state, hub.entityId())) return;
             if (hub.stockTargets().containsKey(resource)) return;
@@ -400,12 +413,13 @@ public class MarketDemandProcessor {
             return new FacilityMarketDemand(Map.copyOf(demand), Set.of());
         PowerPlantCatalog.Plant plant = PowerPlantCatalog.forFacility(facility);
         if (plant != null) {
+            int requestedWorkers = inputDemandWorkers(state, facility);
             if (com.spaceconquest.engine.industry.PowerGenerationProcessor.researchAllows(state, facility, plant)
-                    && facility.tier() > 0 && facility.allocatedWorkers() > 0
+                    && facility.tier() > 0 && requestedWorkers > 0
                     && FacilityManufacturingCapacity.canOperate(state, facility)
                     && plant.fuelMaterialId() != null) {
                 double scale = com.spaceconquest.engine.industry.GenerationCapacity.scale(facility, plant,
-                        facility.allocatedWorkers());
+                        requestedWorkers);
                 demand.merge(plant.fuelMaterialId(), plant.fuelKgPerTierDay() * scale, Double::sum);
             }
             return new FacilityMarketDemand(Map.copyOf(demand), Set.of());
@@ -416,7 +430,7 @@ public class MarketDemandProcessor {
                 || facility.tier() < recipe.minTier()
                 || !FacilityManufacturingCapacity.canOperate(state, facility))
             return new FacilityMarketDemand(Map.copyOf(demand), Set.of());
-        int requestedWorkers = facility.allocatedWorkers();
+        int requestedWorkers = inputDemandWorkers(state, facility);
         double batches;
         if (com.spaceconquest.engine.industry.ProductionWork.definition(facility.applicationId()) != null)
             batches = com.spaceconquest.engine.industry.ProductionWork.quote(state, facility,
@@ -429,8 +443,19 @@ public class MarketDemandProcessor {
                 com.spaceconquest.engine.industry.FactoryStaffing.replenishmentBatches(state, facility, recipe, hub));
         recipe.inputsKg().forEach((resource, kg) ->
                 demand.merge(resource, demandBackedBatches * kg, Double::sum));
-        Set<String> primaryOutputs = demandBackedBatches <= 0 ? Set.of() : recipe.primaryOutputMaterials();
+        // Route material demand to any locally installed output that can run.
+        // Conditioning this on demand-backed batches creates a circular startup
+        // gap for maintenance demand: the producer is only recognized after it
+        // already has market demand, but the demand is stored under a lower grade.
+        Set<String> primaryOutputs = requestedBatches <= 0 ? Set.of() : recipe.primaryOutputMaterials();
         return new FacilityMarketDemand(Map.copyOf(demand), primaryOutputs);
+    }
+
+    static int inputDemandWorkers(GameState state, IndustrialFacility facility) {
+        int allocated = Math.max(0, facility.allocatedWorkers());
+        var priorDecision = state.businessLedger().operatingDecisions().get(facility.id());
+        if (priorDecision == null) return allocated;
+        return priorDecision.operate() ? Math.min(allocated, priorDecision.requestedWorkers()) : 0;
     }
 
     private Map<String, IndustrialFacility> facilitiesById(List<IndustrialFacility> facilities) {
