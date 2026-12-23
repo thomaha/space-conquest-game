@@ -10,6 +10,32 @@ import static org.junit.jupiter.api.Assertions.*;
 class MunicipalMaterialProcessorTest {
     private final MunicipalMaterialProcessor processor = new MunicipalMaterialProcessor();
 
+    @Test void municipalReplacementMatchesFactoryShellAndEquipmentWear() {
+        var stock = new OreInventory(List.of(
+                new OreLot("precast_concrete", "shell", 3_652_500, OreAssay.standard("precast_concrete")),
+                new OreLot("machinery", "equipment", 3_652_500, OreAssay.standard("machinery"))));
+        var daily = MunicipalAssetReplacementDemand.bySector(Map.of("infrastructure", stock)).get("infrastructure");
+        assertEquals(ConstructionMaterialMaintenance.dailyStructuralReplacementRequirements(
+                Map.of("precast_concrete", 3_652_500.0)).get("precast_concrete"), daily.get("precast_concrete"), 1e-9);
+        assertEquals(ConstructionMaterialMaintenance.dailyEquipmentReplacementRequirements(
+                Map.of("machinery", 3_652_500.0)).get("machinery"), daily.get("machinery"), 1e-9);
+        assertEquals(10 * daily.get("precast_concrete"), daily.get("machinery"), 1e-9);
+    }
+
+    @Test void smallStocksRetireWholeKilogramsAcrossDays() {
+        var stock = new OreInventory(List.of(
+                new OreLot("precast_concrete", "shell", 18_263, OreAssay.standard("precast_concrete"))));
+        var assets = Map.of("infrastructure", stock);
+        double total = 0;
+        for (int turn = 1; turn <= 40; turn++) {
+            double retired = MunicipalAssetReplacementDemand.bySector(assets, turn)
+                    .get("infrastructure").get("precast_concrete");
+            assertTrue(retired == 0 || retired == 1);
+            total += retired;
+        }
+        assertEquals(10, total);
+    }
+
     @Test void zeroSectorAllocationDoesNotBuyThatSectorsMaterials() {
         var initial = municipal(world(true, 1));
         var base = initial.systemEconomies().getFirst();
@@ -93,7 +119,9 @@ class MunicipalMaterialProcessorTest {
         var secondFinance = municipal(nextDay);
         var second = processor.process(secondFinance);
         var secondMaterials = second.balanceSheets().getFirst().municipalMaterials();
-        double retainedAfterWear = initialAggregate * (1 - MunicipalMaterialPolicy.load().annualReplacementRate() / com.spaceconquest.engine.industry.ConstructionMaterialMaintenance.daysPerYear());
+        double retainedAfterWear = initialAggregate - MunicipalAssetReplacementDemand.bySector(
+                firstState.planetaryBalanceSheets().getFirst().municipalMaterials().sectorAssets(), 2)
+                .get("infrastructure").get("construction_aggregate");
         double secondDayAggregate = secondMaterials.sectorAssets().get("infrastructure")
                 .massKg("construction_aggregate");
 
@@ -147,12 +175,11 @@ class MunicipalMaterialProcessorTest {
         var basket = policy.basket(List.of(), Set.of());
         assertEquals(1.5 * 775, basket.get("construction_aggregate"), 1e-9,
                 "Road and rail aggregate use is 45% versus concrete's 30% share.");
-        double dailyReplacementFraction = MunicipalMaterialPolicy.load().annualReplacementRate()
-                / com.spaceconquest.engine.industry.ConstructionMaterialMaintenance.daysPerYear();
+        double scheduled = MunicipalAssetReplacementDemand.bySector(
+                initial.planetaryBalanceSheets().getFirst().municipalMaterials().sectorAssets(), 1)
+                .get("infrastructure").get("construction_aggregate");
         assertTrue(purchased.purchasesKg().get("construction_aggregate")
-                        <= initial.planetaryBalanceSheets().getFirst().municipalMaterials()
-                        .sectorAssets().get("infrastructure").massKg("construction_aggregate")
-                        * dailyReplacementFraction + 1e-6,
+                        <= scheduled,
                 "Routine purchases must not exceed infrastructure aggregate retired through wear.");
         assertTrue(purchased.serviceCoverage().get("infrastructure").purchasedCredits()
                         <= purchased.serviceCoverage().get("infrastructure").requiredCredits() + 1e-8,
@@ -195,7 +222,10 @@ class MunicipalMaterialProcessorTest {
         var restored = mapper.readValue(mapper.writeValueAsBytes(save), SaveGame.class).toGameState(2, "RUNNING");
         assertEquals(after.planetaryBalanceSheets(), restored.planetaryBalanceSheets());
         var saleState = after.toBuilder().turn(3).marketAccounts(List.of(new MarketAccount("hub", 1e6))).build();
-        var sold = processor.process(saleState); var sale = sold.balanceSheets().getFirst().municipalMaterials().recyclingSalesCredits();
+        // Isolate the sale from any refund of the previous day's unspent replacement appropriation.
+        var sold = processor.process(saleState, null, Map.of("earth",
+                saleState.planetaryBalanceSheets().getFirst().publicSectorFundingCredits()));
+        var sale = sold.balanceSheets().getFirst().municipalMaterials().recyclingSalesCredits();
         assertTrue(sale > 0);
         assertEquals(saleState.planetaryBalanceSheets().getFirst().totalRevenueCredits() + sale,
                 sold.balanceSheets().getFirst().totalRevenueCredits(), 1e-8);
@@ -263,7 +293,7 @@ class MunicipalMaterialProcessorTest {
         var next = municipal(world(true, 2)).withPlanetaryBalanceSheets(result.balanceSheets());
         var restored = processor.process(next);
         assertTrue(restored.balanceSheets().getFirst().municipalMaterials().purchaseCredits() > 0);
-        var debt = supplied.withPlanetaryBalanceSheets(List.of(supplied.planetaryBalanceSheets().getFirst().withOutstandingDebt(10_000)));
+        var debt = supplied.withPlanetaryBalanceSheets(List.of(supplied.planetaryBalanceSheets().getFirst().withOutstandingDebt(1e6)));
         processor.process(debt).balanceSheets().getFirst().municipalMaterials().serviceCoverage().values()
                 .forEach(c -> assertEquals(0, c.fraction()));
     }
@@ -280,7 +310,7 @@ class MunicipalMaterialProcessorTest {
         var hub = new CommercialHub("hub", "earth", 0, 1e8, orders.values().stream().mapToDouble(MarketOrder::supplyKg).sum(), 1, orders);
         return GameState.builder().turn(turn).solarSystems(List.of(system)).empires(List.of(empire)).commercialHubs(List.of(hub))
                 .systemEconomies(List.of(SystemEconomy.createDefault("sol", "owner", 100000)
-                        .withBudgetAtPopulation(1000, 100000)))
+                        .withBudgetAtPopulation(1e6, 100000)))
                 .marketAccounts(List.of(new MarketAccount("hub", 0)))
                 .planetaryBalanceSheets(List.of(PlanetaryBalanceSheet.createEmpty("earth", "sol", "owner").withUncollectedLocalCredits(1e6))).build();
     }

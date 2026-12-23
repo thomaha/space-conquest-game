@@ -55,13 +55,13 @@ class ServiceSectorPolicyTest {
     @Test
     void operatingInputForecastUsesEachCategoryInputShare() {
         var basic = new ServiceCategoryPolicy.Category("service_worker", 14, 1.05,
-                Map.of("basic", 0.14, "comfortable", 0.10, "affluent", 0.06),
+                Map.of("basic", 0.14, "comfortable", 0.10, "affluent", 0.06, "artisan", 0.07),
                 0.035, 0.04, 0.10, 0.5);
         var skilled = new ServiceCategoryPolicy.Category("skilled_service_worker", 35, 1.05,
-                Map.of("basic", 0.03, "comfortable", 0.05, "affluent", 0.06),
+                Map.of("basic", 0.03, "comfortable", 0.05, "affluent", 0.06, "artisan", 0.015),
                 0.01, 0.005, 0.10, 0.25);
         var professional = new ServiceCategoryPolicy.Category("professional_service_worker", 70, 1.05,
-                Map.of("basic", 0.01, "comfortable", 0.03, "affluent", 0.06),
+                Map.of("basic", 0.01, "comfortable", 0.03, "affluent", 0.06, "artisan", 0.005),
                 0.005, 0.005, 0.20, 0.25);
         var policy = new ServiceCategoryPolicy(Map.of("basic", basic, "skilled", skilled,
                 "professional", professional));
@@ -144,12 +144,14 @@ class ServiceSectorPolicyTest {
         assertEquals(0.14, policy.basic().residentUnits(1, "basic"), 1e-9);
         assertEquals(0.05, policy.skilled().residentUnits(1, "comfortable"), 1e-9);
         assertEquals(0.06, policy.professional().residentUnits(1, "affluent"), 1e-9);
+        assertEquals(0.07, policy.basic().residentUnits(1, "artisan"), 1e-9);
         assertEquals(14.0, policy.basic().referenceDailyWageCredits(), 1e-9);
         assertEquals(35.0, policy.skilled().referenceDailyWageCredits(), 1e-9);
         assertEquals(150.0, policy.professional().referenceDailyWageCredits(), 1e-9);
         assertEquals(0.18, policy.totalResidentUnits(1, "basic"), 1e-9);
         assertEquals(0.18, policy.totalResidentUnits(1, "comfortable"), 1e-9);
         assertEquals(0.18, policy.totalResidentUnits(1, "affluent"), 1e-9);
+        assertEquals(0.09, policy.totalResidentUnits(1, "artisan"), 1e-9);
     }
 
     @Test

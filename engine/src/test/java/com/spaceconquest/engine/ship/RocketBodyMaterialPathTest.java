@@ -87,7 +87,8 @@ class RocketBodyMaterialPathTest {
         assertEquals(java.util.Map.of("aluminum_copper_ship_alloy", 1000.0), alloying.productionRecipe().outputsKg());
         var forming = applications.stream().filter(application -> "ship_structure_forming".equals(application.id()))
                 .findFirst().orElseThrow();
-        assertEquals(1050.0, forming.productionRecipe().inputsKg().get("aluminum_copper_ship_alloy"));
+        assertEquals(750.0, forming.productionRecipe().inputsKg().get("aluminum_copper_ship_alloy"));
+        assertEquals(300.0, forming.productionRecipe().inputsKg().get("aluminum_magnesium_alloy"));
         assertEquals(java.util.Map.of("formed_ship_structure", 1000.0, "aluminum_structural_scrap", 50.0),
                 forming.productionRecipe().outputsKg());
         var steelForming = applications.stream().filter(application -> "steel_armor_plate_forming".equals(application.id()))
@@ -102,8 +103,9 @@ class RocketBodyMaterialPathTest {
         var scrap = materials.stream().filter(material -> "aluminum_structural_scrap".equals(material.id()))
                 .findFirst().orElseThrow();
         assertNotNull(alloy.composition());
-        assertEquals(alloy.composition(), structure.composition());
-        assertEquals(alloy.composition(), scrap.composition());
+        assertEquals(structure.composition(), scrap.composition());
+        assertTrue(structure.composition().getOrDefault("Mg", 0.0) > 0);
+        assertEquals(100.0, structure.composition().values().stream().mapToDouble(Double::doubleValue).sum(), 1e-9);
     }
 
     @Test void blueprintConstructionQuoteConsumesTheSelectedAluminumLithiumFrameStockAtAnyGrade() throws Exception {

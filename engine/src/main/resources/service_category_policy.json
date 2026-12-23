@@ -7,7 +7,8 @@
       "householdUnitsPerResidentDay": {
         "basic": 0.14,
         "comfortable": 0.10,
-        "affluent": 0.06
+        "affluent": 0.06,
+        "artisan": 0.07
       },
       "factoryUnitsPerWorkerDay": 0.035,
       "publicUnitsPerWorkerDay": 0.04,
@@ -21,7 +22,8 @@
       "householdUnitsPerResidentDay": {
         "basic": 0.03,
         "comfortable": 0.05,
-        "affluent": 0.06
+        "affluent": 0.06,
+        "artisan": 0.015
       },
       "factoryUnitsPerWorkerDay": 0.01,
       "publicUnitsPerWorkerDay": 0.005,
@@ -35,7 +37,8 @@
       "householdUnitsPerResidentDay": {
         "basic": 0.01,
         "comfortable": 0.03,
-        "affluent": 0.06
+        "affluent": 0.06,
+        "artisan": 0.005
       },
       "factoryUnitsPerWorkerDay": 0.005,
       "publicUnitsPerWorkerDay": 0.005,

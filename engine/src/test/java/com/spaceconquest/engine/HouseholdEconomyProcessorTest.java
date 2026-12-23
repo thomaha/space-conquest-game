@@ -103,7 +103,6 @@ class HouseholdEconomyProcessorTest {
                         .getOrDefault("farming", 0L) > 0), result.householdAccounts().stream()
                 .map(account -> account.professionId() + "=" + account.employment().workingAge()
                         + "/" + account.employment().artisanActivityWorkers()).toList().toString());
-
         GameState readyForNextDay = initial.toBuilder().turn(initial.turn() + 1)
                 .householdAccounts(result.householdAccounts()).build();
         var nextDay = processor.process(readyForNextDay, List.of(human()));
@@ -131,6 +130,32 @@ class HouseholdEconomyProcessorTest {
                 .mapToLong(account -> account.employment().artisanWorkers()).sum();
         assertTrue(laterArtisans > firstDayArtisans,
                 "Eligible unemployed workers should continue entering artisan farming over time");
+    }
+
+    @Test
+    void matureScenarioStartSeedsFoodFromThePreviousArtisanHarvest() {
+        GameState initialState = state(25);
+        var oldSystem = initialState.solarSystems().getFirst();
+        var oldPlanet = oldSystem.planets().getFirst();
+        var farmablePlanet = new Planet(oldPlanet.id(), oldPlanet.name(), oldPlanet.description(),
+                oldPlanet.mass(), oldPlanet.gravity(), oldPlanet.distance(), oldPlanet.inclination(),
+                12_742, "terrestrial", "nitrogen_oxygen", true, oldPlanet.waterLevel(),
+                oldPlanet.resources(), oldPlanet.moons(), oldPlanet.populations());
+        var farmableSystem = new SolarSystem(oldSystem.id(), oldSystem.name(), oldSystem.description(),
+                oldSystem.x(), oldSystem.y(), oldSystem.z(), oldSystem.sunMass(), oldSystem.sunDiameter(),
+                oldSystem.sunColor(), List.of(farmablePlanet), oldSystem.asteroidBelts());
+        var startingHousehold = new HouseholdAccount("earth", "sol", "empire", "human", "industrial_worker",
+                1_000, 0, 0, 0, 0, 0, Map.of(), 1, 1, 0, 0,
+                HouseholdWellbeing.healthy(), HouseholdEmployment.none());
+        GameState initial = initialState.toBuilder().turn(1).solarSystems(List.of(farmableSystem))
+                .industrialFacilities(List.of()).householdAccounts(List.of(startingHousehold)).build();
+
+        var result = processor.process(initial, List.of(human()));
+
+        assertTrue(result.householdAccounts().stream().anyMatch(account ->
+                        account.employment().artisanActivityWorkers().getOrDefault("farming", 0L) > 0
+                                && account.foodPantry().stockKg().getOrDefault("food_matrix", 0.0) > 0),
+                "A mature scenario start should include edible stores from the previous artisan harvest");
     }
 
     @Test
@@ -210,7 +235,7 @@ class HouseholdEconomyProcessorTest {
 
     @Test
     void foodProcessingRespectsTheHouseholdReserveForCottageProduction() {
-        GameState base = state(25).toBuilder().industrialFacilities(List.of()).build();
+        GameState base = state(25).toBuilder().turn(2).industrialFacilities(List.of()).build();
         var employment = new HouseholdEmployment(1_000, 0, 0, 0, 100, 0.0,
                 Map.of("consumer_goods", 100L));
         var artisan = new HouseholdAccount("earth", "sol", "empire", "human", "artisan",

@@ -175,12 +175,20 @@ public final class SupplyMarketPricing {
                 order.supplyKg(), order.demandKg());
         double supplierSignal = 0;
         double supplierCostFloor = 0;
-        double requestedKg = nativeSurfaceWaterFlow
-                ? order.demandKg()
-                : Math.min(order.demandKg(), wanted);
-        if (nativeSurfaceWaterFlow ? requestedKg > 0 : wanted > buffer * 1e-9) {
-            supplierSignal = replacementPriceSignal(price, offers, requestedKg);
-            supplierCostFloor = replacementPriceSignal(0, offers, requestedKg);
+        // Supplier viability follows daily purchase flow when inventory is near its
+        // normal reserve. A mature opening stock must not hide production costs,
+        // while an unusually large surplus should still ease the price.
+        double requestedKg = order.demandKg();
+        double stockCoverageDays = order.demandKg() > 0
+                ? order.supplyKg() / order.demandKg() : Double.POSITIVE_INFINITY;
+        // A single extra kg above normal coverage must not erase the entire supplier quote.
+        // Ease it out continuously between 110% and twice the normal stock horizon.
+        double surplus = Math.clamp((stockCoverageDays / MarketStockpilePolicy.refillHorizonDays()
+                - 1.10) / 0.90, 0, 1);
+        double influence = nativeSurfaceWaterFlow || wanted > buffer * 1e-9 ? 1 : 1 - surplus * surplus;
+        if (requestedKg > 0 && influence > 0) {
+            supplierSignal = price + influence * (replacementPriceSignal(price, offers, requestedKg) - price);
+            supplierCostFloor = influence * replacementPriceSignal(0, offers, requestedKg);
         }
         price *= OrePricing.stockFactor(order, hub);
         double targetPrice = Math.max(price, supplierSignal);

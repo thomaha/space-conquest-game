@@ -1,0 +1,59 @@
+factory_search: https://www.google.com/search?q=automatic+potato+harvester.+how+heavy+is+it+and+how+big+area+co8uld+it+cover%3F&client=firefox-b-d&hs=HWUW&sca_esv=f9fd9b441763e53d&channel=entpr&biw=2417&bih=1221&sxsrf=AKL5yDgGXKwbwDftCDup_nT1y6bs60fPlQ%3A1796920839494&ei=B9Yaa9TUHdO-wPAPmuOwmQs&uact=5&oq=automatic+potato+harvester.+how+heavy+is+it+and+how+big+area+co8uld+it+cover%3F&gs_lp=Egxnd3Mtd2l6LXNlcnAiTWF1dG9tYXRpYyBwb3RhdG8gaGFydmVzdGVyLiBob3cgaGVhdnkgaXMgaXQgYW5kIGhvdyBiaWcgYXJlYSBjbzh1bGQgaXQgY292ZXI_SLRdUN0QWNRbcAF4AZABAJgBnwGgAaokqgEFMzkuMTK4AQPIAQD4AQGYAiOgAvkbwgIKEAAYRxjWBBiwA8ICDhAAGOQCGNYEGLAD2AEBwgIXEC4Y3AYYuAYY2gYY2AIYyAMYsAPYAQHCAgYQABgWGB7CAgUQIRigAcICBRAhGJ8FwgIHECEYChigAcICBBAhGBWYAwCIBgGQBg-6BgYIARABGAmSBwUxNi4xOaAHhYwBsgcFMTUuMTm4B-8bwgcHMC4yMy4xMsgHVYAIAQ&sclient=gws-wiz-serp&mstk=AUtExfDFGKeU1lHMxaAlWIZUJiRt-vVmGaNLGMgRJ8v33XIxzt9l7_M3p37NcPlXd2TX2WxkrpqpaaH7ZrL9Hl_skUglmwx0fXUK0LaR9ns3ofmFsQDJQbMbLIx3sj9xAAqkHZK1F5bgznIKS9g7cFr4ho0Z9lRSYaUcYXABJi_0rYGTF09gHVQPmT6KE1dVJkw1g5OicMbcOF3K7kTMmxxAyo4Hqfo24-VnV7gz8gqJd3wso_k8fxhwP2dimjp9wfBzr8q67X6-i0KnkvpPwOh_0DQVVwlMgbekBF1e-_zBe4hCwO8DkTgaD6p9oPHcod_Adh1Kjwd-8H8G_Q&csuir=1&aioh=3&aep=154&mtid=6NYaa42_OfiuwPAP3-HN2Qc&udm=50#aof=1
+usage: that search session knows we are making a game and will give reference data for production recipe, power usage and work force with a simple search.
+example: 'same for the carbon anodes' will give detailed data for the production of carbon anodes used for aluminium production.
+
+factory_reference_search_terms:
+- petroleum coke delayed coking yield feedstock percentage refinery
+- coal tar pitch yield coke oven byproduct tonnes per tonne coal
+- prebaked carbon anode production calcined petroleum coke coal tar pitch consumption energy workers plant capacity
+factory_reference_search: https://www.google.com/search?q=prebaked+carbon+anode+production+petroleum+coke+pitch+anode+butts+energy+workforce+delayed+coking+petroleum+coke+yield+coal+tar+pitch+coke+oven+yield
+factory_reference_search_notes: Checked refinery coke yield and feedstock, coke-oven tar/pitch yield, and prebaked-anode recipe, energy, and staffing references. Useful figures found include about 0.13 tonnes of petroleum coke per tonne of delayed-coker feed and anode mixes using calcined petroleum coke, coal-tar pitch, and recycled anode butts. Treat these as reference ranges, since yields vary by feed and process.
+
+factory_reference_search_terms_2:
+- synthetic cryolite production plant capacity tonnes per year power kWh per tonne
+- cryolite production workforce and annual production capacity
+- cryolite consumption kg per tonne primary aluminum
+factory_reference_search_2: https://www.google.com/search?q=synthetic+cryolite+production+plant+capacity+tonnes+per+year+power+kWh+per+tonne+workforce+cryolite+consumption+kg+per+tonne+primary+aluminum
+factory_reference_search_notes_2: Found a synthetic cryolite plant listing with 8,000 tonnes/year capacity and 440 kWh/tonne, a Fluorsid report listing a 5,000 tonnes/year cryolite plant, and a producer report listing 30,000 tonnes/year cryolite capacity with 120 employees company-wide. A reported aluminum consumption range is 20–30 kg cryolite per tonne aluminum, consistent with the modeled 20 kg/t. Use the power and worker figures as approximate plant-scale references, since sources cover different facilities and scopes.
+factory_reference_sources_2:
+- https://www.usedplants.com/-synthetic-cryolite-plant
+- https://fluorsid.com/wp-content/uploads/2023/11/SR2022_FLUORSID-v2.pdf
+- https://www.made-in-china.com/showroom/syntheticcryolite/
+- https://www.sodium-cryolite.com/news/summary-of-chemicals-required-in-the-aluminum-electrolysis-industry-295981.html
+
+factory_reference_search_terms_3:
+- chlor-alkali membrane-cell caustic soda chlorine hydrogen daily output workforce energy consumption
+- sodium hydroxide plant 1000 tonnes per day 180 workers chlorine co-product
+- rock salt mine 300000 tonnes per year 59 workers production capacity
+- industrial salt reference price per kg caustic soda chlorine hydrogen electricity cost
+factory_reference_search_3: https://www.google.com/search?q=chlor-alkali+membrane-cell+caustic+soda+chlorine+hydrogen+daily+output+workforce+energy+consumption+1000+tonnes+per+day+180+workers+rock+salt+mine+300000+tonnes+per+year+59+workers
+factory_reference_search_notes_3: The caustic-soda reference supplied in the conversation specifies 1,000 tonnes/day NaOH, 885 tonnes/day chlorine, about 25 tonnes/day hydrogen, 180 staff and 2,400,000 kWh/day. The model uses the same output and crew scale and a mass-balanced net-reaction recipe; it does not model circulated cooling/brine water, membrane replacement or brine sludge as separate market goods. A Newfoundland mine feasibility report estimates 59-152 staff over a transition from 300,000 to 1,000,000 tonnes/year; the 62-worker modeled mine is aligned with the lower 300,000-tonne/year case. Its 18,000 kWh/day is about 22 kWh per tonne. The cluster tip is to pair alumina-refining caustic demand with a chlorine sink such as titanium chlorination or epichlorohydrin synthesis. The active polypropylene line uses propylene, hydrogen and hydrocarbons and is not a chlorine sink; ordinary polyethylene polymerization is not either. This is a demand-link tip; the engine does not separately enforce a toxic-chlorine storage limit.
+factory_reference_sources_3:
+- https://www.jinhetec.com/blog/in-depth-report-on-caustic-soda-industry-54660.html
+- https://www.asiacho.com/news_detail/68.html
+- https://eurochlor.org/app/uploads/2018/06/12-Electrolysis-production-costs-November-2023.pdf
+- https://keralaenergy.gov.in/files/Resources/Chlor_Alkali_Sector_Report_2018.pdf
+- https://cdn-ceo-ca.s3.amazonaws.com/1hc89fi-nfld_2886.pdf#page=36
+factory_reference_observation_3: In the 30-day seed-43 economy trace the caustic line retained 22.6 million kg of chlorine gas and no chlorine-consuming facility appeared in the active industry ledger. The model has potential chlorine sinks in titanium chlorination, zircon chlorination, hypochlorite preparation and chemical synthesis. Check scenario seeding and local demand before counting those recipes as an operating outlet.
+
+factory_reference_search_terms_4:
+- magnesium metal consumption shares primary aluminum alloying die casting steel desulfurization titanium reduction USGS
+- aluminum 5083 magnesium content shipbuilding and 2024 aluminum copper magnesium aerospace alloy composition
+- global secondary magnesium production and scrap recovery sources
+factory_reference_search_4: https://www.google.com/search?q=magnesium+metal+consumption+shares+primary+aluminum+alloying+die+casting+steel+desulfurization+titanium+reduction+USGS+aluminum+5083+magnesium+content+shipbuilding+2024+aluminum+copper+magnesium+aerospace+alloy+composition+global+secondary+magnesium+scrap+recovery
+factory_reference_search_notes_4: The USGS Mineral Commodity Summaries 2025 gives a U.S. primary-magnesium use split of 65% castings, 22% aluminum-base alloys, 6% iron and steel desulfurization and 7% other uses; this is a national benchmark, not a global split. Shipbuilding alloy 5083 contains about 4.0% to 4.9% Mg. The modeled ship-structure blend uses 1.43% Mg because it also retains a high copper share; it is an Al-Cu-Mg structural proxy and is not a 5083-equivalent alloy. The secondary-magnesium scrap source remains unmodeled in the opening economy.
+factory_reference_sources_4:
+- https://pubs.usgs.gov/periodicals/mcs2025/mcs2025-magnesium-metal.pdf
+- https://www.chnalu.com/en/resource-center/technical-information/en-aw5083-almg4-5mn-aluminium
+- https://www.movemetal.com.tr/en/materials/aluminum-magnesium-alloys/
+
+factory_reference_search_5: https://www.google.com/search?q=industrial+dolomite+quarry+capacity+silica+sand+glass+processing+tonnes+per+hour+cement+clay+quarry+annual+production
+factory_reference_search_notes_5: Use quarry throughput as an order of magnitude. The dolomite reference includes aggregates, the silica plant handles glass sand and the cement quarry handles mixed feed. The selected daily capacities of 2,000 t of dolomite, 1,200 t of quartz rock and 1,500 t of cement clay are game estimates. Coke pitch and magnesium process residues are co-products. Quoted mineral values are approximate reference prices in credits per kg.
+factory_reference_sources_5:
+- https://nora.nerc.ac.uk/id/eprint/534435/1/mpf_dolomite.pdf#page=7
+- https://www.quarrymagazine.com/turnkey-plant-solution-opens-path-to-glass-sand-market/
+- https://www.jrte.org/wp-content/uploads/2023/07/Minimizing-Environmental-Pollution-in-the-Cement-Industry-through-Optimizations.pdf#page=4
+- https://www.intlmag.org/resource/resmgr/docs/membership_central/mg_industry_studies/IMA_Life_Cycle_Analysis_Stud.pdf#page=19
+- https://www.epa.gov/sites/production/files/2020-07/documents/coke-ovens_eia_neshap_final_08-2002.pdf#page=15
+- https://pubs.usgs.gov/periodicals/mcs2026/mcs2026_ver.1.2.pdf
+- https://pubs.usgs.gov/periodicals/mcs2026/mcs2026-sand-industrial.pdf

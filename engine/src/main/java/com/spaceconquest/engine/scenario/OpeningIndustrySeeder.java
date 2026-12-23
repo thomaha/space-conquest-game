@@ -71,7 +71,12 @@ public final class OpeningIndustrySeeder {
                     old == null ? MarketProcessor.basePricePerKg(material) : old.pricePerKg(), 0,
                     old == null ? null : old.withSupply(supplyKg).oreInventory()));
         });
-        plan.residentOutputDemandKgPerDay.forEach((material, kg) -> {
+        // Give downstream plants their replacement orders before upstream input demand is quoted.
+        // The final market refresh recomputes use, so these quantities are never added twice.
+        var openingUse = new TreeMap<>(plan.residentOutputDemandKgPerDay);
+        plan.dailyMaintenance.forEach((material, kg) -> openingUse.merge(material,
+                kg + plan.dailyInputs.getOrDefault(material, 0.0), Math::max));
+        openingUse.forEach((material, kg) -> {
             var old = orders.get(material);
             orders.put(material, new MarketOrder(material, old == null ? 0 : old.supplyKg(),
                     Math.max(old == null ? 0 : old.demandKg(), kg),

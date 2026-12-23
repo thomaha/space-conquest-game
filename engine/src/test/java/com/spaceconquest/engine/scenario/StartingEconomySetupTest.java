@@ -15,7 +15,7 @@ class StartingEconomySetupTest {
     @Test void maintenanceUsesSeparateStructuralAndEquipmentRates() {
         assertEquals(0.05, com.spaceconquest.engine.industry.ConstructionMaterialMaintenance
                 .annualReplacementFraction(), 1e-12);
-        assertEquals(0.01, com.spaceconquest.engine.industry.ConstructionMaterialMaintenance
+        assertEquals(0.005, com.spaceconquest.engine.industry.ConstructionMaterialMaintenance
                 .structuralAnnualReplacementFraction(), 1e-12);
         assertEquals(0.05, com.spaceconquest.engine.industry.ConstructionMaterialMaintenance
                 .equipmentAnnualReplacementFraction(), 1e-12);

@@ -65,7 +65,8 @@ public record OreAssay(Map<String, Double> massPercent, Map<String, Double> hydr
     }
 
     private static Map<String, Double> normalizedPercentages(Map<String, Double> percentages, double total) {
-        if (Double.compare(total, 100) == 0) return Map.copyOf(percentages);
+        // A different iteration order on save/load can move a normalized sum by a few ulps.
+        if (Math.abs(total - 100) <= 4 * Math.ulp(100.0)) return Map.copyOf(percentages);
         double scale = 100 / total;
         var normalized = new TreeMap<String, Double>();
         percentages.forEach((key, value) -> normalized.put(key, value * scale));

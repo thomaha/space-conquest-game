@@ -1063,11 +1063,7 @@ public class IndustryMarketProcessor {
         private final Map<String, Corporation> corporations = new LinkedHashMap<>();
         private final Map<String, CommercialHub> hubs = new LinkedHashMap<>();
         private final Map<String, MarketAccount> marketAccounts = new LinkedHashMap<>();
-        private final Map<String, Double> openingHubFunds = new HashMap<>();
-        private final Map<String, Double> incomingHubFunds = new HashMap<>();
-        private final Map<String, Map<String, Double>> hubPurchaseWeights = new HashMap<>();
-        private final Map<String, Double> hubPurchaseWeightTotals = new HashMap<>();
-        private final Map<String, Map<String, Double>> hubPurchasesByMaterial = new HashMap<>();
+        private final Map<String, HubPurchaseReservations> hubReservations = new HashMap<>();
         private final Map<String, Double> demandBasketCredits = new HashMap<>();
         private final Map<String, GeologicalDeposit> deposits = new LinkedHashMap<>();
         private final Map<String, com.spaceconquest.engine.ecology.WildResourceStock> wildResourceStocks = new LinkedHashMap<>();
@@ -1139,12 +1135,11 @@ public class IndustryMarketProcessor {
             for (CommercialHub item : state.commercialHubs()) hubs.put(item.id(), item);
             for (MarketAccount item : state.marketAccounts()) {
                 marketAccounts.put(item.hubId(), item);
-                openingHubFunds.put(item.hubId(), item.unsettledSalesCredits());
             }
             for (OrbitalStation station : state.orbitalStations()) stationsById.putIfAbsent(station.id(), station);
             for (GeologicalDeposit item : state.geologicalDeposits()) deposits.put(item.id(), item);
             for (var item : state.wildResourceStocks()) wildResourceStocks.put(item.id(), item);
-            initializeHubPurchaseWeights(state);
+            initializeHubReservations(state);
             purchases = sharedPurchases == null ? purchaseQueue(state) : sharedPurchases;
         }
 
@@ -1160,31 +1155,20 @@ public class IndustryMarketProcessor {
                     generatedKwhByGenerator.merge(account.facilityId(), account.generatedKwh(), Double::sum);
         }
 
-        private void initializeHubPurchaseWeights(GameState state) {
-            Map<String, Set<String>> offeredByHub = new HashMap<>();
+        private void initializeHubReservations(GameState state) {
+            Map<String, Map<String, Double>> offeredByHub = new HashMap<>();
             for (IndustrialFacility facility : state.industrialFacilities()) {
                 CommercialHub hub = hubOn(facility);
                 if (hub == null) continue;
-                Set<String> materials = offeredByHub.computeIfAbsent(hub.id(), ignored -> new java.util.HashSet<>());
+                var materials = offeredByHub.computeIfAbsent(hub.id(), ignored -> new HashMap<>());
                 IndustryAccount account = cash.account(facility.id());
                 if (account != null) account.unsoldStockKg().forEach((materialId, kg) -> {
-                    if (kg > INVENTORY_EPSILON_KG) materials.add(materialId);
+                    if (kg > INVENTORY_EPSILON_KG) materials.merge(materialId, kg, Double::sum);
                 });
             }
             for (var hubEntry : offeredByHub.entrySet()) {
                 CommercialHub hub = hubs.get(hubEntry.getKey());
-                Map<String, Double> weights = new HashMap<>();
-                for (String materialId : hubEntry.getValue()) {
-                    MarketOrder order = hub.activeOrders().get(materialId);
-                    if (order == null) continue;
-                    double targetKg = MarketStockpilePolicy.targetStockKg(order);
-                    double gapKg = Math.max(0, targetKg - order.supplyKg());
-                    double coverageDeficit = targetKg <= 0 ? 0 : gapKg / targetKg;
-                    double weight = coverageDeficit * (1.0 + Math.max(0, order.shortcomingScore()));
-                    if (Double.isFinite(weight) && weight > 0) weights.put(materialId, weight);
-                }
-                hubPurchaseWeights.put(hubEntry.getKey(), Map.copyOf(weights));
-                hubPurchaseWeightTotals.put(hubEntry.getKey(), weights.values().stream().mapToDouble(Double::doubleValue).sum());
+                hubReservations.put(hub.id(), new HubPurchaseReservations(hub, hubEntry.getValue()));
             }
         }
 
@@ -1274,17 +1258,9 @@ public class IndustryMarketProcessor {
         }
 
         private double hubPurchaseCashCredits(String hubId, String materialId) {
-            double totalWeight = hubPurchaseWeightTotals.getOrDefault(hubId, 0.0);
-            if (totalWeight <= 0) return hubCash(hubId);
-            double materialWeight = hubPurchaseWeights.getOrDefault(hubId, Map.of())
-                    .getOrDefault(materialId, 0.0);
-            double funds = openingHubFunds.getOrDefault(hubId, 0.0)
-                    + incomingHubFunds.getOrDefault(hubId, 0.0);
-            if (materialWeight <= 0) return unallocatedHubPurchaseCredits(hubId, funds, totalWeight);
-            double allocation = funds * materialWeight / totalWeight;
-            double spent = hubPurchasesByMaterial.getOrDefault(hubId, Map.of())
-                    .getOrDefault(materialId, 0.0);
-            return Math.min(hubCash(hubId), Math.max(0.0, allocation - spent));
+            var reservations = hubReservations.get(hubId);
+            if (reservations == null) return hubCash(hubId);
+            return reservations.available(materialId, hubCash(hubId));
         }
 
         private double hubPurchaseCreditCredits(String hubId, String materialId, double wholesalePrice) {
@@ -1303,25 +1279,13 @@ public class IndustryMarketProcessor {
             demandBasketCredits.put(hubId, Math.max(0.0, next));
         }
 
-        private double unallocatedHubPurchaseCredits(String hubId, double funds, double totalWeight) {
-            double reserved = 0.0;
-            var weights = hubPurchaseWeights.getOrDefault(hubId, Map.of());
-            var spent = hubPurchasesByMaterial.getOrDefault(hubId, Map.of());
-            for (var entry : weights.entrySet()) {
-                double allocation = funds * entry.getValue() / totalWeight;
-                reserved += Math.max(0.0, allocation - spent.getOrDefault(entry.getKey(), 0.0));
-            }
-            return Math.max(0.0, hubCash(hubId) - reserved);
-        }
-
         private void recordHubPurchase(String hubId, String materialId, double credits) {
-            hubPurchasesByMaterial.computeIfAbsent(hubId, ignored -> new HashMap<>())
-                    .merge(materialId, Math.max(0.0, credits), Double::sum);
+            var reservations = hubReservations.get(hubId);
+            if (reservations != null) reservations.record(materialId, credits);
         }
 
         private void changeHubCash(String hubId, double delta) {
             MarketAccount account = marketAccounts.getOrDefault(hubId, new MarketAccount(hubId, 0.0));
-            if (delta > 0) incomingHubFunds.merge(hubId, delta, Double::sum);
             marketAccounts.put(hubId, delta > 0.0 ? account.receive(delta) : account.adjustCash(delta));
         }
 

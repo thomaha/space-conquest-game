@@ -98,8 +98,14 @@ public record BalancedAssay(List<String> feedstocks, Map<String, ScaleRule> scal
     }
 
     public AssayProcess.Plan plan(IndustryRecipeCatalog.Recipe template, CommercialHub hub, AssayProcess process) {
+        return plan(template, hub, OreInventory.empty(), Map.of(), process);
+    }
+
+    /** Uses buffered market-feed assays before consulting the current market offer. */
+    public AssayProcess.Plan plan(IndustryRecipeCatalog.Recipe template, CommercialHub hub,
+            OreInventory inputOreInventory, Map<String, Double> inputStockKg, AssayProcess process) {
         validate(template, process);
-        var assays = assays(template, hub);
+        var assays = assays(template, hub, inputOreInventory, inputStockKg);
         var sources = sources(template, assays);
         var recipe = template.withFlows(ProcessInput.purchased(sources), template.outputsKg(), sources);
         return AssayProcess.result(recipe, distribute(sources, assays, process));
@@ -107,16 +113,22 @@ public record BalancedAssay(List<String> feedstocks, Map<String, ScaleRule> scal
 
     Map<String, Map<String, Double>> referenceOutputs(IndustryRecipeCatalog.Recipe template, AssayProcess process, OreAssay actual) {
         validate(template, process);
-        var assays = assays(template, null); assays.put(process.feedstock(), actual);
+        var assays = assays(template, null, OreInventory.empty(), Map.of()); assays.put(process.feedstock(), actual);
         return distribute(sources(template, assays), assays, process);
     }
 
-    private Map<String, OreAssay> assays(IndustryRecipeCatalog.Recipe recipe, CommercialHub hub) {
+    private Map<String, OreAssay> assays(IndustryRecipeCatalog.Recipe recipe, CommercialHub hub,
+            OreInventory inputOreInventory, Map<String, Double> inputStockKg) {
         var result = new TreeMap<String, OreAssay>();
         for (var input : recipe.inputSources()) {
             var order = hub == null || input.source() != ProcessInput.Source.MARKET ? null : hub.activeOrders().get(input.materialId());
-            result.put(input.materialId(), order == null ? OreAssay.standard(input.materialId())
-                    : order.oreInventory().assay(input.materialId(), order.supplyKg()));
+            double heldKg = inputStockKg == null ? 0 : inputStockKg.getOrDefault(input.materialId(), 0.0);
+            OreAssay assay = input.source() == ProcessInput.Source.MARKET && heldKg > 0
+                    && inputOreInventory != null
+                    ? inputOreInventory.assay(input.materialId(), heldKg)
+                    : order == null ? OreAssay.standard(input.materialId())
+                    : order.oreInventory().assay(input.materialId(), order.supplyKg());
+            result.put(input.materialId(), assay);
         }
         return result;
     }

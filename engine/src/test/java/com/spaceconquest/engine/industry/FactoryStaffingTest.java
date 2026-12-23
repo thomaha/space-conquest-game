@@ -9,10 +9,29 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class FactoryStaffingTest {
     @Test void industrialCoProductsDoNotSetPrimaryProductionDemand() {
+        assertByproduct("magnesium_dolomite_calcination", "carbon_dioxide_gas");
+        assertByproduct("magnesium_lime_calcination", "carbon_dioxide_gas");
+        assertByproduct("magnesium_refining", "carbon_dioxide_gas");
+        assertByproduct("magnesium_refining", "kiln_water_vapor");
+        assertByproduct("magnesium_refining", "magnesium_refining_residue");
+        assertByproduct("coke_production", "anode_pitch");
         assertByproduct("zinc_ore_roasting", "sulfur_dioxide_gas");
         assertByproduct("zinc_refining", "oxygen_gas");
         assertByproduct("petrochemical_steam_cracking", "benzene");
         assertByproduct("petrochemical_steam_cracking", "hydrogen_gas");
+        assertByproduct("thermal_carbon_black", "hydrogen_gas");
+        assertByproduct("ndfeb_magnet_manufacturing", "sorted_ndfeb_scrap");
+        assertByproduct("dysprosium_calcium_reduction", "fluorite");
+        assertByproduct("dysprosium_calcium_reduction", "dysprosium_calcium_reduction_residue");
+        assertByproduct("magnet_boron_reduction", "alumina");
+        assertByproduct("magnet_boron_reduction", "magnet_boron_reduction_residue");
+        assertByproduct("neodymium_separation", "carbon_dioxide_gas");
+        assertByproduct("neodymium_separation", "neodymium_separation_residue");
+        assertByproduct("praseodymium_electrolysis", "carbon_dioxide_gas");
+        assertByproduct("praseodymium_electrolysis", "praseodymium_electrolysis_residue");
+        assertByproduct("silver_base_metal_co_recovery", "precious_process_water");
+        assertByproduct("silver_base_metal_co_recovery", "silver_base_metal_co_recovery_residue");
+        assertByproduct("silver_parkes_recovery", "silver_parkes_recovery_residue");
     }
 
     private static void assertByproduct(String applicationId, String materialId) {
@@ -48,6 +67,37 @@ class FactoryStaffingTest {
         var constrainedHub = hub.withInventory(state.turn(), 0, orders);
         state = state.withCommercialHubs(state.commercialHubs().stream()
                 .map(value -> value.id().equals(hub.id()) ? constrainedHub : value).toList());
+        assertEquals(1.0, FactoryStaffing.replenishmentBatches(state, facility, recipe, constrainedHub), 1e-9);
+    }
+
+    @Test void thermalCarbonBlackHydrogenDemandDoesNotThrottleCarbonBlackProduction() throws Exception {
+        var state = new GalaxyGenerator().generateGameState(2, 0, GameStartScenario.PRE_SPACE_FLIGHT);
+        var facility = state.industrialFacilities().stream()
+                .filter(value -> value.applicationId().equals("thermal_carbon_black"))
+                .findFirst().orElseThrow();
+        var recipe = IndustryRecipeCatalog.forFacility(state, facility);
+        var hub = FacilityMarketAccess.hub(state, facility);
+        var orders = new TreeMap<>(hub.activeOrders());
+        orders.put("carbon_black", new MarketOrder("carbon_black", 0, 30_000, 1, 0));
+        orders.put("hydrogen_gas", new MarketOrder("hydrogen_gas", 0, 1, 1, 0));
+        var constrainedHub = hub.withInventory(state.turn(), 0, orders);
+
+        assertEquals(1.0, FactoryStaffing.replenishmentBatches(state, facility, recipe, constrainedHub), 1e-9);
+    }
+
+    @Test void magnetScrapDemandDoesNotThrottleMagnetProduction() throws Exception {
+        var state = new GalaxyGenerator().generateGameState(2, 0, GameStartScenario.PRE_SPACE_FLIGHT);
+        var facility = state.industrialFacilities().stream()
+                .filter(value -> value.applicationId().equals("ndfeb_magnet_manufacturing"))
+                .findFirst().orElseThrow();
+        var recipe = IndustryRecipeCatalog.forFacility(state, facility);
+        var hub = FacilityMarketAccess.hub(state, facility);
+        var orders = new TreeMap<>(hub.activeOrders());
+        double magnetBatch = recipe.outputsKg().get("ndfeb_magnets");
+        orders.put("ndfeb_magnets", new MarketOrder("ndfeb_magnets", 0, magnetBatch, 1, 0));
+        orders.put("sorted_ndfeb_scrap", new MarketOrder("sorted_ndfeb_scrap", 0, 1, 1, 0));
+        var constrainedHub = hub.withInventory(state.turn(), 0, orders);
+
         assertEquals(1.0, FactoryStaffing.replenishmentBatches(state, facility, recipe, constrainedHub), 1e-9);
     }
 

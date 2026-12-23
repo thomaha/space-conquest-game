@@ -50,6 +50,16 @@ The existing `magnesium_ore_extraction` supplies its original finite magnesite r
 
 `aluminum_magnesium_alloying` purchases 95 t refined aluminum and 5 t magnesium for 100 t of an illustrative 95/5 alloy using 30 MWh. This is a physical alloy commodity rather than a universal certified casting grade. Public infrastructure purchases both the alloy and a small pure-magnesium allowance. Existing finite asset retirement returns 80% into composition-matching segregated scrap; remaining elements stay in the public waste balance.
 
+Current direct consumers use that alloy at these recipe rates:
+
+| Application | Aluminum-magnesium alloy input | Magnesium contained | Output basis |
+| --- | ---: | ---: | ---: |
+| `consumer_goods_mfg` | 25 kg | 1.25 kg | 1,000 kg consumer goods |
+| `machinery_manufacturing` | 9,000 kg | 450 kg | 250,000 kg machinery |
+| `ship_structure_forming` | 300 kg | 15 kg | 1,000 kg formed structure |
+
+The separate `aluminum_lithium_2195_alloying` line uses 4 kg of magnesium per 1,000 kg alloy. Titanium Kroll refining takes 115,000 kg magnesium per 101,000 kg sponge output and returns 14,000 kg, leaving 101,000 kg net magnesium use. These are recipe inputs and coproducts; opening throughput of each line determines actual use. Steel desulfurization remains in the aggregate resident demand allowance until sulfur and magnesium-bearing slag can be represented as conserved flows.
+
 | Application | Feed | Product | Electricity |
 | --- | --- | --- | ---: |
 | `magnesium_scrap_remelting` | 105 t sorted pure-Mg-equivalent scrap | 100 t Mg and 5 t retained residue | 70 MWh |

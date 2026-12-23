@@ -10,7 +10,8 @@ import java.io.*;
 import java.util.*;
 
 /** Public service procurement and recovery assumptions, independent of factory recipe execution. */
-public record MunicipalMaterialPolicy(Map<String, Sector> sectors, Map<String, Recovery> recovery) {
+public record MunicipalMaterialPolicy(Map<String, Sector> sectors, Map<String, Recovery> recovery,
+                                      Set<String> equipmentMaterialIds) {
     public record Supplement(List<String> requiredTechnologies, List<String> installedMaterialsAnyOf,
                              Map<String, Double> basketKg) {
         public Supplement {
@@ -79,11 +80,15 @@ public record MunicipalMaterialPolicy(Map<String, Sector> sectors, Map<String, R
     }
     public MunicipalMaterialPolicy {
         sectors = Map.copyOf(sectors); recovery = Map.copyOf(recovery);
+        equipmentMaterialIds = Set.copyOf(equipmentMaterialIds);
         if (!Set.of("education", "law", "health", "infrastructure", "militia").containsAll(sectors.keySet()))
             throw new IllegalArgumentException("Unknown public budget sector");
     }
-    public double annualReplacementRate() {
-        return ConstructionMaterialMaintenance.annualReplacementFraction();
+    public double dailyReplacementFraction(String materialId) {
+        double annual = equipmentMaterialIds.contains(materialId)
+                ? ConstructionMaterialMaintenance.equipmentAnnualReplacementFraction()
+                : ConstructionMaterialMaintenance.structuralAnnualReplacementFraction();
+        return annual / ConstructionMaterialMaintenance.daysPerYear();
     }
     public static MunicipalMaterialPolicy load() { return Loaded.VALUE; }
     private static final class Loaded {
@@ -94,6 +99,7 @@ public record MunicipalMaterialPolicy(Map<String, Sector> sectors, Map<String, R
                 var policy = new ObjectMapper().readValue(input, MunicipalMaterialPolicy.class);
                 var materials = new HashSet<String>(); DataModelLoader.loadMaterials().forEach(m -> materials.add(m.id()));
                 if (policy.sectors.values().stream().anyMatch(s -> !materials.containsAll(s.basketKg.keySet()))
+                        || !materials.containsAll(policy.equipmentMaterialIds)
                         || !materials.containsAll(policy.recovery.keySet())
                         || policy.recovery.values().stream().anyMatch(r -> !materials.contains(r.materialId)))
                     throw new IllegalArgumentException("Unknown municipal material");

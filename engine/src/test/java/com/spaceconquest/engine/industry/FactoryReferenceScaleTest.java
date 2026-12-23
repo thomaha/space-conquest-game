@@ -47,25 +47,108 @@ class FactoryReferenceScaleTest {
         double aluminumCapacityKgPerYear = annualOutputKg(aluminum, "refined_aluminum");
         var aluminumRecipe = aluminum.recipe();
         assertEquals(1_000_000, aluminumRecipe.outputsKg().get("refined_aluminum"));
-        assertEquals(160, aluminumRecipe.workersPerBatch());
+        assertEquals(720, aluminumRecipe.workersPerBatch());
         assertEquals(13_500_000, aluminumRecipe.work().energyKwhPerBatch());
         assertEquals(562_500, aluminumRecipe.powerDrawKw());
         assertEquals(1.93, aluminumRecipe.inputsKg().get("alumina")
                 / aluminumRecipe.outputsKg().get("refined_aluminum"), 0.000001);
-        assertEquals(0.42, aluminumRecipe.inputsKg().get("carbon_anodes")
+        assertEquals(0.53, aluminumRecipe.inputsKg().get("carbon_anodes")
+                / aluminumRecipe.outputsKg().get("refined_aluminum"), 0.000001);
+        assertEquals(0.11, aluminumRecipe.outputsKg().get("carbon_anode_butts")
+                / aluminumRecipe.outputsKg().get("refined_aluminum"), 0.000001);
+        assertEquals(0.42, (aluminumRecipe.inputsKg().get("carbon_anodes")
+                - aluminumRecipe.outputsKg().get("carbon_anode_butts"))
                 / aluminumRecipe.outputsKg().get("refined_aluminum"), 0.000001);
         assertEquals(0.02, aluminumRecipe.inputsKg().get("cryolite")
+                / aluminumRecipe.outputsKg().get("refined_aluminum"), 0.000001);
+        assertEquals(0.012, aluminumRecipe.inputsKg().get("carbon")
                 / aluminumRecipe.outputsKg().get("refined_aluminum"), 0.000001);
         assertEquals(0.35, com.spaceconquest.engine.market.MarketProcessor.basePricePerKg("alumina"));
         assertEquals(0.85, com.spaceconquest.engine.market.MarketProcessor.basePricePerKg("carbon_anodes"));
         assertEquals(0.04, com.spaceconquest.engine.market.MarketProcessor.basePricePerKg("cryolite"));
-        assertEquals(java.util.Map.of("industrial_worker", 72, "technician", 48,
-                "engineer", 16, "service_worker", 24),
+        assertEquals(java.util.Map.of("industrial_worker", 324, "technician", 216,
+                "engineer", 72, "service_worker", 108),
                 aluminumRecipe.work().equipment().referenceWorkersByProfession());
         assertRefineryWorkMatches(aluminumRecipe);
         assertInRange(materialKg(aluminum, "steel") / aluminumCapacityKgPerYear, .065, .13);
         assertInRange(materialKg(aluminum, "precast_concrete") / aluminumCapacityKgPerYear, .65, .85);
         assertInRange(equipmentKg(aluminum) / aluminumCapacityKgPerYear, .08, .13);
+    }
+
+    @Test void prebakedAnodeLineMatchesTheSmelterLoopReference() {
+        var anode = DevelopmentKnowledge.definition("carbon_anode_manufacturing").generation(1).recipe();
+        var refinery = DevelopmentKnowledge.definition("petrochemical_naphtha_preparation").generation(1).recipe();
+        var cokeOven = DevelopmentKnowledge.definition("coke_production").generation(1).recipe();
+        assertEquals(530_000, anode.outputsKg().get("carbon_anodes"));
+        assertEquals(40_280, anode.outputsKg().get("carbon") + anode.outputsKg().get("hydrogen_gas"));
+        assertEquals(267, anode.workersPerBatch());
+        assertEquals(java.util.Map.of("industrial_worker", 134, "technician", 72,
+                "engineer", 27, "service_worker", 34),
+                anode.work().equipment().referenceWorkersByProfession());
+        assertEquals(84_800, anode.work().energyKwhPerBatch());
+        assertEquals(3_533, anode.powerDrawKw());
+        assertEquals(0.45, com.spaceconquest.engine.market.MarketProcessor.basePricePerKg("petroleum_coke"));
+        assertEquals(0.65, com.spaceconquest.engine.market.MarketProcessor.basePricePerKg("anode_pitch"));
+        assertEquals(0.35, com.spaceconquest.engine.market.MarketProcessor.basePricePerKg("carbon_anode_butts"));
+        assertEquals(0.50, com.spaceconquest.engine.market.MarketProcessor.basePricePerKg("natural_gas"));
+        assertEquals(375_480, anode.inputsKg().get("petroleum_coke"));
+        assertEquals(0.16, anode.inputsKg().get("anode_pitch") / 530_000, 0.000001);
+        assertEquals(110_000.0 / 530_000, anode.inputsKg().get("carbon_anode_butts") / 530_000, 0.000001);
+        assertEquals(24_422.0 / 530_000, anode.inputsKg().get("natural_gas") / 530_000, 0.000001);
+        double nonFuelInputs = anode.inputsKg().entrySet().stream()
+                .filter(entry -> !entry.getKey().equals("natural_gas"))
+                .mapToDouble(java.util.Map.Entry::getValue).sum();
+        assertEquals(nonFuelInputs, anode.outputsKg().values().stream()
+                .mapToDouble(Double::doubleValue).sum());
+        assertEquals(50_000, refinery.outputsKg().get("petroleum_coke"));
+        assertTrue(refinery.factory().byproductMaterialIds().contains("petroleum_coke"));
+        assertEquals(23_400, cokeOven.outputsKg().get("anode_pitch"));
+    }
+
+    @Test void cryoliteLineMatchesIndustrialStaffingAndPowerScale() {
+        var recipe = DevelopmentKnowledge.definition("cryolite_synthesis").generation(1).recipe();
+        assertEquals(685_000, recipe.outputsKg().get("cryolite"));
+        assertEquals(1_000, recipe.workersPerBatch());
+        assertEquals(301_392, recipe.work().energyKwhPerBatch());
+        assertEquals(12_558, recipe.powerDrawKw());
+        assertEquals(recipe.inputsKg().values().stream().mapToDouble(Double::doubleValue).sum(),
+                recipe.outputsKg().values().stream().mapToDouble(Double::doubleValue).sum(), 0.0);
+    }
+
+    @Test void rockSaltMiningMatchesConservativeMineCapacityBenchmark() {
+        var mine = DevelopmentKnowledge.definition("rock_salt_mining").generation(1);
+        var recipe = mine.recipe();
+        assertEquals(822_000, recipe.outputsKg().get("rock_salt"));
+        assertEquals(822_000, recipe.inputSources().getFirst().kgPerBatch());
+        assertEquals(62, recipe.workersPerBatch());
+        assertEquals(18_000, recipe.work().energyKwhPerBatch());
+        assertEquals(750, recipe.powerDrawKw());
+        assertInRange(annualTonsPerWorker(mine, "rock_salt"), 4_500, 5_500);
+    }
+
+    @Test void chloralkaliLineMatchesCapacityEnergyAndStoichiometricReferences() {
+        var recipe = DevelopmentKnowledge.definition("caustic_soda_production").generation(1).recipe();
+        assertEquals(1_000_000, recipe.outputsKg().get("caustic_soda"));
+        assertEquals(885_000, recipe.outputsKg().get("chlorine_gas"));
+        assertEquals(25_000, recipe.outputsKg().get("hydrogen_gas"));
+        assertEquals(1_460_000, recipe.inputsKg().get("rock_salt"));
+        assertEquals(450_000, recipe.inputsKg().get("purified_water"));
+        assertEquals(recipe.inputsKg(), recipe.inputSources().stream().collect(java.util.stream.Collectors.toMap(
+                ProcessInput::materialId, ProcessInput::kgPerBatch)));
+        assertStaffing("caustic_soda_production", 180,
+                java.util.Map.of("industrial_worker", 68, "technician", 63,
+                        "engineer", 27, "service_worker", 22));
+        assertEquals(2_400_000, recipe.work().energyKwhPerBatch());
+        assertEquals(100_000, recipe.powerDrawKw());
+        assertInRange(annualTonsPerWorker(DevelopmentKnowledge.definition("caustic_soda_production")
+                .generation(1), "caustic_soda"), 1_900, 2_100);
+        assertEquals(0.045, com.spaceconquest.engine.market.MarketProcessor.basePricePerKg("rock_salt"));
+        assertEquals(0.45, com.spaceconquest.engine.market.MarketProcessor.basePricePerKg("caustic_soda"));
+        assertEquals(0.28, com.spaceconquest.engine.market.MarketProcessor.basePricePerKg("chlorine_gas"));
+        assertEquals(0.002, com.spaceconquest.engine.market.MarketProcessor.basePricePerKg("purified_water"));
+        assertEquals(2.5, com.spaceconquest.engine.market.MarketProcessor.basePricePerKg("hydrogen_gas"));
+        assertEquals(recipe.inputsKg().values().stream().mapToDouble(Double::doubleValue).sum(),
+                recipe.outputsKg().values().stream().mapToDouble(Double::doubleValue).sum(), 0.0);
     }
 
     @Test void planetaryRollingLineMatchesHotRollingWorkAndYieldBenchmark() {

@@ -36,7 +36,8 @@ public record ServiceCategoryPolicy(Map<String, Category> categories,
             }
             householdUnitsPerResidentDay = householdUnitsPerResidentDay == null
                     ? Map.of() : Map.copyOf(householdUnitsPerResidentDay);
-            if (!householdUnitsPerResidentDay.keySet().equals(java.util.Set.of("basic", "comfortable", "affluent"))
+            if (!householdUnitsPerResidentDay.keySet().equals(
+                    java.util.Set.of("basic", "comfortable", "affluent", "artisan"))
                     || householdUnitsPerResidentDay.values().stream().anyMatch(value -> !nonnegative(value))) {
                 throw new IllegalArgumentException("Service category must define household demand for every stratum");
             }

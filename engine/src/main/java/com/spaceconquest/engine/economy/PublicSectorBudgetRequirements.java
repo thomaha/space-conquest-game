@@ -112,7 +112,7 @@ public record PublicSectorBudgetRequirements(double education, double lawAndOrde
             var sheet = state.planetaryBalanceSheets().stream().filter(value -> body.equals(value.planetId())
                     && systemId.equals(value.systemId()) && empireId.equals(value.empireId())).findFirst().orElse(null);
             var assets = sheet == null ? Map.<String, Map<String, Double>>of()
-                    : MunicipalAssetReplacementDemand.bySector(sheet.municipalMaterials().sectorAssets());
+                    : MunicipalAssetReplacementDemand.bySector(sheet.municipalMaterials().sectorAssets(), state.turn());
             double localTransportAdjustment = surfaceBodies.contains(body)
                     ? bodyPopulation * (PlanetaryTransportPolicy.publicTransportCostPerResidentDay(body,
                     state.commercialHubs(), publicTransportShare, transportBiofuelShare)
@@ -147,7 +147,7 @@ public record PublicSectorBudgetRequirements(double education, double lawAndOrde
         var sheet = state.planetaryBalanceSheets().stream().filter(value -> bodyId.equals(value.planetId())
                 && systemId.equals(value.systemId()) && empireId.equals(value.empireId())).findFirst().orElse(null);
         if (sheet == null) return need;
-        for (var entry : MunicipalAssetReplacementDemand.bySector(sheet.municipalMaterials().sectorAssets()).entrySet()) {
+        for (var entry : MunicipalAssetReplacementDemand.bySector(sheet.municipalMaterials().sectorAssets(), state.turn()).entrySet()) {
             double allocation = switch (entry.getKey()) {
                 case "education" -> economy.educationAllocation();
                 case "law" -> economy.lawAndOrderAllocation();

@@ -1,4 +1,8 @@
 {
+    "equipmentMaterialIds": [
+        "machinery", "lead_acid_batteries", "electronics", "electronic_computers",
+        "sodium_cooling_units", "liquid_helium"
+    ],
     "sectors":  {
                     "infrastructure":  {
                                            "materialShare":  0.45,

@@ -29,6 +29,20 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class MarketDemandProcessorTest {
+    @Test void durableForecastUsesCompletedLocalWithdrawalsOnlyOnce() {
+        var history = new HubStockHistory(List.of(
+                new HubStockHistory.Day(1, Map.of("consumer_goods", new HubStockHistory.Flow(500, 900, false))),
+                new HubStockHistory.Day(2, Map.of("consumer_goods", new HubStockHistory.Flow(300, 20, false))),
+                new HubStockHistory.Day(3, Map.of("consumer_goods", new HubStockHistory.Flow(0, 0, false)))));
+        var hub = new CommercialHub("hub", "body", 0, 10000, 0, 10, Map.of(), Map.of(), history);
+        var demand = new java.util.HashMap<>(Map.of("consumer_goods", 280.0, "luxury_goods", 50.0));
+        MarketDemandProcessor.includeDurableWithdrawals(demand, hub, 3);
+        assertEquals(Map.of("consumer_goods", 400.0, "luxury_goods", 50.0), demand);
+        demand.put("consumer_goods", 600.0);
+        MarketDemandProcessor.includeDurableWithdrawals(demand, hub, 3);
+        assertEquals(600.0, demand.get("consumer_goods"));
+    }
+
     @Test
     void outputBenchmarkSetsTotalUseFloorWithoutAddingTheModeledUseAgain() {
         assertEquals(Map.of("steel", 100.0, "aluminum", 140.0),

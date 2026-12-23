@@ -114,7 +114,7 @@ public final class MunicipalMaterialProcessor {
                 purchaseQueue = new MarketPurchaseQueue(openingStock, Map.of());
             } else purchaseQueue = sharedPurchases;
             assets.putAll(sheet.municipalMaterials().sectorAssets());
-            replacementNeeds = MunicipalAssetReplacementDemand.bySector(assets);
+            replacementNeeds = MunicipalAssetReplacementDemand.bySector(assets, turn);
             waste.putAll(sheet.municipalMaterials().wasteElementsKg());
             scrap = sheet.municipalMaterials().recoveredStock();
         }
@@ -123,21 +123,29 @@ public final class MunicipalMaterialProcessor {
             for (String sector : List.copyOf(assets.keySet())) {
                 var rule = policy.sectors().get(sector);
                 if (rule == null) continue;
+                var due = replacementNeeds.getOrDefault(sector, Map.of());
                 var retained = new ArrayList<OreLot>();
+                var remaining = new HashMap<>(due);
                 for (var lot : assets.get(sector).lots()) {
-                    double wear = policy.annualReplacementRate()
-                            / com.spaceconquest.engine.industry.ConstructionMaterialMaintenance.daysPerYear();
-                    if (wear < 1) retained.add(lot.scale(1 - wear));
+                    double requested = remaining.getOrDefault(lot.materialId(), 0.0);
+                    double retired = Math.min(lot.massKg(), requested);
+                    if (retired <= 0) {
+                        retained.add(lot);
+                        continue;
+                    }
+                    remaining.put(lot.materialId(), requested - retired);
+                    if (retired < lot.massKg()) retained.add(new OreLot(lot.materialId(), lot.originId(),
+                            lot.massKg() - retired, lot.assay()));
                     var recovery = policy.recovery().get(lot.materialId());
                     double fraction = recovery == null ? 0 : recovery.fraction();
-                    if (fraction > 0) {
-                        double kg = lot.massKg() * wear * fraction;
+                    double kg = PhysicalUnitRounding.kilograms(retired * fraction);
+                    if (kg > 0) {
                         scrap = scrap.plus(new OreInventory(List.of(new OreLot(recovery.materialId(),
                                 "municipal:" + body + ":" + recovery.materialId(), kg, lot.assay()))));
                         recovered.merge(recovery.materialId(), kg, Double::sum);
                     }
-                    lot.assay().elementsKg(lot.massKg() * wear * (1 - fraction))
-                            .forEach((element, kg) -> waste.merge(element, kg, Double::sum));
+                    lot.assay().elementsKg(retired - kg)
+                            .forEach((element, mass) -> waste.merge(element, mass, Double::sum));
                 }
                 assets.put(sector, new OreInventory(retained));
             }
@@ -152,8 +160,8 @@ public final class MunicipalMaterialProcessor {
                 double price = OrePricing.bidPrice(hub, material, scrap.assay(material, bulk)) * IndustryMarketProcessor.WHOLESALE_SHARE;
                 if (!Double.isFinite(price) || price <= 0) continue;
                 double supplierCredit = MarketCreditPolicy.availableSupplierCredit(hub, account, material, price);
-                double kg = Math.min(bulk, Math.min(com.spaceconquest.engine.market.MarketStoragePolicy.availableKg(state, hub),
-                        (account.unsettledSalesCredits() + supplierCredit) / price));
+                double kg = Math.floor(Math.min(bulk, Math.min(com.spaceconquest.engine.market.MarketStoragePolicy.availableKg(state, hub),
+                        (account.unsettledSalesCredits() + supplierCredit) / price)));
                 if (kg <= 0) continue;
                 var incoming = scrap.take(material, kg, bulk); scrap = scrap.remove(material, kg, bulk);
                 var previous = hub.activeOrders().getOrDefault(material, new MarketOrder(material, 0, 0, price / IndustryMarketProcessor.WHOLESALE_SHARE, 0));
@@ -236,7 +244,8 @@ public final class MunicipalMaterialProcessor {
                     receipt = purchaseQueue.settlePending().getFirst();
                     kg = receipt.purchasedKg();
                 }
-                var updated = new MarketOrder(material, Math.max(0, order.supplyKg() - kg), order.demandKg() + remaining,
+                // The market forecast already includes municipal replacement. Do not post it twice.
+                var updated = new MarketOrder(material, Math.max(0, order.supplyKg() - kg), Math.max(order.demandKg(), remaining),
                         postedPrice, order.shortcomingScore(), order.withSupply(Math.max(0, order.supplyKg() - kg)).oreInventory());
                 hubs.put(id, hub.withMaterialInventory(turn, Math.max(0, hub.currentStoredWeightKg() - kg), material, updated));
                 if (kg > 0) {

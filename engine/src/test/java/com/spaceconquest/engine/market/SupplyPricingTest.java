@@ -150,6 +150,31 @@ class SupplyPricingTest {
                 "opening inventory must not suppress the daily flow's viable supplier price");
     }
 
+    @Test void smallSurplusesEaseSupplierSupportWithoutACliff() {
+        var offer = new SupplyOffer("mill", "steel", 100, 1.25, 1, 1, 1, 0);
+        var processor = new MarketProcessor();
+        java.util.function.IntToDoubleFunction priceAt = stock -> {
+            var order = new MarketOrder("steel", stock, 100, 0.90, 0);
+            var hub = new CommercialHub("hub", "body", 0, 100_000, stock, 10, Map.of("steel", order));
+            return SupplyMarketPricing.reprice(processor, hub, order, Map.of(), List.of(offer)).pricePerKg();
+        };
+        assertEquals(priceAt.applyAsDouble(3300), priceAt.applyAsDouble(3301), 1e-5);
+        assertTrue(priceAt.applyAsDouble(4500) < priceAt.applyAsDouble(3301));
+        assertTrue(priceAt.applyAsDouble(6000) < 0.90);
+    }
+
+    @Test void viableSupplierPriceAppliesAtTheNormalMarketReserve() {
+        var order = new MarketOrder("steel", 3_000, 100, 0.90, 0);
+        var hub = new CommercialHub("hub", "body", 0, 100_000, 3_000, 10,
+                Map.of(order.resourceId(), order));
+        var offer = new SupplyOffer("steel-plant", "steel", 100, 1.25, 1, 1, 1, 0);
+
+        var repriced = SupplyMarketPricing.reprice(new MarketProcessor(), hub, order, Map.of(), List.of(offer));
+
+        assertEquals(offer.retailPricePerKg(), repriced.pricePerKg(), 1e-9,
+                "the normal safety stock must not force daily producers to sell below their operating cost");
+    }
+
     @Test void refillTargetDoesNotCreateAFalseDailyShortagePrice() {
         String material = "steel";
         var order = new MarketOrder(material, 2_000, 100, 10, 0);

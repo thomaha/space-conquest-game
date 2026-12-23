@@ -43,15 +43,17 @@ public final class EquipmentRecoveryCatalog {
         if (definition == null) return;
         for (var generation : definition.generations()) {
             requireCompleteConstructionRoutes(applicationId, generation);
-            requireCompleteGradeRoutes(applicationId, generation, materials, qualifyingByRequirement);
             Set<String> eligibleConstructionSources = eligibleConstructionSources(generation, materials,
                     qualifyingByRequirement);
-            for (var entry : generation.constructionRecoveryProfiles().entrySet()) {
+            var constructionProfiles = constructionRecoveryProfiles(generation, materials.values());
+            for (var entry : constructionProfiles.entrySet()) {
                 var source = materials.get(entry.getKey());
                 if (source == null || !eligibleConstructionSources.contains(entry.getKey()))
                     throw new IllegalArgumentException("Construction recovery must cover an eligible construction material: " + applicationId);
                 validateAssay(entry.getKey(), source, entry.getValue(), materials, applicationId);
             }
+            requireCompleteResolvedConstructionRoutes(applicationId, eligibleConstructionSources,
+                    constructionProfiles.keySet());
             for (var entry : generation.equipmentRecoveryProfiles().entrySet()) {
             var source = materials.get(entry.getKey());
             if (generation.recipe() == null || source == null || source.equipment() == null
@@ -64,6 +66,52 @@ public final class EquipmentRecoveryCatalog {
         }
     }
 
+    /** Resolves declared recovery yields across qualifying grades without duplicating grade-specific JSON routes. */
+    public static Map<String, EquipmentRecoveryProfile> constructionRecoveryProfiles(
+            com.spaceconquest.engine.technology.DevelopmentDefinition.Generation generation,
+            Collection<Material> catalog) {
+        if (generation == null || catalog == null || catalog.isEmpty()) return Map.of();
+        var materials = new HashMap<String, Material>();
+        catalog.forEach(material -> materials.put(material.id(), material));
+        var resolved = new HashMap<>(generation.constructionRecoveryProfiles());
+        var requirements = generation.sizes().values().stream()
+                .flatMap(size -> size.materialsKg().keySet().stream()).distinct()
+                .sorted(Comparator.comparingInt((String id) -> MaterialGradePolicy.minimumGrade(id, catalog))
+                        .reversed().thenComparing(Comparator.naturalOrder())).toList();
+        for (String requiredId : requirements) {
+            var requiredProfile = resolved.get(requiredId);
+            if (requiredProfile == null) continue;
+            var required = materials.get(requiredId);
+            if (required == null) continue;
+            for (String sourceId : MaterialGradePolicy.qualifyingMaterialIds(requiredId, catalog)) {
+                if (resolved.containsKey(sourceId)) continue;
+                var source = materials.get(sourceId);
+                if (source == null) continue;
+                resolved.put(sourceId, gradeRecoveryProfile(required, source, requiredProfile));
+            }
+        }
+        return Map.copyOf(resolved);
+    }
+
+    private static EquipmentRecoveryProfile gradeRecoveryProfile(Material required, Material source,
+                                                                  EquipmentRecoveryProfile baseProfile) {
+        if (sameAssay(required, source)) return baseProfile;
+        double recoveredKgPerInputKg = baseProfile.outputsKgPerInputKg().values().stream()
+                .mapToDouble(Double::doubleValue).sum();
+        Map<String, Double> outputs = recoveredKgPerInputKg <= 0
+                ? Map.of() : Map.of(source.id(), recoveredKgPerInputKg);
+        return new EquipmentRecoveryProfile(outputs, baseProfile.residualKgPerInputKg());
+    }
+
+    private static void requireCompleteResolvedConstructionRoutes(String applicationId,
+            Set<String> eligibleSources, Set<String> resolvedSources) {
+        var missing = new TreeSet<>(eligibleSources);
+        missing.removeAll(resolvedSources);
+        if (!missing.isEmpty())
+            throw new IllegalArgumentException("Construction recovery is missing for eligible materials "
+                    + missing + " in " + applicationId);
+    }
+
     private static void requireCompleteConstructionRoutes(String applicationId,
             com.spaceconquest.engine.technology.DevelopmentDefinition.Generation generation) {
         if (!generation.facility()) return;
@@ -73,23 +121,6 @@ public final class EquipmentRecoveryCatalog {
             if (sizeOne != null) missing.removeAll(generation.constructionRecoveryProfiles().keySet());
             throw new IllegalArgumentException("Construction recovery must cover every factory material in "
                     + applicationId + " level " + generation.level() + ": " + missing);
-        }
-    }
-
-    private static void requireCompleteGradeRoutes(String applicationId,
-            com.spaceconquest.engine.technology.DevelopmentDefinition.Generation generation,
-            Map<String, Material> materials, Map<String, List<String>> qualifyingByRequirement) {
-        if (!generation.facility()) return;
-        for (String requiredId : generation.size(1).materialsKg().keySet()) {
-            var required = materials.get(requiredId);
-            if (required == null) continue;
-            for (String sourceId : qualifyingMaterials(requiredId, materials, qualifyingByRequirement)) {
-                var source = materials.get(sourceId);
-                if (source != null && !sameAssay(required, source)
-                        && !generation.constructionRecoveryProfiles().containsKey(sourceId))
-                    throw new IllegalArgumentException("Construction recovery is missing for eligible material "
-                            + sourceId + " in " + applicationId + " level " + generation.level());
-            }
         }
     }
 

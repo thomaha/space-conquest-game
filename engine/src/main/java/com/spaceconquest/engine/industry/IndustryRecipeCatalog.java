@@ -282,7 +282,7 @@ public final class IndustryRecipeCatalog {
         }
         var hub = FacilityMarketAccess.hub(state, facility);
         recipe = selectAvailableInputOption(recipe, hub, stockedInputsKg);
-        var assayed = AssayProcess.plan(recipe, hub);
+        var assayed = AssayProcess.plan(recipe, hub, stockedInputAssays, stockedInputsKg);
         if (assayed != null) recipe = assayed.recipe();
         return new FacilityPlan(recipe, refining);
     }

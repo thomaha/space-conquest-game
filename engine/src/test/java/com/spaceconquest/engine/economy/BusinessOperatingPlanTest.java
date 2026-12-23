@@ -21,6 +21,13 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class BusinessOperatingPlanTest {
+    @Test void aSmallCapitalRecoveryGapCanNeverExcuseAnOperatingLoss() {
+        assertTrue(new BusinessOperatingPlan.ProfitEstimate(97, 100, 92).funded());
+        assertFalse(new BusinessOperatingPlan.ProfitEstimate(97, 100, 98).funded());
+        assertFalse(new BusinessOperatingPlan.ProfitEstimate(90, 100, 80).funded());
+        assertFalse(new BusinessOperatingPlan.ProfitEstimate(0, 0, 0).funded());
+    }
+
     @Test
     void profitabilityThrottleUsesVisibleProductionLineCapacityPoints() {
         var equipment = new com.spaceconquest.engine.industry.ProductionEquipment("test", "manufacturing",

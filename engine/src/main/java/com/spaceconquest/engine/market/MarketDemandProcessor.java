@@ -158,15 +158,8 @@ public class MarketDemandProcessor {
                             demand.merge(fuelId, dailyKg + reserveNeedKg, Double::sum);
                         });
             }
-            for (var sheet : state.planetaryBalanceSheets()) {
-                if (!hub.entityId().equals(sheet.planetId())) continue;
-                var housingMass = new HashMap<String, Double>();
-                sheet.residentialHousing().installedMaterials().lots().forEach(lot ->
-                        housingMass.merge(lot.materialId(), lot.massKg(), Double::sum));
-                com.spaceconquest.engine.industry.ConstructionMaterialMaintenance
-                        .dailyHousingReplacementRequirements(housingMass)
-                        .forEach((material, kg) -> demand.merge(material, kg, Double::sum));
-            }
+            com.spaceconquest.engine.economy.MunicipalAssetReplacementDemand.plannedDailyUse(state, hub.entityId())
+                    .forEach((material, kg) -> demand.merge(material, kg, Double::sum));
             for (var battery : state.auxiliaryForces().batteries()) {
                 if (!hub.entityId().equals(battery.battery().planetId())
                         || !com.spaceconquest.engine.combat.BatteryMaintenance.accessible(
@@ -198,6 +191,7 @@ public class MarketDemandProcessor {
             var orders = new MarketOrderUpdates(hub.activeOrders());
             var totalUseDemand = new HashMap<>(OpeningIndustryMarketDemand.withBenchmarkFloor(demand,
                     openingOutputDemandByBody.getOrDefault(hub.entityId(), Map.of())));
+            if (local != null && !local.hive()) includeDurableWithdrawals(totalUseDemand, hub, state.turn());
             var orderDemand = new HashMap<>(MarketGradeDemandPolicy.routeToLocalProductionGrades(
                     totalUseDemand, locallyProducedMaterials, com.spaceconquest.engine.industry.MaterialGradePolicy.catalog()));
             if (includeStockpileRefill) addStockpileDemand(state, hub, orderDemand, locallyProducedMaterials);
@@ -230,6 +224,16 @@ public class MarketDemandProcessor {
         });
         MarketPerformanceDiagnostics.finish("demand_by_hub", hubs.size(), marketTimingStart);
         return result;
+    }
+
+    /** Optional purchases only become known at settlement. Gross withdrawals already include
+     * household, service and industrial buyers, so compare them with total use before refill. */
+    static void includeDurableWithdrawals(Map<String, Double> dailyUse, CommercialHub hub, long turn) {
+        for (String material : com.spaceconquest.engine.economy.HouseholdDemandPolicy.load().durables().keySet()) {
+            var average = hub.stockHistory().average(material, turn);
+            if (average.observedDays() > 0)
+                dailyUse.merge(material, average.dailyWithdrawalKg(), Math::max);
+        }
     }
 
     private Map<String, Double> householdPantryFoodOffset(List<HouseholdAccount> accounts,

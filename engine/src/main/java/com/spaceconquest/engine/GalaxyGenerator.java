@@ -225,10 +225,15 @@ public class GalaxyGenerator {
                 .seed(initial, activeScenario, races);
         initial = new com.spaceconquest.engine.scenario.StartingResupplyVesselSeeder()
                 .seed(initial, activeScenario);
-        initial = new OpeningMarketSeeder().align(initial, races);
+        var openingMarket = new OpeningMarketSeeder();
+        initial = openingMarket.align(initial, races);
+        // Opening suppliers need the existing infrastructure and housing stock to size replacements.
+        var municipalProcessor = new com.spaceconquest.engine.economy.PlanetaryMunicipalProcessor();
+        initial = initial.withPlanetaryBalanceSheets(municipalProcessor.createOpeningBalanceSheets(initial, activeScenario));
+        initial = new com.spaceconquest.engine.scenario.StartingResidentialHousingSeeder()
+                .seed(initial, activeScenario);
         initial = com.spaceconquest.engine.scenario.OpeningIndustrySeeder.apply(initial, activeScenario);
         initial = new com.spaceconquest.engine.scenario.OpeningFarmSeeder().seed(initial);
-        initial = new OpeningMarketSeeder().alignStocks(initial, races);
         if (activeScenario != GameStartScenario.PRE_SPACE_FLIGHT) {
             CorporateInvestmentProcessor investments = new CorporateInvestmentProcessor();
             for (Corporation corporation : allCorporations) {
@@ -239,11 +244,7 @@ public class GalaxyGenerator {
                 }
             }
         }
-        com.spaceconquest.engine.economy.PlanetaryMunicipalProcessor municipalProcessor =
-                new com.spaceconquest.engine.economy.PlanetaryMunicipalProcessor();
-        initial = initial.withPlanetaryBalanceSheets(municipalProcessor.createOpeningBalanceSheets(initial, activeScenario));
-        initial = new com.spaceconquest.engine.scenario.StartingResidentialHousingSeeder()
-                .seed(initial, activeScenario);
+        initial = openingMarket.settleOpeningPrices(openingMarket.alignStocks(initial, races));
         return com.spaceconquest.engine.economy.OpeningPublicFacilityCapitalSeeder.seed(initial);
     }
 

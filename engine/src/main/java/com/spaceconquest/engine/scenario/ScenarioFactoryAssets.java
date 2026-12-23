@@ -60,25 +60,27 @@ public final class ScenarioFactoryAssets {
         } catch (IOException failure) { throw new UncheckedIOException(failure); }
         var embodied = new HashMap<String, Double>();
         generation.size(size).materialsKg().forEach((material, kg) -> embodied.put(material, kg * equipmentPools));
+        var constructionRecoveryProfiles = EquipmentRecoveryCatalog.constructionRecoveryProfiles(
+                generation, MaterialGradePolicy.catalog());
         List<FactoryConstructionMaterialReceipt> materialReceipts;
         if (useActualSources) {
             materialReceipts = FactoryConstructionMaterialReceipt.allocate(embodied, remainingSources,
-                    generation.constructionRecoveryProfiles().entrySet().stream().collect(java.util.stream.Collectors.toMap(
+                    constructionRecoveryProfiles.entrySet().stream().collect(java.util.stream.Collectors.toMap(
                             Map.Entry::getKey, entry -> entry.getValue().outputsKgPerInputKg())),
-                    generation.constructionRecoveryProfiles().entrySet().stream().collect(java.util.stream.Collectors.toMap(
+                    constructionRecoveryProfiles.entrySet().stream().collect(java.util.stream.Collectors.toMap(
                             Map.Entry::getKey, entry -> entry.getValue().residualKgPerInputKg())));
             materialReceipts.forEach(receipt -> installedSources.merge(receipt.sourceMaterialId(), receipt.quantityKg(), Double::sum));
         } else {
             embodied.forEach((id, kg) -> installedSources.merge(id, kg, Double::sum));
             materialReceipts = FactoryConstructionMaterialReceipt.allocate(embodied, embodied,
-                    generation.constructionRecoveryProfiles().entrySet().stream().collect(java.util.stream.Collectors.toMap(
+                    constructionRecoveryProfiles.entrySet().stream().collect(java.util.stream.Collectors.toMap(
                             Map.Entry::getKey, entry -> entry.getValue().outputsKgPerInputKg())),
-                    generation.constructionRecoveryProfiles().entrySet().stream().collect(java.util.stream.Collectors.toMap(
+                    constructionRecoveryProfiles.entrySet().stream().collect(java.util.stream.Collectors.toMap(
                             Map.Entry::getKey, entry -> entry.getValue().residualKgPerInputKg())));
         }
         var recovery = new HashMap<String, Map<String, Double>>();
         var residualRecovery = new HashMap<String, Double>();
-        generation.constructionRecoveryProfiles().forEach((id, profile) -> {
+        constructionRecoveryProfiles.forEach((id, profile) -> {
             recovery.put(id, profile.outputsKgPerInputKg());
             residualRecovery.put(id, profile.residualKgPerInputKg());
         });

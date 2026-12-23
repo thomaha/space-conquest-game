@@ -26,7 +26,11 @@ public record MunicipalMaterials(long lastProcessedTurn, Map<String, OreInventor
     public MunicipalMaterials {
         sectorAssets = sectorAssets == null ? Map.of() : Map.copyOf(sectorAssets);
         recoveredStock = recoveredStock == null ? OreInventory.empty() : recoveredStock;
-        wasteElementsKg = amounts(wasteElementsKg); purchasesKg = amounts(purchasesKg); recoveredKg = amounts(recoveredKg);
+        // Retired goods are whole kg. Their elemental composition must still sum to that mass.
+        wasteElementsKg = wasteElementsKg == null ? Map.of() : Map.copyOf(wasteElementsKg);
+        if (wasteElementsKg.values().stream().anyMatch(v -> !Double.isFinite(v) || v < 0))
+            throw new IllegalArgumentException("Invalid municipal waste composition");
+        purchasesKg = amounts(purchasesKg); recoveredKg = amounts(recoveredKg);
         serviceCoverage = serviceCoverage == null ? Map.of() : Map.copyOf(serviceCoverage);
         if (!Double.isFinite(purchaseCredits) || purchaseCredits < 0
                 || !Double.isFinite(recyclingSalesCredits) || recyclingSalesCredits < 0)

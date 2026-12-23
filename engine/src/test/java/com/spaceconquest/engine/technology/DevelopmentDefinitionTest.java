@@ -136,12 +136,14 @@ class DevelopmentDefinitionTest {
             String outputId = level == 1 ? "formed_ship_structure" : "formed_ship_structure_l" + level;
             var generation = forming.generation(level);
             assertEquals(1000.0, generation.recipe().outputsKg().get(outputId));
-            assertEquals(1050.0, generation.recipe().inputsKg().get("aluminum_copper_ship_alloy"));
+            assertEquals(750.0, generation.recipe().inputsKg().get("aluminum_copper_ship_alloy"));
+            assertEquals(300.0, generation.recipe().inputsKg().get("aluminum_magnesium_alloy"));
             assertEquals(level - 1, generation.size(1).equipment().getFirst().minimumLevel());
             var stock = materials.get(outputId);
             assertEquals("aluminum_copper_ship_structure", stock.gradeFamily());
             assertEquals(level, stock.grade());
-            assertEquals(3000.0, generation.size(1).equipment().getFirst().quantityKg());
+            assertEquals(3000.0, generation.size(1).equipment().stream()
+                    .mapToDouble(equipment -> equipment.quantityKg()).sum());
             assertEquals(150.0, generation.construction().equipmentMaterialsKg().get("metalworking_tools_l" + (level - 1)));
         }
     }

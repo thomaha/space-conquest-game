@@ -10,8 +10,8 @@ import java.util.Map;
 /** Shared material replacement and stock consumption for any constructed asset. */
 public final class ConstructionMaterialMaintenance {
     private static final ConstructionMaterialMaintenanceConfiguration CONFIG = loadConfiguration();
-    private static final double STRUCTURAL_ANNUAL_REPLACEMENT_FRACTION = 0.01;
-    private static final double EQUIPMENT_ANNUAL_REPLACEMENT_FRACTION = 0.05;
+    private static final double STRUCTURAL_ANNUAL_REPLACEMENT_FRACTION = CONFIG.structuralAnnualReplacementFraction();
+    private static final double EQUIPMENT_ANNUAL_REPLACEMENT_FRACTION = CONFIG.annualReplacementFraction();
 
     private ConstructionMaterialMaintenance() {}
 

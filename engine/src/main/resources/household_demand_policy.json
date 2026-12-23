@@ -52,7 +52,16 @@
                                             "stockTargetDays":  730,
                                             "acquisitionDays":  365,
                                             "collectionFraction":  0.22,
-                                            "discardedMaterialId":  "discarded_consumer_goods"
+                                            "discardedMaterialId":  "discarded_consumer_goods",
+                                            "embeddedComponents":  {
+                                                "aluminum_magnesium_alloy":  {
+                                                    "kgPerKg":  0.025,
+                                                    "discardedMaterialId":  "aluminum_magnesium_scrap",
+                                                    "collectionFraction":  0.22,
+                                                    "collectionApplicationId":  "consumer_goods_scrap_sorting",
+                                                    "collectionFractionPerLevel":  0.02
+                                                }
+                                            }
                                         },
                      "luxury_goods":  {
                                           "serviceLifeDays":  1095,

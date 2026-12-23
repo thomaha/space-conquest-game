@@ -147,7 +147,7 @@ public final class DevelopedFactory {
             residualRecovery.putAll(prior.constructionRecoveryResidualKgPerInputKg());
         }
         embodiedIncrement.forEach((material, kg) -> embodied.merge(material, kg, Double::sum));
-        generation.constructionRecoveryProfiles().forEach((material, profile) -> {
+        EquipmentRecoveryCatalog.constructionRecoveryProfiles(generation, catalog).forEach((material, profile) -> {
             recovery.put(material, profile.outputsKgPerInputKg());
             residualRecovery.put(material, profile.residualKgPerInputKg());
         });

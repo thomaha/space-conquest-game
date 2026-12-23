@@ -13,6 +13,8 @@ import java.util.TreeMap;
 
 /** Seeds the public asset stock implied by the contemporary opening's material procurement plan. */
 final class MunicipalLegacyAssetSeeder {
+    // Historical investment defines the installed stock independently of today's replacement rates.
+    private static final double LEGACY_INVESTMENT_YEARS = 20;
     private MunicipalLegacyAssetSeeder() {}
 
     static List<PlanetaryBalanceSheet> seed(GameState state, List<PlanetaryBalanceSheet> sheets,
@@ -38,7 +40,7 @@ final class MunicipalLegacyAssetSeeder {
             double bodyShare = Math.clamp((double) bodyPopulation / systemPopulation, 0, 1);
             for (var entry : policy.sectors().entrySet()) {
                 if (sectorAssets.containsKey(entry.getKey())) continue;
-                var stock = legacyStock(state, sheet, economy, entry.getKey(), entry.getValue(), bodyShare, policy);
+                var stock = legacyStock(state, sheet, economy, entry.getKey(), entry.getValue(), bodyShare);
                 if (!stock.lots().isEmpty()) sectorAssets.put(entry.getKey(), stock);
             }
             if (sectorAssets.equals(current.sectorAssets())) {
@@ -55,21 +57,18 @@ final class MunicipalLegacyAssetSeeder {
 
     private static OreInventory legacyStock(GameState state, PlanetaryBalanceSheet sheet, SystemEconomy economy,
                                              String sectorId, MunicipalMaterialPolicy.Sector sector,
-                                             double bodyShare, MunicipalMaterialPolicy policy) {
+                                             double bodyShare) {
         Map<String, Double> basket = sector.basket(state, sheet.empireId(), sheet.planetId());
         double basketCost = basket.entrySet().stream().mapToDouble(entry -> entry.getValue()
                 * MunicipalAssetReplacementDemand.unitPrice(state, sheet.planetId(), entry.getKey())).sum();
         double dailyMaterialBudget = Math.max(0, economy.sectorBudget(state, sectorId))
                 * sector.materialShare() * bodyShare;
         if (!Double.isFinite(basketCost) || basketCost <= 0 || dailyMaterialBudget <= 0) return OreInventory.empty();
-        double replacement = policy.annualReplacementRate();
-        if (replacement <= 0) return OreInventory.empty();
-        double stockYears = 1 / replacement;
         double annualizedDays = com.spaceconquest.engine.industry.ConstructionMaterialMaintenance.daysPerYear();
         var lots = new ArrayList<OreLot>();
         for (var item : basket.entrySet()) {
             double kgPerDay = dailyMaterialBudget / basketCost * item.getValue();
-            double kg = kgPerDay * annualizedDays * stockYears;
+            double kg = kgPerDay * annualizedDays * LEGACY_INVESTMENT_YEARS;
             if (kg > 1e-8) lots.add(new OreLot(item.getKey(), "legacy-municipal:" + sheet.planetId()
                     + ":" + sectorId + ":" + item.getKey(), kg, OreAssay.standard(item.getKey())));
         }

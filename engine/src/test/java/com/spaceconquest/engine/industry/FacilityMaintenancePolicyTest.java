@@ -97,7 +97,7 @@ class FacilityMaintenancePolicyTest {
         var machinery = ConstructionMaterialMaintenance.dailyEquipmentReplacementRequirements(
                 Map.of("metalworking_tools", 15_000_000.0));
 
-        assertEquals(200_000.0 / daysPerYear, shell.get("refined_iron"), 1e-9);
+        assertEquals(100_000.0 / daysPerYear, shell.get("refined_iron"), 1e-9);
         assertEquals(750_000.0 / daysPerYear, machinery.get("metalworking_tools"), 1e-9);
     }
 

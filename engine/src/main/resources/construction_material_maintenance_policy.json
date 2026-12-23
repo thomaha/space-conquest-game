@@ -1,5 +1,6 @@
 {
   "annualReplacementFraction": 0.05,
+  "structuralAnnualReplacementFraction": 0.005,
   "residentialHousingAnnualReplacementFraction": 0.0166666666667,
   "daysPerYear": 365.25
 }

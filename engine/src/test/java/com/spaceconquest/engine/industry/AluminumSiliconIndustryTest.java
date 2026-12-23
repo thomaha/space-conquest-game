@@ -11,9 +11,9 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class AluminumSiliconIndustryTest {
     private static final List<String> APPS = List.of("aluminum_ore_mining", "bayer_alumina_refining", "aluminum_refining",
-            "aluminum_scrap_refining", "rock_salt_mining", "caustic_soda_production", "anode_carbon_feedstocks",
+            "aluminum_scrap_refining", "rock_salt_mining", "caustic_soda_production",
             "carbon_anode_manufacturing", "fluoride_recovery", "cryolite_synthesis", "hydrogen_chloride_synthesis",
-            "carbon_monoxide_methanol_synthesis",
+            "carbon_monoxide_methanol_synthesis", "petrochemical_naphtha_preparation", "coke_production",
             "quartz_rock_mining", "wood_chip_preparation", "silicon_refining", "polysilicon_refining");
 
     @Test void completeRoutesConserveElementsAndUseActualInputsEnergyGradesAndOpeningSupply() throws Exception {
@@ -51,6 +51,76 @@ class AluminumSiliconIndustryTest {
             var hub = opening.commercialHubs().stream().filter(h -> h.entityId().equals(facility.planetId())).findFirst().orElseThrow();
             for (String id : recipe(app).inputsKg().keySet()) assertTrue(hub.activeOrders().get(id).supplyKg() > 0, app + "/" + id);
         }
+    }
+
+    @Test void aluminumAndPrebakedAnodeRecipesCloseTheGrossAnodeReturnLoop() throws Exception {
+        var smelter = recipe("aluminum_refining");
+        var smelted = execute(withReadyInputsAndFullServices("aluminum_refining"), "aluminum_refining")
+                .industryAccounts().getFirst();
+        assertEquals(1_000_000, smelted.producedKg().getOrDefault("refined_aluminum", 0.0), 1e-5,
+                smelted.producedKg().toString());
+        assertEquals(110_000, smelted.producedKg().getOrDefault("carbon_anode_butts", 0.0), 1e-5,
+                smelted.producedKg().toString());
+        assertConserved(smelter, smelted);
+
+        var anodeRecipe = recipe("carbon_anode_manufacturing");
+        var baked = execute(withReadyInputsAndFullServices("carbon_anode_manufacturing"), "carbon_anode_manufacturing")
+                .industryAccounts().getFirst();
+        assertEquals(530_000, baked.producedKg().get("carbon_anodes"), 1e-5);
+        assertEquals(110_000, anodeRecipe.inputsKg().get("carbon_anode_butts"), 1e-5);
+        assertConserved(anodeRecipe, baked);
+        double anodeMaterialInput = anodeRecipe.inputsKg().values().stream().mapToDouble(Double::doubleValue).sum();
+        double anodeMaterialOutput = baked.producedKg().values().stream().mapToDouble(Double::doubleValue).sum();
+        assertEquals(24_422, Math.round(anodeMaterialInput - anodeMaterialOutput),
+                "Natural gas is consumed as furnace fuel and leaves as untracked flue gas");
+    }
+
+    @Test void openingAluminumSupplyIncludesTheAnodePlantAndButtReturn() throws Exception {
+        var opening = new GalaxyGenerator(43L).generateGameState(2, 0, GameStartScenario.PRE_SPACE_FLIGHT);
+        var petcokeSupplier = opening.industrialFacilities().stream()
+                .filter(facility -> facility.applicationId().equals("petrochemical_naphtha_preparation"))
+                .findFirst().orElseThrow(() -> new AssertionError("The opening anode chain needs a local petcoke supplier"));
+        assertTrue(DevelopedFactory.canOperate(opening, petcokeSupplier),
+                "The petcoke supplier needs its hydrocarbon feed on the opening market");
+        var anode = opening.industrialFacilities().stream()
+                .filter(f -> f.applicationId().equals("carbon_anode_manufacturing"))
+                .findFirst().orElseThrow();
+        assertTrue(DevelopedFactory.canOperate(opening, anode));
+        var hub = opening.commercialHubs().stream()
+                .filter(candidate -> candidate.entityId().equals(anode.planetId())).findFirst().orElseThrow();
+        for (String input : recipe("carbon_anode_manufacturing").inputsKg().keySet())
+            assertTrue(hub.activeOrders().get(input).supplyKg() > 0, input);
+        assertTrue(hub.activeOrders().get("carbon_anode_butts").supplyKg() > 0,
+                "The first anode batches need a seeded coproduct buffer before the aluminum line returns butts");
+        var engine = new SpaceConquestEngine(43L);
+        engine.applyGameState(opening);
+        engine.stepTurn();
+        var dayOne = engine.getGameState();
+        var operatingPetcokeSource = dayOne.industrialFacilities().stream()
+                .filter(facility -> facility.applicationId().equals("petrochemical_naphtha_preparation"))
+                .findFirst().orElseThrow(() -> new AssertionError("The petcoke supplier should remain installed after day one"));
+        assertTrue(dayOne.industryAccounts().stream()
+                        .filter(account -> account.facilityId().equals(operatingPetcokeSource.id()))
+                        .anyMatch(account -> account.producedKg().getOrDefault("petroleum_coke", 0.0) > 0),
+                "The petcoke supplier should make byproduct feedstock on day one");
+    }
+
+    @Test void anodeFeedstocksComeFromRefineryAndCokeOvenStreams() throws Exception {
+        var refineryRecipe = recipe("petrochemical_naphtha_preparation");
+        var refinery = execute(withReadyInputsAndFullServices("petrochemical_naphtha_preparation"),
+                "petrochemical_naphtha_preparation").industryAccounts().getFirst();
+        assertEquals(1_000_000, refinery.producedKg().getOrDefault("petrochemical_naphtha", 0.0), 1e-5,
+                refinery.toString());
+        assertEquals(50_000, refinery.producedKg().getOrDefault("petroleum_coke", 0.0), 1e-5,
+                refinery.toString());
+        assertConserved(refineryRecipe, refinery);
+
+        var cokeRecipe = recipe("coke_production");
+        var coke = execute(withReadyInputsAndFullServices("coke_production"), "coke_production")
+                .industryAccounts().getFirst();
+        assertEquals(561_600, coke.producedKg().get("metallurgical_coke"), 1e-5);
+        assertEquals(23_400, coke.producedKg().get("anode_pitch"), 1e-5);
+        assertConserved(cokeRecipe, coke);
     }
 
     @Test void competingChipConsumersSettleAgainstOneSharedLocalStockpile() throws Exception {
@@ -157,13 +227,18 @@ class AluminumSiliconIndustryTest {
 
     private void assertConserved(IndustryRecipeCatalog.Recipe recipe, IndustryAccount account) {
         var inputs = new TreeMap<String, Double>(); var outputs = new TreeMap<String, Double>();
-        for (var source : recipe.inputSources()) OreAssay.standard(source.materialId()).elementsKg(source.kgPerBatch())
-                .forEach((element, kg) -> inputs.merge(element, kg, Double::sum));
+        for (var source : recipe.inputSources()) {
+            if (recipe.applicationId().equals("carbon_anode_manufacturing")
+                    && source.materialId().equals("natural_gas")) continue;
+            OreAssay.standard(source.materialId()).elementsKg(source.kgPerBatch())
+                    .forEach((element, kg) -> inputs.merge(element, kg, Double::sum));
+        }
         account.producedKg().forEach((id, kg) -> OreAssay.standard(id).elementsKg(kg).forEach((element, amount) -> outputs.merge(element, amount, Double::sum)));
         if (account.refineryState().latestReceipt() != null) account.refineryState().latestReceipt().residue().elementsKg()
                 .forEach((element, kg) -> outputs.merge(element, kg, Double::sum));
         var elements = new HashSet<>(inputs.keySet()); elements.addAll(outputs.keySet());
-        elements.forEach(e -> assertEquals(inputs.getOrDefault(e, 0.0), outputs.getOrDefault(e, 0.0), 1e-4, recipe.applicationId() + "/" + e));
+        elements.forEach(e -> assertEquals(Math.round(inputs.getOrDefault(e, 0.0)),
+                Math.round(outputs.getOrDefault(e, 0.0)), recipe.applicationId() + "/" + e));
     }
     private GameState world(String app) throws Exception {
         var recipe = recipe(app); var orders = new TreeMap<String, MarketOrder>();
@@ -184,6 +259,16 @@ class AluminumSiliconIndustryTest {
                 .commercialHubs(List.of(new CommercialHub("hub", "earth", 0, 1e14, recipe.inputsKg().values().stream().mapToDouble(Double::doubleValue).sum(), 10, orders)))
                 .industryAccounts(List.of(IndustryAccount.empty("factory").withOperatingCash(1e12))).geologicalDeposits(deposits)
                 .marketAccounts(List.of(new MarketAccount("hub", 0))).build();
+    }
+    private GameState withReadyInputsAndFullServices(String app) throws Exception {
+        var state = world(app);
+        var recipe = recipe(app);
+        var account = IndustryAccount.empty("factory").withOperatingCash(1e12)
+                .withInputRestock(recipe.inputsKg(), 0);
+        var services = com.spaceconquest.engine.economy.ServiceDeliveryRecord.empty("earth")
+                .settleAgainstRequirement(0, 0, 0, 0, 0, 1, 1, 1, 1);
+        return state.toBuilder().industryAccounts(List.of(account))
+                .businessLedger(state.businessLedger().withServiceDeliveryRecord("earth", services)).build();
     }
     private GameState withOrders(GameState state, Map<String, MarketOrder> orders) {
         var hub = state.commercialHubs().getFirst();

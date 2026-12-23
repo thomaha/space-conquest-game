@@ -14,6 +14,7 @@ final class OpeningIndustryPlan {
     final Map<String, Integer> units = new TreeMap<>();
     final Map<String, Double> plannedBatchesPerDay = new TreeMap<>();
     final Map<String, Double> dailyInputs = new TreeMap<>();
+    final Map<String, Double> dailyMaintenance = new TreeMap<>();
     final Map<String, Double> retainedDemand = new TreeMap<>();
     final Map<String, Double> residentOutputDemandKgPerDay = new TreeMap<>();
     final Map<String, Double> residentSources = new TreeMap<>();
@@ -125,9 +126,13 @@ final class OpeningIndustryPlan {
     }
 
     private void planMaintenanceMaterialCapacity() {
+        var localUpkeep = com.spaceconquest.engine.economy.MunicipalAssetReplacementDemand
+                .plannedDailyUse(state, body.id());
         for (int pass = 0; pass < definition.maximumPasses(); pass++) {
             var priorUnits = new TreeMap<>(units);
             var requirementsByProduct = new TreeMap<String, Double>();
+            localUpkeep.forEach((required, kg) -> findSuppliedMaterial(required)
+                    .ifPresent(product -> requirementsByProduct.merge(product, kg, Double::sum)));
             for (String application : new TreeSet<>(units.keySet())) {
                 if (units.get(application) <= 0) continue;
                 FacilityMaintenancePolicy.dailyMaterialRequirements(state, facility(application))
@@ -148,7 +153,11 @@ final class OpeningIndustryPlan {
                 if (uncovered > 1e-10)
                     planMaterialOutput(product, uncovered + outputBatchKg(product), new HashSet<>());
             });
-            if (priorUnits.equals(units)) return;
+            if (priorUnits.equals(units)) {
+                dailyMaintenance.clear();
+                dailyMaintenance.putAll(requirementsByProduct);
+                return;
+            }
         }
         throw new IllegalArgumentException("Opening maintenance equipment capacity did not converge");
     }

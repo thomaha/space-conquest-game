@@ -22,10 +22,15 @@ public final class BusinessOperatingPlan {
     }
     private BusinessOperatingPlan() {}
 
-    private record ProfitEstimate(double expectedReceipts, double requiredReceipts) {
+    // Daily input prices can move between the supplier quote and the staffing decision.
+    // Defer at most five percent of receipts from capital recovery, never operating costs.
+    private static final double MAX_CAPITAL_DEFERRAL_SHARE = 0.05;
+
+    record ProfitEstimate(double expectedReceipts, double requiredReceipts, double operatingCosts) {
         boolean funded() {
+            double minimum = Math.max(operatingCosts, requiredReceipts * (1 - MAX_CAPITAL_DEFERRAL_SHARE));
             return requiredReceipts > 0
-                    && expectedReceipts + Math.max(1e-7, requiredReceipts * 1e-9) >= requiredReceipts;
+                    && expectedReceipts + Math.max(1e-7, requiredReceipts * 1e-9) >= minimum;
         }
     }
     private record ContractSales(double receipts, double remainingKg) {}
@@ -149,11 +154,14 @@ public final class BusinessOperatingPlan {
         double demandCredit = MarketCreditPolicy.availableDemandBasketCredit(hub, marketAccount);
         double expected = 0;
         double required = 0;
+        double operatingCosts = 0;
         double spot = 0;
         double projectedCropReceipts = 0;
         double creditBackedSpot = 0;
         for (var offer : offers) {
-            required += offer.quantityKg() * offer.retailPricePerKg() * IndustryMarketProcessor.WHOLESALE_SHARE;
+            operatingCosts += offer.operatingCosts();
+            required += SupplyPricingPolicy.current().costCoveringReceipts(
+                    offer.operatingCosts(), offer.capitalReserve(), offer.profitTaxRate());
             var committed = committedContractSales(state, facility, offer.materialId(), offer.quantityKg(),
                     offer.deliveryDays());
             expected += committed.receipts();
@@ -181,7 +189,7 @@ public final class BusinessOperatingPlan {
         }
         double buyerCash = marketAccount == null ? 0 : marketAccount.unsettledSalesCredits();
         expected += Math.min(spot, buyerCash + creditBackedSpot) + projectedCropReceipts;
-        return new ProfitEstimate(expected, required);
+        return new ProfitEstimate(expected, required, operatingCosts);
     }
 
     private static ContractSales committedContractSales(GameState state, IndustrialFacility facility,
@@ -206,6 +214,9 @@ public final class BusinessOperatingPlan {
     }
 
     private static Decision decision(int workers, ProfitEstimate estimate, boolean fullCapacity) {
+        if (estimate.expectedReceipts() + 1e-7 < estimate.requiredReceipts())
+            return new Decision(workers, true, "Operating costs covered with partial capital recovery",
+                    estimate.expectedReceipts(), estimate.requiredReceipts());
         return new Decision(workers, true, fullCapacity ? "Funded cost-covering work"
                 : "Reduced to funded cost-covering capacity", estimate.expectedReceipts(), estimate.requiredReceipts());
     }

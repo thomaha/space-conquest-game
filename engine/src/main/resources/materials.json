@@ -250,8 +250,8 @@
   "description" : "Conserved aggregate of coke-oven volatiles, not a pure gas species. It is consumed for electricity only by a researched coke-oven-gas power plant.",
   "foundInNature" : false,
   "composition" : {
-    "C" : 33.333333333333336,
-    "H" : 33.333333333333336,
+    "C" : 35.333333333333336,
+    "H" : 31.333333333333336,
     "O" : 33.333333333333336
   },
   "weightPerUnit" : 1,
@@ -2928,6 +2928,17 @@
   "id" : "carbon_anodes",
   "name" : "Carbon anodes",
   "description" : "Baked carbon anodes consumed during aluminum electrolysis.",
+  "foundInNature" : false,
+  "composition" : {
+    "C" : 100
+  },
+  "weightPerUnit" : 1,
+  "strength" : 1,
+  "complexity" : 2
+}, {
+  "id" : "carbon_anode_butts",
+  "name" : "Carbon anode butts",
+  "description" : "Unburned anode ends recovered from aluminum electrolysis for reuse in anode baking.",
   "foundInNature" : false,
   "composition" : {
     "C" : 100
@@ -11585,15 +11596,16 @@
   "complexity" : 4
 }, {
   "id" : "formed_ship_structure",
-  "name" : "Formed ship structure stock",
-  "description" : "Generic formed plate, shells and structural sections made from the aluminum-copper ship alloy for ship-frame assembly.",
+  "name" : "Formed aluminum-copper-magnesium ship structure stock",
+  "description" : "Generic formed plate, shells and structural sections made from an aluminum-copper and aluminum-magnesium alloy blend for ship-frame assembly.",
   "foundInNature" : false,
   "composition" : {
-    "Al" : 93.16,
-    "Cu" : 6.3,
-    "Mn" : 0.3,
-    "Zr" : 0.18,
-    "Ti" : 0.06
+    "Al" : 93.685714285714,
+    "Mg" : 1.428571428571,
+    "Cu" : 4.5,
+    "Mn" : 0.214285714286,
+    "Zr" : 0.128571428571,
+    "Ti" : 0.042857142857
   },
   "weightPerUnit" : 2.84,
   "strength" : 250,
@@ -11765,15 +11777,16 @@
   "grade" : 10
 }, {
   "id" : "aluminum_structural_scrap",
-  "name" : "Aluminum structural offcuts",
-  "description" : "Composition-matched offcuts recovered during forming of aluminum-copper ship structure stock.",
+  "name" : "Aluminum-copper-magnesium structural offcuts",
+  "description" : "Composition-matched offcuts recovered during forming of aluminum-copper-magnesium ship structure stock.",
   "foundInNature" : false,
   "composition" : {
-    "Al" : 93.16,
-    "Cu" : 6.3,
-    "Mn" : 0.3,
-    "Zr" : 0.18,
-    "Ti" : 0.06
+    "Al" : 93.685714285714,
+    "Mg" : 1.428571428571,
+    "Cu" : 4.5,
+    "Mn" : 0.214285714286,
+    "Zr" : 0.128571428571,
+    "Ti" : 0.042857142857
   },
   "weightPerUnit" : 2.84,
   "strength" : 100,

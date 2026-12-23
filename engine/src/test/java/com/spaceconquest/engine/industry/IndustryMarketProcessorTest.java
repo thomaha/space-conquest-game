@@ -664,8 +664,11 @@ class IndustryMarketProcessorTest {
         assertTrue(iceSold > 0.0, "ice output should sell against posted demand");
         double remainingAndPaid = result.marketAccounts().getFirst().unsettledSalesCredits()
                 + result.industryAccounts().stream().mapToDouble(IndustryAccount::salesCredits).sum();
-        assertEquals(4_800.0, remainingAndPaid, 1e-6);
-        assertEquals(4_800.0, result.marketAccounts().getFirst().demandBackedCreditDebtCredits(), 1e-6);
+        assertEquals(1_000, waterSold);
+        assertEquals(1_000, iceSold);
+        double wholesaleValue = (waterSold + iceSold) * 2 * IndustryMarketProcessor.WHOLESALE_SHARE;
+        assertEquals(wholesaleValue, remainingAndPaid, 1e-6);
+        assertEquals(wholesaleValue, result.marketAccounts().getFirst().demandBackedCreditDebtCredits(), 1e-6);
     }
 
     @Test

@@ -30,7 +30,7 @@ public record AssayProcess(String feedstock, Map<String, Map<String, Double>> ou
 
     public Plan planFor(IndustryRecipeCatalog.Recipe template, CommercialHub hub,
                         OreInventory inputOreInventory, Map<String, Double> inputStockKg) {
-        if (balanced != null) return balanced.plan(template, hub, this);
+        if (balanced != null) return balanced.plan(template, hub, inputOreInventory, inputStockKg, this);
         var order = hub == null ? null : hub.activeOrders().get(feedstock);
         double localStock = inputStockKg == null ? 0 : inputStockKg.getOrDefault(feedstock, 0.0);
         var localAssays = inputOreInventory == null ? OreInventory.empty() : inputOreInventory;

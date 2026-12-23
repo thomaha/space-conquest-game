@@ -21,6 +21,9 @@ class MarketPriceSignalAuditTest {
                                   double declaredServiceMaintenance) {}
     private static final List<String> APPLICATIONS = List.of("machinery_manufacturing",
             "machine_tool_manufacturing", "electronics", "copper_refining", "aluminum_refining",
+            "bayer_alumina_refining", "cryolite_synthesis",
+            "carbon_anode_manufacturing", "caustic_soda_production", "hydrogen_fluoride_production",
+            "fluorosilicic_acid_recovery", "aluminum_ore_mining",
             "polypropylene_polymerization",
             "limestone_quarrying", "coke_production", "pyro_iron_smelting", "alloy_steel",
             "industrial_rubber_compounding", "sbr_polymerization", "zinc_oxide_production",
@@ -30,6 +33,9 @@ class MarketPriceSignalAuditTest {
             "silver_base_metal_co_recovery", "zinc_gallium_co_recovery", "silver_parkes_recovery",
             "cemented_carbide_zinc_recycling", "galvanized_steel_recovery",
             "cement_clinker_production", "cement_grinding",
+            "magnesium_refining", "magnesium_chloride_electrolysis", "magnesium_scrap_remelting",
+            "aluminum_magnesium_alloying", "titanium_refining", "consumer_goods_mfg",
+            "magnesium_dolomite_calcination", "ferrosilicon_75_blending",
             "photovoltaic_zinc_chloride_electrolysis", "luxury_goods_mfg",
             "rare_earth_refining", "neodymium_separation", "praseodymium_electrolysis",
             "dysprosium_calcium_reduction", "magnet_boron_reduction", "ndfeb_magnet_manufacturing",
@@ -59,14 +65,18 @@ class MarketPriceSignalAuditTest {
                 : generated.systemEconomies();
         var engine = new SpaceConquestEngine(seed);
         engine.applyGameState(generated.withSystemEconomies(economies));
+        int auditDays = Integer.getInteger("marketPriceSignalAudit.days", 180);
         var report = new StringBuilder("# Supplier price signal audit\n\n")
                 .append(highTax ? "Seed 43; high-tax audit rates 30% / 40% / 50%; body `"
                         : "Seed 43; scenario tax rates; body `")
-                .append(home.id()).append("`. Quote values are current producible capacity signals.\n\n");
+                .append(home.id()).append("`. Price rows pair posted prices with quotes from the same captured market state.\n\n")
+                .append("Closing-snapshot quotes are forward diagnostics, not the quote used earlier in that tick. "
+                        + "Settled inputs and sales are reported separately from the same daily account record.\n\n")
+                .append("Audit duration: ").append(auditDays).append(" days.\n\n");
         var producerCashDays = new java.util.ArrayList<ProducerCashDay>();
         double previousProducerCash = facilityOperatingCash(engine.getGameState(), home.id(),
                 "thermal_carbon_black");
-        for (int day = 1; day <= 180; day++) {
+        for (int day = 1; day <= auditDays; day++) {
             engine.stepTurn();
             var dayState = engine.getGameState();
             var cashDay = producerCashDay(dayState, home.id(), day, previousProducerCash);
@@ -74,8 +84,8 @@ class MarketPriceSignalAuditTest {
                 producerCashDays.add(cashDay);
                 previousProducerCash = cashDay.cash();
             }
-            if (day == 1 || day == 100 || day == 120 || day == 125 || day == 130 || day == 140
-                    || day == 160 || day == 180)
+            if (day == 1 || day == 20 || day == 40 || day == 100 || day == 120 || day == 125 || day == 130 || day == 140
+                    || day == 160 || day == auditDays)
                 appendSnapshot(report, day, dayState, home.id(), races);
         }
         appendProducerCashTrace(report, producerCashDays);
@@ -226,7 +236,7 @@ class MarketPriceSignalAuditTest {
             if (day >= 100) appendMaintenanceBreakdown(report, state, hub, staffed);
         }
         report.append("\n");
-        report.append("| Application | Material | Market price | Offer price | Offer kg/day | Operating credits/day | Capital credits/day | Tax rate |\n")
+        report.append("| Application | Material | Posted price at snapshot | Recomputed offer at snapshot | Offer kg/day | Operating credits/day | Capital credits/day | Tax rate |\n")
                 .append("| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |\n");
         for (var facility : state.industrialFacilities().stream()
                 .filter(candidate -> bodyId.equals(candidate.planetId()))
@@ -253,7 +263,7 @@ class MarketPriceSignalAuditTest {
         }
         report.append('\n');
         appendActualFlows(report, state, bodyId);
-        if (day == 1 || day == 100 || day == 180)
+        if (day == 1 || day == 20 || day == 40 || day == 60 || day == 100 || day == 180)
             appendPublicWorkingCapitalDiagnostic(report, state, bodyId, day);
         if (day == 180) appendLimestoneDemandAttribution(report, state, bodyId, hub);
         if (day == 140 || day == 160 || day == 180)
@@ -265,33 +275,74 @@ class MarketPriceSignalAuditTest {
         var grid = state.powerGrids().stream().filter(candidate -> bodyId.equals(candidate.entityId()))
                 .findFirst().orElse(null);
         if (grid == null) return;
-        double extraDemand = 0;
+        double typedExtraDemand = 0;
+        double legacyExtraDemand = 0;
+        int typedExtraFacilities = 0;
+        int legacyExtraFacilities = 0;
         double carbonBlackPotential = 0;
         double carbonBlackFunded = 0;
         double carbonBlackSignaled = 0;
+        double carbonBlackStock = 0;
+        double carbonBlackOrderDemand = 0;
+        double carbonBlackTarget = 0;
+        double carbonBlackReplenishmentBatches = 0;
+        double carbonBlackRatedBatches = 0;
         for (var facility : state.industrialFacilities()) {
-            if (!bodyId.equals(facility.planetId())
-                    || com.spaceconquest.engine.industry.ProductionWork.definition(state, facility) == null) continue;
+            if (!bodyId.equals(facility.planetId())) continue;
+            var definition = com.spaceconquest.engine.industry.ProductionWork.definition(state, facility);
+            double funded = forecast.productionEnergyKwh().getOrDefault(facility.id(), 0.0);
+            if (definition == null) {
+                double efficiency = com.spaceconquest.engine.economy.ServiceSectorPolicy.load()
+                        .efficiencyMultiplier(state.businessLedger().serviceCoverageRatio(
+                                facility.planetId(), facility.applicationId()));
+                double potential = com.spaceconquest.engine.industry.PowerProcessor.requestedIndustryKw(
+                        facility, facility.allocatedWorkers()) * 24 * efficiency;
+                if (potential > funded) legacyExtraFacilities++;
+                legacyExtraDemand += Math.max(0, potential - funded);
+                continue;
+            }
             var demandBacked = com.spaceconquest.engine.industry.FactoryStaffing.forAvailableWork(state, facility,
                     Double.POSITIVE_INFINITY);
             double potential = com.spaceconquest.engine.industry.ProductionWork.quote(state, demandBacked,
                     demandBacked.allocatedWorkers()).energyKwh();
-            double funded = forecast.productionEnergyKwh().getOrDefault(facility.id(), 0.0);
-            extraDemand += Math.max(0, potential - funded);
+            if (potential > funded) typedExtraFacilities++;
+            typedExtraDemand += Math.max(0, potential - funded);
             if (!"thermal_carbon_black".equals(facility.applicationId())) continue;
             carbonBlackPotential += potential;
             carbonBlackFunded += funded;
             carbonBlackSignaled += forecast.priceSignalEnergyKwh().getOrDefault(facility.id(), 0.0);
+            var hub = state.commercialHubs().stream().filter(candidate -> bodyId.equals(candidate.entityId()))
+                    .findFirst().orElse(null);
+            var recipe = com.spaceconquest.engine.industry.IndustryRecipeCatalog
+                    .planForFacility(state, facility).recipe();
+            var order = hub == null ? null : hub.activeOrders().get("carbon_black");
+            carbonBlackStock += order == null ? 0 : order.supplyKg();
+            carbonBlackOrderDemand += order == null ? 0 : order.demandKg();
+            carbonBlackTarget += com.spaceconquest.engine.industry.FactoryStaffing
+                    .replenishmentTargetKg(hub, recipe, "carbon_black");
+            carbonBlackReplenishmentBatches += com.spaceconquest.engine.industry.FactoryStaffing
+                    .replenishmentBatches(state, facility, recipe, hub);
+            carbonBlackRatedBatches += com.spaceconquest.engine.industry.ProductionWork
+                    .nominalBatches(state, facility, recipe);
         }
         double forecastHeadroom = Math.max(0, grid.totalGenerationKw()
                 - forecast.demandKwByBody().getOrDefault(bodyId, 0.0)) * 24;
         report.append("Power-signal diagnostic: forecast headroom ")
                 .append(String.format(Locale.ROOT, "%.0f", forecastHeadroom))
-                .append(" kWh/day; demand-backed unfunded production ")
-                .append(String.format(Locale.ROOT, "%.0f", extraDemand))
+                .append(" kWh/day; typed demand-backed unfunded production ")
+                .append(String.format(Locale.ROOT, "%.0f (%d facilities)", typedExtraDemand,
+                        typedExtraFacilities))
+                .append(" kWh/day; legacy installed-capacity unfunded load ")
+                .append(String.format(Locale.ROOT, "%.0f (%d facilities)", legacyExtraDemand,
+                        legacyExtraFacilities))
                 .append(" kWh/day; carbon-black potential/funded/signaled ")
                 .append(String.format(Locale.ROOT, "%.0f / %.0f / %.0f", carbonBlackPotential,
-                        carbonBlackFunded, carbonBlackSignaled)).append(" kWh/day\n\n");
+                        carbonBlackFunded, carbonBlackSignaled)).append(" kWh/day; carbon-black stock/order/target ")
+                .append(String.format(Locale.ROOT, "%.0f / %.0f / %.0f", carbonBlackStock,
+                        carbonBlackOrderDemand, carbonBlackTarget))
+                .append(" kg, replenishment/rated batches ")
+                .append(String.format(Locale.ROOT, "%.3f / %.3f", carbonBlackReplenishmentBatches,
+                        carbonBlackRatedBatches)).append("/day\n\n");
     }
 
     private static void appendPublicWorkingCapitalDiagnostic(StringBuilder report,
@@ -317,6 +368,10 @@ class MarketPriceSignalAuditTest {
                 local.incomeTaxRevenue() + local.corporateProfitTaxRevenue(), local.workforceSalaries(),
                 local.publicWelfareExpenditures(), local.infrastructureUpkeepCosts(),
                 local.uncollectedLocalCredits(), local.outstandingDebtCredits()));
+        if (local != null) report.append(String.format(Locale.ROOT,
+                "Public non-payroll funding %.0f; industry subsidies %.0f; funding left for services and transport %.0f credits/day.%n%n",
+                local.publicSectorFundingCredits(), local.publicIndustrySubsidiesCredits(),
+                Math.max(0, local.publicSectorFundingCredits() - local.publicIndustrySubsidiesCredits())));
         if (systemEconomy != null) report.append(String.format(Locale.ROOT,
                 "System policy: tax %.2f%% / %.2f%% / %.2f%%; budget %.0f credits/resident; infrastructure %.2f; public services %.2f.%n%n",
                 systemEconomy.taxRate() * 100, systemEconomy.middleTaxRate() * 100,
@@ -686,6 +741,7 @@ class MarketPriceSignalAuditTest {
                     stratum, count, food, water, groupDeaths, groupFoodDays, groupWaterDays, savings));
         }
         appendHouseholdCashAndPantryDiagnostic(report, state, households, hub);
+        appendServiceDeliveryDiagnostic(report, state, bodyId);
         report.append("\n| Survival commodity | market stock kg | order demand kg/day | price credits/kg |\n")
                 .append("| --- | ---: | ---: | ---: |\n");
         for (String material : List.of("food_matrix", "fine_food", "exclusive_food", "animal_source_food", "purified_water")) {
@@ -693,6 +749,47 @@ class MarketPriceSignalAuditTest {
             if (order == null) continue;
             report.append(String.format(Locale.ROOT, "| %s | %.0f | %.0f | %.6f |%n", material,
                     order.supplyKg(), order.demandKg(), order.pricePerKg()));
+        }
+        report.append('\n');
+    }
+
+    private static void appendServiceDeliveryDiagnostic(StringBuilder report,
+            com.spaceconquest.engine.GameState state, String bodyId) {
+        var service = state.businessLedger().serviceDeliveryRecord(bodyId);
+        var serviceCategories = com.spaceconquest.engine.economy.ServiceCategoryPolicy.load();
+        var requiredByCategory = new java.util.HashMap<String, Double>();
+        service.categoryResults().forEach((category, result) ->
+                requiredByCategory.put(category, result.requiredUnits()));
+        double requiredValue = serviceCategories.requirementCredits(requiredByCategory);
+        double directReceipts = service.directServiceReceiptsCredits();
+        report.append("Service settlement: required ")
+                .append(String.format(Locale.ROOT, "%.0f", service.requiredServiceUnits()))
+                .append(" units, delivered ").append(String.format(Locale.ROOT, "%.0f", service.deliveredServiceUnits()))
+                .append(", paid workers ").append(service.paidWorkers())
+                .append(", receipts household/public/factory ")
+                .append(String.format(Locale.ROOT, "%.0f/%.0f/%.0f credits", service.householdReceiptsCredits(),
+                        service.publicReceiptsCredits(), service.factoryReceiptsCredits()))
+                .append(String.format(Locale.ROOT,
+                        "; private/public transport receipts %.0f/%.0f credits",
+                        service.privateTransportReceiptsCredits(), service.publicTransportReceiptsCredits()))
+                .append(", payroll ").append(String.format(Locale.ROOT, "%.0f credits", service.payrollCredits()))
+                .append(", inputs ").append(String.format(Locale.ROOT, "%.0f credits", service.consumerGoodsInputCredits()))
+                .append("; category deliveries and receipts:\n\n")
+                .append(String.format(Locale.ROOT,
+                        "Direct service value required %.0f credits/day; direct receipts excluding transport %.0f; payroll plus inputs %.0f; receipts gap %.0f credits/day.\n\n",
+                        requiredValue, directReceipts, service.payrollCredits() + service.consumerGoodsInputCredits(),
+                        Math.max(0, requiredValue - directReceipts)))
+                .append("| Category | required units | delivered units | coverage | household credits | public credits | factory credits |\n")
+                .append("| --- | ---: | ---: | ---: | ---: | ---: | ---: |\n");
+        for (String category : List.of("basic", "skilled", "professional")) {
+            var result = service.categoryResults().get(category);
+            var receipt = service.categoryReceipts().get(category);
+            if (result == null) continue;
+            report.append(String.format(Locale.ROOT, "| %s | %.0f | %.0f | %.3f | %.0f | %.0f | %.0f |%n",
+                    category, result.requiredUnits(), result.deliveredUnits(), result.coverageRatio(),
+                    receipt == null ? 0 : receipt.householdCredits(),
+                    receipt == null ? 0 : receipt.publicCredits(),
+                    receipt == null ? 0 : receipt.factoryCredits()));
         }
         report.append('\n');
     }
@@ -838,8 +935,11 @@ class MarketPriceSignalAuditTest {
             com.spaceconquest.engine.GameState state,
             List<com.spaceconquest.engine.economy.HouseholdAccount> households,
             com.spaceconquest.engine.CommercialHub hub) {
-        report.append("\n| Stratum | formal/artisan workers | wage + welfare cr/day | self-employment cr/day | market spend cr/day | water required/purchased kg/day | pantry stock kg | artisan activity workers |\n")
-                .append("| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |\n");
+        var categories = com.spaceconquest.engine.economy.ServiceCategoryPolicy.load();
+        var economies = new java.util.HashMap<String, com.spaceconquest.engine.economy.SystemEconomy>();
+        state.systemEconomies().forEach(economy -> economies.put(economy.systemId(), economy));
+        report.append("\n| Stratum | formal/artisan workers | wage + welfare cr/day | self-employment cr/day | market spend cr/day | general service spend cr/day | transport spend cr/day | water required/purchased kg/day | pantry stock kg | artisan activity workers |\n")
+                .append("| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |\n");
         for (String stratum : List.of("basic", "comfortable", "affluent", "artisan")) {
             var group = households.stream().filter(account -> stratum.equals(account.incomeStratum())).toList();
             long formal = group.stream().mapToLong(account -> account.employment().publicWorkers()
@@ -851,6 +951,15 @@ class MarketPriceSignalAuditTest {
                     com.spaceconquest.engine.economy.HouseholdAccount::selfEmploymentIncomeCredits).sum();
             double marketSpend = group.stream().mapToDouble(
                     com.spaceconquest.engine.economy.HouseholdAccount::marketSpendingCredits).sum();
+            double generalServiceSpend = group.stream().mapToDouble(account -> {
+                var economy = economies.get(account.systemId());
+                double privateSocial = com.spaceconquest.engine.economy.PrivateSocialServiceDemand
+                        .forPopulation(economy, account.headcount()).paidCredits(account, economy, categories);
+                return Math.max(0, account.serviceSpendingCredits()
+                        - account.transportSpendingCredits() - privateSocial);
+            }).sum();
+            double transportSpend = group.stream().mapToDouble(
+                    com.spaceconquest.engine.economy.HouseholdAccount::transportSpendingCredits).sum();
             double waterRequired = group.stream().mapToDouble(account -> account.water().requiredKg()).sum();
             double waterPurchased = group.stream().mapToDouble(account -> account.water().purchasedKg()).sum();
             Map<String, Double> pantry = new java.util.TreeMap<>();
@@ -860,9 +969,9 @@ class MarketPriceSignalAuditTest {
             group.forEach(account -> account.employment().artisanActivityWorkers()
                     .forEach((activity, workers) -> activities.merge(activity, workers, Long::sum)));
             report.append(String.format(Locale.ROOT,
-                    "| %s | %d/%d | %.0f | %.0f | %.0f | %.0f/%.0f | %s | %s |%n",
-                    stratum, formal, artisan, wages, selfEmployment, marketSpend, waterRequired, waterPurchased,
-                    pantry, activities));
+                    "| %s | %d/%d | %.0f | %.0f | %.0f | %.0f | %.0f | %.0f/%.0f | %s | %s |%n",
+                    stratum, formal, artisan, wages, selfEmployment, marketSpend, generalServiceSpend,
+                    transportSpend, waterRequired, waterPurchased, pantry, activities));
         }
         appendProfessionEmployment(report, households);
         var marketAccount = hub == null ? null : state.marketAccounts().stream()
@@ -898,7 +1007,9 @@ class MarketPriceSignalAuditTest {
     private static void appendActualFlows(StringBuilder report,
             com.spaceconquest.engine.GameState state, String bodyId) {
         appendWaterFacilityRouting(report, state, bodyId);
-        report.append("| Facility id | application | effective lines | allocated workers | requested workers | paid workers | produced kg/day | sold kg/day | unsold kg | input stock kg | input credits | sales credits | facility cash | operating decision | constraints |\n")
+        report.append("## Settled daily producer flows\n\n")
+                .append("Input costs, sales credits and sold quantities below come from the same day’s settled facility account.\n\n")
+                .append("| Facility id | application | effective lines | allocated workers | requested workers | paid workers | produced kg/day | sold kg/day | unsold kg | input stock kg | input credits | sales credits | facility cash | operating decision | constraints |\n")
                 .append("| --- | --- | ---: | ---: | ---: | ---: | --- | --- | --- | --- | ---: | ---: | ---: | --- | --- |\n");
         var facilities = state.industrialFacilities().stream()
                 .filter(facility -> bodyId.equals(facility.planetId()))
@@ -911,11 +1022,18 @@ class MarketPriceSignalAuditTest {
                         "food_processing", "fine_food_preparation", "exclusive_food_preparation",
                         "livestock_food_production", "industrial_surface_water_treatment",
                         "petrochemical_steam_cracking", "thermal_carbon_black", "silver_base_metal_co_recovery",
+                        "petrochemical_naphtha_preparation",
                         "zinc_gallium_co_recovery", "silver_parkes_recovery", "cemented_carbide_zinc_recycling",
                         "galvanized_steel_recovery", "photovoltaic_zinc_chloride_electrolysis",
                         "luxury_goods_mfg", "rare_earth_refining", "neodymium_separation",
                         "praseodymium_electrolysis", "dysprosium_calcium_reduction",
-                        "magnet_boron_reduction", "ndfeb_magnet_manufacturing")
+                        "magnet_boron_reduction", "ndfeb_magnet_manufacturing", "carbon_anode_manufacturing",
+                        "bayer_alumina_refining", "cryolite_synthesis",
+                        "caustic_soda_production", "hydrogen_fluoride_production",
+                        "fluorosilicic_acid_recovery", "aluminum_ore_mining", "magnesium_refining",
+                        "magnesium_chloride_electrolysis", "magnesium_scrap_remelting",
+                        "aluminum_magnesium_alloying", "titanium_refining", "consumer_goods_mfg",
+                        "magnesium_dolomite_calcination", "ferrosilicon_75_blending")
                         .contains(facility.applicationId())).toList();
         for (var facility : facilities) {
             var account = state.industryAccounts().stream()
@@ -946,6 +1064,8 @@ class MarketPriceSignalAuditTest {
                 .append("| --- | ---: | ---: | ---: |\n");
         for (String material : List.of("iron_ore", "metallurgical_coal", "metallurgical_coke", "pig_iron",
                 "steel_scrap", "limestone", "crude_steel", "steel", "machinery", "metalworking_tools_l1",
+                "carbon_anodes", "alumina", "cryolite", "petroleum_coke", "anode_pitch", "carbon",
+                "caustic_soda", "hydrogen_fluoride", "fluorite", "aluminum_ore", "fluorosilicic_acid",
                 "cement_clinker", "cement", "cement_clay", "quartz_rock",
                 "electronics", "refined_copper", "refined_aluminum", "polypropylene", "industrial_rubber",
                 "synthetic_rubber", "styrene", "butadiene", "carbon_black", "zinc_oxide",
@@ -953,7 +1073,10 @@ class MarketPriceSignalAuditTest {
                 "oxygen_gas", "sulfuric_acid", "petrochemical_naphtha", "cracker_heavy_fraction",
                 "ethylene", "propylene", "butadiene", "carbon_black", "luxury_goods",
                 "refined_rare_earths", "refined_neodymium", "refined_praseodymium", "refined_dysprosium",
-                "magnet_grade_boron", "ndfeb_magnets")) {
+                "magnet_grade_boron", "ndfeb_magnets", "refined_magnesium", "magnesium_scrap",
+                "aluminum_magnesium_alloy", "aluminum_magnesium_scrap", "anhydrous_magnesium_chloride",
+                "consumer_goods", "calcined_dolomite", "dolomite", "ferrosilicon_75", "thermal_coal",
+                "fluorite")) {
             var order = hub.activeOrders().get(material);
             if (order == null) continue;
             report.append(String.format(Locale.ROOT, "| %s | %.0f | %.0f | %.4f |%n", material,

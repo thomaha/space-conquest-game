@@ -27,6 +27,15 @@ public final class OpeningMarketSeeder {
         return state.withCommercialHubs(hubs);
     }
 
+    /** Propagate local costs through extraction, processing and finishing before the first payroll. */
+    public GameState settleOpeningPrices(GameState state) {
+        if (state.industrialFacilities().stream().noneMatch(f -> f.id().startsWith("opening:"))) return state;
+        for (int stage = 0; stage < 3; stage++) {
+            state = state.withCommercialHubs(com.spaceconquest.engine.market.SupplyMarketPricing.refresh(state));
+        }
+        return state;
+    }
+
     private boolean hasOpeningUse(CommercialHub hub) {
         return hub.activeOrders().values().stream().anyMatch(order -> order.demandKg() > 0.0);
     }

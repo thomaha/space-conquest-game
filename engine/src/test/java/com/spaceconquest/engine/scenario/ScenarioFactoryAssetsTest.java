@@ -2,6 +2,7 @@ package com.spaceconquest.engine.scenario;
 
 import com.spaceconquest.engine.*;
 import com.spaceconquest.engine.industry.*;
+import com.spaceconquest.engine.market.MarketStockpilePolicy;
 import com.spaceconquest.engine.technology.DevelopmentKnowledge;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -30,12 +31,20 @@ class ScenarioFactoryAssetsTest {
                         installation.installedMaterialSourcesKg().values().stream().mapToDouble(Double::doubleValue).sum(),
                         Math.max(1e-6, installation.installedMaterialSourcesKg().values().stream()
                                 .mapToDouble(Double::doubleValue).sum() * 1e-12));
-                assertEquals(generation.constructionRecoveryProfiles().keySet(), installation.constructionRecoveryOutputsKgPerInputKg().keySet());
+                assertEquals(EquipmentRecoveryCatalog.constructionRecoveryProfiles(generation,
+                                MaterialGradePolicy.catalog()).keySet(),
+                        installation.constructionRecoveryOutputsKgPerInputKg().keySet());
                 assertEquals(embodiedKg, installation.constructionMaterialReceipts().stream()
                         .mapToDouble(FactoryConstructionMaterialReceipt::quantityKg).sum(), Math.max(1e-6, embodiedKg * 1e-12));
             }
-            assertTrue(state.commercialHubs().stream().allMatch(h -> h.activeOrders().get("metalworking_tools_l0") == null
-                    || h.activeOrders().get("metalworking_tools_l0").supplyKg() == 0), "Opening installed assets are not loose market goods");
+            for (var hub : state.commercialHubs()) {
+                var order = hub.activeOrders().get("metalworking_tools_l0");
+                if (order == null) continue;
+                double expectedStock = Math.max(MarketStockpilePolicy.baseTargetKg(order.resourceId()),
+                        Math.max(0, order.demandKg()) * MarketStockpilePolicy.refillHorizonDays());
+                assertEquals(Math.round(expectedStock), Math.round(order.supplyKg()),
+                        "Opening installed assets must not be duplicated into loose market stock " + era);
+            }
         }
     }
 }

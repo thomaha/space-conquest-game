@@ -702,11 +702,19 @@ public class HouseholdEconomyProcessor {
                         farmWorkerBudget, welfareSupportFraction, landAvailableToGroup, artisanPolicy,
                         key, turn);
                 double desiredLand = artisanFarmingPolicy.desiredLandHectares(farmWorkers);
+                double previouslyClaimedLand = artisanLand;
                 double updatedLand = Math.min(landAvailableToGroup, desiredLand);
                 artisanLandRemaining = Math.max(0, artisanLandRemaining + artisanLand - updatedLand);
                 artisanLand = updatedLand;
                 artisanInputStock.merge(artisanFarmingPolicy.cropMaterialId(),
                         artisanFarmingPolicy.harvestKg(turn, artisanLand), Double::sum);
+                boolean matureScenarioOpening = turn <= 1;
+                boolean artisanWorkersEntered = "artisan".equals(first.professionId())
+                        && artisanEntrantsByRace.getOrDefault(first.raceId(), 0L) > 0;
+                seedNewArtisanHouseholdFoodReserve(matureScenarioOpening || artisanWorkersEntered, farmWorkers,
+                        artisanProductionWorkersAvailable,
+                        Math.max(0, artisanLand - previouslyClaimedLand), foodNeedsForProcessingCapacity,
+                        foodStock, artisanFarmingPolicy);
             }
             Race race = races.get(first.raceId());
             Map<String, Double> requirements = new HashMap<>(race != null
@@ -1046,7 +1054,9 @@ public class HouseholdEconomyProcessor {
     private double artisanTierShare(String raceId, String stratum, Map<String, Long> entrantsByTier,
                                     Map<String, Long> entrantsByRace) {
         long total = entrantsByRace.getOrDefault(raceId, 0L);
-        return total == 0 ? 0.0 : (double) entrantsByTier.getOrDefault(raceId + "/" + stratum, 0L) / total;
+        if (total == 0) return 0.0;
+        if ("artisan".equals(stratum)) return 1.0;
+        return (double) entrantsByTier.getOrDefault(raceId + "/" + stratum, 0L) / total;
     }
 
     private Map<String, Long> scaleCounts(Map<String, Long> counts, double share) {
@@ -1347,6 +1357,27 @@ public class HouseholdEconomyProcessor {
         for (var route : farmingPolicy.foodProcessingRoutes())
             foodNeeds.putIfAbsent(route.foodMaterialId(), requirements.getOrDefault(route.foodMaterialId(), 0.0));
         return Map.copyOf(foodNeeds);
+    }
+
+    private void seedNewArtisanHouseholdFoodReserve(boolean newArtisanHousehold, long farmers,
+            long availableWorkers, double farmlandHectares,
+            Map<String, Double> dailyFoodNeedsKg, Map<String, Double> pantryStockKg,
+            ArtisanFarmingPolicy farmingPolicy) {
+        if (!newArtisanHousehold || farmers <= 0 || farmlandHectares <= 0) return;
+        double annualCropHarvestKg = farmlandHectares * farmingPolicy.annualCropYieldKgPerHectare();
+        double remainingCropKg = annualCropHarvestKg;
+        for (var route : farmingPolicy.foodProcessingRoutes()) {
+            if (!farmingPolicy.cropMaterialId().equals(route.inputMaterialId()) || remainingCropKg <= 0) continue;
+            double annualProcessingCapacityKg = availableWorkers * route.workerShare()
+                    * route.inputKgPerWorkerDay() * 365.0;
+            double processedCropKg = Math.min(remainingCropKg, annualProcessingCapacityKg);
+            double priorSeasonFoodKg = processedCropKg * route.foodOutputShare();
+            double existingFoodKg = pantryStockKg.getOrDefault(route.foodMaterialId(), 0.0);
+            double reserveKg = ARTISAN_FOOD_RESERVE_POLICY.householdRetentionKg(priorSeasonFoodKg,
+                    dailyFoodNeedsKg.getOrDefault(route.foodMaterialId(), 0.0), existingFoodKg, 1.0);
+            if (reserveKg > 0) pantryStockKg.merge(route.foodMaterialId(), reserveKg, Double::sum);
+            remainingCropKg -= processedCropKg;
+        }
     }
 
     private Map<String, Map<String, com.spaceconquest.engine.ecology.WildResourceStock>> wildStocksByBody(

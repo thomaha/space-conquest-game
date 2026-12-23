@@ -2,6 +2,7 @@ package com.spaceconquest.engine.industry;
 
 import com.spaceconquest.engine.Material;
 import com.spaceconquest.engine.DataModelLoader;
+import com.spaceconquest.engine.technology.DevelopmentKnowledge;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -73,6 +74,26 @@ class MaterialGradePolicyTest {
         assertEquals(1, plan.batches(), 1e-7);
         assertEquals(Map.of("formed_ship_structure_l4", 5000.0), plan.purchaseKg());
         assertEquals(10000, plan.costCredits(), 1e-7);
+    }
+
+    @Test
+    void constructionRecoveryUsesDeclaredYieldForHigherGradesAndPreservesTheirAssay() throws IOException {
+        var catalog = DataModelLoader.loadMaterials();
+        var generation = DevelopmentKnowledge.definition("orbital_methane_gas_liquefaction").generation(1);
+
+        var profiles = EquipmentRecoveryCatalog.constructionRecoveryProfiles(generation, catalog);
+        var gradeTwo = profiles.get("formed_ship_structure_l2");
+        var receipt = FactoryConstructionMaterialReceipt.allocate(Map.of("formed_ship_structure", 1000.0),
+                Map.of("formed_ship_structure_l2", 1000.0),
+                profiles.entrySet().stream().collect(java.util.stream.Collectors.toMap(
+                        Map.Entry::getKey, entry -> entry.getValue().outputsKgPerInputKg())),
+                profiles.entrySet().stream().collect(java.util.stream.Collectors.toMap(
+                        Map.Entry::getKey, entry -> entry.getValue().residualKgPerInputKg())));
+
+        assertEquals(Map.of("formed_ship_structure_l2", 0.7), gradeTwo.outputsKgPerInputKg());
+        assertEquals(0.3, gradeTwo.residualKgPerInputKg(), 1e-9);
+        assertEquals("formed_ship_structure_l2", receipt.getFirst().sourceMaterialId());
+        assertEquals(gradeTwo.outputsKgPerInputKg(), receipt.getFirst().recoveryOutputsKgPerInputKg());
     }
 
     @Test

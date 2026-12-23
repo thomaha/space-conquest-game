@@ -26,6 +26,16 @@ public final class SupplyProcurement {
                                    double quantity, double wholesalePrice, long deadline,
                                    GridSupplyPricing.Forecast forecast,
                                    FacilitySupplyPricing.QuoteIndexes quoteIndexes) {
+        var hub = state.commercialHubs().stream().filter(h -> h.id().equals(hubId)).findFirst().orElse(null);
+        if (hub == null) return state;
+        return accept(state, id, facilityId, hubId, material, quantity, wholesalePrice, deadline,
+                forecast, quoteIndexes, new HashMap<>(hub.activeOrders()));
+    }
+    private static GameState accept(GameState state, String id, String facilityId, String hubId, String material,
+                                   double quantity, double wholesalePrice, long deadline,
+                                   GridSupplyPricing.Forecast forecast,
+                                   FacilitySupplyPricing.QuoteIndexes quoteIndexes,
+                                   Map<String, MarketOrder> quoteOrders) {
         if (id == null || id.isBlank() || !Double.isFinite(quantity) || quantity <= 0 || !Double.isFinite(wholesalePrice)
                 || wholesalePrice <= 0 || deadline < state.turn() || deadline - state.turn() > 360
                 || state.businessLedger().contracts().stream().anyMatch(c -> c.id().equals(id))) return state;
@@ -34,10 +44,15 @@ public final class SupplyProcurement {
         if (hub == null || facility == null || !hub.id().equals(state.facilityMarketHubIds().get(facility.id()))
                 || !hub.entityId().equals(facility.planetId())
                 || IndustrialFacility.HIVE_GRID.equals(facility.ownershipType())) return state;
-        var quoteOrders = new HashMap<>(hub.activeOrders()); var order = quoteOrders.get(material);
-        quoteOrders.put(material, new MarketOrder(material, order == null ? 0 : order.supplyKg(), Math.max(order == null ? 0 : order.demandKg(),
-                quantity / (deadline - state.turn() + 1)), order == null ? MarketProcessor.basePricePerKg(material) : order.pricePerKg(), 0, order == null ? null : order.withSupply(order == null ? 0 : order.supplyKg()).oreInventory()));
-        var quoteHub = hub.withInventory(state.turn(), hub.currentStoredWeightKg(), quoteOrders);
+        var order = quoteOrders.get(material);
+        var quotedOrder = new MarketOrder(material, order == null ? 0 : order.supplyKg(),
+                Math.max(order == null ? 0 : order.demandKg(), quantity / (deadline - state.turn() + 1)),
+                order == null ? MarketProcessor.basePricePerKg(material) : order.pricePerKg(), 0,
+                order == null ? null : order.oreInventory());
+        var quoteHub = new CommercialHub(hub.id(), hub.entityId(), hub.transactionTariffRate(),
+                hub.storageCapacityKg(), hub.currentStoredWeightKg(), hub.logisticsRangeUnits(),
+                HubOrderBook.withOrder(quoteOrders, material, quotedOrder), hub.stockTargets(),
+                hub.stockHistory(), hub.reservedTradeFuel(), hub.transactionProfitMarginRate());
         var offer = FacilitySupplyPricing.offers(state, quoteHub, forecast.tariffs().getOrDefault(hub.entityId(), .02),
                         forecast.productionEnergyKwh(), List.of(facility), material, quoteIndexes).stream()
                 .filter(o -> o.supplierId().equals(facilityId) && o.materialId().equals(material)).findFirst().orElse(null);
@@ -53,6 +68,7 @@ public final class SupplyProcurement {
         double payment = quantity * wholesalePrice;
         if (!Double.isFinite(payment) || payment > cash || quantity > room
                 || committed + quantity > offer.quantityKg() * (deadline - state.turn() + 1) + 1e-6) return state;
+        quoteOrders.put(material, quotedOrder);
         var contracts = new ArrayList<>(state.businessLedger().contracts());
         contracts.add(new SupplyContract(id, facilityId, facility.ownerEntityId(), hubId, material, quantity, 0,
                 wholesalePrice, payment, state.turn(), deadline, SupplyContract.OPEN));
@@ -95,6 +111,9 @@ public final class SupplyProcurement {
         var committedByHubMaterial = committedByHubMaterial(state, turn);
         var cashByHub = cashByHub(state);
         for (var hub : state.commercialHubs()) {
+            // A refill phase may evaluate several supplier facilities against the same local order book.
+            // Keep one mutable quote snapshot per hub instead of copying the full book for each contract.
+            var quoteOrders = new HashMap<>(hub.activeOrders());
             var hubFacilities = facilitiesByHub.getOrDefault(hub.id(), List.of());
             var leadTimes = SupplyLeadTimes.local(state, hub, hubFacilities, accountsByFacility);
             var inputMaterials = new HashSet<String>();
@@ -129,7 +148,7 @@ public final class SupplyProcurement {
                 quantity = Math.min(quantity, Math.max(0, Math.nextDown(cash)) / wholesalePrice);
                 var next = accept(state, "procurement-" + state.turn() + "-" + hub.id() + "-" + offer.supplierId() + "-" + offer.materialId(),
                         offer.supplierId(), hub.id(), offer.materialId(), quantity, wholesalePrice,
-                        state.turn() + Math.min(360, (long) days + 7), forecast, quoteIndexes);
+                        state.turn() + Math.min(360, (long) days + 7), forecast, quoteIndexes, quoteOrders);
                 if (next != state) {
                     state = next;
                     accepted++;

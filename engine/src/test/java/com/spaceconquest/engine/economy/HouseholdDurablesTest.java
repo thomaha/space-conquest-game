@@ -61,6 +61,30 @@ class HouseholdDurablesTest {
         assertTrue(HouseholdDurables.empty().retire(1, "scientist").collected().lots().isEmpty());
     }
 
+    @Test void consumerGoodsRetirementSeparatesAluminumMagnesiumScrapAtResearchScaledCollectionRate() {
+        var policy = HouseholdDemandPolicy.load();
+        var component = policy.durables().get("consumer_goods").embeddedComponents().get("aluminum_magnesium_alloy");
+        assertEquals(0.025, component.kgPerKg(), 1e-9);
+        assertEquals("aluminum_magnesium_scrap", component.discardedMaterialId());
+        assertEquals(0.22, component.collectionFraction(), 1e-9);
+        assertEquals(0.02, component.collectionFractionPerLevel(), 1e-9);
+
+        double stockKg = policy.serviceLifeDays("consumer_goods", "scientist") * 100_000;
+        var original = new HouseholdDurables(0, stock("consumer_goods", stockKg), null, Map.of(), Map.of(), 0);
+        assertEquals(0, original.retire(1, "scientist").collected().massKg("aluminum_magnesium_scrap"));
+        var baseline = original.retire(1, "scientist", Map.of("consumer_goods_scrap_sorting", 1));
+        var improved = original.retire(1, "scientist", Map.of("consumer_goods_scrap_sorting", 2));
+        double retiredKg = baseline.retiredKg().get("consumer_goods");
+        assertEquals(retiredKg * 0.025 * 0.22,
+                baseline.collected().massKg("aluminum_magnesium_scrap"), 1e-6);
+        assertEquals(retiredKg * 0.025 * 0.24,
+                improved.collected().massKg("aluminum_magnesium_scrap"), 1e-6);
+        assertEquals(Map.of("Al", 95.0, "Mg", 5.0), baseline.collected()
+                .assay("aluminum_magnesium_scrap", baseline.collected().massKg("aluminum_magnesium_scrap"))
+                .massPercent());
+        assertElementsRounded(elements(original), elements(baseline));
+    }
+
     @Test void replacementAndGrowthDemandUseOwnedAssetsAndShrinkageDoesNotDestroyPossessions() {
         var policy = HouseholdDemandPolicy.load();
         double consumerTarget = policy.stockTargetKg("consumer_goods", policy.needs("scientist", 1_000).consumerKg());

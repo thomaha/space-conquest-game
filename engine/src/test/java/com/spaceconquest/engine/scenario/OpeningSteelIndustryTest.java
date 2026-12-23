@@ -124,6 +124,23 @@ class OpeningSteelIndustryTest {
                 DevelopmentKnowledge.definition("robotics").generation(1).researchRequirements());
     }
 
+    @Test void openingCementStocksCoverThePlannedConcreteWork() throws Exception {
+        var state = new GalaxyGenerator(43L).generateGameState(2, 0, GameStartScenario.PRE_SPACE_FLIGHT);
+        var definition = OpeningIndustryDefinition.load().getFirst();
+        var plan = openingPlan(state, definition);
+        plan.balancePower();
+        assertFalse(definition.residentAnnualOutputKgPerResident().containsKey("cement"));
+        assertTrue(plan.dailyMaintenance.getOrDefault("precast_concrete", 0.0) > 0);
+        var hub = state.commercialHubs().stream().filter(h -> plan.body.id().equals(h.entityId()))
+                .findFirst().orElseThrow();
+        var cement = hub.activeOrders().get("cement");
+        double days = com.spaceconquest.engine.market.MarketStockpilePolicy.refillHorizonDays();
+        assertTrue(cement.demandKg() > 0);
+        assertEquals(cement.demandKg() * days, cement.supplyKg(), 1.0);
+        assertTrue(cement.supplyKg() >= plan.dailyInputs.get("cement"),
+                "Opening reserves must cover at least one day of planned cement inputs");
+    }
+
     @Test void openingSupplierCapacityUsesBenchmarkAsFloorOverModeledUse() throws Exception {
         assertEquals(100, OpeningIndustryPlan.capacityTargetKgPerDay(40, 0, 100));
         assertEquals(140, OpeningIndustryPlan.capacityTargetKgPerDay(140, 0, 100));
